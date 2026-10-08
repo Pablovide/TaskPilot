@@ -1,0 +1,18 @@
+services:
+  api:
+    build:
+      context: src
+      dockerfile: TaskPilot.Api/Dockerfile
+    ports:
+      - "5297:8080"
+
+  worker:
+    build:
+      context: src
+      dockerfile: TaskPilot.Worker/Dockerfile
+
+  web:
+    build:
+      context: web
+    ports:
+      - "3000:3000"
