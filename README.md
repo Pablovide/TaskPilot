@@ -16,7 +16,7 @@ docs/adr/                   Architecture decision records
 ## Prerequisites
 
 - .NET 10 SDK (pinned in `src/global.json`)
-- Node.js 26.x (pinned in `web/.nvmrc`)
+- Node.js 24.x (pinned in `web/.nvmrc`)
 - Docker (optional, for container builds)
 
 ## Backend
