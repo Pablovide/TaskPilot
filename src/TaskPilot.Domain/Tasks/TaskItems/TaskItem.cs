@@ -1,0 +1,515 @@
+using TaskPilot.Domain.Common.Ids;
+using TaskPilot.Domain.Common.Primitives;
+using TaskPilot.Domain.Common.Results;
+using TaskPilot.Domain.Common.ValueObjects;
+
+namespace TaskPilot.Domain.Tasks.TaskItems;
+
+public sealed class TaskItem : AggregateRoot<TaskItemId>
+{
+    private readonly List<Comment> _comments = [];
+    private readonly List<Attachment> _attachments = [];
+    private readonly List<TaskLink> _links = [];
+    private readonly List<Reassignment> _reassignments = [];
+    private readonly List<Checkpoint> _checkpoints = [];
+    private readonly List<TaskSummary> _summaries = [];
+
+    private TaskItem()
+    {
+        Title = null!;
+        Description = null!;
+        Reporter = null!;
+    }
+
+    private TaskItem(
+        TaskItemId id,
+        ProjectId projectId,
+        TaskNumber number,
+        string title,
+        string description,
+        Actor reporter,
+        decimal position,
+        DateTimeOffset now)
+        : base(id)
+    {
+        ProjectId = projectId;
+        Number = number;
+        Title = title;
+        Description = description;
+        Reporter = reporter;
+        Position = position;
+        ReportedAt = now;
+        UpdatedAt = now;
+        Status = TaskStatus.Backlog;
+    }
+
+    public ProjectId ProjectId { get; private set; }
+
+    public TaskNumber Number { get; private set; }
+
+    public string Title { get; private set; }
+
+    public string Description { get; private set; }
+
+    public Actor Reporter { get; private set; }
+
+    public Actor? Assignee { get; private set; }
+
+    public DateTimeOffset ReportedAt { get; private set; }
+
+    public DateTimeOffset UpdatedAt { get; private set; }
+
+    public DateTimeOffset? ResolvedAt { get; private set; }
+
+    public Score? Score { get; private set; }
+
+    public BranchName? WorkingBranch { get; private set; }
+
+    public TaskStatus Status { get; private set; }
+
+    // DECISION: A-11.5 fractional index supplied by the caller; status changes do not recompute it.
+    public decimal Position { get; private set; }
+
+    public BlockReason? Blocked { get; private set; }
+
+    public IReadOnlyList<Comment> Comments => _comments.AsReadOnly();
+
+    public IReadOnlyList<Attachment> Attachments => _attachments.AsReadOnly();
+
+    public IReadOnlyList<TaskLink> Links => _links.AsReadOnly();
+
+    public IReadOnlyList<Reassignment> Reassignments => _reassignments.AsReadOnly();
+
+    public IReadOnlyList<Checkpoint> Checkpoints => _checkpoints.AsReadOnly();
+
+    public IReadOnlyList<TaskSummary> Summaries => _summaries.AsReadOnly();
+
+    public static Result<TaskItem> Create(
+        ProjectId projectId,
+        TaskNumber number,
+        string? title,
+        string? description,
+        Actor reporter,
+        decimal position,
+        DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(reporter);
+
+        if (string.IsNullOrWhiteSpace(title))
+        {
+            return Result.Failure<TaskItem>(TaskErrors.TitleRequired);
+        }
+
+        var task = new TaskItem(
+            TaskItemId.New(), projectId, number, title.Trim(), description?.Trim() ?? string.Empty, reporter, position, now);
+        task.Raise(new TaskCreated(task.Id, projectId, number, reporter, now));
+
+        return Result.Success(task);
+    }
+
+    public Result Move(decimal position, DateTimeOffset now)
+    {
+        Position = position;
+        UpdatedAt = now;
+
+        return Result.Success();
+    }
+
+    public Result PromoteToToDo(ReadyRefinement ready, Actor by, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(ready);
+        ArgumentNullException.ThrowIfNull(by);
+
+        if (Status != TaskStatus.Backlog)
+        {
+            return Result.Failure(TaskErrors.InvalidTransition);
+        }
+
+        if (ready.TaskItemId != Id)
+        {
+            return Result.Failure(TaskErrors.RoundMismatch);
+        }
+
+        if (Blocked is not null)
+        {
+            return Result.Failure(TaskErrors.Blocked);
+        }
+
+        Score = ready.ConfirmedScore;
+
+        return MoveTo(TaskStatus.ToDo, by, now);
+    }
+
+    public Result StartDoing(Actor by, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(by);
+
+        if (Status != TaskStatus.ToDo)
+        {
+            return Result.Failure(TaskErrors.InvalidTransition);
+        }
+
+        if (Assignee is null)
+        {
+            return Result.Failure(TaskErrors.AssigneeRequired);
+        }
+
+        return Blocked is not null ? Result.Failure(TaskErrors.Blocked) : MoveTo(TaskStatus.Doing, by, now);
+    }
+
+    public Result SendToReview(Actor by, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(by);
+
+        if (Status != TaskStatus.Doing)
+        {
+            return Result.Failure(TaskErrors.InvalidTransition);
+        }
+
+        return Blocked is not null ? Result.Failure(TaskErrors.Blocked) : MoveTo(TaskStatus.Review, by, now);
+    }
+
+    // DECISION: rework (Review -> Doing) is a backward move, so a block does not prevent it.
+    public Result ReturnToDoing(Actor by, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(by);
+
+        return Status != TaskStatus.Review
+            ? Result.Failure(TaskErrors.InvalidTransition)
+            : MoveTo(TaskStatus.Doing, by, now);
+    }
+
+    public Result Complete(Actor by, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(by);
+
+        if (Status != TaskStatus.Review)
+        {
+            return Result.Failure(TaskErrors.InvalidTransition);
+        }
+
+        if (Blocked is not null)
+        {
+            return Result.Failure(TaskErrors.Blocked);
+        }
+
+        ResolvedAt = now;
+
+        return MoveTo(TaskStatus.Done, by, now);
+    }
+
+    // DECISION: a block is kept when the task goes back to Backlog (it must be cleared explicitly).
+    public Result ReturnToBacklog(Actor by, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(by);
+
+        return Status is TaskStatus.Backlog or TaskStatus.Done
+            ? Result.Failure(TaskErrors.InvalidTransition)
+            : MoveTo(TaskStatus.Backlog, by, now);
+    }
+
+    // DECISION: open question in the spec - the Assignee is kept when the task goes back to Backlog.
+    // Score is kept too, and only ToDo, Doing and Review may escalate (A-11.7).
+    public Result EscalateForMissingContext(Actor by, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(by);
+
+        return Status is TaskStatus.ToDo or TaskStatus.Doing or TaskStatus.Review
+            ? MoveTo(TaskStatus.Backlog, by, now)
+            : Result.Failure(TaskErrors.InvalidTransition);
+    }
+
+    public Result Assign(Actor assignee, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(assignee);
+
+        if (Status == TaskStatus.Done)
+        {
+            return Result.Failure(TaskErrors.TaskClosed);
+        }
+
+        if (Assignee is not null)
+        {
+            return Result.Failure(TaskErrors.AlreadyAssigned);
+        }
+
+        // DECISION: a first assignment records no Reassignment and raises no event (A-6), so the activity
+        // log has no source for ActivityType.Assigned until the application layer decides how to record it.
+        Assignee = assignee;
+        UpdatedAt = now;
+
+        return Result.Success();
+    }
+
+    public Result Reassign(
+        Actor to,
+        Actor by,
+        string? contextNote,
+        string? instruction,
+        BranchName? branch,
+        DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(to);
+        ArgumentNullException.ThrowIfNull(by);
+
+        if (Status == TaskStatus.Done)
+        {
+            return Result.Failure(TaskErrors.TaskClosed);
+        }
+
+        if (Assignee is null)
+        {
+            return Result.Failure(TaskErrors.AssigneeRequired);
+        }
+
+        if (to == Assignee)
+        {
+            return Result.Failure(TaskErrors.SameAssignee);
+        }
+
+        if (string.IsNullOrWhiteSpace(contextNote))
+        {
+            return Result.Failure(TaskErrors.ContextNoteRequired);
+        }
+
+        var effectiveBranch = branch ?? WorkingBranch;
+        if (effectiveBranch is null)
+        {
+            return Result.Failure(TaskErrors.WorkingBranchRequired);
+        }
+
+        if (Assignee.IsHuman && to.IsAgent && string.IsNullOrWhiteSpace(instruction))
+        {
+            return Result.Failure(TaskErrors.InstructionRequired);
+        }
+
+        var from = Assignee;
+        var trimmedInstruction = string.IsNullOrWhiteSpace(instruction) ? null : instruction.Trim();
+
+        _reassignments.Add(Reassignment.Create(from, to, contextNote.Trim(), trimmedInstruction, effectiveBranch, by, now));
+        Assignee = to;
+        WorkingBranch = effectiveBranch;
+        UpdatedAt = now;
+        Raise(new TaskReassigned(Id, from, to, by, now));
+
+        return Result.Success();
+    }
+
+    public Result FlagBlocked(string? reason, Actor by, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(by);
+
+        if (Status == TaskStatus.Done)
+        {
+            return Result.Failure(TaskErrors.TaskClosed);
+        }
+
+        if (Blocked is not null)
+        {
+            return Result.Failure(TaskErrors.AlreadyBlocked);
+        }
+
+        var blockReason = BlockReason.Create(reason, now);
+        if (blockReason.IsFailure)
+        {
+            return Result.Failure(blockReason.Error);
+        }
+
+        // The Assignee is deliberately left unchanged; a handler of TaskBlocked stops agent work.
+        Blocked = blockReason.Value;
+        UpdatedAt = now;
+        Raise(new TaskBlocked(Id, blockReason.Value.Text, by, now));
+
+        return Result.Success();
+    }
+
+    public Result ClearBlock(Actor by, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(by);
+
+        if (Blocked is null)
+        {
+            return Result.Failure(TaskErrors.NotBlocked);
+        }
+
+        Blocked = null;
+        UpdatedAt = now;
+        Raise(new TaskUnblocked(Id, by, now));
+
+        return Result.Success();
+    }
+
+    public Result<Comment> AddComment(Actor author, string? body, CommentId? replyTo, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(author);
+
+        if (string.IsNullOrWhiteSpace(body))
+        {
+            return Result.Failure<Comment>(TaskErrors.CommentBodyRequired);
+        }
+
+        if (replyTo is { } parentId && _comments.All(c => c.Id != parentId))
+        {
+            return Result.Failure<Comment>(TaskErrors.CommentNotFound);
+        }
+
+        var comment = Comment.Create(author, body.Trim(), now, replyTo);
+        _comments.Add(comment);
+        UpdatedAt = now;
+        Raise(new CommentAdded(Id, comment.Id, author, now));
+
+        return Result.Success(comment);
+    }
+
+    public Result EditComment(CommentId commentId, Actor editor, string? body, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(editor);
+
+        var comment = _comments.Find(c => c.Id == commentId);
+        if (comment is null)
+        {
+            return Result.Failure(TaskErrors.CommentNotFound);
+        }
+
+        if (comment.Author.IsAgent)
+        {
+            return Result.Failure(TaskErrors.AgentCommentImmutable);
+        }
+
+        if (comment.Author != editor)
+        {
+            return Result.Failure(TaskErrors.NotCommentAuthor);
+        }
+
+        if (string.IsNullOrWhiteSpace(body))
+        {
+            return Result.Failure(TaskErrors.CommentBodyRequired);
+        }
+
+        comment.Edit(body.Trim(), now);
+        UpdatedAt = now;
+
+        return Result.Success();
+    }
+
+    // DECISION: A-11.9 the target is not checked for project membership or dependency cycles; the domain
+    // cannot load other tasks. Duplicate means same target and same type.
+    public Result<TaskLink> AddLink(TaskItemId target, DateTimeOffset now, LinkType linkType = LinkType.RelatesTo)
+    {
+        if (!Enum.IsDefined(linkType))
+        {
+            throw new ArgumentOutOfRangeException(nameof(linkType), linkType, "Unknown link type.");
+        }
+
+        if (target == Id)
+        {
+            return Result.Failure<TaskLink>(TaskErrors.SelfLink);
+        }
+
+        if (_links.Exists(l => l.TargetTaskId == target && l.LinkType == linkType))
+        {
+            return Result.Failure<TaskLink>(TaskErrors.DuplicateLink);
+        }
+
+        var link = TaskLink.Create(target, linkType);
+        _links.Add(link);
+        UpdatedAt = now;
+
+        return Result.Success(link);
+    }
+
+    public Result RemoveLink(TaskLinkId linkId, DateTimeOffset now)
+    {
+        var link = _links.Find(l => l.Id == linkId);
+        if (link is null)
+        {
+            return Result.Failure(TaskErrors.LinkNotFound);
+        }
+
+        _links.Remove(link);
+        UpdatedAt = now;
+
+        return Result.Success();
+    }
+
+    public Result<Attachment> AddAttachment(
+        string? fileName,
+        string? contentType,
+        long sizeBytes,
+        long maxSizeBytes,
+        string? storageKey,
+        UserId uploadedBy,
+        DateTimeOffset now)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxSizeBytes);
+
+        if (string.IsNullOrWhiteSpace(fileName) || string.IsNullOrWhiteSpace(contentType)
+            || string.IsNullOrWhiteSpace(storageKey) || sizeBytes <= 0)
+        {
+            return Result.Failure<Attachment>(TaskErrors.AttachmentInvalid);
+        }
+
+        if (sizeBytes > maxSizeBytes)
+        {
+            return Result.Failure<Attachment>(TaskErrors.AttachmentTooLarge);
+        }
+
+        var attachment = Attachment.Create(fileName.Trim(), contentType.Trim(), sizeBytes, storageKey.Trim(), uploadedBy, now);
+        _attachments.Add(attachment);
+        UpdatedAt = now;
+
+        return Result.Success(attachment);
+    }
+
+    public Result<Checkpoint> AddCheckpoint(CheckpointKind kind, string? note, Actor author, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(author);
+
+        if (!Enum.IsDefined(kind))
+        {
+            throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown checkpoint kind.");
+        }
+
+        if (string.IsNullOrWhiteSpace(note))
+        {
+            return Result.Failure<Checkpoint>(TaskErrors.CheckpointNoteRequired);
+        }
+
+        var checkpoint = Checkpoint.Create(kind, note.Trim(), author, now);
+        _checkpoints.Add(checkpoint);
+        UpdatedAt = now;
+
+        return Result.Success(checkpoint);
+    }
+
+    public Result<TaskSummary> AddSummary(Actor author, string? body, SummaryOutcome outcome, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(author);
+
+        if (!Enum.IsDefined(outcome))
+        {
+            throw new ArgumentOutOfRangeException(nameof(outcome), outcome, "Unknown summary outcome.");
+        }
+
+        if (string.IsNullOrWhiteSpace(body))
+        {
+            return Result.Failure<TaskSummary>(TaskErrors.SummaryBodyRequired);
+        }
+
+        var summary = TaskSummary.Create(author, body.Trim(), outcome, now);
+        _summaries.Add(summary);
+        UpdatedAt = now;
+
+        return Result.Success(summary);
+    }
+
+    private Result MoveTo(TaskStatus to, Actor by, DateTimeOffset now)
+    {
+        var from = Status;
+        Status = to;
+        UpdatedAt = now;
+        Raise(new TaskStatusChanged(Id, from, to, by, now));
+
+        return Result.Success();
+    }
+}
