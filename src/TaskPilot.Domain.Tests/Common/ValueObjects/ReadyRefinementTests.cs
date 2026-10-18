@@ -1,60 +1,54 @@
-using TaskPilot.Domain.Common;
-using TaskPilot.Domain.Common.Ids;
+using System.Reflection;
+using TaskPilot.Domain.Agents;
+using TaskPilot.Domain.Agents.Refinement;
 using TaskPilot.Domain.Common.ValueObjects;
+using static TaskPilot.Domain.Tests.Agents.Refinement.RefinementTestData;
 
 namespace TaskPilot.Domain.Tests.Common.ValueObjects;
 
 public class ReadyRefinementTests
 {
-    private static readonly Score Five = Score.Create(5).Value;
-
     [Fact]
-    public void CreateWithValidPartsExposesThem()
+    public void ReadyRoundProducesProofCarryingItsParts()
     {
-        var roundId = RefinementRoundId.New();
-        var taskId = TaskItemId.New();
+        var round = ReadyRound(8);
 
-        var result = ReadyRefinement.Create(roundId, taskId, Five);
+        var result = round.ToReadyRefinement();
 
         Assert.True(result.IsSuccess);
-        Assert.Equal(roundId, result.Value.RoundId);
-        Assert.Equal(taskId, result.Value.TaskItemId);
-        Assert.Equal(Five, result.Value.ConfirmedScore);
+        Assert.Equal(round.Id, result.Value.RoundId);
+        Assert.Equal(round.TaskItemId, result.Value.TaskItemId);
+        Assert.Equal(8, result.Value.ConfirmedScore.Value);
     }
 
     [Fact]
-    public void CreateWithEmptyRoundIdFails()
+    public void RoundThatIsNotReadyProducesNoProof()
     {
-        var result = ReadyRefinement.Create(default, TaskItemId.New(), Five);
+        var result = Round().ToReadyRefinement();
 
         Assert.True(result.IsFailure);
-        Assert.Equal(CommonErrors.ReadyRefinementInvalid, result.Error);
-    }
-
-    [Fact]
-    public void CreateWithEmptyTaskIdFails()
-    {
-        var result = ReadyRefinement.Create(RefinementRoundId.New(), default, Five);
-
-        Assert.Equal(CommonErrors.ReadyRefinementInvalid, result.Error);
-    }
-
-    [Fact]
-    public void CreateWithDefaultScoreFails()
-    {
-        var result = ReadyRefinement.Create(RefinementRoundId.New(), TaskItemId.New(), default);
-
-        Assert.Equal(CommonErrors.ReadyRefinementInvalid, result.Error);
+        Assert.Equal(RefinementErrors.NotReady, result.Error);
     }
 
     [Fact]
     public void EqualityIsByValue()
     {
-        var roundId = RefinementRoundId.New();
-        var taskId = TaskItemId.New();
+        var round = ReadyRound();
 
-        Assert.Equal(
-            ReadyRefinement.Create(roundId, taskId, Five).Value,
-            ReadyRefinement.Create(roundId, taskId, Five).Value);
+        Assert.Equal(round.ToReadyRefinement().Value, round.ToReadyRefinement().Value);
+    }
+
+    [Fact]
+    public void ProofsOfDifferentRoundsDiffer()
+    {
+        Assert.NotEqual(ReadyRound().ToReadyRefinement().Value, ReadyRound().ToReadyRefinement().Value);
+    }
+
+    [Fact]
+    public void FactoryIsNotPublic()
+    {
+        var create = typeof(ReadyRefinement).GetMethod("Create", BindingFlags.Static | BindingFlags.Public);
+
+        Assert.Null(create);
     }
 }

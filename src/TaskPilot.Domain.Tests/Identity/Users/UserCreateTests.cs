@@ -175,4 +175,19 @@ public class UserCreateTests
         Assert.NotEqual(first.Id, second.Id);
         Assert.NotEqual(first, second);
     }
+
+    [Fact]
+    public void CreateWithUndefinedRoleIsAProgrammingError()
+    {
+        var admin = IdentityTestData.InitialAdmin();
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => User.Create(
+            admin,
+            IdentityTestData.ValidEmail("new@example.com"),
+            IdentityTestData.ValidDisplayName(),
+            IdentityTestData.ValidPasswordHash(),
+            (Role)99,
+            emailTaken: false,
+            Now));
+    }
 }

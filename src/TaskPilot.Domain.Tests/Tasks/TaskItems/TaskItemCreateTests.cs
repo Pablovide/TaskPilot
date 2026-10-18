@@ -100,6 +100,20 @@ public class TaskItemCreateTests
     }
 
     [Fact]
+    public void MoveFailsWhenTaskIsDone()
+    {
+        var task = TaskTestData.TaskIn(TaskStatus.Done);
+        var position = task.Position;
+        var updatedAt = task.UpdatedAt;
+
+        var result = task.Move(7.25m, TaskTestData.Later);
+
+        Assert.Equal(TaskErrors.TaskClosed, result.Error);
+        Assert.Equal(position, task.Position);
+        Assert.Equal(updatedAt, task.UpdatedAt);
+    }
+
+    [Fact]
     public void TasksAreEqualById()
     {
         var task = TaskTestData.NewTask();

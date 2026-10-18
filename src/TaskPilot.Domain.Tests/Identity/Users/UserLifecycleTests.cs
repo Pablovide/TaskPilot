@@ -207,4 +207,13 @@ public class UserLifecycleTests
 
         Assert.Throws<ArgumentNullException>(() => member.ChangePassword(null!));
     }
+
+    [Fact]
+    public void ChangeRoleWithUndefinedRoleIsAProgrammingErrorAndKeepsRole()
+    {
+        var (_, member) = AdminAndMember();
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => member.ChangeRole((Role)99, activeAdminCount: 2));
+        Assert.Equal(Role.Member, member.Role);
+    }
 }

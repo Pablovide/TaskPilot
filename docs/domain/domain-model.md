@@ -726,7 +726,6 @@ classDiagram
         +InstructionRequired
         +WorkingBranchRequired
         +RoundMismatch
-        +RoundNotReady
         +SelfLink
         +DuplicateLink
         +CommentNotFound
@@ -848,7 +847,7 @@ classDiagram
         +Create(TaskItemId, int existingRounds, int maxRounds, Score proposed, IReadOnlyList~QuestionDraft~, now) Result~RefinementRound~$
         +AnswerQuestion(RefinementQuestionId, CommentId answer, now) Result
         +Evaluate(RefinementOutcome verdict, now) Result
-        +ConfirmScore(Score, UserId human, now) Result
+        +ConfirmScore(Score, UserId human) Result
         +ToReadyRefinement() Result~ReadyRefinement~
     }
     class RefinementQuestion {
@@ -889,7 +888,8 @@ classDiagram
         +RecordStage(PipelineStage, output, StageOutcome, ReviewFindingKinds, TokenUsage, now) Result
         +Succeed(ChangeProposal?, now) Result
         +Fail(reason, now) Result
-        +Cancel(now) Result
+        +Cancel(Actor by, now) Result
+        +Escalate(reason, now) Result
     }
     class AgentRunKind {
         <<enum>>
@@ -1008,6 +1008,7 @@ classDiagram
     class AiProviderConfigChanged {
         <<event>>
         +UserId UpdatedBy
+        +Actor Actor
         +DateTimeOffset OccurredAt
     }
     AggregateRoot~TId~ <|-- AiProviderConfig
@@ -1105,8 +1106,8 @@ Score ConfirmedScore)` produced by `RefinementRound.ToReadyRefinement()` (fails 
 `TaskItem.PromoteToToDo(ReadyRefinement, now)` checks `TaskItemId == Id` (`TaskErrors.RoundMismatch`)
 and status `Backlog` (`InvalidTransition`), sets `Score`, moves to `ToDo`. Neither aggregate sees the
 other. Trade-off: the VO could be forged by a careless caller; acceptable because the VO has no
-public constructor outside `ToReadyRefinement` (internal ctor + `InternalsVisibleTo` for tests is not
-allowed to weaken this, so tests build it through a real ready round). Rejected alternative: `Tasks`
+public constructor and its `Create` factory is `internal` (no `InternalsVisibleTo`; tests build it
+through a real ready round via `ToReadyRefinement()`). Rejected alternative: `Tasks`
 referencing `Agents` (breaks the rule); `Score` moves to Common for the same reason.
 State machine for the round (`DECISION`, flagged because spec silent): `Open` -> `Evaluate(verdict)`
 (only if all questions answered) -> `Ready` | `NeedsAnotherRound`; `Ready` copies `ProposedScore` into
@@ -1262,3 +1263,22 @@ inventory above adds it.
 | A-5 | `Score`, `ReadyRefinement` in Common; `PromoteToToDo(ReadyRefinement, now)` | Common, Tasks, Agents |
 | A-8 | `AiProviderConfigId.Instance`, repository `GetAsync()` | Common, Agents |
 | A-10 | Events carry `Actor` for ActivityEntry mapping | Tasks, Agents |
+
+## Review cycle 1 rulings
+
+Coordinator rulings applied after the first review of the implementation:
+
+- **`ReadyRefinement.Create` is `internal`:** outside the assembly the proof is obtainable only through
+  `RefinementRound.ToReadyRefinement()`. Tests get one from a real Ready round; there is no
+  `InternalsVisibleTo`.
+- **Collections:** every exposed collection (`DomainEvents`, `RefreshTokens`, `Members`, `Accesses`,
+  `Questions`, `Stages`) is `_list.AsReadOnly()`, so callers cannot cast it back to `List<T>`.
+- **`User`:** `Create` and `ChangeRole` throw `ArgumentOutOfRangeException` for an undefined `Role`.
+- **`AgentRun`:** `RecordStage` throws for undefined `ReviewFindingKinds` bits. `Cancel(Actor by, now)`
+  puts the cancelling actor on the event; `Start`/`Succeed`/`Fail` are runner-driven and keep
+  `Actor.Agent()` (`// DECISION`). New public `Escalate(reason, now)` works from `Running` for any run
+  kind and sets `Escalated` with the reason (`// DECISION`).
+- **`RefinementRound.ConfirmScore(Score, UserId human)`:** the unused `now` parameter is gone.
+- **`TaskErrors.RoundNotReady`** was removed (the Ready check is `RefinementErrors.NotReady`).
+- **`TaskItem.Move`** fails with `TaskErrors.TaskClosed` on a Done task.
+- **`AiProviderConfigChanged`** carries `Actor` as a positional record parameter.

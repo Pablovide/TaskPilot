@@ -358,4 +358,17 @@ public sealed class AgentRunPipelineTests
         run.ClearDomainEvents();
         return run;
     }
+
+    [Fact]
+    public void RecordStageRejectsUndefinedFindingBits()
+    {
+        var run = Running();
+        Pass(run, PipelineStage.Planner, PipelineStage.Architect, PipelineStage.Implementer);
+
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => Record(run, PipelineStage.Reviewer, StageOutcome.Bounce, (ReviewFindingKinds)64));
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => Record(run, PipelineStage.Reviewer, StageOutcome.Bounce, ReviewFindingKinds.Design | (ReviewFindingKinds)8));
+        Assert.DoesNotContain(run.Stages, s => s.Stage == PipelineStage.Reviewer);
+    }
 }

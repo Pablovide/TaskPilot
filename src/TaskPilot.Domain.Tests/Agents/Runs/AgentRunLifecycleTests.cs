@@ -196,7 +196,7 @@ public sealed class AgentRunLifecycleTests
     {
         var run = Queued();
 
-        Assert.True(run.Cancel(Now).IsSuccess);
+        Assert.True(run.Cancel(Actor.Human(UserId.New()), Now).IsSuccess);
         Assert.Equal(AgentRunStatus.Cancelled, run.Status);
         Assert.Equal(Now, run.FinishedAt);
         Assert.Null(run.StartedAt);
@@ -206,11 +206,91 @@ public sealed class AgentRunLifecycleTests
     }
 
     [Fact]
+    public void CancelEventCarriesTheCancellingActor()
+    {
+        var run = Running();
+        var by = Actor.Human(UserId.New());
+
+        Ok(run.Cancel(by, Now));
+
+        Assert.Equal(by, Assert.IsType<AgentRunStatusChanged>(Assert.Single(run.DomainEvents)).Actor);
+    }
+
+    [Fact]
+    public void CancelWithoutActorIsAProgrammingError()
+    {
+        Assert.Throws<ArgumentNullException>(() => Running().Cancel(null!, Now));
+    }
+
+    [Theory]
+    [InlineData(AgentRunKind.Analyst)]
+    [InlineData(AgentRunKind.Pipeline)]
+    public void EscalateFromRunningSetsEscalatedWithReason(AgentRunKind kind)
+    {
+        var run = Running(kind);
+        var at = Now.AddMinutes(2);
+
+        var result = run.Escalate("  Missing context  ", at);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(AgentRunStatus.Escalated, run.Status);
+        Assert.Equal("Missing context", run.FailureReason);
+        Assert.Equal(at, run.FinishedAt);
+        Assert.True(run.IsTerminal);
+        var raised = Assert.IsType<AgentRunStatusChanged>(Assert.Single(run.DomainEvents));
+        Assert.Equal(AgentRunStatus.Running, raised.From);
+        Assert.Equal(AgentRunStatus.Escalated, raised.To);
+        Assert.Equal(Actor.Agent(), raised.Actor);
+    }
+
+    [Fact]
+    public void EscalateFailsWhenQueued()
+    {
+        var run = Queued();
+
+        Assert.Equal(AgentErrors.InvalidTransition, run.Escalate("why", Now).Error);
+        Assert.Equal(AgentRunStatus.Queued, run.Status);
+        Assert.Empty(run.DomainEvents);
+    }
+
+    [Fact]
+    public void EscalateFailsWhenAlreadyTerminal()
+    {
+        var run = Running();
+        Ok(run.Fail("boom", Now));
+
+        Assert.Equal(AgentErrors.InvalidTransition, run.Escalate("why", Now).Error);
+        Assert.Equal(AgentRunStatus.Failed, run.Status);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void EscalateFailsWithoutReason(string? reason)
+    {
+        var run = Running();
+
+        Assert.Equal(AgentErrors.FailureReasonRequired, run.Escalate(reason, Now).Error);
+        Assert.Equal(AgentRunStatus.Running, run.Status);
+        Assert.Null(run.FailureReason);
+    }
+
+    [Fact]
+    public void StagesCannotBeMutatedThroughTheExposedList()
+    {
+        var run = Running();
+        Ok(Record(run, PipelineStage.Planner));
+
+        Assert.False(run.Stages is List<StageExecution>);
+    }
+
+    [Fact]
     public void CancelWorksFromRunning()
     {
         var run = Running();
 
-        Assert.True(run.Cancel(Now).IsSuccess);
+        Assert.True(run.Cancel(Actor.Human(UserId.New()), Now).IsSuccess);
         Assert.Equal(AgentRunStatus.Cancelled, run.Status);
     }
 
@@ -226,7 +306,7 @@ public sealed class AgentRunLifecycleTests
             Assert.Equal(AgentErrors.InvalidTransition, run.Start(Now).Error);
             Assert.Equal(AgentErrors.InvalidTransition, run.Succeed(null, Now).Error);
             Assert.Equal(AgentErrors.InvalidTransition, run.Fail("again", Now).Error);
-            Assert.Equal(AgentErrors.InvalidTransition, run.Cancel(Now).Error);
+            Assert.Equal(AgentErrors.InvalidTransition, run.Cancel(Actor.Human(UserId.New()), Now).Error);
             Assert.Equal(AgentErrors.NotRunning, run.AddUsage(Usage()).Error);
             Assert.Equal(status, run.Status);
             Assert.Equal(events, run.DomainEvents.Count);
@@ -249,7 +329,7 @@ public sealed class AgentRunLifecycleTests
         Ok(failed.Fail("boom", Now));
 
         var cancelled = Queued();
-        Ok(cancelled.Cancel(Now));
+        Ok(cancelled.Cancel(Actor.Human(UserId.New()), Now));
 
         var escalated = Running();
         Ok(Record(escalated, PipelineStage.Planner, StageOutcome.Blocked));

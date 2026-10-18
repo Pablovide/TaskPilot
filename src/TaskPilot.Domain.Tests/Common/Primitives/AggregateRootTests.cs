@@ -1,3 +1,5 @@
+using TaskPilot.Domain.Common.Primitives;
+
 namespace TaskPilot.Domain.Tests.Common.Primitives;
 
 public class AggregateRootTests
@@ -48,5 +50,14 @@ public class AggregateRootTests
     {
         Assert.True(new TestAggregate(3) == new TestAggregate(3));
         Assert.True(new TestAggregate(3) != new TestAggregate(4));
+    }
+
+    [Fact]
+    public void DomainEventsCannotBeMutatedThroughTheExposedList()
+    {
+        var aggregate = new TestAggregate(1);
+        aggregate.DoSomething(new TestEvent(Now));
+
+        Assert.False(aggregate.DomainEvents is List<IDomainEvent>);
     }
 }

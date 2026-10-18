@@ -133,4 +133,12 @@ public class ProjectAccessTests
     {
         Assert.Throws<ArgumentNullException>(() => NewProject().HasAccess(null!));
     }
+
+    [Fact]
+    public void AccessesCannotBeMutatedThroughTheExposedList()
+    {
+        var project = WithAccess(TeamId.New());
+
+        Assert.False(project.Accesses is List<ProjectAccess>);
+    }
 }

@@ -63,7 +63,7 @@ public sealed class AiProviderConfig : AggregateRoot<AiProviderConfigId>
         }
 
         var config = new AiProviderConfig(kind, model!.Trim(), endpoint, apiKey, maxTokensPerRun, actor, now);
-        config.Raise(new AiProviderConfigChanged(actor, now));
+        config.Raise(new AiProviderConfigChanged(actor, Actor.Human(actor), now));
         return config;
     }
 
@@ -90,7 +90,7 @@ public sealed class AiProviderConfig : AggregateRoot<AiProviderConfigId>
         MaxTokensPerRun = maxTokensPerRun;
         UpdatedBy = actor;
         UpdatedAt = now;
-        Raise(new AiProviderConfigChanged(actor, now));
+        Raise(new AiProviderConfigChanged(actor, Actor.Human(actor), now));
         return Result.Success();
     }
 

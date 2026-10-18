@@ -21,7 +21,7 @@ public sealed class Team : AggregateRoot<TeamId>
 
     public TeamName Name { get; private set; }
 
-    public IReadOnlyList<TeamMember> Members => _members;
+    public IReadOnlyList<TeamMember> Members => _members.AsReadOnly();
 
     // nameTaken comes from ITeamRepository.ExistsByNameAsync.
     // DECISION: name comparison (case-insensitive or not) is decided by the repository implementation.

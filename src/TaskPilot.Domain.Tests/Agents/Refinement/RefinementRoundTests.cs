@@ -237,7 +237,7 @@ public sealed class RefinementRoundTests
     {
         var round = ReadyRound(5);
 
-        var result = round.ConfirmScore(ScoreOf(8), UserId.New(), Now);
+        var result = round.ConfirmScore(ScoreOf(8), UserId.New());
 
         Assert.True(result.IsSuccess);
         Assert.Equal(8, round.ConfirmedScore?.Value);
@@ -249,7 +249,7 @@ public sealed class RefinementRoundTests
     {
         var round = Round(0);
 
-        var result = round.ConfirmScore(ScoreOf(8), UserId.New(), Now);
+        var result = round.ConfirmScore(ScoreOf(8), UserId.New());
 
         Assert.Equal(RefinementErrors.NotReady, result.Error);
         Assert.Null(round.ConfirmedScore);
@@ -260,7 +260,7 @@ public sealed class RefinementRoundTests
     {
         var round = ReadyRound(5);
 
-        var result = round.ConfirmScore(ScoreOf(8), default, Now);
+        var result = round.ConfirmScore(ScoreOf(8), default);
 
         Assert.Equal(RefinementErrors.HumanRequired, result.Error);
         Assert.Equal(5, round.ConfirmedScore?.Value);
@@ -271,7 +271,7 @@ public sealed class RefinementRoundTests
     {
         var round = ReadyRound(5);
 
-        var result = round.ConfirmScore(default, UserId.New(), Now);
+        var result = round.ConfirmScore(default, UserId.New());
 
         Assert.Equal(RefinementErrors.ScoreRequired, result.Error);
         Assert.Equal(5, round.ConfirmedScore?.Value);
@@ -281,7 +281,7 @@ public sealed class RefinementRoundTests
     public void ToReadyRefinementReturnsConfirmedScoreOfReadyRound()
     {
         var round = ReadyRound(3);
-        Ok(round.ConfirmScore(ScoreOf(2), UserId.New(), Now));
+        Ok(round.ConfirmScore(ScoreOf(2), UserId.New()));
 
         var result = round.ToReadyRefinement();
 
@@ -308,5 +308,11 @@ public sealed class RefinementRoundTests
         var result = round.ToReadyRefinement();
 
         Assert.Equal(RefinementErrors.NotReady, result.Error);
+    }
+
+    [Fact]
+    public void QuestionsCannotBeMutatedThroughTheExposedList()
+    {
+        Assert.False(Round().Questions is List<RefinementQuestion>);
     }
 }

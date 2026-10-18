@@ -131,4 +131,13 @@ public class TeamTests
         Assert.True(result.IsSuccess);
         Assert.Equal(Now.AddDays(1), Assert.Single(team.Members).JoinedAt);
     }
+
+    [Fact]
+    public void MembersCannotBeMutatedThroughTheExposedList()
+    {
+        var team = NewTeam();
+        Assert.True(team.AddMember(UserId.New(), Now).IsSuccess);
+
+        Assert.False(team.Members is List<TeamMember>);
+    }
 }

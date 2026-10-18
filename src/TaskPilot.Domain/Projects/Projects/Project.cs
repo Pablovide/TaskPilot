@@ -41,7 +41,7 @@ public sealed class Project : AggregateRoot<ProjectId>
 
     public int NextTaskNumber { get; private set; }
 
-    public IReadOnlyList<ProjectAccess> Accesses => _accesses;
+    public IReadOnlyList<ProjectAccess> Accesses => _accesses.AsReadOnly();
 
     public RepositoryLink? RepositoryLink { get; private set; }
 

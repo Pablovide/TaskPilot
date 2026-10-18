@@ -109,6 +109,11 @@ public sealed class TaskItem : AggregateRoot<TaskItemId>
 
     public Result Move(decimal position, DateTimeOffset now)
     {
+        if (Status == TaskStatus.Done)
+        {
+            return Result.Failure(TaskErrors.TaskClosed);
+        }
+
         Position = position;
         UpdatedAt = now;
 

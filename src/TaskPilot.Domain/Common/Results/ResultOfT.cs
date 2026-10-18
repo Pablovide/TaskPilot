@@ -16,5 +16,4 @@ public sealed class Result<TValue> : Result
 
     public static implicit operator Result<TValue>(TValue? value) =>
         value is null ? Failure<TValue>(DomainError.NullValue) : Success(value);
-
 }

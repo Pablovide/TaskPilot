@@ -7,6 +7,9 @@ namespace TaskPilot.Domain.Agents.Runs;
 
 public sealed class AgentRun : AggregateRoot<AgentRunId>
 {
+    private const ReviewFindingKinds AllFindingKinds =
+        ReviewFindingKinds.Design | ReviewFindingKinds.Pattern | ReviewFindingKinds.Other;
+
     private readonly List<StageExecution> _stages = [];
 
     private AgentRun()
@@ -64,7 +67,7 @@ public sealed class AgentRun : AggregateRoot<AgentRunId>
     /// <summary>The stage the pipeline must run next; null for Analyst runs and once every stage passed.</summary>
     public PipelineStage? NextStage { get; private set; }
 
-    public IReadOnlyList<StageExecution> Stages => _stages;
+    public IReadOnlyList<StageExecution> Stages => _stages.AsReadOnly();
 
     public ChangeProposal? Proposal { get; private set; }
 
@@ -99,6 +102,8 @@ public sealed class AgentRun : AggregateRoot<AgentRunId>
         return new AgentRun(taskItemId, kind, tokenBudget, limits, now);
     }
 
+    // DECISION: Start/Succeed/Fail are driven by the agent runner, so their events carry Actor.Agent();
+    // only Cancel (a human action) and Escalate take or imply a different actor.
     public Result Start(DateTimeOffset now)
     {
         if (Status != AgentRunStatus.Queued)
@@ -107,7 +112,7 @@ public sealed class AgentRun : AggregateRoot<AgentRunId>
         }
 
         StartedAt = now;
-        ChangeStatus(AgentRunStatus.Running, now);
+        ChangeStatus(AgentRunStatus.Running, Actor.Agent(), now);
         return Result.Success();
     }
 
@@ -143,6 +148,11 @@ public sealed class AgentRun : AggregateRoot<AgentRunId>
         if (!Enum.IsDefined(outcome))
         {
             throw new ArgumentOutOfRangeException(nameof(outcome), outcome, "Unknown stage outcome.");
+        }
+
+        if ((findings & ~AllFindingKinds) != ReviewFindingKinds.None)
+        {
+            throw new ArgumentOutOfRangeException(nameof(findings), findings, "Unknown review finding kinds.");
         }
 
         var validation = ValidateStage(stage, output, outcome, findings, usage);
@@ -187,7 +197,7 @@ public sealed class AgentRun : AggregateRoot<AgentRunId>
         }
 
         Proposal = proposal;
-        Finish(AgentRunStatus.Succeeded, now);
+        Finish(AgentRunStatus.Succeeded, Actor.Agent(), now);
         return Result.Success();
     }
 
@@ -204,18 +214,38 @@ public sealed class AgentRun : AggregateRoot<AgentRunId>
         }
 
         FailureReason = reason.Trim();
-        Finish(AgentRunStatus.Failed, now);
+        Finish(AgentRunStatus.Failed, Actor.Agent(), now);
         return Result.Success();
     }
 
-    public Result Cancel(DateTimeOffset now)
+    public Result Cancel(Actor by, DateTimeOffset now)
     {
+        ArgumentNullException.ThrowIfNull(by);
+
         if (Status is not (AgentRunStatus.Queued or AgentRunStatus.Running))
         {
             return Result.Failure(AgentErrors.InvalidTransition);
         }
 
-        Finish(AgentRunStatus.Cancelled, now);
+        Finish(AgentRunStatus.Cancelled, by, now);
+        return Result.Success();
+    }
+
+    // DECISION: the agent runner can also hand a run to humans on its own initiative (any run kind, e.g. an
+    // Analyst run with missing context), so Escalate is public; it is only valid while Running.
+    public Result Escalate(string? reason, DateTimeOffset now)
+    {
+        if (Status != AgentRunStatus.Running)
+        {
+            return Result.Failure(AgentErrors.InvalidTransition);
+        }
+
+        if (string.IsNullOrWhiteSpace(reason))
+        {
+            return Result.Failure(AgentErrors.FailureReasonRequired);
+        }
+
+        EscalateRun(reason.Trim(), now);
         return Result.Success();
     }
 
@@ -274,7 +304,7 @@ public sealed class AgentRun : AggregateRoot<AgentRunId>
         switch (outcome)
         {
             case StageOutcome.Blocked:
-                Escalate($"The {stage} stage was blocked.", now);
+                EscalateRun($"The {stage} stage was blocked.", now);
                 return;
             case StageOutcome.Pass:
                 NextStage = stage == PipelineStage.Tester ? null : stage + 1;
@@ -282,7 +312,7 @@ public sealed class AgentRun : AggregateRoot<AgentRunId>
             case StageOutcome.Bounce when stage == PipelineStage.Reviewer:
                 if (ReviewCycles >= Limits.MaxReviewCycles)
                 {
-                    Escalate($"The reviewer bounced more than {Limits.MaxReviewCycles} times.", now);
+                    EscalateRun($"The reviewer bounced more than {Limits.MaxReviewCycles} times.", now);
                     return;
                 }
 
@@ -294,7 +324,7 @@ public sealed class AgentRun : AggregateRoot<AgentRunId>
             case StageOutcome.Bounce:
                 if (TestCycles >= Limits.MaxTestCycles)
                 {
-                    Escalate($"The tester bounced more than {Limits.MaxTestCycles} times.", now);
+                    EscalateRun($"The tester bounced more than {Limits.MaxTestCycles} times.", now);
                     return;
                 }
 
@@ -307,28 +337,28 @@ public sealed class AgentRun : AggregateRoot<AgentRunId>
         // pipeline still has a stage to run, so the (cap + 1)th execution is the one that never happens.
         if (NextStage is not null && TotalStageExecutions >= Limits.MaxStageExecutions)
         {
-            Escalate($"The pipeline used all {Limits.MaxStageExecutions} allowed stage executions.", now);
+            EscalateRun($"The pipeline used all {Limits.MaxStageExecutions} allowed stage executions.", now);
         }
     }
 
     // DECISION: a bounce that would push a loop counter over its maximum is recorded as a stage but does not
     // increment the counter, so ReviewCycles/TestCycles never exceed the limit. Blocked stages escalate (A-9).
-    private void Escalate(string reason, DateTimeOffset now)
+    private void EscalateRun(string reason, DateTimeOffset now)
     {
         FailureReason = reason;
-        Finish(AgentRunStatus.Escalated, now);
+        Finish(AgentRunStatus.Escalated, Actor.Agent(), now);
     }
 
-    private void Finish(AgentRunStatus status, DateTimeOffset now)
+    private void Finish(AgentRunStatus status, Actor by, DateTimeOffset now)
     {
         FinishedAt = now;
-        ChangeStatus(status, now);
+        ChangeStatus(status, by, now);
     }
 
-    private void ChangeStatus(AgentRunStatus to, DateTimeOffset now)
+    private void ChangeStatus(AgentRunStatus to, Actor by, DateTimeOffset now)
     {
         var from = Status;
         Status = to;
-        Raise(new AgentRunStatusChanged(Id, TaskItemId, Kind, from, to, Actor.Agent(), TokenUsage, now));
+        Raise(new AgentRunStatusChanged(Id, TaskItemId, Kind, from, to, by, TokenUsage, now));
     }
 }

@@ -21,10 +21,9 @@ public sealed record ReadyRefinement
 
     public Score ConfirmedScore { get; }
 
-    // DECISION: A-5 wanted this reachable only through RefinementRound.ToReadyRefinement(), but Agents
-    // shares this assembly, so internal alone cannot hide it from other callers. This public factory is
-    // for RefinementRound.ToReadyRefinement() only; Application code must not call it.
-    public static Result<ReadyRefinement> Create(RefinementRoundId roundId, TaskItemId taskItemId, Score confirmedScore) =>
+    // Internal on purpose (review cycle 1 ruling): outside the assembly a ReadyRefinement can only come from
+    // RefinementRound.ToReadyRefinement(), so nobody can forge proof for a round that is not Ready.
+    internal static Result<ReadyRefinement> Create(RefinementRoundId roundId, TaskItemId taskItemId, Score confirmedScore) =>
         roundId.Value == Guid.Empty || taskItemId.Value == Guid.Empty || confirmedScore.Value == 0
             ? Result.Failure<ReadyRefinement>(CommonErrors.ReadyRefinementInvalid)
             : Result.Success(new ReadyRefinement(roundId, taskItemId, confirmedScore));

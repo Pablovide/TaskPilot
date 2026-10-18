@@ -45,7 +45,7 @@ public sealed class User : AggregateRoot<UserId>
 
     public DateTimeOffset CreatedAt { get; private set; }
 
-    public IReadOnlyList<RefreshToken> RefreshTokens => _refreshTokens;
+    public IReadOnlyList<RefreshToken> RefreshTokens => _refreshTokens.AsReadOnly();
 
     // Users are created only by an active Admin; emailTaken comes from IUserRepository.ExistsByEmailAsync.
     public static Result<User> Create(
@@ -61,6 +61,7 @@ public sealed class User : AggregateRoot<UserId>
         ArgumentNullException.ThrowIfNull(email);
         ArgumentNullException.ThrowIfNull(displayName);
         ArgumentNullException.ThrowIfNull(passwordHash);
+        ThrowIfRoleUndefined(role);
 
         if (!creator.IsActive || creator.Role != Role.Admin)
         {
@@ -97,6 +98,14 @@ public sealed class User : AggregateRoot<UserId>
         return Result.Success(Build(email, displayName, passwordHash, Role.Admin, creatorId: null, now));
     }
 
+    private static void ThrowIfRoleUndefined(Role role)
+    {
+        if (!Enum.IsDefined(role))
+        {
+            throw new ArgumentOutOfRangeException(nameof(role), role, "Unknown role.");
+        }
+    }
+
     // activeAdminCount comes from IUserRepository.CountActiveAdminsAsync and includes this user when active.
     public Result Deactivate(DateTimeOffset now, int activeAdminCount)
     {
@@ -130,6 +139,8 @@ public sealed class User : AggregateRoot<UserId>
     // DECISION: an inactive user's role can still be changed; they do not count toward activeAdminCount.
     public Result ChangeRole(Role newRole, int activeAdminCount)
     {
+        ThrowIfRoleUndefined(newRole);
+
         if (newRole == Role)
         {
             return Result.Success();

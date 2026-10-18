@@ -223,4 +223,13 @@ public class UserRefreshTokenTests
 
         Assert.Empty(user.RefreshTokens);
     }
+
+    [Fact]
+    public void RefreshTokensCannotBeMutatedThroughTheExposedList()
+    {
+        var user = NewUser();
+        Assert.True(user.IssueRefreshToken("hash-1", Now.AddDays(7), Now).IsSuccess);
+
+        Assert.False(user.RefreshTokens is List<RefreshToken>);
+    }
 }

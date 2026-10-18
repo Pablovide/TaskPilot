@@ -34,9 +34,6 @@ public static class TaskErrors
     public static readonly DomainError RoundMismatch = DomainError.Validation(
         "Tasks.RoundMismatch", "The refinement round does not belong to this task.");
 
-    public static readonly DomainError RoundNotReady = DomainError.Conflict(
-        "Tasks.RoundNotReady", "The refinement round is not ready.");
-
     public static readonly DomainError Blocked = DomainError.Conflict(
         "Tasks.Blocked", "A blocked task cannot move forward.");
 

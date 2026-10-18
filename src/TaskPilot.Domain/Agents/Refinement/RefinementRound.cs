@@ -39,7 +39,7 @@ public sealed class RefinementRound : AggregateRoot<RefinementRoundId>
 
     public DateTimeOffset? EvaluatedAt { get; private set; }
 
-    public IReadOnlyList<RefinementQuestion> Questions => _questions;
+    public IReadOnlyList<RefinementQuestion> Questions => _questions.AsReadOnly();
 
     /// <summary>Opens a new round. <paramref name="existingRounds"/> is the number of rounds the task already has.</summary>
     // DECISION: whether a new round may start while the previous one is still Open is not enforced here,
@@ -149,7 +149,7 @@ public sealed class RefinementRound : AggregateRoot<RefinementRoundId>
 
     /// <summary>A human may overwrite the proposed score while the round is Ready.</summary>
     // DECISION: the domain cannot know whether the task was already promoted; the application must not confirm after promotion (A-5).
-    public Result ConfirmScore(Score score, UserId human, DateTimeOffset now)
+    public Result ConfirmScore(Score score, UserId human)
     {
         if (human.Value == Guid.Empty)
         {

@@ -1,3 +1,4 @@
+using TaskPilot.Domain.Agents.Refinement;
 using TaskPilot.Domain.Common.Ids;
 using TaskPilot.Domain.Common.Results;
 using TaskPilot.Domain.Common.ValueObjects;
@@ -31,8 +32,14 @@ internal static class TaskTestData
         return task;
     }
 
-    public static ReadyRefinement Ready(TaskItemId taskId, int score = 5) =>
-        ReadyRefinement.Create(RefinementRoundId.New(), taskId, Score.Create(score).Value).Value;
+    // A ReadyRefinement can only come from a real Ready round, so run a question-free round to Ready.
+    public static ReadyRefinement Ready(TaskItemId taskId, int score = 5)
+    {
+        var round = RefinementRound.Create(taskId, 0, 3, Score.Create(score).Value, [], Now).Value;
+        AssertSuccess(round.Evaluate(RefinementOutcome.Ready, Now));
+
+        return round.ToReadyRefinement().Value;
+    }
 
     public static TaskItem TaskIn(TaskStatus status, Actor? assignee = null)
     {
