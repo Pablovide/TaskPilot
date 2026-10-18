@@ -1,0 +1,39 @@
+using TaskPilot.Domain.Agents.Refinement;
+using TaskPilot.Domain.Common.Ids;
+using TaskPilot.Domain.Common.Results;
+using TaskPilot.Domain.Common.ValueObjects;
+
+namespace TaskPilot.Domain.Tests.Agents.Refinement;
+
+internal static class RefinementTestData
+{
+    public static readonly DateTimeOffset Now = new(2026, 1, 1, 10, 0, 0, TimeSpan.Zero);
+
+    public static Score ScoreOf(int value) => Score.Create(value).Value;
+
+    public static QuestionDraft Draft(string text = "Which API?") => new(text, CommentId.New());
+
+    public static void Ok(Result result) => Assert.True(result.IsSuccess, result.Error.Code);
+
+    public static RefinementRound Round(int questions = 2, int proposed = 5)
+    {
+        var drafts = Enumerable.Range(0, questions).Select(i => Draft($"Question {i}")).ToList();
+        return RefinementRound.Create(TaskItemId.New(), 0, 3, ScoreOf(proposed), drafts, Now).Value;
+    }
+
+    public static void AnswerAll(RefinementRound round)
+    {
+        foreach (var question in round.Questions)
+        {
+            Ok(round.AnswerQuestion(question.Id, CommentId.New(), Now));
+        }
+    }
+
+    public static RefinementRound ReadyRound(int proposed = 5)
+    {
+        var round = Round(2, proposed);
+        AnswerAll(round);
+        Ok(round.Evaluate(RefinementOutcome.Ready, Now));
+        return round;
+    }
+}
