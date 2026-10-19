@@ -9,6 +9,8 @@ public interface ITaskItemRepository
 
     Task AddAsync(TaskItem taskItem, CancellationToken cancellationToken = default);
 
+    Task UpdateAsync(TaskItem taskItem, CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<TaskItem>> GetByProjectAsync(
         ProjectId projectId,
         TaskStatus? status = null,
