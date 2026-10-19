@@ -15,7 +15,7 @@ Derived from `src/TaskPilot.Domain`. Source of truth is the EF Core Fluent API i
 | Timestamps | `datetimeoffset(3)` everywhere (convention). |
 | Concurrency | Every aggregate root has shadow property `Version` (`rowversion`, concurrency token) via `AggregateRootConvention`; `DomainEvents` is never mapped. |
 | Value objects | Complex types inline in the owner table (`Email`, `DisplayName`, `PasswordHash`, `TeamName`, `ProjectName`, `ProjectKey`, `BranchName`, `EncryptedSecret`, `RepositoryUrl`, `BlockReason`, `TokenUsage`, `RunLimits`, `TaskNumber`). Every property is mapped explicitly (EF does not map get-only properties of complex types by convention). |
-| Actor | Two columns `<Name>Kind` (tinyint) + `<Name>UserId` (uniqueidentifier NULL, FK -> `identity.Users`, NO ACTION) and `CK_<Table>_<Name>`: `UserId IS NOT NULL` exactly when `Kind = 0 (Human)`. Optional actors (`Assignee`, `Reassignment.From`) allow both columns NULL. Helper: `HasActor`. |
+| Actor | Two columns `<Name>Kind` (tinyint) + `<Name>UserId` (uniqueidentifier NULL, FK -> `identity.Users`, NO ACTION) and `CK_<Table>_<Name>`: `UserId IS NOT NULL` exactly when `Kind = 0 (Human)`. The only optional actor is `Assignee`; it allows both columns NULL. Helper: `HasActor`. |
 | Cross-aggregate refs | FK columns, `ON DELETE NO ACTION`, no navigation properties. |
 | Child entities | Own tables, `ON DELETE CASCADE` from the aggregate root only. |
 | Strings | Explicit max lengths (below); `nvarchar(max)` for Description, comment/summary bodies, Patch, Output, Data and LLM text. |

@@ -42,8 +42,8 @@ No domain concurrency error exists, so `EfUnitOfWork` rethrows `DbUpdateConcurre
 | # | Phase | State |
 |---|---|---|
 | 1 | Ground | done |
-| 2 | WS1 + schema gate | WS1 built; awaiting approval of `docs/db/schema.md` |
-| 3 | Briefs + worktrees WS2-WS5 | pending |
+| 2 | WS1 + schema gate | done; schema.md approved by user |
+| 3 | Briefs + worktrees WS2-WS5 | briefs written; launching |
 | 4 | Integrate | pending |
 | 5 | Migration + script | pending |
 | 6 | Cross-review (max 3 cycles) | pending |

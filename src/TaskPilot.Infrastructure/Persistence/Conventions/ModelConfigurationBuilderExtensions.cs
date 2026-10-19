@@ -13,6 +13,7 @@ public static class ModelConfigurationBuilderExtensions
     public static ModelConfigurationBuilder ApplyTaskPilotConventions(this ModelConfigurationBuilder builder)
     {
         builder.Conventions.Add(_ => new AggregateRootConvention());
+        builder.Conventions.Add(_ => new ClientAssignedKeysConvention());
 
         builder.Properties<DateTimeOffset>().HaveColumnType("datetimeoffset(3)");
         builder.Properties<Score>().HaveConversion<ScoreConverter>();
