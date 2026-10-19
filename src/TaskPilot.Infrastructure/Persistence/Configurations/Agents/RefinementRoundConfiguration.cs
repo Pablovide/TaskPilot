@@ -1,0 +1,27 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using TaskPilot.Domain.Agents.Refinement;
+using TaskPilot.Domain.Tasks.TaskItems;
+using TaskPilot.Infrastructure.Persistence.Conventions;
+
+namespace TaskPilot.Infrastructure.Persistence.Configurations.Agents;
+
+internal sealed class RefinementRoundConfiguration : IEntityTypeConfiguration<RefinementRound>
+{
+    public void Configure(EntityTypeBuilder<RefinementRound> builder)
+    {
+        builder.ToTable("RefinementRounds", "agents");
+        builder.HasKey(r => r.Id);
+
+        builder.HasOne<TaskItem>().WithMany().HasForeignKey(r => r.TaskItemId).OnDelete(DeleteBehavior.NoAction);
+        builder.HasIndex(r => new { r.TaskItemId, r.RoundNumber }).IsUnique();
+
+        builder.HasMany(r => r.Questions).WithOne().HasForeignKey("RefinementRoundId").IsRequired().OnDelete(DeleteBehavior.Cascade);
+        builder.Navigation(r => r.Questions).UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        builder.ToTable(t => t.HasCheckConstraint("CK_RefinementRounds_RoundNumber", "[RoundNumber] >= 1"));
+        builder.HasEnumCheck<RefinementRound, RefinementOutcome>("Outcome");
+        builder.HasScoreCheck("ProposedScore");
+        builder.HasScoreCheck("ConfirmedScore");
+    }
+}

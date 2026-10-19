@@ -6,4 +6,6 @@ public interface IAiProviderConfigRepository
     Task<AiProviderConfig?> GetAsync(CancellationToken cancellationToken = default);
 
     Task AddAsync(AiProviderConfig config, CancellationToken cancellationToken = default);
+
+    Task UpdateAsync(AiProviderConfig config, CancellationToken cancellationToken = default);
 }
