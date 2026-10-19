@@ -11,4 +11,10 @@ public interface ITeamRepository
     Task<bool> ExistsByNameAsync(TeamName name, CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<TeamId>> GetTeamIdsForUserAsync(UserId userId, CancellationToken cancellationToken = default);
+
+    Task UpdateAsync(Team team, CancellationToken cancellationToken = default);
+
+    Task RemoveAsync(Team team, CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<Team>> GetByUserAsync(UserId userId, CancellationToken cancellationToken = default);
 }
