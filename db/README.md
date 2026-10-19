@@ -2,8 +2,8 @@
 
 The development database is SQL Server 2022 in Docker Compose. Copy `.env.example`
 to `.env` and replace the sample `MSSQL_SA_PASSWORD` with a private value that
-meets SQL Server password complexity rules. The password is required; Compose
-fails if it is unset.
+meets SQL Server password complexity rules. The password is required: with it
+unset, the SQL Server container refuses to start.
 
 Start SQL Server and run the one-shot initialization service:
 
@@ -18,9 +18,16 @@ against `TaskPilot`. `-b` makes sqlcmd stop on SQL errors and the script loop
 stops at the first failed file. Re-running `docker compose up db-init` is safe:
 the database creation and generated migration script are idempotent.
 
-`010-schema.sql` is generated with
-`dotnet ef migrations script --idempotent`; never hand-edit it. The lead owns
-generating this file from the EF migration. The development seed contains no
+`010-schema.sql` is generated from the EF migrations; never hand-edit it. From
+`src/`:
+
+```sh
+dotnet ef migrations script --idempotent --project TaskPilot.Infrastructure -o ../db/init/010-schema.sql
+sed -i '1s/^ï»¿//; s/$//' ../db/init/010-schema.sql   # strip BOM and CRLF the tool writes
+```
+
+The `InitialCreate` migration contains one hand-written FK and index
+(`TaskItems.AssigneeUserId`, see `docs/db/schema.md`). The development seed contains no
 users. See the D2 first Admin bootstrap decision note in `090-dev-seed.sql` for
 possible bootstrap approaches.
 
