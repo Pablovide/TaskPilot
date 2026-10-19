@@ -1,0 +1,84 @@
+using TaskPilot.Domain.Common.Results;
+
+namespace TaskPilot.Domain.Tasks;
+
+public static class TaskErrors
+{
+    public static readonly DomainError InvalidTransition = DomainError.Conflict(
+        "Tasks.InvalidTransition", "The task cannot move to that status from its current status.");
+
+    public static readonly DomainError TitleRequired = DomainError.Validation(
+        "Tasks.TitleRequired", "A task needs a title.");
+
+    public static readonly DomainError AssigneeRequired = DomainError.Validation(
+        "Tasks.AssigneeRequired", "The task needs an assignee for this operation.");
+
+    public static readonly DomainError AlreadyAssigned = DomainError.Conflict(
+        "Tasks.AlreadyAssigned", "The task already has an assignee; reassign it instead.");
+
+    public static readonly DomainError SameAssignee = DomainError.Conflict(
+        "Tasks.SameAssignee", "The task is already assigned to that actor.");
+
+    public static readonly DomainError ContextNoteRequired = DomainError.Validation(
+        "Tasks.ContextNoteRequired", "A reassignment needs a non-empty context note.");
+
+    public static readonly DomainError InstructionRequired = DomainError.Validation(
+        "Tasks.InstructionRequired", "Handing a task from a human to the agent needs a non-empty instruction.");
+
+    public static readonly DomainError WorkingBranchRequired = DomainError.Validation(
+        "Tasks.WorkingBranchRequired", "A reassignment needs a working branch, provided or already set.");
+
+    public static readonly DomainError TaskClosed = DomainError.Conflict(
+        "Tasks.TaskClosed", "A task in Done cannot be changed this way.");
+
+    public static readonly DomainError RoundMismatch = DomainError.Validation(
+        "Tasks.RoundMismatch", "The refinement round does not belong to this task.");
+
+    public static readonly DomainError Blocked = DomainError.Conflict(
+        "Tasks.Blocked", "A blocked task cannot move forward.");
+
+    public static readonly DomainError AlreadyBlocked = DomainError.Conflict(
+        "Tasks.AlreadyBlocked", "The task is already blocked.");
+
+    public static readonly DomainError NotBlocked = DomainError.Conflict(
+        "Tasks.NotBlocked", "The task is not blocked.");
+
+    public static readonly DomainError BlockReasonRequired = DomainError.Validation(
+        "Tasks.BlockReasonRequired", "A block needs a non-empty reason.");
+
+    public static readonly DomainError SelfLink = DomainError.Validation(
+        "Tasks.SelfLink", "A task cannot be linked to itself.");
+
+    public static readonly DomainError DuplicateLink = DomainError.Conflict(
+        "Tasks.DuplicateLink", "The task already has a link of that type to the target.");
+
+    public static readonly DomainError LinkNotFound = DomainError.NotFound(
+        "Tasks.LinkNotFound", "The task has no such link.");
+
+    public static readonly DomainError CommentBodyRequired = DomainError.Validation(
+        "Tasks.CommentBodyRequired", "A comment needs a non-empty body.");
+
+    public static readonly DomainError CommentNotFound = DomainError.NotFound(
+        "Tasks.CommentNotFound", "The task has no such comment.");
+
+    public static readonly DomainError NotCommentAuthor = DomainError.Forbidden(
+        "Tasks.NotCommentAuthor", "Only the author can edit a comment.");
+
+    public static readonly DomainError AgentCommentImmutable = DomainError.Forbidden(
+        "Tasks.AgentCommentImmutable", "Comments written by the agent cannot be edited.");
+
+    public static readonly DomainError AttachmentInvalid = DomainError.Validation(
+        "Tasks.AttachmentInvalid", "An attachment needs a file name, content type, storage key and a size above zero.");
+
+    public static readonly DomainError AttachmentTooLarge = DomainError.Validation(
+        "Tasks.AttachmentTooLarge", "The attachment exceeds the maximum allowed size.");
+
+    public static readonly DomainError CheckpointNoteRequired = DomainError.Validation(
+        "Tasks.CheckpointNoteRequired", "A checkpoint needs a non-empty note.");
+
+    public static readonly DomainError SummaryBodyRequired = DomainError.Validation(
+        "Tasks.SummaryBodyRequired", "A task summary needs a non-empty body.");
+
+    public static readonly DomainError ActivityDataRequired = DomainError.Validation(
+        "Tasks.ActivityDataRequired", "An activity entry needs data.");
+}

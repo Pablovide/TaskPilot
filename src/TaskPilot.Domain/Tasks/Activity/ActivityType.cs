@@ -1,0 +1,16 @@
+namespace TaskPilot.Domain.Tasks.Activity;
+
+// DECISION: the full value list is a proposal (A-10); the spec only lists examples.
+public enum ActivityType
+{
+    TaskCreated = 0,
+    StatusChanged = 1,
+    Assigned = 2,
+    Reassigned = 3,
+    Blocked = 4,
+    Unblocked = 5,
+    CommentAdded = 6,
+    RefinementEvaluated = 7,
+    AgentRunStarted = 8,
+    AgentRunFinished = 9,
+}

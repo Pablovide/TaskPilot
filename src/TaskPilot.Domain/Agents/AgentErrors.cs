@@ -1,0 +1,78 @@
+using TaskPilot.Domain.Common.Results;
+
+namespace TaskPilot.Domain.Agents;
+
+public static class AgentErrors
+{
+    public static readonly DomainError NotAdmin = DomainError.Forbidden(
+        "Agents.NotAdmin", "Only an Admin can manage the AI provider configuration.");
+
+    public static readonly DomainError UserRequired = DomainError.Validation(
+        "Agents.UserRequired", "A valid acting user is required.");
+
+    public static readonly DomainError ApiKeyRequired = DomainError.Validation(
+        "Agents.ApiKeyRequired", "A commercial provider requires an API key.");
+
+    public static readonly DomainError EndpointRequired = DomainError.Validation(
+        "Agents.EndpointRequired", "An Ollama provider requires an endpoint.");
+
+    public static readonly DomainError EndpointInvalid = DomainError.Validation(
+        "Agents.EndpointInvalid", "The endpoint must be an absolute http or https URL.");
+
+    public static readonly DomainError ModelRequired = DomainError.Validation(
+        "Agents.ModelRequired", "The model name cannot be empty.");
+
+    public static readonly DomainError MaxTokensInvalid = DomainError.Validation(
+        "Agents.MaxTokensInvalid", "Max tokens per run must be greater than zero.");
+
+    public static readonly DomainError TaskRequired = DomainError.Validation(
+        "Agents.TaskRequired", "A task is required.");
+
+    public static readonly DomainError TokenBudgetInvalid = DomainError.Validation(
+        "Agents.TokenBudgetInvalid", "The token budget must be greater than zero.");
+
+    public static readonly DomainError RunLimitsInvalid = DomainError.Validation(
+        "Agents.RunLimitsInvalid", "Every run limit must be at least one.");
+
+    public static readonly DomainError InvalidTransition = DomainError.Conflict(
+        "Agents.InvalidTransition", "The run status does not allow this transition.");
+
+    public static readonly DomainError NotRunning = DomainError.Conflict(
+        "Agents.NotRunning", "The run is not running.");
+
+    public static readonly DomainError TokenBudgetExceeded = DomainError.Conflict(
+        "Agents.TokenBudgetExceeded", "The usage would exceed the token budget of the run.");
+
+    public static readonly DomainError NotPipelineRun = DomainError.Conflict(
+        "Agents.NotPipelineRun", "Only pipeline runs have stages.");
+
+    public static readonly DomainError ProposalNotAllowed = DomainError.Conflict(
+        "Agents.ProposalNotAllowed", "Only a pipeline run can carry a change proposal.");
+
+    public static readonly DomainError ProposalRequired = DomainError.Validation(
+        "Agents.ProposalRequired", "A pipeline run needs a change proposal to succeed.");
+
+    public static readonly DomainError ProposalInvalid = DomainError.Validation(
+        "Agents.ProposalInvalid", "A change proposal needs a plan and a patch.");
+
+    public static readonly DomainError PipelineCompleted = DomainError.Conflict(
+        "Agents.PipelineCompleted", "Every pipeline stage already passed.");
+
+    public static readonly DomainError PipelineNotCompleted = DomainError.Conflict(
+        "Agents.PipelineNotCompleted", "A pipeline run can only succeed after the tester passed.");
+
+    public static readonly DomainError WrongStage = DomainError.Conflict(
+        "Agents.WrongStage", "The recorded stage is not the next stage of the pipeline.");
+
+    public static readonly DomainError StageOutputRequired = DomainError.Validation(
+        "Agents.StageOutputRequired", "A stage execution needs an output.");
+
+    public static readonly DomainError StageCannotBounce = DomainError.Validation(
+        "Agents.StageCannotBounce", "Only the reviewer and the tester can bounce.");
+
+    public static readonly DomainError FindingsNotAllowed = DomainError.Validation(
+        "Agents.FindingsNotAllowed", "Findings are only allowed on a reviewer bounce.");
+
+    public static readonly DomainError FailureReasonRequired = DomainError.Validation(
+        "Agents.FailureReasonRequired", "A failure reason is required.");
+}
