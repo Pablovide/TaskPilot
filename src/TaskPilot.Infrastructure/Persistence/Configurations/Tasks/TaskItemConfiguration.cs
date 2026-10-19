@@ -16,7 +16,7 @@ internal sealed class TaskItemConfiguration : IEntityTypeConfiguration<TaskItem>
 
         builder.HasOne<Project>().WithMany().HasForeignKey(t => t.ProjectId).OnDelete(DeleteBehavior.NoAction);
 
-        builder.ComplexProperty(t => t.Number, c => c.Property(n => n.Value).HasColumnName("Number"));
+        builder.Property(t => t.Number).HasColumnName("Number");
         builder.Property(t => t.Title).HasMaxLength(200);
         builder.Property(t => t.Description);
         builder.Property(t => t.Position).HasPrecision(28, 10);
@@ -43,9 +43,7 @@ internal sealed class TaskItemConfiguration : IEntityTypeConfiguration<TaskItem>
             "([BlockedText] IS NULL AND [BlockedAt] IS NULL) OR ([BlockedText] IS NOT NULL AND [BlockedAt] IS NOT NULL)"));
 
         builder.HasIndex(t => new { t.ProjectId, t.Status, t.Position });
-        // DECISION: EF Core 10 cannot index a complex-type property (neither the fluent API nor Metadata.AddIndex accept
-        // it), so the unique (ProjectId, Number) index of schema.md is NOT in the model; it must be added by hand to the
-        // InitialCreate migration (see the WS3 report).
+        builder.HasIndex(t => new { t.ProjectId, t.Number }).IsUnique();
 
         builder.Navigation(t => t.Comments).UsePropertyAccessMode(PropertyAccessMode.Field);
         builder.Navigation(t => t.Attachments).UsePropertyAccessMode(PropertyAccessMode.Field);

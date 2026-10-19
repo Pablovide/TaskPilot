@@ -11,11 +11,12 @@ Derived from `src/TaskPilot.Domain`. Source of truth is the EF Core Fluent API i
 | Schemas | `identity`, `projects`, `tasks`, `agents`. Tables plural PascalCase, columns PascalCase, PK `Id`. |
 | Strongly typed IDs | One `StronglyTypedIdConverter<TId>` registered for every `Common.Ids` type -> `uniqueidentifier`. |
 | Enums | Every domain enum -> `tinyint`; each column also gets `CK_<Table>_<Column>` (`IN (...)`, `BETWEEN 0 AND 7` for the flags enum). |
+| `TaskNumber` | Converter -> `int` (a converted column can carry the unique `(ProjectId, Number)` index; a complex type cannot). |
 | `Score` | Converter -> `tinyint`, `CK ... IN (1,2,3,5,8,13)` (a nullable struct cannot be a complex type). |
 | Timestamps | `datetimeoffset(3)` everywhere (convention). |
 | Concurrency | Every aggregate root has shadow property `Version` (`rowversion`, concurrency token) via `AggregateRootConvention`; `DomainEvents` is never mapped. |
 | Value objects | Complex types inline in the owner table (`Email`, `DisplayName`, `PasswordHash`, `TeamName`, `ProjectName`, `ProjectKey`, `BranchName`, `EncryptedSecret`, `RepositoryUrl`, `BlockReason`, `TokenUsage`, `RunLimits`, `TaskNumber`). Every property is mapped explicitly (EF does not map get-only properties of complex types by convention). |
-| Actor | Two columns `<Name>Kind` (tinyint) + `<Name>UserId` (uniqueidentifier NULL, FK -> `identity.Users`, NO ACTION) and `CK_<Table>_<Name>`: `UserId IS NOT NULL` exactly when `Kind = 0 (Human)`. The only optional actor is `Assignee`; it allows both columns NULL. Helper: `HasActor`. |
+| Actor | Two columns `<Name>Kind` (tinyint) + `<Name>UserId` (uniqueidentifier NULL, FK -> `identity.Users`, NO ACTION) and `CK_<Table>_<Name>`: `UserId IS NOT NULL` exactly when `Kind = 0 (Human)`. The only optional actor is `Assignee`; it allows both columns NULL. Helper: `HasActor`. **Exception:** the optional `Assignee` has no EF-modelled FK (EF Core 10.0.13 crashes in `AcceptChanges` when an optional complex property shares a column with a shadow FK property); its FK and index `IX_TaskItems_AssigneeUserId` are added by hand in the `InitialCreate` migration. |
 | Cross-aggregate refs | FK columns, `ON DELETE NO ACTION`, no navigation properties. |
 | Child entities | Own tables, `ON DELETE CASCADE` from the aggregate root only. |
 | Strings | Explicit max lengths (below); `nvarchar(max)` for Description, comment/summary bodies, Patch, Output, Data and LLM text. |

@@ -17,6 +17,7 @@ public static class ModelConfigurationBuilderExtensions
 
         builder.Properties<DateTimeOffset>().HaveColumnType("datetimeoffset(3)");
         builder.Properties<Score>().HaveConversion<ScoreConverter>();
+        builder.Properties<TaskNumber>().HaveConversion<TaskNumberConverter>();
 
         foreach (var idType in DomainTypes.Where(IsStronglyTypedId))
         {
