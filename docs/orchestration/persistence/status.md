@@ -43,11 +43,11 @@ No domain concurrency error exists, so `EfUnitOfWork` rethrows `DbUpdateConcurre
 |---|---|---|
 | 1 | Ground | done |
 | 2 | WS1 + schema gate | done; schema.md approved by user |
-| 3 | Briefs + worktrees WS2-WS5 | briefs written; launching |
-| 4 | Integrate | pending |
-| 5 | Migration + script | pending |
-| 6 | Cross-review (max 3 cycles) | pending |
-| 7 | Verification | pending |
+| 3 | Briefs + worktrees WS2-WS5 | done (WS4 retried with Claude after Codex runner failure; WS5 Codex recovered) |
+| 4 | Integrate | done: ws5, ws2, ws3, ws4 merged, build clean after each |
+| 5 | Migration + script | done: InitialCreate + db/init/010-schema.sql (idempotent, applied twice on LocalDB) |
+| 6 | Cross-review | cycle 1 done (5 findings: 3 fixed, 2 accepted); Codex reviewer never ran (runner failure), Claude fallback used |
+| 7 | Verification | done except Docker (NOT RUN: Docker not installed) |
 
 ## Phase 3 launch (run_df87131c4e72)
 
@@ -60,3 +60,8 @@ No domain concurrency error exists, so `EfUnitOfWork` rethrows `DbUpdateConcurre
 
 Deviation: Orca prefixes branch names with the git user (`Pablovide/feat-persistence-wsN`), not `feat/persistence-wsN`.
 Base for all four: `feat/persistence` @ 2f51fd4. Next: merge one at a time (phase 4).
+
+## Open items
+
+- Orca dispatch `ctx_2c2db07861a5` (Codex read-only reviewer, worktree `feat/persistence-review1`) is `unverifiable`: not stopped without proof of exit.
+- Docker verification NOT RUN. LocalDB (SQL Server) was used to apply `010-schema.sql` twice and to run a scratch end-to-end check of every repository (not committed).
