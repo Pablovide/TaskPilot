@@ -48,3 +48,15 @@ No domain concurrency error exists, so `EfUnitOfWork` rethrows `DbUpdateConcurre
 | 5 | Migration + script | pending |
 | 6 | Cross-review (max 3 cycles) | pending |
 | 7 | Verification | pending |
+
+## Phase 3 launch (run_df87131c4e72)
+
+| WS | Agent | Task | Dispatch | Worktree / branch |
+|---|---|---|---|---|
+| 2 | Claude Code | task_05b9291974a4 | ctx_10ba23ad019f | `~/orca/workspaces/TaskPilot/feat-persistence-ws2` / `Pablovide/feat-persistence-ws2` |
+| 3 | Claude Code | task_becb2c2d8949 | ctx_361e5c232bd7 | `.../feat-persistence-ws3` / `Pablovide/feat-persistence-ws3` |
+| 4 | Codex | task_f91ee15fe718 | ctx_f0e765ccab32 | `.../feat-persistence-ws4` / `Pablovide/feat-persistence-ws4` |
+| 5 | Codex | task_4412c18c8df1 | ctx_d36bda9b3934 | `.../feat-persistence-ws5` / `Pablovide/feat-persistence-ws5` |
+
+Deviation: Orca prefixes branch names with the git user (`Pablovide/feat-persistence-wsN`), not `feat/persistence-wsN`.
+Base for all four: `feat/persistence` @ 2f51fd4. Next: merge one at a time (phase 4).
