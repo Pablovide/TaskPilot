@@ -23,7 +23,7 @@ the database creation and generated migration script are idempotent.
 
 ```sh
 dotnet ef migrations script --idempotent --project TaskPilot.Infrastructure -o ../db/init/010-schema.sql
-sed -i '1s/^ï»¿//; s/$//' ../db/init/010-schema.sql   # strip BOM and CRLF the tool writes
+sed -i '1s/^\xEF\xBB\xBF//; s/\r$//' ../db/init/010-schema.sql   # strip BOM and CRLF the tool writes
 ```
 
 The `InitialCreate` migration contains one hand-written FK and index
