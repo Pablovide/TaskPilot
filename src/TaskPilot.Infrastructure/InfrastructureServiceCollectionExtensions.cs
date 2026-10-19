@@ -1,12 +1,31 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using TaskPilot.Domain.Common.Primitives;
+using TaskPilot.Infrastructure.Persistence;
+using TaskPilot.Infrastructure.Persistence.Repositories.Agents;
+using TaskPilot.Infrastructure.Persistence.Repositories.Identity;
+using TaskPilot.Infrastructure.Persistence.Repositories.Projects;
+using TaskPilot.Infrastructure.Persistence.Repositories.Tasks;
 
 namespace TaskPilot.Infrastructure;
 
 public static class InfrastructureServiceCollectionExtensions
 {
+    public const string ConnectionStringName = "TaskPilot";
+
     public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration)
     {
-        return services;
+        var connectionString = configuration.GetConnectionString(ConnectionStringName)
+            ?? throw new InvalidOperationException($"Connection string '{ConnectionStringName}' is not configured.");
+
+        services.AddDbContext<TaskPilotDbContext>(options => options.UseSqlServer(connectionString));
+        services.AddScoped<IUnitOfWork, EfUnitOfWork>();
+
+        return services
+            .AddIdentityRepositories()
+            .AddProjectsRepositories()
+            .AddTasksRepositories()
+            .AddAgentsRepositories();
     }
 }
