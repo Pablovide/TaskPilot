@@ -31,20 +31,20 @@ internal sealed class TaskItemRepository(TaskPilotDbContext context) : ITaskItem
         return Task.CompletedTask;
     }
 
-    // DECISION: board listing returns tracked task roots only (no child collections), ordered by the fractional
-    // Position; callers needing children load the aggregate with GetByIdAsync.
+    // DECISION: board listing returns read-only (untracked) task roots without child collections, ordered by the
+    // fractional Position then Number; callers that act on a task load the whole aggregate with GetByIdAsync.
     public async Task<IReadOnlyList<TaskItem>> GetByProjectAsync(
         ProjectId projectId,
         TaskStatus? status = null,
         CancellationToken cancellationToken = default)
     {
-        var query = context.Set<TaskItem>().Where(t => t.ProjectId == projectId);
+        var query = context.Set<TaskItem>().AsNoTracking().Where(t => t.ProjectId == projectId);
         if (status is { } value)
         {
             query = query.Where(t => t.Status == value);
         }
 
-        return await query.OrderBy(t => t.Position).ToListAsync(cancellationToken);
+        return await query.OrderBy(t => t.Position).ThenBy(t => t.Number).ToListAsync(cancellationToken);
     }
 
     public Task<TaskItem?> GetByNumberAsync(

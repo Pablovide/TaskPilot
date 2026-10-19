@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using TaskPilot.Domain.Projects.Projects;
+using TaskPilot.Domain.Common.ValueObjects;
 using TaskPilot.Domain.Tasks.TaskItems;
 using TaskPilot.Infrastructure.Persistence.Conventions;
 using TaskStatus = TaskPilot.Domain.Tasks.TaskItems.TaskStatus;
@@ -24,7 +25,7 @@ internal sealed class TaskItemConfiguration : IEntityTypeConfiguration<TaskItem>
         builder.ComplexProperty(t => t.WorkingBranch, c =>
         {
             c.IsRequired(false);
-            c.Property(b => b!.Value).HasColumnName("WorkingBranch").HasMaxLength(255);
+            c.Property(b => b!.Value).HasColumnName("WorkingBranch").HasMaxLength(BranchName.MaxLength);
         });
 
         builder.ComplexProperty(t => t.Blocked, c =>

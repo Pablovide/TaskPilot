@@ -21,6 +21,7 @@ internal sealed class ActivityEntryRepository(TaskPilotDbContext context) : IAct
             .AsNoTracking()
             .Where(e => e.TaskItemId == taskItemId)
             .OrderByDescending(e => e.OccurredAt)
+            .ThenByDescending(e => e.Id)
             .Skip(skip)
             .Take(take)
             .ToListAsync(cancellationToken);

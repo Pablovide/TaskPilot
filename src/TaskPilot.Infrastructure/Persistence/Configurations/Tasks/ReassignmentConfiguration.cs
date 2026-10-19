@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using TaskPilot.Domain.Common.ValueObjects;
 using TaskPilot.Domain.Tasks.TaskItems;
 using TaskPilot.Infrastructure.Persistence.Conventions;
 
@@ -20,6 +21,6 @@ internal sealed class ReassignmentConfiguration : IEntityTypeConfiguration<Reass
         builder.HasActor(r => r.By, "By");
         builder.Property(r => r.ContextNote).HasMaxLength(4000);
         builder.Property(r => r.Instruction).HasMaxLength(4000);
-        builder.ComplexProperty(r => r.Branch, c => c.Property(b => b.Value).HasColumnName("Branch").HasMaxLength(255));
+        builder.ComplexProperty(r => r.Branch, c => c.Property(b => b.Value).HasColumnName("Branch").HasMaxLength(BranchName.MaxLength));
     }
 }
