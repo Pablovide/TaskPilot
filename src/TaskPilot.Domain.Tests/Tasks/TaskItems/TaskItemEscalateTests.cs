@@ -47,4 +47,17 @@ public class TaskItemEscalateTests
         Assert.Equal(status, task.Status);
         Assert.Empty(task.DomainEvents);
     }
+
+    [Fact]
+    public void EscalateWhileBlockedKeepsTheBlock()
+    {
+        var task = TaskTestData.TaskIn(TaskStatus.Doing);
+        TaskTestData.AssertSuccess(task.FlagBlocked("waiting", TaskTestData.Human(), TaskTestData.Now));
+
+        var result = task.EscalateForMissingContext(TaskTestData.Agent, TaskTestData.Later);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(TaskStatus.Backlog, task.Status);
+        Assert.NotNull(task.Blocked);
+    }
 }

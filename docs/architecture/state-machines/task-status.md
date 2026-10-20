@@ -1,0 +1,96 @@
+# TaskItem status machine
+
+Source: `TaskPilot.Domain/Tasks/TaskItems/TaskItem.cs`, `TaskTransitions.cs`. Closes domain-model A-6 (Done), A-11.6, A-11.7, A-11.8 as
+implemented (decision D4); no rule changed.
+
+## States
+
+```mermaid
+stateDiagram-v2
+    [*] --> Backlog : Create
+    Backlog --> ToDo : PromoteToToDo(ReadyRefinement)
+    ToDo --> Doing : StartDoing
+    Doing --> Review : SendToReview
+    Review --> Doing : ReturnToDoing
+    Review --> Done : Complete
+    ToDo --> Backlog : ReturnToBacklog / EscalateForMissingContext
+    Doing --> Backlog : ReturnToBacklog / EscalateForMissingContext
+    Review --> Backlog : ReturnToBacklog / EscalateForMissingContext
+    Done --> [*]
+```
+
+`Blocked` is not a status: it is the orthogonal `TaskItem.Blocked` (`BlockReason?`) set by `FlagBlocked` and cleared by `ClearBlock`.
+
+## Transition -> command -> event -> guard
+
+Every status change raises `TaskStatusChanged(TaskItemId, From, To, ChangedBy, OccurredAt)`. A failed command changes nothing and raises
+nothing. Errors are `TaskErrors` values.
+
+| From -> To | Command | Guards (in order) | Side effects |
+|---|---|---|---|
+| Backlog -> ToDo | `PromoteToToDo(ready, by, now)` | status is Backlog (`InvalidTransition`); `ready.TaskItemId == Id` (`RoundMismatch`); not blocked (`Blocked`) | `Score = ready.ConfirmedScore` |
+| ToDo -> Doing | `StartDoing(by, now)` | status ToDo (`InvalidTransition`); `Assignee` set (`AssigneeRequired`); not blocked (`Blocked`) | - |
+| Doing -> Review | `SendToReview(by, now)` | status Doing; not blocked | - |
+| Review -> Doing | `ReturnToDoing(by, now)` | status Review | allowed while blocked (rework is backwards) |
+| Review -> Done | `Complete(by, now)` | status Review; not blocked | `ResolvedAt = now` |
+| ToDo/Doing/Review -> Backlog | `ReturnToBacklog(by, now)` | status not Backlog/Done | block, Assignee, Score kept |
+| ToDo/Doing/Review -> Backlog | `EscalateForMissingContext(by, now)` | status ToDo, Doing or Review | block, Assignee, Score kept (A-11.7) |
+
+Other rules:
+
+- **Blocked tasks cannot move forward but can go back (A-11.6):** `PromoteToToDo`, `StartDoing`, `SendToReview`, `Complete` fail with
+  `Blocked`; `ReturnToDoing`, `ReturnToBacklog`, `EscalateForMissingContext` succeed and keep the block. `FlagBlocked` raises `TaskBlocked`
+  (Assignee untouched), `ClearBlock` raises `TaskUnblocked`; `AlreadyBlocked` / `NotBlocked` guard double calls.
+- **Done is terminal (A-11.8):** every move fails with `InvalidTransition`; `Move`, `Assign`, `Reassign`, `FlagBlocked` fail with
+  `TaskClosed`. There is no reopen.
+- **Escalation (A-11.7):** only from ToDo/Doing/Review; Backlog or Done gives `InvalidTransition`.
+- `Assign` (first assignment, no event) and `Reassign` (raises `TaskReassigned`) do not change status; both are refused in Done.
+- `Move(position)` changes only the fractional `Position` (A-11.5); refused in Done.
+
+## Board drag policy: `TaskTransitions.ForDrag(from, to)`
+
+Pure and static; returns `Result<BoardDragCommand>` or `TaskErrors.InvalidTransition`. The API calls it once per drop and then invokes the
+named command on the aggregate (the aggregate still enforces its own guards, e.g. blocked, assignee).
+
+| from \ to | Backlog | ToDo | Doing | Review | Done |
+|---|---|---|---|---|---|
+| **Backlog** | invalid | **invalid** (D4) | invalid | invalid | invalid |
+| **ToDo** | `ReturnToBacklog` | invalid | `StartDoing` | invalid | invalid |
+| **Doing** | `ReturnToBacklog` | invalid | invalid | `SendToReview` | invalid |
+| **Review** | `ReturnToBacklog` | invalid | `ReturnToDoing` | invalid | `Complete` |
+| **Done** | invalid | invalid | invalid | invalid | invalid |
+
+DECISIONs: (1) input is `(from, to)` only; no actor, since who may drag is authorization (API). (2) A human drag Backlog -> ToDo is **not**
+allowed (ADR 0015, Proposed): Backlog -> ToDo only via `PromoteToToDo`. (3) A drag never maps to `EscalateForMissingContext` or
+`PromoteToToDo`. (4) A drop inside the same column is a `Move` (position only), not a transition.
+
+## Cross-aggregate choreography (D5)
+
+Domain events are dispatched in-process, in the same unit of work, by `IDomainEventDispatcher` (design in `messaging.md`; the
+`EfUnitOfWork` change is a request to the lead). Handlers write an `ActivityEntry` and invoke follow-up commands; only long-running work
+(agent runs) crosses RabbitMQ. The actor of a follow-up command is `Actor.Agent()` unless noted. Handler names are planned, not built.
+
+| # | Event (aggregate) | Planned in-process handler | Follow-up command | Notes / gaps |
+|---|---|---|---|---|
+| 1 | `AgentRunStatusChanged` To=Running, Kind=Pipeline (AgentRun) | `StartTaskOnRunStarted` | `TaskItem.StartDoing(Agent)` | Needs ToDo and an Assignee. After `Interrupt` (Queued) then Start again the task is already Doing: `InvalidTransition` is treated as a no-op. |
+| 2 | `AgentRunStatusChanged` To=Succeeded, Kind=Pipeline | `SendTaskToReviewOnRunSucceeded` | `TaskItem.SendToReview(Agent)` | Fails with `Blocked` if flagged meanwhile; handler logs, run stays Succeeded. |
+| 3 | `AgentRunStatusChanged` To=Succeeded, Kind=Analyst | `EvaluateRefinementOnAnalystSucceeded` | `RefinementRound.Evaluate(verdict)`; if Ready: `ToReadyRefinement()` then `TaskItem.PromoteToToDo(ready, Agent)` | See `refinement-round.md`. The verdict comes from `AnalystOutput.isReady`, not from the run event. |
+| 4 | `AgentRunStatusChanged` To=Escalated, `EscalationKind.MissingContext` (D3, WS2) | `HandBackTaskOnMissingContext` | `TaskItem.EscalateForMissingContext(Agent)` | Valid from ToDo/Doing/Review; for an Analyst run on a Backlog task it returns `InvalidTransition`: DECISION, handler treats it as a no-op and writes an ActivityEntry. |
+| 5 | `AgentRunStatusChanged` To=Escalated, any other `EscalationKind` | `FlagTaskBlockedOnRunEscalated` | `TaskItem.FlagBlocked(reason, Agent)` | Assignee unchanged. `AlreadyBlocked` is a no-op. Reason comes from the run's failure reason. |
+| 6 | `TaskBlocked` (TaskItem) | `CancelRunOnTaskBlocked` | `AgentRun.Cancel(BlockedBy)` on the active (Queued/Running) run | Cooperative while Running (D3d). After row 5 the run is already terminal: nothing to cancel, no-op. |
+| 7 | `TaskReassigned` From=Human, To=Agent (TaskItem) | `QueueRunOnReassignedToAgent` | `AgentRun.Queue(taskId, Pipeline, budget, limits, now)`, then publish `RunAgentRun` after commit | Instruction and branch are already validated by `Reassign`. |
+| 8 | `TaskCreated`, `TaskStatusChanged`, `TaskReassigned`, `TaskBlocked`, `TaskUnblocked`, `CommentAdded` | `RecordActivity` | `ActivityEntry.Create(...)` | Types `TaskCreated`, `StatusChanged`, `Reassigned`, `Blocked`, `Unblocked`, `CommentAdded`. |
+| 9 | `RefinementRoundEvaluated` | `RecordActivity` | `ActivityEntry` (`RefinementEvaluated`) | Raised only by `Evaluate`. |
+| 10 | `AgentRunStatusChanged` (every change) | `RecordActivity` | `ActivityEntry` (`AgentRunStarted` on Running, `AgentRunFinished` on a terminal status) with the run `TokenUsage` | Queued and Interrupt have no `ActivityType`. |
+
+Gaps found against the code (DECISION / request; none change a domain rule):
+
+- **G1** `AgentRun.Queue` raises no event, so nothing says "run created". Row 7 queues directly. If an activity "run queued" is wanted,
+  WS2 must raise an event.
+- **G2** `TaskReassigned` Agent -> Human has no row in D5: an active run would keep going. DECISION proposed: same handler as row 6
+  (`AgentRun.Cancel(By)` when To is human). Request to lead / WS5.
+- **G3** `TaskUnblocked` has no follow-up: a cancelled run is not re-queued. DECISION: no auto-resume; a human reassigns.
+- **G4** `Assign` (first assignment) raises no event, so a task first assigned to the Agent starts no run; only Human -> Agent `Reassign`
+  does (row 7). Either the API does `Assign` then `Reassign`, or a `TaskAssigned` event is added (request).
+- **G5** Rows 1 and 2 apply to `Kind=Pipeline` only; Analyst runs touch task status only through rows 3 and 4.
+- **G6** `ActivityType` lacks values for run queued / interrupted (see G1 and the WS2 `Interrupt`).
