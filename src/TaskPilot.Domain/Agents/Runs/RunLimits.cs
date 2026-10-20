@@ -11,14 +11,18 @@ public sealed record RunLimits
     // DECISION: the spec gives no global cap; 20 stage executions is the approved default (A-9).
     public const int DefaultMaxStageExecutions = 20;
 
-    private RunLimits(int maxReviewCycles, int maxTestCycles, int maxStageExecutions)
+    public const int DefaultMaxAttempts = 3;
+
+    private RunLimits(int maxReviewCycles, int maxTestCycles, int maxStageExecutions, int maxAttempts)
     {
         MaxReviewCycles = maxReviewCycles;
         MaxTestCycles = maxTestCycles;
         MaxStageExecutions = maxStageExecutions;
+        MaxAttempts = maxAttempts;
     }
 
-    public static RunLimits Default { get; } = new(DefaultMaxReviewCycles, DefaultMaxTestCycles, DefaultMaxStageExecutions);
+    public static RunLimits Default { get; } =
+        new(DefaultMaxReviewCycles, DefaultMaxTestCycles, DefaultMaxStageExecutions, DefaultMaxAttempts);
 
     public int MaxReviewCycles { get; }
 
@@ -26,11 +30,15 @@ public sealed record RunLimits
 
     public int MaxStageExecutions { get; }
 
+    /// <summary>How many times a run may be started before an interruption fails it.</summary>
+    public int MaxAttempts { get; }
+
     public static Result<RunLimits> Create(
         int maxReviewCycles = DefaultMaxReviewCycles,
         int maxTestCycles = DefaultMaxTestCycles,
-        int maxStageExecutions = DefaultMaxStageExecutions) =>
-        maxReviewCycles < 1 || maxTestCycles < 1 || maxStageExecutions < 1
+        int maxStageExecutions = DefaultMaxStageExecutions,
+        int maxAttempts = DefaultMaxAttempts) =>
+        maxReviewCycles < 1 || maxTestCycles < 1 || maxStageExecutions < 1 || maxAttempts < 1
             ? Result.Failure<RunLimits>(AgentErrors.RunLimitsInvalid)
-            : Result.Success(new RunLimits(maxReviewCycles, maxTestCycles, maxStageExecutions));
+            : Result.Success(new RunLimits(maxReviewCycles, maxTestCycles, maxStageExecutions, maxAttempts));
 }

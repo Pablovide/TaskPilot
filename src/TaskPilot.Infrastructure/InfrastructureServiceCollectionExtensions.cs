@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using TaskPilot.Domain.Common.Messaging;
 using TaskPilot.Domain.Common.Primitives;
 using TaskPilot.Infrastructure.Persistence;
 using TaskPilot.Infrastructure.Persistence.Repositories.Agents;
@@ -21,6 +23,7 @@ public static class InfrastructureServiceCollectionExtensions
 
         services.AddDbContext<TaskPilotDbContext>(options => options.UseSqlServer(connectionString));
         services.AddScoped<IUnitOfWork, EfUnitOfWork>();
+        services.TryAddScoped<IDomainEventDispatcher, NoOpDomainEventDispatcher>();
 
         return services
             .AddIdentityRepositories()

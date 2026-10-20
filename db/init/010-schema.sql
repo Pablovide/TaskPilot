@@ -813,3 +813,56 @@ END;
 COMMIT;
 GO
 
+BEGIN TRANSACTION;
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261020191635_AgentRunStateMachine'
+)
+BEGIN
+    ALTER TABLE [agents].[AgentRuns] ADD [Attempt] int NOT NULL DEFAULT 0;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261020191635_AgentRunStateMachine'
+)
+BEGIN
+    ALTER TABLE [agents].[AgentRuns] ADD [EscalationKind] tinyint NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261020191635_AgentRunStateMachine'
+)
+BEGIN
+    ALTER TABLE [agents].[AgentRuns] ADD [LimitsMaxAttempts] int NOT NULL DEFAULT 3;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261020191635_AgentRunStateMachine'
+)
+BEGIN
+    EXEC(N'ALTER TABLE [agents].[AgentRuns] ADD CONSTRAINT [CK_AgentRuns_Attempt] CHECK ([Attempt] >= 0)');
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261020191635_AgentRunStateMachine'
+)
+BEGIN
+    EXEC(N'ALTER TABLE [agents].[AgentRuns] ADD CONSTRAINT [CK_AgentRuns_EscalationKind] CHECK ([EscalationKind] IN (0, 1, 2, 3, 4, 5))');
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261020191635_AgentRunStateMachine'
+)
+BEGIN
+    INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+    VALUES (N'20261020191635_AgentRunStateMachine', N'10.0.13');
+END;
+
+COMMIT;
+GO
+

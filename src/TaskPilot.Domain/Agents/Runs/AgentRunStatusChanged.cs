@@ -4,7 +4,7 @@ using TaskPilot.Domain.Common.ValueObjects;
 
 namespace TaskPilot.Domain.Agents.Runs;
 
-/// <summary>Raised on every status change; the token usage is the run total so far.</summary>
+/// <summary>Raised on every status change; the token usage is the run total so far; EscalationKind is set only when To is Escalated.</summary>
 public sealed record AgentRunStatusChanged(
     AgentRunId RunId,
     TaskItemId TaskItemId,
@@ -13,4 +13,5 @@ public sealed record AgentRunStatusChanged(
     AgentRunStatus To,
     Actor Actor,
     TokenUsage TokenUsage,
-    DateTimeOffset OccurredAt) : IDomainEvent;
+    DateTimeOffset OccurredAt,
+    EscalationKind? EscalationKind = null) : IDomainEvent;

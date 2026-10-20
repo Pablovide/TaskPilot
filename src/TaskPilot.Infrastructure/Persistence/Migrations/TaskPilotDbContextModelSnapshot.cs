@@ -163,6 +163,12 @@ namespace TaskPilot.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<int>("Attempt")
+                        .HasColumnType("int");
+
+                    b.Property<byte?>("EscalationKind")
+                        .HasColumnType("tinyint");
+
                     b.Property<string>("FailureReason")
                         .HasMaxLength(2000)
                         .HasColumnType("nvarchar(2000)");
@@ -206,6 +212,10 @@ namespace TaskPilot.Infrastructure.Persistence.Migrations
                         {
                             b1.IsRequired();
 
+                            b1.Property<int>("MaxAttempts")
+                                .HasColumnType("int")
+                                .HasColumnName("LimitsMaxAttempts");
+
                             b1.Property<int>("MaxReviewCycles")
                                 .HasColumnType("int")
                                 .HasColumnName("LimitsMaxReviewCycles");
@@ -238,6 +248,10 @@ namespace TaskPilot.Infrastructure.Persistence.Migrations
 
                     b.ToTable("AgentRuns", "agents", t =>
                         {
+                            t.HasCheckConstraint("CK_AgentRuns_Attempt", "[Attempt] >= 0");
+
+                            t.HasCheckConstraint("CK_AgentRuns_EscalationKind", "[EscalationKind] IN (0, 1, 2, 3, 4, 5)");
+
                             t.HasCheckConstraint("CK_AgentRuns_Kind", "[Kind] IN (0, 1)");
 
                             t.HasCheckConstraint("CK_AgentRuns_NextStage", "[NextStage] IN (0, 1, 2, 3, 4)");

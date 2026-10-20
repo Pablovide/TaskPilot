@@ -26,6 +26,7 @@ internal sealed class AgentRunConfiguration : IEntityTypeConfiguration<AgentRun>
             limits.Property(l => l.MaxReviewCycles).HasColumnName("LimitsMaxReviewCycles");
             limits.Property(l => l.MaxTestCycles).HasColumnName("LimitsMaxTestCycles");
             limits.Property(l => l.MaxStageExecutions).HasColumnName("LimitsMaxStageExecutions");
+            limits.Property(l => l.MaxAttempts).HasColumnName("LimitsMaxAttempts");
         });
         builder.Property(r => r.FailureReason).HasMaxLength(2000);
 
@@ -40,5 +41,7 @@ internal sealed class AgentRunConfiguration : IEntityTypeConfiguration<AgentRun>
         builder.HasEnumCheck<AgentRun, AgentRunKind>("Kind");
         builder.HasEnumCheck<AgentRun, AgentRunStatus>("Status");
         builder.HasEnumCheck<AgentRun, PipelineStage>("NextStage");
+        builder.HasEnumCheck<AgentRun, EscalationKind>("EscalationKind");
+        builder.ToTable(t => t.HasCheckConstraint("CK_AgentRuns_Attempt", "[Attempt] >= 0"));
     }
 }

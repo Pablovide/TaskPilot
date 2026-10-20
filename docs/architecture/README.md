@@ -1,0 +1,14 @@
+# Architecture
+
+Design of the TaskPilot backend (task 2.4). Decisions are recorded as [ADRs](../adr/README.md). Diagrams are Mermaid.
+
+| Document | Content |
+|---|---|
+| [overview.md](overview.md) | Layers and dependency rules, components, deployment, request flows, module map |
+| [state-machines/agent-run.md](state-machines/agent-run.md) | `AgentRun` machine: escalation kinds, token budget, Attempt/Interrupt, cooperative cancel |
+| [state-machines/task-status.md](state-machines/task-status.md) | `TaskStatus` machine, board-drag policy `TaskTransitions`, cross-aggregate choreography |
+| [state-machines/refinement-round.md](state-machines/refinement-round.md) | `RefinementRound` lifecycle and the Analyst sequence |
+| [ai-layer.md](ai-layer.md) | `ILlmClient` port, output contracts, adapter plan, invalid-JSON retry |
+| [messaging.md](messaging.md) | RabbitMQ topology, dispatch after commit, idempotent consumer, sweep, event dispatch |
+
+Related: [domain model](../domain/domain-model.md), [database schema](../db/schema.md).
