@@ -1,0 +1,11 @@
+using TaskPilot.Domain.Common.Results;
+
+namespace TaskPilot.Domain.Agents.Llm;
+
+public static class LlmErrors
+{
+    public static readonly DomainError InvalidOutput = DomainError.Validation("Llm.InvalidOutput", "The provider output did not match the requested structured contract.");
+    public static readonly DomainError ProviderUnavailable = DomainError.Failure("Llm.ProviderUnavailable", "The configured LLM provider is unavailable.");
+    public static readonly DomainError RateLimited = DomainError.Failure("Llm.RateLimited", "The configured LLM provider rate limited the request.");
+    public static readonly DomainError InvalidRequest = DomainError.Validation("Llm.InvalidRequest", "The LLM request is invalid.");
+}
