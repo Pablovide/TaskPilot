@@ -1,7 +1,7 @@
-# 0012. Crash recovery: Attempt and Interrupt
+# ADR 0012 - Crash recovery: Attempt and Interrupt
 
-Status: Accepted
-Date: 2026-10-20
+- Status: Accepted
+- Date: 2026-10-20
 
 ## Context
 A worker can crash or a message can be redelivered while a run is Running. Start only allows Queued -> Running, so such a run

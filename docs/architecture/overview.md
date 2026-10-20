@@ -4,7 +4,7 @@
 
 Hosts compose Domain services and Infrastructure adapters. Domain owns aggregates, application logic, and provider-neutral ports; Infrastructure implements persistence and external adapters. API handles synchronous HTTP requests. Worker is a separate host for queued long-running agent work.
 
-`TaskPilot.Domain` has exactly one project reference, Microsoft.Extensions.DependencyInjection.Abstractions. `TaskPilot.Infrastructure` references Domain. `TaskPilot.Api` references Domain and Infrastructure. `TaskPilot.Worker` references Domain and Infrastructure. These are the current project references and package dependencies in the respective csproj files; the Domain has no reference to EF Core, Microsoft.Extensions.AI, RabbitMQ.Client, or LibGit2Sharp.
+`TaskPilot.Domain` has no project references and one package reference, Microsoft.Extensions.DependencyInjection.Abstractions. `TaskPilot.Infrastructure` references Domain plus the EF Core SQL Server provider, EF Core design-time tooling and Configuration abstractions. `TaskPilot.Api` references Domain and Infrastructure. `TaskPilot.Worker` references Domain and Infrastructure. These are the current project references and package dependencies in the respective csproj files; the Domain has no reference to EF Core, Microsoft.Extensions.AI, RabbitMQ.Client, or LibGit2Sharp.
 
 `TaskPilot.Domain` targets net10.0 with nullable and implicit usings enabled, warnings as errors, and latest-recommended analysis. Package versions are centrally managed in `src/Directory.Packages.props`.
 
@@ -28,17 +28,18 @@ flowchart LR
   Domain --> Ports[Domain-owned ports]
   Ports -.implemented by.-> Infra[Infrastructure adapters]
   Infra --> SQL[(SQL Server)]
-  Worker -.WS5 planned dispatch.-> MQ[(RabbitMQ)]
+  Api --> MQ[(RabbitMQ)]
+  Worker --> MQ
   Worker --> Ollama[Ollama]
   Worker --> LLM[Commercial LLM provider]
   Worker --> Git[Git remote]
 ```
 
-The concrete LLM, RabbitMQ, Git, and secret-protection adapters are future infrastructure work. LibGit2Sharp, Microsoft.Extensions.AI, and provider SDK types remain outside Domain. Commercial vendor selection is proposed; see ADR 0009.
+The concrete LLM, RabbitMQ, Git, and secret-protection adapters are built in later tasks (2.7, 3.5); only their Domain ports exist today. LibGit2Sharp, Microsoft.Extensions.AI, and provider SDK types remain outside Domain. Commercial vendor selection is proposed; see ADR 0021.
 
 ## Deployment
 
-The current `docker-compose.yml` defines web, api, worker, sqlserver, and one-shot db-init services. RabbitMQ is planned for WS5 and is not present in compose yet.
+The current `docker-compose.yml` defines web, api, worker, sqlserver, rabbitmq (management image, health-checked, `taskpilot-rabbitmq-data` volume) and one-shot db-init services. The Worker waits for RabbitMQ to be healthy; the RabbitMQ client adapters are not built yet.
 
 ```mermaid
 flowchart TB
@@ -46,7 +47,7 @@ flowchart TB
   Api --> SQL[(sqlserver :1433)]
   Worker[worker] --> SQL
   DbInit[db-init one-shot] --> SQL
-  Worker -.planned in WS5.-> MQ[(RabbitMQ)]
+  Worker --> MQ[(rabbitmq :5672 / UI :15672)]
 ```
 
 SQL Server uses a persistent `taskpilot-sql-data` volume. db-init waits for SQL Server health and applies scripts from `db/init`.
@@ -76,7 +77,9 @@ sequenceDiagram
   S->>R: Add or update aggregate
   S->>I: Unit of work commit
   I->>DB: Save changes
-  DB-->>A: Commit result
+  DB-->>I: Committed
+  I-->>S: Saved
+  S-->>A: Result
   A-->>W: HTTP response
   W-->>U: Result
 ```
@@ -90,14 +93,14 @@ sequenceDiagram
   participant D as Domain
   participant DB as SQL Server
   participant W as Worker
-  participant Q as RabbitMQ (planned, WS5)
+  participant Q as RabbitMQ
   participant L as Ollama or commercial LLM
   participant G as Git remote
   U->>A: Request agent run
   A->>D: AgentRun.Queue(...)
-  D->>DB: Save queued run and commit
+  A->>DB: Save queued run and commit (unit of work)
+  A-->>Q: IAgentRunDispatcher after commit
   A-->>U: Accepted
-  D-->>Q: Dispatch after commit (planned)
   Q-->>W: RunAgentRun(AgentRunId, Attempt)
   W->>DB: Load run; Start()
   loop stages until complete or escalated
@@ -122,6 +125,6 @@ The AgentRun row remains authoritative; message delivery is a trigger and must b
 
 Ports return TaskPilot-owned aggregates, IDs, value objects, and standard .NET types. Infrastructure translates provider and persistence types. Aggregate namespaces are pluralised to avoid collision with aggregate type names; shared value objects including Role, Score, TaskNumber, BranchName, and ReadyRefinement live in Common. `TaskStatus` keeps its domain name; consumers needing it use a type alias.
 
-## Planned work boundaries
+## Where the detail lives
 
-WS2 documents AgentRun rules in [agent-run.md](state-machines/agent-run.md). WS3 documents task transitions and refinement in [task-status.md](state-machines/task-status.md) and [refinement-round.md](state-machines/refinement-round.md). WS4 documents structured LLM calls, outputs, and adapters in [ai-layer.md](ai-layer.md). WS5 documents dispatch, redelivery, and domain event dispatch in [messaging.md](messaging.md). These descriptions follow D3-D7 and do not add implementation claims.
+AgentRun rules are in [agent-run.md](state-machines/agent-run.md). Task transitions and refinement are in [task-status.md](state-machines/task-status.md) and [refinement-round.md](state-machines/refinement-round.md). Structured LLM calls, outputs and the adapter plan are in [ai-layer.md](ai-layer.md). Dispatch, redelivery, the sweep and domain event dispatch are in [messaging.md](messaging.md). Implemented today: the `AgentRun` machine (`Interrupt`, `EscalationKind`), `TaskTransitions`, the LLM and messaging ports, and domain event dispatch in `EfUnitOfWork` (no handlers yet). Adapters and handlers are task 2.7 / 3.5.

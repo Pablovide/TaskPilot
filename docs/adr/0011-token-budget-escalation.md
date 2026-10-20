@@ -1,7 +1,7 @@
-# 0011. Token budget exhaustion escalates the run
+# ADR 0011 - Token budget exhaustion escalates the run
 
-Status: Accepted
-Date: 2026-10-20
+- Status: Accepted
+- Date: 2026-10-20
 
 ## Context
 `AddUsage`/`RecordStage` rejected usage over the budget but left the run Running, so nothing guaranteed the caller moved it on.

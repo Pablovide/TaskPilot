@@ -1,7 +1,7 @@
-# ADR 0025: RabbitMQ topology and dead-letter queue
+# ADR 0025 - RabbitMQ topology and dead-letter queue
 
-Status: Accepted  
-Date: 2026-10-20
+- Status: Accepted
+- Date: 2026-10-20
 
 ## Context
 Agent runs need durable asynchronous dispatch and bounded poison-message handling (D7).

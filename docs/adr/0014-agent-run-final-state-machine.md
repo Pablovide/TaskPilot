@@ -1,7 +1,7 @@
-# 0014. Final AgentRun state machine
+# ADR 0014 - Final AgentRun state machine
 
-Status: Accepted
-Date: 2026-10-20
+- Status: Accepted
+- Date: 2026-10-20
 
 ## Context
 After ADRs 0010-0013 the transitions of the aggregate needed one definitive statement.
@@ -13,7 +13,7 @@ Escalated is not resumable; a human re-queues a new run. Diagram and tables: `do
 
 ## Options considered
 - Resume Escalated runs in place: rejected, the loop counters and budget that caused it would need resetting rules.
-- Allow Queued -> Failed: rejected, a queued run that cannot start is Cancelled by the sweep or a human.
+- Allow Queued -> Failed: rejected, a queued run that cannot start is Cancelled by a human (the sweep only re-publishes it).
 
 ## Consequences
 Retrying after escalation creates a new AgentRun (new budget, new counters). The machine is covered by unit tests for every

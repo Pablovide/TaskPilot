@@ -1,7 +1,7 @@
-# ADR 0027: Idempotent agent run consumer
+# ADR 0027 - Idempotent agent run consumer
 
-Status: Accepted  
-Date: 2026-10-20
+- Status: Accepted
+- Date: 2026-10-20
 
 ## Context
 At-least-once delivery causes duplicate and stale messages.

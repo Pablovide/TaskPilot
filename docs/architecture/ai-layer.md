@@ -34,6 +34,8 @@ sequenceDiagram
     C-->>S: invalid output; stage records Blocked (D3a)
 ```
 
+DECISION: the retry loop is not inside `ILlmClient` or an adapter. `CompleteAsync` makes one attempt and returns `LlmErrors.InvalidOutput`; a Domain-level stage helper (built in task 2.7) retries with the error appended and maps the final failure to `StageOutcome.Blocked`. The diagram draws the client as one box for readability. The Blocked stage records the last raw output as its stage output.
+
 The initial call plus at most two retries are allowed. Each retry appends the prior validation error. If parsing still fails, the stage outcome is `StageOutcome.Blocked`; the existing run aggregate maps that outcome to typed `EscalationKind.Blocked`.
 
 ## Output contracts

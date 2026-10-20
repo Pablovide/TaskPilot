@@ -1,4 +1,4 @@
-# ADR 0022: Secret protection port
+# ADR 0022 - Secret protection port
 
 - Status: Accepted
 - Date: 2026-10-20

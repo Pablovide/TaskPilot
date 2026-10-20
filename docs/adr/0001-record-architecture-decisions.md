@@ -13,9 +13,9 @@ Store accepted decisions in docs/adr/0001-*.md and link them from architecture d
 
 ## Options considered
 
-- Keep the decision implicit in implementation: rejected because it makes architecture rationale hard to review and preserve.
-- Use the alternative noted in the context (separate Application layer, provider SDK contract, arbitrary configuration identity, or unrestricted repository access): rejected because it conflicts with the stated decisions or creates avoidable coupling.
+- Keep decisions in chat, commit messages or the TFG report only: rejected because they are not versioned next to the code and cannot be linked from the architecture documents.
+- One large architecture document: rejected because a single file cannot record when and why one decision changed without rewriting history.
 
 ## Consequences
 
-The architecture has explicit, reviewable boundaries. The concrete adapters and host wiring remain implementation work assigned to later workstreams; this ADR records the contract and does not claim those adapters are complete.
+Every consequential decision gets a numbered file with a status. `Proposed` marks decisions that still need the project owner's confirmation. Superseding a decision means a new ADR, not editing an accepted one.

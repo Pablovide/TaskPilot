@@ -1,7 +1,7 @@
-# ADR 0026: Sweep instead of outbox
+# ADR 0026 - Sweep instead of outbox
 
-Status: Accepted  
-Date: 2026-10-20
+- Status: Accepted
+- Date: 2026-10-20
 
 ## Context
 Publishing after database commit can lose a notification if the process exits between commit and publish.
@@ -16,4 +16,4 @@ outbox table for this design.
 - Publish before commit: rejected because consumers could observe a run whose transaction later rolls back.
 
 ## Consequences
-Recovery is eventually consistent and depends on sweep cadence and indexed run timestamps/status.
+Recovery is eventually consistent and depends on sweep cadence. The heartbeat field, the stale-run repository query and the `(Status, QueuedAt)` index it needs are not built yet; they are designed in messaging.md and delivered with the sweep in task 2.7.

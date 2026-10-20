@@ -13,9 +13,9 @@ Return Result / Result<T> with DomainError values from domain operations. Reserv
 
 ## Options considered
 
-- Keep the decision implicit in implementation: rejected because it makes architecture rationale hard to review and preserve.
-- Use the alternative noted in the context (separate Application layer, provider SDK contract, arbitrary configuration identity, or unrestricted repository access): rejected because it conflicts with the stated decisions or creates avoidable coupling.
+- Exceptions for business-rule failures: rejected because invalid transitions and validation are expected outcomes; exceptions hide them from signatures and make the Api map them by type.
+- Return `bool` or null: rejected because loses the reason the Api needs to produce a precise error response.
 
 ## Consequences
 
-The architecture has explicit, reviewable boundaries. The concrete adapters and host wiring remain implementation work assigned to later workstreams; this ADR records the contract and does not claim those adapters are complete.
+Every command returns `Result` / `Result<T>` and the Api maps `DomainError` codes to HTTP responses. Exceptions remain for programming errors (null arguments, unknown enum values) and infrastructure faults. Callers must check results; an ignored result is a silent failure.

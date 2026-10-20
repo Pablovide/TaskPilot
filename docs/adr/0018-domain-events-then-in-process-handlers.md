@@ -1,12 +1,7 @@
-# ADR 0018: Cross-aggregate reactions use domain events and in-process handlers
+# ADR 0018 - Cross-aggregate reactions use domain events and in-process handlers
 
-## Status
-
-Accepted
-
-## Date
-
-2026-10-20
+- Status: Accepted
+- Date: 2026-10-20
 
 ## Context
 
@@ -24,4 +19,4 @@ Aggregates raise domain events; in the same unit of work in-process handlers wri
 
 ## Consequences
 
-Needs `IDomainEventDispatcher` called by the unit of work before events are cleared (request to the lead). Handlers must be idempotent.
+`EfUnitOfWork` calls `IDomainEventDispatcher` before events are cleared (implemented; `NoOpDomainEventDispatcher` until handlers exist). Handlers must be idempotent.

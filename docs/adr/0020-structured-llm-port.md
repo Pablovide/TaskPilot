@@ -1,4 +1,4 @@
-# ADR 0020: Structured LLM port
+# ADR 0020 - Structured LLM port
 
 - Status: Accepted
 - Date: 2026-10-20

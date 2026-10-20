@@ -1,4 +1,4 @@
-# ADR 0021: LLM infrastructure adapters
+# ADR 0021 - LLM infrastructure adapters
 
 - Status: Proposed
 - Date: 2026-10-20

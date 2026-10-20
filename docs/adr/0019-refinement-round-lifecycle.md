@@ -1,12 +1,7 @@
-# ADR 0019: Refinement round lifecycle and promotion
+# ADR 0019 - Refinement round lifecycle and promotion
 
-## Status
-
-Accepted
-
-## Date
-
-2026-10-20
+- Status: Accepted
+- Date: 2026-10-20
 
 ## Context
 

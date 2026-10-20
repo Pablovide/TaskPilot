@@ -1,7 +1,7 @@
-# 0010. Typed escalation on AgentRun
+# ADR 0010 - Typed escalation on AgentRun
 
-Status: Accepted
-Date: 2026-10-20
+- Status: Accepted
+- Date: 2026-10-20
 
 ## Context
 `Escalate(reason, now)` stored only free text. Downstream handlers (D5) must tell "missing context" from every other cause

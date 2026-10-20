@@ -1,12 +1,7 @@
-# ADR 0017: A blocked task may move backwards but not forwards
+# ADR 0017 - A blocked task may move backwards but not forwards
 
-## Status
-
-Accepted
-
-## Date
-
-2026-10-20
+- Status: Accepted
+- Date: 2026-10-20
 
 ## Context
 

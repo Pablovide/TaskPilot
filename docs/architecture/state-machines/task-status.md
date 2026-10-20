@@ -67,7 +67,7 @@ allowed (ADR 0015, Proposed): Backlog -> ToDo only via `PromoteToToDo`. (3) A dr
 ## Cross-aggregate choreography (D5)
 
 Domain events are dispatched in-process, in the same unit of work, by `IDomainEventDispatcher` (design in `messaging.md`; the
-`EfUnitOfWork` change is a request to the lead). Handlers write an `ActivityEntry` and invoke follow-up commands; only long-running work
+`EfUnitOfWork` already dispatches, with a no-op default until handlers exist). Handlers write an `ActivityEntry` and invoke follow-up commands; only long-running work
 (agent runs) crosses RabbitMQ. The actor of a follow-up command is `Actor.Agent()` unless noted. Handler names are planned, not built.
 
 | # | Event (aggregate) | Planned in-process handler | Follow-up command | Notes / gaps |
@@ -89,6 +89,7 @@ Gaps found against the code (DECISION / request; none change a domain rule):
   WS2 must raise an event.
 - **G2** `TaskReassigned` Agent -> Human has no row in D5: an active run would keep going. DECISION proposed: same handler as row 6
   (`AgentRun.Cancel(By)` when To is human). Request to lead / WS5.
+- **G7** Row 1 uses `StartDoing`, which is valid only from ToDo. A Human -> Agent reassignment of a task in Review (rework) or Backlog queues a run whose handler gets `InvalidTransition`; the run still works and the board stays in its column. DECISION: accepted for now, revisit with task 2.7 handlers (rework would need a Review -> Doing command).
 - **G3** `TaskUnblocked` has no follow-up: a cancelled run is not re-queued. DECISION: no auto-resume; a human reassigns.
 - **G4** `Assign` (first assignment) raises no event, so a task first assigned to the Agent starts no run; only Human -> Agent `Reassign`
   does (row 7). Either the API does `Assign` then `Reassign`, or a `TaskAssigned` event is added (request).

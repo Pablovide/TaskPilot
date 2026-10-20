@@ -13,9 +13,9 @@ Pluralise aggregate namespaces (Users, Teams, Projects, TaskItems, Refinement, R
 
 ## Options considered
 
-- Keep the decision implicit in implementation: rejected because it makes architecture rationale hard to review and preserve.
-- Use the alternative noted in the context (separate Application layer, provider SDK contract, arbitrary configuration identity, or unrestricted repository access): rejected because it conflicts with the stated decisions or creates avoidable coupling.
+- Singular namespaces (`User`, `Task`): rejected because clash with the type names and with `System.Threading.Tasks`.
+- Value objects duplicated per aggregate: rejected because `Score`, `BranchName` and ids are used by several modules (A-3, A-4); copies drift.
 
 ## Consequences
 
-The architecture has explicit, reviewable boundaries. The concrete adapters and host wiring remain implementation work assigned to later workstreams; this ADR records the contract and does not claim those adapters are complete.
+Namespaces read `TaskPilot.Domain.Tasks.TaskItems`. Shared value objects and ids live in `Common` and are referenced by all modules, so `Tasks` does not depend on the `Projects` folder.

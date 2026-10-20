@@ -21,16 +21,18 @@ The exchange, queue, dead-letter queue, and routing key are defined by `AgentMes
 ```mermaid
 sequenceDiagram
     participant Caller
-    participant UoW as IUnitOfWork
-    participant DB as AgentRun row
+    participant UoW as IUnitOfWork (EfUnitOfWork)
     participant Events as IDomainEventDispatcher
+    participant DB as SQL Server
     participant Broker as IAgentRunDispatcher
     Caller->>UoW: SaveChangesAsync
-    UoW->>DB: commit aggregate changes
-    UoW->>Events: DispatchAsync(events)
-    Events->>Broker: DispatchAsync(AgentRunId, Attempt)
+    UoW->>Events: DispatchAsync(events) until no new events
+    UoW->>DB: one SaveChanges (aggregates + handler changes)
+    UoW->>UoW: ClearDomainEvents
+    UoW-->>Caller: saved
+    Caller->>Broker: DispatchAsync(AgentRunId, attempt)
     Broker->>Broker: publish persistent RunAgentRun JSON
-    Note over UoW,Broker: Required integration: dispatch events before clearing them; publish only after successful commit.
+    Note over UoW,Broker: Events are dispatched before they are cleared; the message is published by the caller only after the commit.
 ```
 
 ### Consumer idempotency
@@ -40,9 +42,11 @@ sequenceDiagram
 | Queued | Start | Start the run using the database state |
 | Running | InterruptThenStart | Interrupt the stale execution, then start if attempts remain |
 | Succeeded, Failed, Escalated, Cancelled | Ignore | Acknowledge duplicate/obsolete notice |
-| Queued or Running at/over max attempts | DeadLetter | Reject without requeue to the DLQ |
+| Queued or Running at/over max attempts | DeadLetter | Mark the run Failed (`Interrupt` when Running), then reject without requeue to the DLQ |
 
 The decision policy is pure and receives attempt limits as parameters; it does not depend on persistence or broker types.
+
+DECISION: the `attempt` fed to `AgentRunDeliveryDecision` is the stored `AgentRun.Attempt`, not the `Attempt` carried by the message (that one is the value at publish time and is informational only). Using the row keeps `Interrupt` followed by `Start` consistent with `RunLimits.MaxAttempts`.
 
 ## Sweep recovery
 
@@ -67,6 +71,8 @@ Run the sweep at Worker startup and every configured interval. Re-publish Queued
 Running runs whose heartbeat is older than `HeartbeatTimeout`, then dispatch their queued state. `AgentRunSweepOptions` carries
 these values without binding Domain to host configuration.
 
+OPEN (task 2.7): the sweep needs a heartbeat and two repository queries that do not exist yet. Proposed design: a `LastHeartbeatAt` column on `AgentRun` written by the worker between stages (falling back to `StartedAt`), `IAgentRunRepository.GetStaleAsync(queuedBefore, heartbeatBefore)` and an index on `(Status, QueuedAt)`. The aggregate, migration and port are deliberately not changed in task 2.4.
+
 ## Failure matrix
 
 | Failure | Recovery |
@@ -79,12 +85,18 @@ these values without binding Domain to host configuration.
 ## Unit of work integration design
 
 `IDomainEventDispatcher` dispatches the `IDomainEvent` collection in-process as part of unit-of-work persistence. Handlers may
-update aggregates and record further events; all resulting state must commit atomically before external integration messages
+update aggregates and record further events; all resulting state commits atomically before external integration messages
 are published. `IAgentRunDispatcher` is the Domain-owned port; the Worker/Infrastructure adapter declares topology and publishes
 the persistent JSON contract. No RabbitMQ or EF types enter Domain.
 
-**Request to lead:** update `EfUnitOfWork.SaveChangesAsync` to collect domain events from tracked aggregate roots, call the
-`IDomainEventDispatcher` before clearing any events, save handler-produced changes within the same transaction, commit, then
-publish integration dispatches only after commit. If dispatch/commit fails, preserve or restore collected domain events; clear
-them only after successful persistence and dispatch bookkeeping. Add DI registration and transaction/error semantics in the
-lead-owned Infrastructure files. This workstream does not edit `EfUnitOfWork.cs`.
+**Implemented in `EfUnitOfWork`** (lead, task 2.4): it collects events from tracked aggregate roots, calls `IDomainEventDispatcher`
+repeatedly until no new event appears (cap `MaxDispatchRounds = 10`, then `InvalidOperationException`), saves once, and only then clears the
+events. `NoOpDomainEventDispatcher` is the default registration (`TryAddScoped`) until handlers exist. If dispatch or save throws, events stay
+on the aggregates; the scoped `DbContext` of a failed unit of work must be discarded, because a retry would dispatch the same events again
+(handlers must be idempotent, ADR 0018).
+
+DECISION: integration messages are never published inside `SaveChangesAsync`. The caller publishes after it returns. A run queued by a
+handler (choreography row `TaskReassigned Human->Agent`) is not visible to the caller because `AgentRun.Queue` raises no event (gap G1 in
+[task-status.md](state-machines/task-status.md)); until task 2.7 decides (an `AgentRunQueued` event plus an after-commit hook, or a scoped
+pending-dispatch collection flushed after the save), such a run is published by the Queued-run sweep. No unit test covers the dispatch loop
+yet (Infrastructure has no test project); it is deferred to task 2.7.

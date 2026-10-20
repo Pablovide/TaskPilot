@@ -13,9 +13,9 @@ Use Domain for model, rules, application services, and ports; Infrastructure imp
 
 ## Options considered
 
-- Keep the decision implicit in implementation: rejected because it makes architecture rationale hard to review and preserve.
-- Use the alternative noted in the context (separate Application layer, provider SDK contract, arbitrary configuration identity, or unrestricted repository access): rejected because it conflicts with the stated decisions or creates avoidable coupling.
+- Separate `TaskPilot.Application` project (the four layers of the TFG report: Domain, Application, Infrastructure, API): rejected because with a single deployable backend it would be a pass-through layer: services would only forward to aggregates and ports, doubling the files to change per feature. The decision of 2026-10-07 rejected it.
+- Anemic Domain with all logic in services: rejected because loses the aggregate invariants already covered by the unit tests.
 
 ## Consequences
 
-The architecture has explicit, reviewable boundaries. The concrete adapters and host wiring remain implementation work assigned to later workstreams; this ADR records the contract and does not claim those adapters are complete.
+The report's layer table (Domain, Application, Infrastructure, API) deviates from the code and must be corrected there. `TaskPilot.Domain` must stay free of infrastructure packages (only `Microsoft.Extensions.DependencyInjection.Abstractions`), enforced by `DependencyConventionTests`. If the application logic grows, extracting an Application project later is a mechanical move.

@@ -1,12 +1,7 @@
-# ADR 0015: Board drag maps to commands through TaskTransitions
+# ADR 0015 - Board drag maps to commands through TaskTransitions
 
-## Status
-
-Proposed
-
-## Date
-
-2026-10-20
+- Status: Proposed
+- Date: 2026-10-20
 
 ## Context
 

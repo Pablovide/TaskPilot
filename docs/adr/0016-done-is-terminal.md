@@ -1,12 +1,7 @@
-# ADR 0016: Done is a terminal task status
+# ADR 0016 - Done is a terminal task status
 
-## Status
-
-Accepted
-
-## Date
-
-2026-10-20
+- Status: Accepted
+- Date: 2026-10-20
 
 ## Context
 

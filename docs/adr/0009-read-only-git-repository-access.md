@@ -13,9 +13,10 @@ Expose read-only repository access through a Domain-owned repository-context por
 
 ## Options considered
 
-- Keep the decision implicit in implementation: rejected because it makes architecture rationale hard to review and preserve.
-- Use the alternative noted in the context (separate Application layer, provider SDK contract, arbitrary configuration identity, or unrestricted repository access): rejected because it conflicts with the stated decisions or creates avoidable coupling.
+- Shell out to the `git` binary: rejected because requires git in every image, parsing text output and has no bounded, typed API.
+- Read-write repository access by agents: rejected because an agent bug or bad model output could rewrite history; results are returned as `ChangeProposal` patches that a human reviews instead.
+- Send whole repositories to the model: rejected because exceeds context limits and cost; a token-budgeted context provider selects what is needed (ADR 0023).
 
 ## Consequences
 
-The architecture has explicit, reviewable boundaries. The concrete adapters and host wiring remain implementation work assigned to later workstreams; this ADR records the contract and does not claim those adapters are complete.
+The adapter opens repositories read-only with LibGit2Sharp inside Infrastructure and returns plain TaskPilot types. Applying a patch and creating branches or pull requests is out of scope here (task 3.5).

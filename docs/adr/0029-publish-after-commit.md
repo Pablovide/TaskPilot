@@ -1,7 +1,7 @@
-# ADR 0029: Publish agent work after commit
+# ADR 0029 - Publish agent work after commit
 
-Status: Accepted  
-Date: 2026-10-20
+- Status: Accepted
+- Date: 2026-10-20
 
 ## Context
 An agent message must refer to durable, committed run state.
@@ -14,4 +14,4 @@ Publish integration messages only after the database commit succeeds. Recover a 
 - Transactional outbox: recorded alternative; rejected for this scope in favor of sweep recovery (ADR 0026).
 
 ## Consequences
-The unit-of-work integration must separate transaction commit from external publish and tolerate retry/duplicate delivery.
+The unit-of-work integration must separate transaction commit from external publish and tolerate retry/duplicate delivery. `EfUnitOfWork` never publishes; the caller does, after `SaveChangesAsync`. Runs queued inside event handlers are published by the sweep until task 2.7 chooses an after-commit hook (see messaging.md).

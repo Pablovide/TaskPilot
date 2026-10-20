@@ -1,7 +1,7 @@
-# ADR 0028: Domain event dispatcher in unit of work
+# ADR 0028 - Domain event dispatcher in unit of work
 
-Status: Accepted  
-Date: 2026-10-20
+- Status: Accepted
+- Date: 2026-10-20
 
 ## Context
 Aggregate changes require in-process choreography, while Domain must remain independent of EF and broker clients.

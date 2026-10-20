@@ -13,9 +13,9 @@ Define ports and their contracts in TaskPilot.Domain using TaskPilot-owned types
 
 ## Options considered
 
-- Keep the decision implicit in implementation: rejected because it makes architecture rationale hard to review and preserve.
-- Use the alternative noted in the context (separate Application layer, provider SDK contract, arbitrary configuration identity, or unrestricted repository access): rejected because it conflicts with the stated decisions or creates avoidable coupling.
+- Domain depends on `Microsoft.Extensions.AI`, `RabbitMQ.Client` or `LibGit2Sharp` types directly: rejected because ties the rules and tests to vendor SDK versions and makes swapping a provider a Domain change.
+- Ports declared in Infrastructure: rejected because the dependency would point from the model to the adapter, inverting the layering of ADR 0002.
 
 ## Consequences
 
-The architecture has explicit, reviewable boundaries. The concrete adapters and host wiring remain implementation work assigned to later workstreams; this ADR records the contract and does not claim those adapters are complete.
+Each port needs a small TaskPilot-owned request/response type and an adapter that translates it. Domain tests can use plain test doubles. See ADR 0020 (LLM), 0023 (repository context), 0022 (secrets), 0025 (messaging).

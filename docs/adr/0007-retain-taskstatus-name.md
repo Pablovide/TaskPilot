@@ -13,9 +13,9 @@ Keep TaskStatus and use a consumer-local alias where needed, such as TaskStatus 
 
 ## Options considered
 
-- Keep the decision implicit in implementation: rejected because it makes architecture rationale hard to review and preserve.
-- Use the alternative noted in the context (separate Application layer, provider SDK contract, arbitrary configuration identity, or unrestricted repository access): rejected because it conflicts with the stated decisions or creates avoidable coupling.
+- Rename to `TaskItemStatus` or `BoardColumn`: rejected because the board columns are the status of a task in the product language and the report; the clash only affects files that also import `System.Threading.Tasks`.
+- Global alias in a shared file: rejected because C# aliases are per file, so a global one would hide the type in every file.
 
 ## Consequences
 
-The architecture has explicit, reviewable boundaries. The concrete adapters and host wiring remain implementation work assigned to later workstreams; this ADR records the contract and does not claim those adapters are complete.
+Files that need both use `using TaskStatus = TaskPilot.Domain.Tasks.TaskItems.TaskStatus;` (done in Infrastructure configurations, repositories and tests). Revisit if the clash starts appearing in many files.

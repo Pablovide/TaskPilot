@@ -1,4 +1,4 @@
-# ADR 0024: Invalid JSON retry policy
+# ADR 0024 - Invalid JSON retry policy
 
 - Status: Accepted
 - Date: 2026-10-20

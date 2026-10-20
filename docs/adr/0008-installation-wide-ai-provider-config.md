@@ -13,9 +13,9 @@ Represent one AiProviderConfig aggregate with AiProviderConfigId.Instance and ex
 
 ## Options considered
 
-- Keep the decision implicit in implementation: rejected because it makes architecture rationale hard to review and preserve.
-- Use the alternative noted in the context (separate Application layer, provider SDK contract, arbitrary configuration identity, or unrestricted repository access): rejected because it conflicts with the stated decisions or creates avoidable coupling.
+- One configuration per project or per user: rejected because the product decision (A-8) is one provider setup per installation; per-project config adds ownership and secret-management rules nobody asked for.
+- Settings in `appsettings` only: rejected because an admin must change the provider at runtime and the API key must be stored encrypted (ADR 0022).
 
 ## Consequences
 
-The architecture has explicit, reviewable boundaries. The concrete adapters and host wiring remain implementation work assigned to later workstreams; this ADR records the contract and does not claim those adapters are complete.
+A single row with the fixed id `AiProviderConfigId.Instance`; there is no list endpoint and no project-level override. Supporting several providers later needs a new ADR and a migration.

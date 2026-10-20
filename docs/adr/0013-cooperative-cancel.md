@@ -1,7 +1,7 @@
-# 0013. Cancel while Running is cooperative
+# ADR 0013 - Cancel while Running is cooperative
 
-Status: Accepted
-Date: 2026-10-20
+- Status: Accepted
+- Date: 2026-10-20
 
 ## Context
 A Running run is executed by a worker outside the transaction. `Cancel` must be accepted from Running (a blocked task cancels

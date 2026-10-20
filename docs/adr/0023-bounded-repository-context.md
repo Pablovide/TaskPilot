@@ -1,4 +1,4 @@
-# ADR 0023: Bounded repository context
+# ADR 0023 - Bounded repository context
 
 - Status: Accepted
 - Date: 2026-10-20
