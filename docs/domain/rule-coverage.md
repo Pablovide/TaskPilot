@@ -128,6 +128,8 @@ folder given once per section. Every cited test was opened and its assertions re
 | T-30 | Approved: `Position` is a decimal ordering, `Move` rejected on Done | `TaskItemCreateTests.MoveChangesPositionAndUpdatedAt` | `MoveFailsWhenTaskIsDone` | covered |
 | T-31 | `TaskStatus` = Backlog, ToDo, Doing, Review, Done (D5 fixed columns) | `TaskItemEnumTests.StatusesAreTheFiveFixedColumnsInBoardOrder` **(new)** | - | covered |
 | T-32 | `TaskSummary` outcomes / `CheckpointKind` value lists | `TaskItemEnumTests.CheckpointKindsAreDecisionProgressAndBlocker`, `SummaryOutcomesAreCompletedPartialAndFailed` **(new)** | - | covered |
+| T-33 | Escalating a blocked task for missing context keeps the existing block (ADR 0017) | `TaskItemEscalateTests.EscalateWhileBlockedKeepsTheBlock` **(new)** | - | covered |
+| T-34 | Board drag policy `TaskTransitions.ForDrag`: one command per (from, to); human Backlog -> ToDo not allowed; Done terminal (ADR 0015, 0016) | `TaskTransitionsTests.ForDragMatchesTheTableForEveryPair` **(new)** | `HumanDragFromBacklogToToDoIsNotAllowed`, `DoneIsTerminalAndSameColumnIsNotATransition`, `UnknownStatusIsAProgrammingError` **(new)** | covered |
 
 ## Agents - `Agents/`
 
