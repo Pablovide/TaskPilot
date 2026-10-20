@@ -1,0 +1,60 @@
+using Microsoft.EntityFrameworkCore;
+using TaskPilot.Domain.Agents.Runs;
+using TaskPilot.Domain.Common.Ids;
+
+namespace TaskPilot.Infrastructure.Persistence.Repositories.Agents;
+
+internal sealed class AgentRunRepository(TaskPilotDbContext context) : IAgentRunRepository
+{
+    public Task<AgentRun?> GetByIdAsync(AgentRunId id, CancellationToken cancellationToken = default) =>
+        context.Set<AgentRun>()
+            .Include(r => r.Stages)
+            .Include(r => r.Proposal)
+            .AsSplitQuery()
+            .SingleOrDefaultAsync(r => r.Id == id, cancellationToken);
+
+    public async Task AddAsync(AgentRun run, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(run);
+        await context.Set<AgentRun>().AddAsync(run, cancellationToken);
+    }
+
+    // DECISION: same as RefinementRoundRepository.UpdateAsync: tracked runs rely on change detection so that new
+    // stages and the proposal are inserted; only a detached run is attached (as Modified).
+    public Task UpdateAsync(AgentRun run, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(run);
+        if (context.Entry(run).State == EntityState.Detached)
+        {
+            context.Set<AgentRun>().Update(run);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public Task RemoveAsync(AgentRun run, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(run);
+        context.Set<AgentRun>().Remove(run);
+        return Task.CompletedTask;
+    }
+
+    public async Task<IReadOnlyList<AgentRun>> GetActiveByTaskAsync(TaskItemId taskItemId, CancellationToken cancellationToken = default) =>
+        await context.Set<AgentRun>()
+            .Include(r => r.Stages)
+            .Include(r => r.Proposal)
+            .AsSplitQuery()
+            .Where(r => r.TaskItemId == taskItemId && (r.Status == AgentRunStatus.Queued || r.Status == AgentRunStatus.Running))
+            .OrderBy(r => r.QueuedAt)
+            .ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<AgentRun>> GetByTaskAsync(TaskItemId taskItemId, CancellationToken cancellationToken = default) =>
+        await context.Set<AgentRun>()
+            .AsNoTracking()
+            .Include(r => r.Stages)
+            .Include(r => r.Proposal)
+            .AsSplitQuery()
+            .Where(r => r.TaskItemId == taskItemId)
+            .OrderByDescending(r => r.QueuedAt)
+            .ToListAsync(cancellationToken);
+}

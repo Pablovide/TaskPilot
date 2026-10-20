@@ -8,5 +8,7 @@ public interface IActivityEntryRepository
 
     Task<IReadOnlyList<ActivityEntry>> GetByTaskAsync(
         TaskItemId taskItemId,
+        int skip = 0,
+        int take = 50,
         CancellationToken cancellationToken = default);
 }

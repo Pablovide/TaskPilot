@@ -15,4 +15,8 @@ public interface IUserRepository
     Task<int> CountActiveAdminsAsync(CancellationToken cancellationToken = default);
 
     Task<User?> GetByRefreshTokenHashAsync(string tokenHash, CancellationToken cancellationToken = default);
+
+    Task UpdateAsync(User user, CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<User>> GetByTeamAsync(TeamId teamId, CancellationToken cancellationToken = default);
 }

@@ -16,3 +16,47 @@ services:
       context: web
     ports:
       - "3000:3000"
+
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD}
+      SQLCMDPASSWORD: ${MSSQL_SA_PASSWORD}
+    ports:
+      - "1433:1433"
+    volumes:
+      - taskpilot-sql-data:/var/opt/mssql
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -Q 'SELECT 1' -b"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  db-init:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+    environment:
+      SQLCMDPASSWORD: ${MSSQL_SA_PASSWORD}
+    volumes:
+      - ./db/init:/scripts:ro
+    entrypoint: ["/bin/bash", "-ec"]
+    # One-element list: a plain string would be word-split by older compose versions.
+    command:
+      - |
+        for script in /scripts/*.sql; do
+          [ -e "$$script" ] || continue
+          case "$$script" in
+            */000-create-database.sql) database=master ;;
+            *) database=TaskPilot ;;
+          esac
+          echo "Applying $$(basename "$$script") to $$database"
+          /opt/mssql-tools18/bin/sqlcmd -S sqlserver -U sa -C -b -I -d "$$database" -i "$$script"
+        done
+    restart: "no"
+
+volumes:
+  taskpilot-sql-data:
