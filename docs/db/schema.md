@@ -62,7 +62,7 @@ Derived from `src/TaskPilot.Domain`. Source of truth is the EF Core Fluent API i
 | **AiProviderConfigs** R (single row) | Id, Kind tinyint, Model nvarchar(200), Endpoint nvarchar(2048) NULL, ApiKeyCiphertext nvarchar(4000) NULL, MaxTokensPerRun int, UpdatedBy, UpdatedAt | CK `Id = 'a1b2c3d4-0000-4000-8000-000000000001'` (AiProviderConfigId.Instance); FK UpdatedBy -> Users NO ACTION; IX UpdatedBy; CK Kind, MaxTokensPerRun > 0 |
 | **RefinementRounds** R | Id, TaskItemId, RoundNumber int, ProposedScore tinyint, Outcome tinyint, ConfirmedScore tinyint NULL, CreatedAt, EvaluatedAt NULL | FK TaskItemId -> TaskItems NO ACTION; UQ (TaskItemId, RoundNumber); CK Outcome, ProposedScore, ConfirmedScore, RoundNumber >= 1 |
 | RefinementQuestions | Id, RefinementRoundId, Text nvarchar(2000), QuestionCommentId, AnswerCommentId NULL, AnsweredAt NULL | FK RefinementRoundId CASCADE; FK QuestionCommentId, AnswerCommentId -> tasks.Comments NO ACTION; IX RefinementRoundId, QuestionCommentId, AnswerCommentId |
-| **AgentRuns** R | Id, TaskItemId, Kind tinyint, Status tinyint, QueuedAt, StartedAt NULL, FinishedAt NULL, TokensIn bigint, TokensOut bigint, TokenBudget int, FailureReason nvarchar(2000) NULL, LimitsMaxReviewCycles / LimitsMaxTestCycles / LimitsMaxStageExecutions int, ReviewCycles int, TestCycles int, NextStage tinyint NULL | FK TaskItemId -> TaskItems NO ACTION; IX (TaskItemId, Status) (active runs, runs of a task); CK Kind, Status, NextStage |
+| **AgentRuns** R | Id, TaskItemId, Kind tinyint, Status tinyint, QueuedAt, StartedAt NULL, FinishedAt NULL, TokensIn bigint, TokensOut bigint, TokenBudget int, FailureReason nvarchar(2000) NULL, LimitsMaxReviewCycles / LimitsMaxTestCycles / LimitsMaxStageExecutions / LimitsMaxAttempts int, ReviewCycles int, TestCycles int, NextStage tinyint NULL, Attempt int, EscalationKind tinyint NULL | FK TaskItemId -> TaskItems NO ACTION; IX (TaskItemId, Status) (active runs, runs of a task); CK Kind, Status, NextStage, EscalationKind (0..5), Attempt >= 0 |
 | StageExecutions | Id, AgentRunId, Stage tinyint, Cycle int, Output nvarchar(max), Outcome tinyint, Findings tinyint, TokensIn bigint, TokensOut bigint, At | FK AgentRunId CASCADE; IX AgentRunId; CK Stage, Outcome, Findings (0..7) |
 | ChangeProposals | Id, AgentRunId, Plan, DesignNotes, Patch, TestSummary (all nvarchar(max)), CreatedAt | FK AgentRunId CASCADE; UQ AgentRunId (0..1 per run) |
 
@@ -260,6 +260,9 @@ erDiagram
         int ReviewCycles
         int TestCycles
         tinyint NextStage
+        int Attempt
+        int LimitsMaxAttempts
+        tinyint EscalationKind
         rowversion Version
     }
     agents_StageExecutions {

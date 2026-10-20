@@ -54,6 +54,12 @@ public sealed class AgentRun : AggregateRoot<AgentRunId>
 
     public string? FailureReason { get; private set; }
 
+    /// <summary>Set only while the run is Escalated.</summary>
+    public EscalationKind? EscalationKind { get; private set; }
+
+    /// <summary>Number of times the run was started; 0 while it was never started.</summary>
+    public int Attempt { get; private set; }
+
     public RunLimits Limits { get; private set; }
 
     /// <summary>Reviewer bounces so far.</summary>
@@ -111,13 +117,36 @@ public sealed class AgentRun : AggregateRoot<AgentRunId>
             return Result.Failure(AgentErrors.InvalidTransition);
         }
 
+        Attempt++;
         StartedAt = now;
         ChangeStatus(AgentRunStatus.Running, Actor.Agent(), now);
         return Result.Success();
     }
 
-    // DECISION: exceeding the budget leaves the run untouched; whether the caller then fails it is its choice (A-9).
-    public Result AddUsage(TokenUsage usage)
+    // DECISION: a crashed or redelivered run goes back to Queued while attempts remain; a pipeline keeps its
+    // recorded stages and resumes at NextStage. Once Attempt reaches MaxAttempts the run fails (D3.c).
+    public Result Interrupt(DateTimeOffset now)
+    {
+        if (Status != AgentRunStatus.Running)
+        {
+            return Result.Failure(AgentErrors.InvalidTransition);
+        }
+
+        if (Attempt < Limits.MaxAttempts)
+        {
+            StartedAt = null;
+            ChangeStatus(AgentRunStatus.Queued, Actor.Agent(), now);
+            return Result.Success();
+        }
+
+        FailureReason = $"The run was interrupted {Attempt} times.";
+        Finish(AgentRunStatus.Failed, Actor.Agent(), now);
+        return Result.Success();
+    }
+
+    // DECISION: exceeding the budget escalates the run with TokenBudget (D3.b); the usage is not added and the
+    // failure result is returned only so the caller can log it.
+    public Result AddUsage(TokenUsage usage, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(usage);
 
@@ -128,6 +157,7 @@ public sealed class AgentRun : AggregateRoot<AgentRunId>
 
         if (WouldExceedBudget(usage))
         {
+            EscalateRun(Runs.EscalationKind.TokenBudget, TokenBudgetReason, now);
             return Result.Failure(AgentErrors.TokenBudgetExceeded);
         }
 
@@ -155,10 +185,16 @@ public sealed class AgentRun : AggregateRoot<AgentRunId>
             throw new ArgumentOutOfRangeException(nameof(findings), findings, "Unknown review finding kinds.");
         }
 
-        var validation = ValidateStage(stage, output, outcome, findings, usage);
+        var validation = ValidateStage(stage, output, outcome, findings);
         if (validation.IsFailure)
         {
             return validation;
+        }
+
+        if (WouldExceedBudget(usage))
+        {
+            EscalateRun(Runs.EscalationKind.TokenBudget, TokenBudgetReason, now);
+            return Result.Failure(AgentErrors.TokenBudgetExceeded);
         }
 
         var cycle = _stages.Count(s => s.Stage == stage) + 1;
@@ -233,8 +269,13 @@ public sealed class AgentRun : AggregateRoot<AgentRunId>
 
     // DECISION: the agent runner can also hand a run to humans on its own initiative (any run kind, e.g. an
     // Analyst run with missing context), so Escalate is public; it is only valid while Running.
-    public Result Escalate(string? reason, DateTimeOffset now)
+    public Result Escalate(EscalationKind kind, string? reason, DateTimeOffset now)
     {
+        if (!Enum.IsDefined(kind))
+        {
+            throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown escalation kind.");
+        }
+
         if (Status != AgentRunStatus.Running)
         {
             return Result.Failure(AgentErrors.InvalidTransition);
@@ -245,9 +286,11 @@ public sealed class AgentRun : AggregateRoot<AgentRunId>
             return Result.Failure(AgentErrors.FailureReasonRequired);
         }
 
-        EscalateRun(reason.Trim(), now);
+        EscalateRun(kind, reason.Trim(), now);
         return Result.Success();
     }
+
+    private const string TokenBudgetReason = "The run would exceed its token budget.";
 
     private bool WouldExceedBudget(TokenUsage usage) =>
         usage.Total > TokenBudget - TokenUsage.Total;
@@ -256,8 +299,7 @@ public sealed class AgentRun : AggregateRoot<AgentRunId>
         PipelineStage stage,
         string? output,
         StageOutcome outcome,
-        ReviewFindingKinds findings,
-        TokenUsage usage)
+        ReviewFindingKinds findings)
     {
         if (Kind != AgentRunKind.Pipeline)
         {
@@ -294,9 +336,7 @@ public sealed class AgentRun : AggregateRoot<AgentRunId>
             return Result.Failure(AgentErrors.FindingsNotAllowed);
         }
 
-        return WouldExceedBudget(usage)
-            ? Result.Failure(AgentErrors.TokenBudgetExceeded)
-            : Result.Success();
+        return Result.Success();
     }
 
     private void ApplyOutcome(PipelineStage stage, StageOutcome outcome, ReviewFindingKinds findings, DateTimeOffset now)
@@ -304,7 +344,7 @@ public sealed class AgentRun : AggregateRoot<AgentRunId>
         switch (outcome)
         {
             case StageOutcome.Blocked:
-                EscalateRun($"The {stage} stage was blocked.", now);
+                EscalateRun(Runs.EscalationKind.Blocked, $"The {stage} stage was blocked.", now);
                 return;
             case StageOutcome.Pass:
                 NextStage = stage == PipelineStage.Tester ? null : stage + 1;
@@ -312,7 +352,7 @@ public sealed class AgentRun : AggregateRoot<AgentRunId>
             case StageOutcome.Bounce when stage == PipelineStage.Reviewer:
                 if (ReviewCycles >= Limits.MaxReviewCycles)
                 {
-                    EscalateRun($"The reviewer bounced more than {Limits.MaxReviewCycles} times.", now);
+                    EscalateRun(Runs.EscalationKind.ReviewLoopLimit, $"The reviewer bounced more than {Limits.MaxReviewCycles} times.", now);
                     return;
                 }
 
@@ -324,7 +364,7 @@ public sealed class AgentRun : AggregateRoot<AgentRunId>
             case StageOutcome.Bounce:
                 if (TestCycles >= Limits.MaxTestCycles)
                 {
-                    EscalateRun($"The tester bounced more than {Limits.MaxTestCycles} times.", now);
+                    EscalateRun(Runs.EscalationKind.TestLoopLimit, $"The tester bounced more than {Limits.MaxTestCycles} times.", now);
                     return;
                 }
 
@@ -337,15 +377,16 @@ public sealed class AgentRun : AggregateRoot<AgentRunId>
         // pipeline still has a stage to run, so the (cap + 1)th execution is the one that never happens.
         if (NextStage is not null && TotalStageExecutions >= Limits.MaxStageExecutions)
         {
-            EscalateRun($"The pipeline used all {Limits.MaxStageExecutions} allowed stage executions.", now);
+            EscalateRun(Runs.EscalationKind.StageLimit, $"The pipeline used all {Limits.MaxStageExecutions} allowed stage executions.", now);
         }
     }
 
     // DECISION: a bounce that would push a loop counter over its maximum is recorded as a stage but does not
     // increment the counter, so ReviewCycles/TestCycles never exceed the limit. Blocked stages escalate (A-9).
-    private void EscalateRun(string reason, DateTimeOffset now)
+    private void EscalateRun(EscalationKind kind, string reason, DateTimeOffset now)
     {
         FailureReason = reason;
+        EscalationKind = kind;
         Finish(AgentRunStatus.Escalated, Actor.Agent(), now);
     }
 
@@ -359,6 +400,6 @@ public sealed class AgentRun : AggregateRoot<AgentRunId>
     {
         var from = Status;
         Status = to;
-        Raise(new AgentRunStatusChanged(Id, TaskItemId, Kind, from, to, by, TokenUsage, now));
+        Raise(new AgentRunStatusChanged(Id, TaskItemId, Kind, from, to, by, TokenUsage, now, EscalationKind));
     }
 }
