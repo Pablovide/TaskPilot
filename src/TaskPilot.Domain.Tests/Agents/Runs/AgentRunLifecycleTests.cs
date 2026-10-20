@@ -230,11 +230,13 @@ public sealed class AgentRunLifecycleTests
         var run = Running(kind);
         var at = Now.AddMinutes(2);
 
-        var result = run.Escalate("  Missing context  ", at);
+        var result = run.Escalate(EscalationKind.MissingContext, "  Missing context  ", at);
 
         Assert.True(result.IsSuccess);
         Assert.Equal(AgentRunStatus.Escalated, run.Status);
         Assert.Equal("Missing context", run.FailureReason);
+        Assert.Equal(EscalationKind.MissingContext, run.EscalationKind);
+        Assert.Equal(EscalationKind.MissingContext, Assert.IsType<AgentRunStatusChanged>(Assert.Single(run.DomainEvents)).EscalationKind);
         Assert.Equal(at, run.FinishedAt);
         Assert.True(run.IsTerminal);
         var raised = Assert.IsType<AgentRunStatusChanged>(Assert.Single(run.DomainEvents));
@@ -244,11 +246,17 @@ public sealed class AgentRunLifecycleTests
     }
 
     [Fact]
+    public void EscalateRejectsUndefinedKind()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => Running().Escalate((EscalationKind)99, "why", Now));
+    }
+
+    [Fact]
     public void EscalateFailsWhenQueued()
     {
         var run = Queued();
 
-        Assert.Equal(AgentErrors.InvalidTransition, run.Escalate("why", Now).Error);
+        Assert.Equal(AgentErrors.InvalidTransition, run.Escalate(EscalationKind.Blocked, "why", Now).Error);
         Assert.Equal(AgentRunStatus.Queued, run.Status);
         Assert.Empty(run.DomainEvents);
     }
@@ -259,7 +267,7 @@ public sealed class AgentRunLifecycleTests
         var run = Running();
         Ok(run.Fail("boom", Now));
 
-        Assert.Equal(AgentErrors.InvalidTransition, run.Escalate("why", Now).Error);
+        Assert.Equal(AgentErrors.InvalidTransition, run.Escalate(EscalationKind.Blocked, "why", Now).Error);
         Assert.Equal(AgentRunStatus.Failed, run.Status);
     }
 
@@ -271,7 +279,7 @@ public sealed class AgentRunLifecycleTests
     {
         var run = Running();
 
-        Assert.Equal(AgentErrors.FailureReasonRequired, run.Escalate(reason, Now).Error);
+        Assert.Equal(AgentErrors.FailureReasonRequired, run.Escalate(EscalationKind.Blocked, reason, Now).Error);
         Assert.Equal(AgentRunStatus.Running, run.Status);
         Assert.Null(run.FailureReason);
     }
@@ -307,7 +315,9 @@ public sealed class AgentRunLifecycleTests
             Assert.Equal(AgentErrors.InvalidTransition, run.Succeed(null, Now).Error);
             Assert.Equal(AgentErrors.InvalidTransition, run.Fail("again", Now).Error);
             Assert.Equal(AgentErrors.InvalidTransition, run.Cancel(Actor.Human(UserId.New()), Now).Error);
-            Assert.Equal(AgentErrors.NotRunning, run.AddUsage(Usage()).Error);
+            Assert.Equal(AgentErrors.InvalidTransition, run.Interrupt(Now).Error);
+            Assert.Equal(AgentErrors.InvalidTransition, run.Escalate(EscalationKind.Blocked, "again", Now).Error);
+            Assert.Equal(AgentErrors.NotRunning, run.AddUsage(Usage(), Now).Error);
             Assert.Equal(status, run.Status);
             Assert.Equal(events, run.DomainEvents.Count);
         }

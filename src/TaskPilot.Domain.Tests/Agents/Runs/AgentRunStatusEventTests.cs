@@ -35,7 +35,7 @@ public sealed class AgentRunStatusEventTests
     public void SucceedRaisesRunningToSucceededWithTheAccumulatedUsage()
     {
         var run = Running(AgentRunKind.Analyst);
-        Ok(run.AddUsage(Usage(10, 5)));
+        Ok(run.AddUsage(Usage(10, 5), Now));
 
         Ok(run.Succeed(null, Now.AddMinutes(2)));
 
@@ -60,7 +60,7 @@ public sealed class AgentRunStatusEventTests
     {
         var run = Running();
 
-        Ok(run.Escalate("needs a human", Now));
+        Ok(run.Escalate(EscalationKind.Blocked, "needs a human", Now));
 
         Assert.Equal((AgentRunStatus.Running, AgentRunStatus.Escalated), (Single(run).From, Single(run).To));
     }
@@ -99,7 +99,7 @@ public sealed class AgentRunStatusEventTests
         var failed = Running();
         Ok(failed.Fail("boom", Now));
         var escalated = Running();
-        Ok(escalated.Escalate("stuck", Now));
+        Ok(escalated.Escalate(EscalationKind.Blocked, "stuck", Now));
         var cancelled = Running();
         Ok(cancelled.Cancel(Actor.Agent(), Now));
         var running = CompletedPipeline();

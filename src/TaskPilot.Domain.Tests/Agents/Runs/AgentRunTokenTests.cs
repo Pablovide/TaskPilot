@@ -11,8 +11,8 @@ public sealed class AgentRunTokenTests
     {
         var run = Running(AgentRunKind.Analyst, 100);
 
-        Ok(run.AddUsage(Usage(10, 20)));
-        Ok(run.AddUsage(Usage(5, 5)));
+        Ok(run.AddUsage(Usage(10, 20), Now));
+        Ok(run.AddUsage(Usage(5, 5), Now));
 
         Assert.Equal(15, run.TokenUsage.Input);
         Assert.Equal(25, run.TokenUsage.Output);
@@ -24,31 +24,37 @@ public sealed class AgentRunTokenTests
     {
         var run = Running(AgentRunKind.Analyst, 100);
 
-        Assert.True(run.AddUsage(Usage(60, 40)).IsSuccess);
+        Assert.True(run.AddUsage(Usage(60, 40), Now).IsSuccess);
         Assert.Equal(100, run.TokenUsage.Total);
     }
 
     [Fact]
-    public void AddUsageFailsWhenBudgetWouldBeExceededAndLeavesStateUnchanged()
+    public void AddUsageEscalatesWithTokenBudgetWhenBudgetWouldBeExceeded()
     {
         var run = Running(AgentRunKind.Analyst, 100);
-        Ok(run.AddUsage(Usage(50, 40)));
+        Ok(run.AddUsage(Usage(50, 40), Now));
 
-        var result = run.AddUsage(Usage(1, 10));
+        var result = run.AddUsage(Usage(1, 10), Now);
 
         Assert.Equal(AgentErrors.TokenBudgetExceeded, result.Error);
         Assert.Equal(90, run.TokenUsage.Total);
-        Assert.Equal(AgentRunStatus.Running, run.Status);
-        Assert.Empty(run.DomainEvents);
+        Assert.Equal(AgentRunStatus.Escalated, run.Status);
+        Assert.Equal(EscalationKind.TokenBudget, run.EscalationKind);
+        Assert.NotNull(run.FailureReason);
+        Assert.Equal(Now, run.FinishedAt);
+        var raised = Assert.IsType<AgentRunStatusChanged>(Assert.Single(run.DomainEvents));
+        Assert.Equal(EscalationKind.TokenBudget, raised.EscalationKind);
+        Assert.Equal(90, raised.TokenUsage.Total);
     }
 
     [Fact]
-    public void AddUsageFailsWhenSingleUsageExceedsBudget()
+    public void AddUsageEscalatesWhenSingleUsageExceedsBudget()
     {
         var run = Running(AgentRunKind.Analyst, 100);
 
-        Assert.Equal(AgentErrors.TokenBudgetExceeded, run.AddUsage(Usage(long.MaxValue / 2, 1)).Error);
+        Assert.Equal(AgentErrors.TokenBudgetExceeded, run.AddUsage(Usage(long.MaxValue / 2, 1), Now).Error);
         Assert.Equal(0, run.TokenUsage.Total);
+        Assert.Equal(EscalationKind.TokenBudget, run.EscalationKind);
     }
 
     [Fact]
@@ -56,7 +62,7 @@ public sealed class AgentRunTokenTests
     {
         var run = Queued(AgentRunKind.Analyst, 100);
 
-        Assert.Equal(AgentErrors.NotRunning, run.AddUsage(Usage()).Error);
+        Assert.Equal(AgentErrors.NotRunning, run.AddUsage(Usage(), Now).Error);
         Assert.Equal(0, run.TokenUsage.Total);
     }
 
@@ -65,7 +71,7 @@ public sealed class AgentRunTokenTests
     {
         var run = Running(AgentRunKind.Analyst);
 
-        Assert.Throws<ArgumentNullException>(() => run.AddUsage(null!));
+        Assert.Throws<ArgumentNullException>(() => run.AddUsage(null!, Now));
     }
 
     [Fact]
@@ -80,10 +86,10 @@ public sealed class AgentRunTokenTests
     }
 
     [Fact]
-    public void RecordStageFailsWhenItsUsageExceedsBudgetAndRecordsNothing()
+    public void RecordStageEscalatesWhenItsUsageExceedsBudgetAndRecordsNothing()
     {
         var run = Running(AgentRunKind.Pipeline, 100);
-        Ok(run.AddUsage(Usage(60, 30)));
+        Ok(run.AddUsage(Usage(60, 30), Now));
 
         var result = run.RecordStage(PipelineStage.Planner, "plan", StageOutcome.Pass, ReviewFindingKinds.None, Usage(5, 6), Now);
 
@@ -91,5 +97,19 @@ public sealed class AgentRunTokenTests
         Assert.Empty(run.Stages);
         Assert.Equal(90, run.TokenUsage.Total);
         Assert.Equal(PipelineStage.Planner, run.NextStage);
+        Assert.Equal(AgentRunStatus.Escalated, run.Status);
+        Assert.Equal(EscalationKind.TokenBudget, run.EscalationKind);
+    }
+
+    [Fact]
+    public void RecordStageWithWrongStageDoesNotEscalateOnBudget()
+    {
+        var run = Running(AgentRunKind.Pipeline, 100);
+
+        var result = run.RecordStage(PipelineStage.Tester, "x", StageOutcome.Pass, ReviewFindingKinds.None, Usage(500, 0), Now);
+
+        Assert.Equal(AgentErrors.WrongStage, result.Error);
+        Assert.Equal(AgentRunStatus.Running, run.Status);
+        Assert.Null(run.EscalationKind);
     }
 }

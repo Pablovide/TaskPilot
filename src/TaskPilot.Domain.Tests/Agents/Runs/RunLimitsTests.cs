@@ -11,6 +11,7 @@ public sealed class RunLimitsTests
         Assert.Equal(3, RunLimits.Default.MaxReviewCycles);
         Assert.Equal(3, RunLimits.Default.MaxTestCycles);
         Assert.Equal(20, RunLimits.Default.MaxStageExecutions);
+        Assert.Equal(3, RunLimits.Default.MaxAttempts);
         Assert.Equal(RunLimits.Default, RunLimits.Create().Value);
     }
 
@@ -34,5 +35,19 @@ public sealed class RunLimitsTests
         var result = RunLimits.Create(review, test, stages);
 
         Assert.Equal(AgentErrors.RunLimitsInvalid, result.Error);
+    }
+
+    [Fact]
+    public void CreateKeepsCustomMaxAttempts()
+    {
+        Assert.Equal(5, RunLimits.Create(maxAttempts: 5).Value.MaxAttempts);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void CreateFailsWhenMaxAttemptsIsBelowOne(int attempts)
+    {
+        Assert.Equal(AgentErrors.RunLimitsInvalid, RunLimits.Create(maxAttempts: attempts).Error);
     }
 }

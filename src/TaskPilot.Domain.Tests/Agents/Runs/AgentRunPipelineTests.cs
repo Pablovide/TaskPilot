@@ -137,6 +137,8 @@ public sealed class AgentRunPipelineTests
         var raised = Assert.IsType<AgentRunStatusChanged>(Assert.Single(run.DomainEvents));
         Assert.Equal(AgentRunStatus.Running, raised.From);
         Assert.Equal(AgentRunStatus.Escalated, raised.To);
+        Assert.Equal(EscalationKind.ReviewLoopLimit, raised.EscalationKind);
+        Assert.Equal(EscalationKind.ReviewLoopLimit, run.EscalationKind);
     }
 
     [Fact]
@@ -152,6 +154,7 @@ public sealed class AgentRunPipelineTests
 
         Assert.Equal(AgentRunStatus.Escalated, run.Status);
         Assert.Equal(1, run.TestCycles);
+        Assert.Equal(EscalationKind.TestLoopLimit, run.EscalationKind);
     }
 
     [Fact]
@@ -184,6 +187,7 @@ public sealed class AgentRunPipelineTests
 
         Assert.Equal(AgentRunStatus.Escalated, run.Status);
         Assert.Equal(5, run.TotalStageExecutions);
+        Assert.Equal(EscalationKind.StageLimit, run.EscalationKind);
     }
 
     [Fact]
@@ -236,6 +240,8 @@ public sealed class AgentRunPipelineTests
         Assert.Equal(stage, run.Stages[^1].Stage);
         Assert.Equal(StageOutcome.Blocked, run.Stages[^1].Outcome);
         Assert.Contains(stage.ToString(), run.FailureReason, StringComparison.Ordinal);
+        Assert.Equal(EscalationKind.Blocked, run.EscalationKind);
+        Assert.Equal(EscalationKind.Blocked, Assert.IsType<AgentRunStatusChanged>(Assert.Single(run.DomainEvents)).EscalationKind);
     }
 
     [Fact]
