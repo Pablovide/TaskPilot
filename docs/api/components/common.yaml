@@ -120,7 +120,7 @@ components:
     CursorPage:
       type: object
       description: Envelope for cursor-paginated collections. Modules extend it with a typed `items` array via allOf.
-      required: [items]
+      required: [items, nextCursor]
       properties:
         items:
           type: array
