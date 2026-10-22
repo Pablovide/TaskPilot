@@ -38,3 +38,14 @@ Lead: Claude Code on `feat/api-contracts`. Resume with `/orchestration <phase>`.
 | 4 | Claude Code | task_e9fcd37010a7 | ctx_d556452237b6 | `feat-api-contracts-ws4` |
 
 First dispatch attempt failed `repo_not_found` (POSIX repo path); no resources were created. Retried with the Windows path.
+
+### Re-dispatch of WS1 and WS2
+
+Both Codex workers could not start any process (`helper_unknown_error: setup refresh had errors`), read nothing, edited nothing, and
+ended their turn without `worker_done` (positive proof they stopped). WS1 stopped (`worker-stop`); WS2's terminal was `user_owned`
+so it was abandoned (`worker-abandon`, terminal left running). Both retried with `--retry-of` on the same worktrees using Claude Code.
+
+| WS | Agent | Task | Dispatch |
+|---|---|---|---|
+| 1 | Claude Code | task_49a723bf7953 | ctx_a36d0729f139 |
+| 2 | Claude Code | task_75314b67553d | ctx_3800bcf787c3 |
