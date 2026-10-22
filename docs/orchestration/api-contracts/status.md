@@ -22,8 +22,19 @@ Lead: Claude Code on `feat/api-contracts`. Resume with `/orchestration <phase>`.
 | # | Phase | State |
 |---|---|---|
 | 1 | Ground (baseline, branch, status, redocly.yaml, root, common.yaml, stubs, 4 briefs + decisions.md) | done |
-| 2 | Dispatch WS1-WS4 | pending |
+| 2 | Dispatch WS1-WS4 (run_50f9bf6c69d9) | done |
 | 3 | Integrate WS1, WS2, WS3, WS4 | pending |
 | 4 | Lead changes (bundle, coverage.md, README, ADR index) | pending |
 | 5 | Cross-review | pending |
 | 6 | Verification | pending |
+
+## Dispatch (run_50f9bf6c69d9)
+
+| WS | Agent | Task | Dispatch | Worktree |
+|---|---|---|---|---|
+| 1 | Codex | task_49a723bf7953 | ctx_320ab9afbe35 | `feat-api-contracts-ws1` |
+| 2 | Codex | task_75314b67553d | ctx_43f8fa30ef19 | `feat-api-contracts-ws2` |
+| 3 | Claude Code | task_6ed3583d46e0 | ctx_b9bd2421c684 | `feat-api-contracts-ws3` |
+| 4 | Claude Code | task_e9fcd37010a7 | ctx_d556452237b6 | `feat-api-contracts-ws4` |
+
+First dispatch attempt failed `repo_not_found` (POSIX repo path); no resources were created. Retried with the Windows path.
