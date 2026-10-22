@@ -4,7 +4,9 @@ Operations: `GetBoard`, `MoveTask`, `PromoteTask`, `UpdateTask` (tasks module). 
 
 ## Dragging a card between columns
 
-The client sends the `ETag` it read with the task. `TaskTransitions.ForDrag` picks the command; the aggregate still enforces its own guards.
+Every board card carries `version`; the ETag of the task is `"<version>"`, so the client sends `If-Match: "<version>"` straight from the card, without a `GetTask` first. `TaskTransitions.ForDrag` picks the command; the aggregate still enforces its own guards.
+
+Order inside the unit of work: `TaskItem.Move(position)` runs BEFORE the status command (a task in Done refuses `Move` with `Tasks.TaskClosed`). When `to` is `Done`, `position` is ignored.
 
 ```mermaid
 sequenceDiagram
@@ -14,16 +16,14 @@ sequenceDiagram
     participant SQL as SQL Server
     Web->>Api: GetBoard (projectId)
     Api->>SQL: read five columns, cards by position
-    Api-->>Web: 200 Board (cards, no ETag per card)
-    Web->>Api: GetTask (taskId)
-    Api-->>Web: 200 Task + ETag "7"
+    Api-->>Web: 200 Board (cards with version, e.g. 7)
     Web->>Api: MoveTask {to: Review, position} If-Match "7"
     Api->>SQL: load TaskItem (Version 7)
     Api->>Domain: TaskTransitions.ForDrag(Doing, Review)
     Domain-->>Api: BoardDragCommand.SendToReview
+    Api->>Domain: TaskItem.Move(position)
     Api->>Domain: TaskItem.SendToReview(by, now)
     Domain-->>Api: Success, raises TaskStatusChanged
-    Api->>Domain: TaskItem.Move(position)
     Api->>SQL: SaveChanges (Version check), dispatch TaskStatusChanged -> ActivityEntry
     Api-->>Web: 200 Task + ETag "8"
 ```
@@ -39,7 +39,7 @@ sequenceDiagram
     Web->>Api: MoveTask {to: ToDo} If-Match "7"
     Api->>Domain: TaskTransitions.ForDrag(Backlog, ToDo)
     Domain-->>Api: Failure Tasks.InvalidTransition
-    Api-->>Web: 409 problem+json Tasks.InvalidTransition (use PromoteTask)
+    Api-->>Web: 409 problem+json Tasks.InvalidTransition (use PromoteTask, the manual path after the handler's auto-promotion failed)
     Web->>Api: MoveTask {to: Doing} If-Match "6" (stale)
     Api->>SQL: load TaskItem (Version 8)
     Api-->>Web: 412 problem+json (reload the task)

@@ -9,6 +9,7 @@ sequenceDiagram
     participant Web
     participant Api
     participant Domain
+    participant H as QueueRunOnReassignedToAgent
     participant SQL as SQL Server
     participant RabbitMQ
     participant Worker
@@ -17,15 +18,24 @@ sequenceDiagram
     Api->>SQL: load TaskItem (Version 5, assignee = human)
     Api->>Domain: TaskItem.Reassign(to, by, contextNote, instruction, branch, now)
     Domain-->>Api: Success, raises TaskReassigned, records Reassignment
-    Api->>Domain: AgentRun.Queue(kind, taskId, tokenBudget)
-    Domain-->>Api: AgentRun (Queued)
-    Api->>SQL: SaveChanges (one unit of work), dispatch TaskReassigned -> ActivityEntry
-    Api->>RabbitMQ: publish run message (after commit)
-    Api-->>Web: 202 + Location /api/v1/agent-runs/{runId} + QueuedAgentRun
+    Api->>H: dispatch TaskReassigned (in process, same unit of work)
+    H->>Domain: AgentRun.Queue(taskItemId, Pipeline, tokenBudget, limits, now)
+    Domain-->>H: AgentRun (Queued)
+    Api->>SQL: SaveChanges (one unit of work: task, Reassignment, run, ActivityEntry)
+    Api->>RabbitMQ: publish RunAgentRun (after commit hook of task 2.7)
+    Api-->>Web: 202 + Location /api/v1/agent-runs/{runId} + AgentRun
     Worker->>RabbitMQ: consume run message
     Worker->>LLM: execute pipeline
     Web->>Api: GET /agent-runs/{runId} (poll, agents module)
 ```
+
+The 202 carrying the run id depends on the after-commit hook of task 2.7 (`AgentRunQueued` event). Until it exists the run is
+published by the Queued-run sweep, so the worker may start it only at the next sweep (ADR 0040, ADR 0042).
+
+Known gaps (task-status.md): G7, a hand-over of a task outside ToDo still queues a run whose `StartDoing` is then refused, so the
+run fails and the board does not change; G4, a first assignment never queues a run. Retry after a Failed, Cancelled or Escalated
+run is the two-step hand-over (assign to a human, then back to the agent), because assigning the agent again is 409
+`Tasks.SameAssignee`; a retry command is a requested domain change.
 
 Missing instruction: `Reassign` returns `Tasks.InstructionRequired`; the API answers 400 with `errors.instruction`.
 

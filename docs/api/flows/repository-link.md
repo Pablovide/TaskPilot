@@ -9,10 +9,10 @@ sequenceDiagram
     actor Web
     participant Api
     participant Domain
-    participant SQL Server
+    participant SQL as SQL Server
 
     Web->>Api: LinkProjectRepository { url, defaultBranch, credentials }
-    Api->>SQL Server: load Project and caller's teams
+    Api->>SQL: load Project and caller's teams
     alt caller has no access and is not Administrator
         Api-->>Web: 404 Common.NotFound (R4, Projects.NoAccess masked)
     end
@@ -25,7 +25,7 @@ sequenceDiagram
         Domain-->>Api: Projects.RepositoryAlreadyLinked
         Api-->>Web: 409 problem+json
     else linked
-        Api->>SQL Server: save
+        Api->>SQL: save
         Api-->>Web: 201 RepositoryLink { hasCredentials }
     end
 
@@ -36,13 +36,13 @@ sequenceDiagram
         Domain-->>Api: Projects.RepositoryNotLinked
         Api-->>Web: 404 problem+json
     else updated
-        Api->>SQL Server: save
+        Api->>SQL: save
         Api-->>Web: 200 RepositoryLink
     end
 
     Web->>Api: UnlinkProjectRepository
     Api->>Domain: Project.UnlinkRepository(role, teams)
-    Api->>SQL Server: save
+    Api->>SQL: save
     Api-->>Web: 204
 ```
 
@@ -54,15 +54,15 @@ sequenceDiagram
     participant Api
     participant Worker
     participant Domain
-    participant SQL Server
+    participant SQL as SQL Server
 
     Web->>Api: GetProjectRepository
-    Api->>SQL Server: load Project
+    Api->>SQL: load Project
     Api-->>Web: 200 RepositoryLink { hasCredentials, lastSyncedAt }
 
     Note over Worker: when an agent run reads the repository
     Worker->>Domain: Project.RecordSync(now)
-    Worker->>SQL Server: save lastSyncedAt
+    Worker->>SQL: save lastSyncedAt
 ```
 
 `Project.RecordSync` is called only by the worker and has no endpoint.

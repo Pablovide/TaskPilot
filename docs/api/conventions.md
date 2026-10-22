@@ -16,7 +16,16 @@ recorded in ADRs 0030-0034.
 - Enums are strings with exactly the C# member names (`ToDo`, `Doing`, `Admin`); never numbers.
 - `operationId` is PascalCase VerbNoun and becomes the controller action name (`MoveTask`). Every operation has `tags: [module]`,
   `x-moscow: must|should|could`, `x-domain-command: <Aggregate.Method>` (or `query`) and `x-authz`.
+- `x-domain-command` may list alternatives separated by ` | ` when the API picks the command from the state (`AssignTask`:
+  `TaskItem.Assign | TaskItem.Reassign`; `ConfigureAiProvider`: `AiProviderConfig.Configure | AiProviderConfig.Update`). A command
+  that does not exist in the domain yet is marked `(requested)` (`AgentRun.ApproveProposal (requested)`). `MoveTask` names the
+  policy `TaskTransitions.ForDrag`; its description lists the five commands it can run.
 - Schemas set `additionalProperties: false`, list `required`, mark `readOnly` / `writeOnly`, and carry at least one example.
+- Actors are `Actor { kind, userId? }` and carry ids only. A non-administrator resolves an id to a display name with
+  `GET /projects/{projectId}/members` (`ListProjectMembers`, `{ id, displayName, isActive }`, no email), which is also the
+  candidate list for the `AssignTask` picker; `ListUsers` and `GetUser` are administrator-only (ADR 0037 addendum).
+- Run resources expose `reason` (R7) for the failure or escalation text. Analyst `rationale` (R11) is not delivered until the domain
+  persists it (ADR 0045).
 
 Example (excerpt of `ListUsers`):
 
@@ -50,7 +59,9 @@ Content-Type: application/problem+json
 - `title` is a short human summary; `detail` may add context; neither is localized or stable.
 - `errors` keys are camelCase JSON paths of the request body (or query parameter names); values are message arrays.
 - `traceId` is the W3C trace id of the request, also logged server-side.
-- 5xx never leaks exception text: `code` is `Common.Unexpected` and only `traceId` helps.
+- 5xx never leaks exception text: `code` is `Common.Unexpected` and only `traceId` helps. This holds for every 5xx, including an
+  `ErrorType.Failure` returned by the domain (for example `Common.NullValue`): the domain code is logged with the `traceId`, never
+  published.
 
 ### 2.1 Mapping table (written against `ErrorType` and `DomainError` in `src/TaskPilot.Domain/Common/Results`)
 
@@ -63,18 +74,13 @@ Type)` carries the kind, so the Api maps by `Type` and publishes `Code`.
 | `NotFound` | 404 | The referenced thing does not exist (or the caller may not know it exists, R4) | `Identity.TokenNotFound` (see 2.2), `Identity.MemberNotInTeam` |
 | `Conflict` | 409 | State or rule conflict | `Identity.EmailTaken`, `Identity.LastAdmin`, `Agents.InvalidTransition` |
 | `Forbidden` | 403 | Authenticated but not allowed | `Identity.CreatorNotAdmin`, `Agents.NotAdmin` (exceptions in 2.2) |
-| `Failure` | 500 | Unexpected, not a modelled business outcome | `Common.NullValue` |
+| `Failure` | 500 | Unexpected, not a modelled business outcome | `Common.NullValue` is logged; the response code is `Common.Unexpected` |
 
-Statuses with no domain error kind (raised by the Api layer, with application-level `code`s):
+The `Forbidden` kind is reached through the API only for rules the authorization gate cannot see (`Tasks.NotCommentAuthor`,
+`Tasks.AgentCommentImmutable`). `Identity.CreatorNotAdmin`, `Agents.NotAdmin` and `Projects.NotAdmin` are unreachable: the
+`x-authz: Administrator` gate rejects a non-administrator first with `Auth.AdminRequired`.
 
-| HTTP | Source | Code examples |
-|---|---|---|
-| 401 | Missing, expired or invalid access token; bad credentials; unusable refresh token | `Auth.Unauthenticated`, `Auth.AccessTokenExpired`, `Identity.InvalidCredentials` |
-| 412 | `If-Match` does not match the current ETag (R8) | `Concurrency.PreconditionFailed` |
-| 413 | Upload larger than the declared maximum (R13) | `Files.TooLarge` |
-| 415 | Unsupported `Content-Type` | `Http.UnsupportedMediaType` |
-| 428 | `If-Match` missing on a task mutation (R8) | `Concurrency.PreconditionRequired` |
-| 429 | Rate limit | `Http.TooManyRequests` (with `Retry-After`) |
+Statuses with no domain error kind (raised by the Api layer, with application-level `code`s) are listed in 2.3.
 
 DECISION: the domain has no `Unauthenticated`, `Concurrency`, `UnsupportedMedia` or `RateLimited` kinds, so these are produced by
 Api middleware, not mapped from `DomainError`. Request to the lead: add `ErrorType.Unauthenticated` (or confirm the Api owns 401).
@@ -85,12 +91,37 @@ Api middleware, not mapped from `DomainError`. Request to the lead: add `ErrorTy
 |---|---|---|---|
 | `Identity.TokenNotFound` | NotFound | 401 | On `RefreshSession` an unusable token is an authentication failure, not a missing resource |
 | `Identity.TokenExpired`, `Identity.TokenRevoked` | Forbidden | 401 | Same: the credential is unusable; the client must log in again |
-| `Identity.UserInactive` | Forbidden | 401 on `Login` / `RefreshSession` / bearer requests, 403 on `ChangeMyPassword` | Never reveal on login that the account exists but is inactive |
+| `Identity.UserInactive` | Forbidden | 401, always, and only for the caller: on `RefreshSession` and on bearer requests (login answers `Identity.InvalidCredentials`) | Never reveal on login that the account exists but is inactive. An inactive caller never reaches `ChangeMyPassword` |
 | any `NotFound` / `Forbidden` under a project the caller cannot access | - | 404 | R4, ADR 0033 (no enumeration) |
 
-Codes introduced by the Api layer (not in the domain, listed in each workstream report as requests): `Validation.Failed`,
-`Auth.*`, `Identity.InvalidCredentials`, `Identity.CurrentPasswordIncorrect`, `Identity.PasswordPolicy`, `Identity.UserNotFound`,
-`Agents.ProviderNotConfigured`, `Common.Unexpected`.
+### 2.3 Registry of every non-domain code
+
+Every code below is produced by the Api layer (middleware, authorization gate or application pre-checks); none comes from a
+`DomainError`. Clients branch on `code`, and each condition has exactly one code.
+
+| Code | HTTP | Owner | Meaning |
+|---|---|---|---|
+| `Validation.Failed` | 400 | Api validation | Malformed body or query, with `errors`; also an inactive user in `AddTeamMember` (`errors.userId`) and a missing `X-Requested-With` |
+| `Identity.CurrentPasswordIncorrect` | 400 | Identity application | Wrong current password (`errors.currentPassword`) |
+| `Identity.PasswordPolicy` | 400 | Identity application | New password outside 12..128 characters (`errors.newPassword`) |
+| `Auth.Unauthenticated` | 401 | Authentication middleware | Missing or malformed access token |
+| `Auth.AccessTokenExpired` | 401 | Authentication middleware | Expired access token; call `RefreshSession` once |
+| `Auth.RefreshTokenMissing` | 401 | Identity application | No `tp_refresh` cookie on `RefreshSession` |
+| `Identity.InvalidCredentials` | 401 | Identity application | Unknown email, wrong password or inactive account on `Login` |
+| `Auth.AdminRequired` | 403 | Authorization gate | Every `x-authz: Administrator` rejection; the single shared `AdminRequired` response |
+| `Common.NotFound` | 404 | Application | Missing aggregate or no project access (R4); no domain code exists for it |
+| `Identity.UserNotFound` | 404 | Application | Unknown user id (`GetUser`, admin operations, `AddTeamMember` body) |
+| `Agents.ProviderNotConfigured` | 404 on `GetAiProvider` / `TestAiProvider`, 409 on `QueueAnalystRun` | Application | The AI provider singleton was never configured |
+| `Agents.ProposalNotFound` | 404 | Application | The run has no proposal (request for a domain error) |
+| `Agents.ProposalAlreadyApproved` | 409 | Application | The proposal was already approved (request) |
+| `Agents.RunAlreadyActive` | 409 | Application | A Queued or Running run exists for the task (request) |
+| `Refinement.AlreadyPromoted` | 409 | Application | `ConfirmRefinementScore` after the task left Backlog |
+| `Concurrency.PreconditionFailed` | 412 | Api middleware | `If-Match` does not match the current ETag (R8) |
+| `Concurrency.PreconditionRequired` | 428 | Api middleware | `If-Match` missing on an operation that requires it (R8) |
+| `Tasks.AttachmentTooLarge` | 413 | Api middleware | Upload larger than 10 MiB (R13); a domain code (kind Validation) mapped to 413 |
+| `Http.UnsupportedMediaType` | 415 | Api middleware | Unsupported `Content-Type` |
+| `Http.TooManyRequests` | 429 | Rate limiter | With `Retry-After`; any operation can return it |
+| `Common.Unexpected` | 500 | Exception handler | Any unhandled exception or `ErrorType.Failure`; only `traceId` helps |
 
 ## 3. Authentication and authorization (R3, R4, ADRs 0032, 0033)
 
@@ -98,6 +129,8 @@ Codes introduced by the Api layer (not in the domain, listed in each workstream 
   `Auth.AccessTokenExpired`; the client calls `RefreshSession` once and retries.
 - Refresh token: httpOnly, Secure, SameSite=Strict cookie `tp_refresh`, `Path=/api/v1/auth`, never in a body; rotated on every
   refresh; reuse of a revoked token revokes the whole family. Details and diagrams in [`flows/auth.md`](flows/auth.md).
+- Mutating requests that rely on the cookie (`RefreshSession`, `Logout`) must send the marker header `X-Requested-With: TaskPilot`
+  (anti-CSRF on top of SameSite=Strict and `Path=/api/v1/auth`); a missing or different value is 400 `Validation.Failed`.
 - No self-registration. Administrators create users.
 - Every operation declares `x-authz: Anonymous | Authenticated | Administrator | ProjectAccess`. `Anonymous` is used only by
   `Login`, `RefreshSession` and `Logout`.
@@ -129,8 +162,15 @@ Location: /api/v1/agent-runs/9b0f6c2e-...
 
 ## 6. Optimistic concurrency: ETag / If-Match (R8, tasks)
 
-Task responses carry `ETag` (derived from the aggregate rowversion). Mutating task operations require `If-Match`; mismatch gives 412
-`Concurrency.PreconditionFailed`, absence gives 428. Other resources (users, AI provider) do not use ETags: DECISION, R8 limits it
+Task responses carry `ETag` (derived from the aggregate rowversion, `"<version>"`); every board card carries the same `version`. Task
+operations that change the task's own fields (`UpdateTask`, `MoveTask`, `PromoteTask`, `BlockTask`, `UnblockTask`, `AssignTask`)
+and the destructive child edits `EditComment` and `RemoveLink` require `If-Match`; mismatch gives 412
+`Concurrency.PreconditionFailed`, absence gives 428.
+
+Operations that mutate the `TaskItem` aggregate WITHOUT `If-Match`, and why: `AddComment`, `AddLink`, `UploadAttachment`,
+`AddTaskCheckpoint`, `AddTaskSummary` and `AnswerRefinementQuestion` are append-only, so a new entry cannot overwrite another and a
+new comment must not reject a concurrent move. They still bump the version, which makes a previously read ETag stale (ADR 0039).
+`CancelAgentRun`, refinement score confirmation and the other agents operations act on their own aggregates and use no ETag. Other resources (users, AI provider) do not use ETags: DECISION, R8 limits it
 to tasks even though every aggregate root has a `Version` column (`docs/db/schema.md`).
 
 ## 7. Pagination (R9)
@@ -149,7 +189,13 @@ HTTP/1.1 200 OK
 
 API keys and repository credentials are accepted in request bodies (`writeOnly: true`) and never returned or logged; reads expose
 `hasApiKey` / `hasCredentials`. Passwords follow the same rule; no response contains a password hash or a refresh token value.
-Omitting a secret on update keeps the stored one; there is no way to read it back.
+There is no way to read a secret back. Omitting a secret on update behaves differently per resource, and clients must not assume
+one rule:
+
+- AI provider API key (`ConfigureAiProvider`): omitted keeps the stored key; required only on the first Commercial configuration.
+- Repository credentials (`UpdateProjectRepository`, full replacement, ADR 0036): the stored credential is replaced by the value
+  sent, and omitting `credentials` REMOVES it. A client that edits only the branch must resend the credential or accept that
+  it is deleted (a domain "keep credential" request exists).
 
 ## 9. Files (R13)
 

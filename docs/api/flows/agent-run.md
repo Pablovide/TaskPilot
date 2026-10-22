@@ -13,13 +13,13 @@ sequenceDiagram
     participant Web
     participant Api
     participant Domain
-    participant SQL Server
+    participant SQL as SQL Server
     participant RabbitMQ
     participant Worker
     participant LLM
-    Web->>Api: QueueAnalystRun (or ReassignTask to the agent, WS3)
-    Api->>Domain: AgentRun.Queue(taskId, kind, tokenBudget, limits, now)
-    Api->>SQL Server: save run
+    Web->>Api: QueueAnalystRun (or AssignTask to the agent)
+    Api->>Domain: AgentRun.Queue(taskItemId, kind, tokenBudget, limits, now)
+    Api->>SQL: save run
     Api->>RabbitMQ: RunAgentRun { AgentRunId, Attempt }
     Api-->>Web: 202 Accepted, Location /agent-runs/{runId}
     RabbitMQ->>Worker: RunAgentRun
@@ -41,7 +41,7 @@ sequenceDiagram
 
 ## Escalation
 
-An escalated run is terminal. The run shows `status: Escalated`, `escalationKind` and `failureReason`; the task is flagged
+An escalated run is terminal. The run shows `status: Escalated`, `escalationKind` and `reason`; the task is flagged
 blocked (every kind except `MissingContext`) or returned to Backlog with a question (`MissingContext`), by the handler of
 `AgentRunStatusChanged` (D5).
 
@@ -55,10 +55,14 @@ sequenceDiagram
     Domain-->>Worker: Escalated (ReviewLoopLimit), AgentRunStatusChanged
     Worker->>Domain: TaskItem.FlagBlocked(...)
     Web->>Api: GetAgentRun
-    Api-->>Web: 200 AgentRun (status Escalated, escalationKind ReviewLoopLimit, failureReason)
-    Web->>Api: GetTask (WS3)
+    Api-->>Web: 200 AgentRun (status Escalated, escalationKind ReviewLoopLimit, reason)
+    Web->>Api: GetTask
     Api-->>Web: 200 task with blocked flag
 ```
+
+Retry: a Failed, Cancelled or Escalated pipeline run is retried through `AssignTask`, the supported two-step hand-over (assign the
+task to a human, then back to the agent). Assigning the agent again is 409 `Tasks.SameAssignee`. A retry command is a requested
+domain change; there is no extra endpoint.
 
 Escalation kinds: `MissingContext`, `Blocked`, `ReviewLoopLimit`, `TestLoopLimit`, `StageLimit`, `TokenBudget`.
 
@@ -72,13 +76,13 @@ sequenceDiagram
     participant Web
     participant Api
     participant Domain
-    participant SQL Server
+    participant SQL as SQL Server
     participant Worker
     Web->>Api: CancelAgentRun (POST /agent-runs/{runId}/cancellation)
     Api->>Domain: AgentRun.Cancel(by, now)
     alt Queued or Running
         Domain-->>Api: AgentRunStatusChanged (to Cancelled)
-        Api->>SQL Server: save run
+        Api->>SQL: save run
         Api-->>Web: 202 Accepted + AgentRun (Cancelled)
         Worker->>Domain: AgentRun.RecordStage(...)
         Domain-->>Worker: Agents.NotRunning (result discarded)
