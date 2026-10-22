@@ -632,7 +632,7 @@ components:
       schema:
         $ref: '../components/common.yaml#/components/schemas/Id'
   responses:
-    # SHARED-CANDIDATE: 202 queued-run response; WS3 (reassignment) returns the same shape.
+    # Shared by agents and tasks (AssignTask, human->agent): tasks.yaml references this response.
     RunAccepted:
       description: |
         Accepted (R7). The run is queued or cancelling; poll `Location`. Cancellation of a running run is cooperative, so the
@@ -664,7 +664,7 @@ components:
             stages: []
             hasProposal: false
   schemas:
-    # SHARED-CANDIDATE: AgentRun and its enums are the single run schema other modules link to.
+    # AgentRun and its enums are the single run schema other modules link to.
     AgentRunKind:
       type: string
       enum: [Analyst, Pipeline]
@@ -689,28 +689,6 @@ components:
       type: integer
       description: Story-point score (Common.ScoreInvalid otherwise).
       enum: [1, 2, 3, 5, 8, 13]
-    TokenUsage:
-      type: object
-      additionalProperties: false
-      required: [input, output, total]
-      properties:
-        input:
-          type: integer
-          format: int64
-          minimum: 0
-          readOnly: true
-        output:
-          type: integer
-          format: int64
-          minimum: 0
-          readOnly: true
-        total:
-          type: integer
-          format: int64
-          minimum: 0
-          readOnly: true
-      examples:
-        - { input: 4200, output: 800, total: 5000 }
     RunLimits:
       type: object
       additionalProperties: false
@@ -750,7 +728,7 @@ components:
           items:
             $ref: '#/components/schemas/ReviewFindingKind'
         tokenUsage:
-          $ref: '#/components/schemas/TokenUsage'
+          $ref: '../components/common.yaml#/components/schemas/TokenUsage'
         at:
           $ref: '../components/common.yaml#/components/schemas/Timestamp'
       examples:
@@ -814,7 +792,7 @@ components:
           type: integer
           minimum: 1
         tokenUsage:
-          $ref: '#/components/schemas/TokenUsage'
+          $ref: '../components/common.yaml#/components/schemas/TokenUsage'
         limits:
           $ref: '#/components/schemas/RunLimits'
         reviewCycles:

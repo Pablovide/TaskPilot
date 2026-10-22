@@ -94,6 +94,29 @@ components:
           traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
           errors:
             instruction: ['An instruction is required when assigning to the agent.']
+    TokenUsage:
+      description: Token usage of an agent action. `total` is input plus output.
+      type: object
+      additionalProperties: false
+      required: [input, output, total]
+      properties:
+        input:
+          type: integer
+          format: int64
+          minimum: 0
+          readOnly: true
+        output:
+          type: integer
+          format: int64
+          minimum: 0
+          readOnly: true
+        total:
+          type: integer
+          format: int64
+          minimum: 0
+          readOnly: true
+      examples:
+        - { input: 4200, output: 800, total: 5000 }
     CursorPage:
       type: object
       description: Envelope for cursor-paginated collections. Modules extend it with a typed `items` array via allOf.

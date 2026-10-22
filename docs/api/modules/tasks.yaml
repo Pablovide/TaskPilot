@@ -461,19 +461,7 @@ paths:
                 task:
                   $ref: '#/components/examples/TaskDoing'
         '202':
-          description: Human->agent reassignment accepted; an agent run is queued (R7). Poll the run resource.
-          headers:
-            Location:
-              $ref: '../components/common.yaml#/components/headers/Location'
-            ETag:
-              $ref: '../components/common.yaml#/components/headers/ETag'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/QueuedAgentRun'
-              examples:
-                run:
-                  $ref: '#/components/examples/QueuedAgentRun'
+          $ref: './agents.yaml#/components/responses/RunAccepted'
         '400':
           $ref: '../components/common.yaml#/components/responses/BadRequest'
         '401':
@@ -1296,24 +1284,6 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Attachment'
-    TokenUsage:
-      type: object
-      description: Token usage of an agent action (`TokenUsage`). `total` is input plus output.
-      additionalProperties: false
-      required: [input, output, total]
-      properties:
-        input:
-          type: integer
-          format: int64
-          minimum: 0
-        output:
-          type: integer
-          format: int64
-          minimum: 0
-        total:
-          type: integer
-          format: int64
-          minimum: 0
     ActivityEntry:
       type: object
       additionalProperties: false
@@ -1332,7 +1302,7 @@ components:
           description: Opaque description of the event written by the handler.
         tokenUsage:
           oneOf:
-            - $ref: '#/components/schemas/TokenUsage'
+            - $ref: '../components/common.yaml#/components/schemas/TokenUsage'
             - type: 'null'
         occurredAt:
           $ref: '../components/common.yaml#/components/schemas/Timestamp'
@@ -1346,28 +1316,6 @@ components:
               type: array
               items:
                 $ref: '#/components/schemas/ActivityEntry'
-    # SHARED-CANDIDATE: minimal reference to a queued AgentRun (R7). The real AgentRun resource is defined by the agents module; at
-    # integration the lead should replace this by `agents.yaml#/components/schemas/AgentRun` (or a shared AgentRunRef in common.yaml).
-    QueuedAgentRun:
-      type: object
-      description: The agent run queued by a human->agent reassignment. Full resource at `href` (`GET /agent-runs/{runId}`).
-      additionalProperties: false
-      required: [id, taskId, kind, status, href]
-      properties:
-        id:
-          $ref: '../components/common.yaml#/components/schemas/Id'
-        taskId:
-          $ref: '../components/common.yaml#/components/schemas/Id'
-        kind:
-          type: string
-          enum: [Analyst, Pipeline]
-        status:
-          type: string
-          enum: [Queued, Running, Succeeded, Failed, Escalated, Cancelled]
-        href:
-          type: string
-          format: uri-reference
-          description: URL of the AgentRun resource, same as the `Location` header.
   examples:
     Board:
       value:
@@ -1503,13 +1451,6 @@ components:
         workingBranch: fix/login-redirect
         contextNote: Repro steps are in the first comment.
         instruction: Fix the redirect and add a regression test.
-    QueuedAgentRun:
-      value:
-        id: 8c3e5a17-4b90-4d2f-a6e1-9f0b7d3c2a88
-        taskId: 5b8e0d13-6c24-4a9f-b7d0-1e3a9c4f8a22
-        kind: Pipeline
-        status: Queued
-        href: /api/v1/agent-runs/8c3e5a17-4b90-4d2f-a6e1-9f0b7d3c2a88
     AddCommentRequest:
       value:
         body: The redirect works locally but not behind the proxy.
