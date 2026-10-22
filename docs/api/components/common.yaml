@@ -37,6 +37,14 @@ components:
     TaskStatus:
       type: string
       enum: [Backlog, ToDo, Doing, Review, Done]
+    Role:
+      type: string
+      description: Global role (`Role` enum). `Admin` is the installation administrator (R4).
+      enum: [Member, Admin]
+    Score:
+      type: integer
+      description: Story-point score, one of the Fibonacci values the domain allows (`Common.ScoreInvalid` otherwise).
+      enum: [1, 2, 3, 5, 8, 13]
     Problem:
       type: object
       description: RFC 9457 problem details (`application/problem+json`). Extension members are allowed by the RFC.
@@ -144,6 +152,27 @@ components:
       description: Opaque cursor from a previous response's `nextCursor`.
       schema:
         type: string
+    ProjectId:
+      name: projectId
+      in: path
+      required: true
+      description: Project id.
+      schema:
+        $ref: '#/components/schemas/Id'
+    TaskId:
+      name: taskId
+      in: path
+      required: true
+      description: Task id.
+      schema:
+        $ref: '#/components/schemas/Id'
+    UserId:
+      name: userId
+      in: path
+      required: true
+      description: User id.
+      schema:
+        $ref: '#/components/schemas/Id'
     IfMatch:
       name: If-Match
       in: header
@@ -170,18 +199,50 @@ components:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/ValidationProblem'
-    Unauthorized:
-      description: Missing, expired or invalid access token.
+    Unauthenticated:
+      description: >-
+        Missing, malformed or expired access token, or a user deactivated after the token was issued. Codes:
+        `Auth.Unauthenticated`, `Auth.AccessTokenExpired`, `Identity.UserInactive`. Carries `WWW-Authenticate: Bearer`.
+      headers:
+        WWW-Authenticate:
+          description: Bearer challenge.
+          schema:
+            type: string
+          example: Bearer error="invalid_token", error_description="The token expired"
       content:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
+          examples:
+            expired:
+              value:
+                type: about:blank
+                title: Access token expired
+                status: 401
+                code: Auth.AccessTokenExpired
+                traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
     Forbidden:
       description: Authenticated but lacking a role on a resource the caller can see (`ErrorType.Forbidden`).
       content:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
+    AdminRequired:
+      description: >-
+        The operation declares `x-authz: Administrator` and the caller is not an administrator. Always the API-layer code
+        `Auth.AdminRequired`, returned by the authorization gate before the domain is called.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            notAdmin:
+              value:
+                type: about:blank
+                title: Administrator role required
+                status: 403
+                code: Auth.AdminRequired
+                traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
     NotFound:
       description: Resource does not exist, or the caller has no access to it (R4, no enumeration).
       content:

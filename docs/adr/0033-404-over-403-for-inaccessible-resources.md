@@ -14,4 +14,4 @@ A project, or anything under it, that the caller cannot access returns 404 with 
 - 404 everywhere including admin routes: rejected because the admin area is public knowledge and 403 helps legitimate users diagnose.
 
 ## Consequences
-Authorization code must treat "not found" and "no access" identically, including timing-insensitive lookups through ProjectAccess. Domain errors of kind Forbidden raised below a project are translated to 404 at the Api boundary.
+Authorization code must treat "not found" and "no access" identically, including timing-insensitive lookups through ProjectAccess. A 403 below a project is allowed only when the caller can already see the resource (it reached it through project access): for example `EditComment` returns 403 `Tasks.NotCommentAuthor` or `Tasks.AgentCommentImmutable` to a project member who sees the comment. Inaccessible projects, and anything below them, stay 404.

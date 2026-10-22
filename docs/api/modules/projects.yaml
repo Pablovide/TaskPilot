@@ -61,7 +61,7 @@ paths:
                         archived: false
                         hasRepository: true
         '401':
-          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '429':
           $ref: '../components/common.yaml#/components/responses/TooManyRequests'
     post:
@@ -114,16 +114,16 @@ paths:
         '400':
           $ref: '#/components/responses/CreateProjectBadRequest'
         '401':
-          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '403':
-          $ref: '#/components/responses/AdminOnlyForbidden'
+          $ref: '../components/common.yaml#/components/responses/AdminRequired'
         '409':
           $ref: '#/components/responses/KeyTaken'
         '429':
           $ref: '../components/common.yaml#/components/responses/TooManyRequests'
   /projects/{projectId}:
     parameters:
-      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '../components/common.yaml#/components/parameters/ProjectId'
     get:
       operationId: GetProject
       tags: [projects]
@@ -153,14 +153,14 @@ paths:
                     archived: false
                     hasRepository: true
         '401':
-          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '404':
           $ref: '#/components/responses/ProjectNotFound'
         '429':
           $ref: '../components/common.yaml#/components/responses/TooManyRequests'
   /projects/{projectId}/archival:
     parameters:
-      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '../components/common.yaml#/components/parameters/ProjectId'
     post:
       operationId: ArchiveProject
       tags: [projects]
@@ -191,9 +191,9 @@ paths:
                     archived: true
                     hasRepository: true
         '401':
-          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '403':
-          $ref: '#/components/responses/AdminOnlyForbidden'
+          $ref: '../components/common.yaml#/components/responses/AdminRequired'
         '404':
           $ref: '#/components/responses/ProjectNotFound'
         '409':
@@ -229,9 +229,9 @@ paths:
                     archived: false
                     hasRepository: true
         '401':
-          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '403':
-          $ref: '#/components/responses/AdminOnlyForbidden'
+          $ref: '../components/common.yaml#/components/responses/AdminRequired'
         '404':
           $ref: '#/components/responses/ProjectNotFound'
         '409':
@@ -240,7 +240,7 @@ paths:
           $ref: '../components/common.yaml#/components/responses/TooManyRequests'
   /projects/{projectId}/access:
     parameters:
-      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '../components/common.yaml#/components/parameters/ProjectId'
     get:
       operationId: ListProjectAccess
       tags: [projects]
@@ -264,7 +264,7 @@ paths:
                         grantedBy: 3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10
                         grantedAt: '2026-10-01T08:05:00Z'
         '401':
-          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '404':
           $ref: '#/components/responses/ProjectNotFound'
         '429':
@@ -275,7 +275,8 @@ paths:
       summary: Grant a team access to a project
       description: |
         Domain command `Project.GrantAccess` (P-06, event `ProjectAccessGranted`). Administrator only
-        (`Projects.NotAdmin`, 403); one grant per team (`Projects.AccessAlreadyGranted`, 409). Allowed on an
+        (non-administrators get 403 `Auth.AdminRequired` from the authorization gate, so the domain's `Projects.NotAdmin` is
+        unreachable); one grant per team (`Projects.AccessAlreadyGranted`, 409). Allowed on an
         archived project (P-09). The caller becomes `grantedBy`. The team must exist
         (404 `Common.NotFound`, checked by the application).
       x-authz: Administrator
@@ -310,9 +311,9 @@ paths:
         '400':
           $ref: '../components/common.yaml#/components/responses/BadRequest'
         '401':
-          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '403':
-          $ref: '#/components/responses/NotAdminForbidden'
+          $ref: '../components/common.yaml#/components/responses/AdminRequired'
         '404':
           $ref: '#/components/responses/ProjectNotFound'
         '409':
@@ -321,7 +322,7 @@ paths:
           $ref: '../components/common.yaml#/components/responses/TooManyRequests'
   /projects/{projectId}/access/{teamId}:
     parameters:
-      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '../components/common.yaml#/components/parameters/ProjectId'
       - $ref: '#/components/parameters/TeamId'
     delete:
       operationId: RevokeProjectAccess
@@ -329,7 +330,7 @@ paths:
       summary: Revoke a team's access to a project
       description: |
         Domain command `Project.RevokeAccess` (P-07, event `ProjectAccessRevoked`). Administrator only
-        (`Projects.NotAdmin`, 403); the team must hold a grant (`Projects.AccessNotFound`, 404).
+        (403 `Auth.AdminRequired`, see `GrantProjectAccess`); the team must hold a grant (`Projects.AccessNotFound`, 404).
       x-authz: Administrator
       x-moscow: must
       x-domain-command: Project.RevokeAccess
@@ -337,16 +338,60 @@ paths:
         '204':
           description: Access revoked.
         '401':
-          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '403':
-          $ref: '#/components/responses/NotAdminForbidden'
+          $ref: '../components/common.yaml#/components/responses/AdminRequired'
         '404':
           $ref: '#/components/responses/AccessNotFound'
         '429':
           $ref: '../components/common.yaml#/components/responses/TooManyRequests'
+  /projects/{projectId}/members:
+    parameters:
+      - $ref: '../components/common.yaml#/components/parameters/ProjectId'
+    get:
+      operationId: ListProjectMembers
+      tags: [projects]
+      summary: List the users who can work on a project
+      description: |
+        Query. Returns the users reachable through the teams granted access to the project (`Project.Access` joined with
+        `Team.Members`; a user in several granted teams appears once). It is the lookup that turns the `Actor.userId` of
+        reporters, assignees, authors and activity into a name, and the candidate list of the `AssignTask` picker, for
+        callers who cannot use the administrator-only `ListUsers`. Items carry `id`, `displayName` and `isActive` only,
+        never the email. Inactive users are included (they may still appear as authors) and flagged with `isActive`.
+        Cursor paginated (R9), ordered by `displayName` then `id`. A project the caller cannot access is 404 (R4).
+        See ADR 0037 (addendum).
+      x-authz: ProjectAccess
+      x-moscow: must
+      x-domain-command: query
+      parameters:
+        - $ref: '../components/common.yaml#/components/parameters/Limit'
+        - $ref: '../components/common.yaml#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of project members.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectMemberPage'
+              examples:
+                page:
+                  value:
+                    items:
+                      - id: 7c1d4e52-8b36-4f0a-a5c9-2e8d3b6f1a47
+                        displayName: Grace Member
+                        isActive: true
+                    nextCursor: null
+        '400':
+          $ref: '../components/common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/ProjectNotFound'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
   /projects/{projectId}/repository:
     parameters:
-      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '../components/common.yaml#/components/parameters/ProjectId'
     get:
       operationId: GetProjectRepository
       tags: [projects]
@@ -373,7 +418,7 @@ paths:
                     hasCredentials: true
                     lastSyncedAt: '2026-10-21T18:00:00Z'
         '401':
-          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '404':
           $ref: '#/components/responses/RepositoryNotLinked'
         '429':
@@ -428,7 +473,7 @@ paths:
         '400':
           $ref: '#/components/responses/RepositoryBadRequest'
         '401':
-          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '404':
           $ref: '#/components/responses/ProjectNotFound'
         '409':
@@ -480,7 +525,7 @@ paths:
         '400':
           $ref: '#/components/responses/RepositoryBadRequest'
         '401':
-          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '404':
           $ref: '#/components/responses/RepositoryNotLinked'
         '429':
@@ -499,7 +544,7 @@ paths:
         '204':
           description: Repository unlinked.
         '401':
-          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '404':
           $ref: '#/components/responses/RepositoryNotLinked'
         '429':
@@ -533,7 +578,7 @@ paths:
                           - userId: 3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10
                             joinedAt: '2026-10-01T08:10:00Z'
         '401':
-          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '429':
           $ref: '../components/common.yaml#/components/responses/TooManyRequests'
     post:
@@ -578,9 +623,9 @@ paths:
         '400':
           $ref: '#/components/responses/CreateTeamBadRequest'
         '401':
-          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '403':
-          $ref: '#/components/responses/AdminOnlyForbidden'
+          $ref: '../components/common.yaml#/components/responses/AdminRequired'
         '409':
           $ref: '#/components/responses/TeamNameTaken'
         '429':
@@ -614,7 +659,7 @@ paths:
                       - userId: 3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10
                         joinedAt: '2026-10-01T08:10:00Z'
         '401':
-          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '404':
           $ref: '#/components/responses/TeamNotFound'
         '429':
@@ -628,10 +673,9 @@ paths:
       summary: Add a user to a team
       description: |
         Domain command `Team.AddMember` (I-15). A user joins a team at most once
-        (`Identity.MemberAlreadyInTeam`, 409). The application verifies that the user exists and is active
-        before calling the domain.
-      # DECISION: an unknown or inactive user is a 400 with `errors.userId` (code `Identity.UserInactive` for
-      # inactive; `Common.NotFound` is not used because the team, not the body reference, is the resource).
+        (`Identity.MemberAlreadyInTeam`, 409). The application verifies the user before calling the domain: an unknown
+        user is 404 `Identity.UserNotFound`; an inactive user is 400 `Validation.Failed` with `errors.userId`.
+        `Identity.UserInactive` is never returned here: it stays the 401 of the caller's own inactive account.
       x-authz: Administrator
       x-moscow: must
       x-domain-command: Team.AddMember
@@ -663,11 +707,11 @@ paths:
         '400':
           $ref: '#/components/responses/AddMemberBadRequest'
         '401':
-          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '403':
-          $ref: '#/components/responses/AdminOnlyForbidden'
+          $ref: '../components/common.yaml#/components/responses/AdminRequired'
         '404':
-          $ref: '#/components/responses/TeamNotFound'
+          $ref: '#/components/responses/TeamOrUserNotFound'
         '409':
           $ref: '#/components/responses/MemberAlreadyInTeam'
         '429':
@@ -675,7 +719,7 @@ paths:
   /teams/{teamId}/members/{userId}:
     parameters:
       - $ref: '#/components/parameters/TeamId'
-      - $ref: '#/components/parameters/UserId'
+      - $ref: '../components/common.yaml#/components/parameters/UserId'
     delete:
       operationId: RemoveTeamMember
       tags: [projects]
@@ -691,9 +735,9 @@ paths:
         '204':
           description: Member removed.
         '401':
-          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '403':
-          $ref: '#/components/responses/AdminOnlyForbidden'
+          $ref: '../components/common.yaml#/components/responses/AdminRequired'
         '404':
           $ref: '#/components/responses/MemberNotInTeam'
         '429':
@@ -705,25 +749,11 @@ components:
       scheme: bearer
       bearerFormat: JWT
   parameters:
-    ProjectId:
-      name: projectId
-      in: path
-      required: true
-      description: Project id.
-      schema:
-        $ref: '../components/common.yaml#/components/schemas/Id'
     TeamId:
       name: teamId
       in: path
       required: true
       description: Team id.
-      schema:
-        $ref: '../components/common.yaml#/components/schemas/Id'
-    UserId:
-      name: userId
-      in: path
-      required: true
-      description: User id.
       schema:
         $ref: '../components/common.yaml#/components/schemas/Id'
   schemas:
@@ -793,6 +823,42 @@ components:
         - name: TaskPilot
           key: TP
           description: Task board with AI agents.
+    ProjectMember:
+      type: object
+      description: A user who can work on the project through a granted team. No email is exposed.
+      additionalProperties: false
+      required: [id, displayName, isActive]
+      properties:
+        id:
+          $ref: '../components/common.yaml#/components/schemas/Id'
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 100
+        isActive:
+          type: boolean
+      readOnly: true
+      examples:
+        - id: 7c1d4e52-8b36-4f0a-a5c9-2e8d3b6f1a47
+          displayName: Grace Member
+          isActive: true
+    ProjectMemberPage:
+      description: One page of project members.
+      allOf:
+        - $ref: '../components/common.yaml#/components/schemas/CursorPage'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/ProjectMember'
+      examples:
+        - items:
+            - id: 7c1d4e52-8b36-4f0a-a5c9-2e8d3b6f1a47
+              displayName: Grace Member
+              isActive: true
+          nextCursor: null
     ProjectAccess:
       type: object
       description: Grant of a project to a team.
@@ -1002,7 +1068,7 @@ components:
                 errors:
                   name: ['Team name must be between 1 and 100 characters.']
     AddMemberBadRequest:
-      description: Validation failure. `code` is `Validation.Failed` (unknown user) or `Identity.UserInactive` (inactive user).
+      description: Validation failure. `code` is `Validation.Failed`; `errors.userId` explains that the user is inactive.
       content:
         application/problem+json:
           schema:
@@ -1014,42 +1080,10 @@ components:
                 title: Validation failed
                 status: 400
                 detail: The user is inactive.
-                code: Identity.UserInactive
+                code: Validation.Failed
                 traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
                 errors:
                   userId: ['The user is inactive.']
-    AdminOnlyForbidden:
-      description: |
-        The caller can see the resource but is not an Administrator.
-      # DECISION: code `Auth.Forbidden` for API-layer role checks the domain does not model.
-      content:
-        application/problem+json:
-          schema:
-            $ref: '../components/common.yaml#/components/schemas/Problem'
-          examples:
-            forbidden:
-              value:
-                type: about:blank
-                title: Forbidden
-                status: 403
-                detail: Only an administrator can perform this action.
-                code: Auth.Forbidden
-                traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
-    NotAdminForbidden:
-      description: The caller can see the project but is not an Administrator (`Projects.NotAdmin`).
-      content:
-        application/problem+json:
-          schema:
-            $ref: '../components/common.yaml#/components/schemas/Problem'
-          examples:
-            notAdmin:
-              value:
-                type: about:blank
-                title: Forbidden
-                status: 403
-                detail: Only an administrator can perform this action.
-                code: Projects.NotAdmin
-                traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
     ProjectNotFound:
       description: |
         The project does not exist or the caller has no access (R4). `code` is `Common.NotFound`
@@ -1065,6 +1099,22 @@ components:
                 title: Not found
                 status: 404
                 code: Common.NotFound
+                traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+    TeamOrUserNotFound:
+      description: >-
+        The team does not exist or the caller cannot see it (`Common.NotFound`, R4), or the user in the body does not exist
+        (`Identity.UserNotFound`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../components/common.yaml#/components/schemas/Problem'
+          examples:
+            userMissing:
+              value:
+                type: about:blank
+                title: User not found
+                status: 404
+                code: Identity.UserNotFound
                 traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
     TeamNotFound:
       description: The team does not exist, or the caller is not an administrator or member (R4). `code` is `Common.NotFound`.

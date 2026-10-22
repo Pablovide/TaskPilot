@@ -60,6 +60,8 @@ paths:
     $ref: './modules/projects.yaml#/paths/~1projects~1{projectId}~1access'
   /projects/{projectId}/access/{teamId}:
     $ref: './modules/projects.yaml#/paths/~1projects~1{projectId}~1access~1{teamId}'
+  /projects/{projectId}/members:
+    $ref: './modules/projects.yaml#/paths/~1projects~1{projectId}~1members'
   /projects/{projectId}/repository:
     $ref: './modules/projects.yaml#/paths/~1projects~1{projectId}~1repository'
   /teams:
@@ -134,5 +136,5 @@ components:
     refreshCookie:
       type: apiKey
       in: cookie
-      name: refreshToken
+      name: tp_refresh
       description: httpOnly, Secure, SameSite=Strict refresh cookie scoped to `Path=/api/v1/auth` (R3).

@@ -9,7 +9,7 @@
 
 ## Decision
 
-The API restricts all of them to `Role.Admin` (`x-authz: Administrator`). Grant and revoke keep the domain check (`Projects.NotAdmin`); the other operations use the API-layer code `Auth.Forbidden` when a visible resource is requested by a non-administrator.
+The API restricts all of them to `Role.Admin` (`x-authz: Administrator`). Every rejection of a non-administrator uses the single API-layer code `Auth.AdminRequired` (403), returned by the authorization gate before the domain is called; the domain checks (`Projects.NotAdmin`, `Identity.CreatorNotAdmin`, `Agents.NotAdmin`) stay as defence in depth and are unreachable through the API.
 
 ## Options considered
 

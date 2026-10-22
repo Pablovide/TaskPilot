@@ -34,7 +34,7 @@ paths:
       x-domain-command: query
       x-authz: ProjectAccess
       parameters:
-        - $ref: '#/components/parameters/TaskId'
+        - $ref: '../components/common.yaml#/components/parameters/TaskId'
       responses:
         '200':
           description: The rounds of the task.
@@ -56,9 +56,11 @@ paths:
                         text: Which payment providers must be supported?
                         questionCommentId: 9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d
         '401':
-          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '404':
           $ref: '../components/common.yaml#/components/responses/NotFound'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
   /refinement-rounds/{roundId}:
     get:
       operationId: GetRefinementRound
@@ -94,16 +96,18 @@ paths:
                     answerCommentId: 1f2e3d4c-5b6a-4978-8a9b-0c1d2e3f4a5b
                     answeredAt: '2026-10-22T09:40:00Z'
         '401':
-          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '404':
           $ref: '../components/common.yaml#/components/responses/NotFound'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
   /refinement-rounds/{roundId}/questions/{questionId}/answer:
     post:
       operationId: AnswerRefinementQuestion
       summary: Answer a refinement question.
       description: |
         Domain command `RefinementRound.AnswerQuestion`. Creates a human comment on the task from `body` and links it as
-        the answer, atomically (rules A-11, T-20). Errors: `Refinement.NotOpen` (409, round already evaluated),
+        the answer, atomically (rules A-11, T-20). Append-only, no `If-Match`. Errors: `Refinement.NotOpen` (409, round already evaluated),
         `Refinement.AlreadyAnswered` (409), `Refinement.QuestionNotFound` (404, the question is not in this round),
         `Tasks.CommentBodyRequired` (400). The answer is applied when the analyst re-runs and evaluates the round.
       tags: [agents]
@@ -147,7 +151,7 @@ paths:
         '400':
           $ref: '../components/common.yaml#/components/responses/BadRequest'
         '401':
-          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '404':
           $ref: '../components/common.yaml#/components/responses/NotFound'
         '409':
@@ -159,16 +163,20 @@ paths:
       operationId: ConfirmRefinementScore
       summary: Confirm or override the score of a Ready round.
       description: |
-        Domain command `RefinementRound.ConfirmScore` (rule A-13). Human only: the acting user comes from the access
-        token (`Refinement.HumanRequired` 403 otherwise). Valid only while the round is `Ready` (`Refinement.NotReady`
-        409) and the score must be one of 1, 2, 3, 5, 8, 13 (`Common.ScoreInvalid` 400). The score becomes the task score
-        when the task is promoted to ToDo (T-03).
+        Domain command `RefinementRound.ConfirmScore` (rule A-13). Human only: the acting user always comes from the access
+        token, so the domain's `Refinement.HumanRequired` cannot occur. Valid only while the round is `Ready` AND the task is
+        still in Backlog. The in-process handler `EvaluateRefinementOnAnalystSucceeded` promotes the task in the same unit of work
+        that makes the round Ready (ADR 0044), so in the normal flow the window is already closed: a confirmation after the task
+        left Backlog answers 409 `Refinement.AlreadyPromoted` (API-layer code), and a round that is not Ready answers 409
+        `Refinement.NotReady`. The override is therefore meaningful only when the automatic promotion failed (for example
+        `Tasks.Blocked`); the task then keeps the round's confirmed score when `PromoteTask` is retried. The score must be one of
+        1, 2, 3, 5, 8, 13 (`Common.ScoreInvalid` 400).
       tags: [agents]
       x-moscow: must
       x-domain-command: RefinementRound.ConfirmScore
       x-authz: ProjectAccess
       # DECISION: the domain cannot know that the task was already promoted (RefinementRound DECISION A-5); the API
-      # refuses a confirmation after promotion with 409 `Refinement.NotReady`. A dedicated code is a request in the report.
+      # refuses a confirmation after promotion with 409 `Refinement.AlreadyPromoted` (API-layer code, see conventions.md).
       parameters:
         - $ref: '#/components/parameters/RoundId'
       requestBody:
@@ -200,9 +208,7 @@ paths:
         '400':
           $ref: '../components/common.yaml#/components/responses/BadRequest'
         '401':
-          $ref: '../components/common.yaml#/components/responses/Unauthorized'
-        '403':
-          $ref: '../components/common.yaml#/components/responses/Forbidden'
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '404':
           $ref: '../components/common.yaml#/components/responses/NotFound'
         '409':
@@ -216,24 +222,26 @@ paths:
       description: |
         Domain command `AgentRun.Queue(taskId, Analyst, tokenBudget, limits, now)` (rules A-15, A-29). The token budget is
         copied from the AI provider config (`MaxTokensPerRun`) by the server. Asynchronous (R7): returns `202` with
-        `Location` of the queued run. The worker later evaluates the open round and either creates the next one or
-        promotes the task (state-machines/refinement-round.md). Errors: `Refinement.MaxRoundsReached` (409, the task
-        already used its rounds), `Agents.RunAlreadyActive` (409, a Queued or Running run exists for the task; request
-        for a new DomainError), `Agents.TokenBudgetInvalid` (400, AI provider not configured with a valid budget).
+        `Location` of the queued run. The in-process handler `EvaluateRefinementOnAnalystSucceeded` later evaluates the open
+        round and either creates the next one or promotes the task (state-machines/refinement-round.md).
+
+        The API runs these pre-checks, in this order, before calling `AgentRun.Queue` (the domain checks none of them), each
+        failing with exactly one 409 code: the AI provider is configured (`Agents.ProviderNotConfigured`); the task has rounds
+        left (`Refinement.MaxRoundsReached`, counted by the application because `RefinementRound.Create` raises it later in the
+        worker); the task is in Backlog and not blocked (`Tasks.InvalidTransition`); no Queued or Running run exists for the
+        task (`Agents.RunAlreadyActive`, request for a new DomainError).
       tags: [agents]
       x-moscow: must
       x-domain-command: AgentRun.Queue
       x-authz: ProjectAccess
       # DECISION: at most one active run per task; the repository offers GetActiveByTask but the domain has no error for it.
       parameters:
-        - $ref: '#/components/parameters/TaskId'
+        - $ref: '../components/common.yaml#/components/parameters/TaskId'
       responses:
         '202':
           $ref: '#/components/responses/RunAccepted'
-        '400':
-          $ref: '../components/common.yaml#/components/responses/BadRequest'
         '401':
-          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '404':
           $ref: '../components/common.yaml#/components/responses/NotFound'
         '409':
@@ -251,7 +259,7 @@ paths:
       x-domain-command: query
       x-authz: ProjectAccess
       parameters:
-        - $ref: '#/components/parameters/TaskId'
+        - $ref: '../components/common.yaml#/components/parameters/TaskId'
         - $ref: '../components/common.yaml#/components/parameters/Limit'
         - $ref: '../components/common.yaml#/components/parameters/Cursor'
         - name: status
@@ -288,17 +296,20 @@ paths:
         '400':
           $ref: '../components/common.yaml#/components/responses/BadRequest'
         '401':
-          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '404':
           $ref: '../components/common.yaml#/components/responses/NotFound'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
   /agent-runs/{runId}:
     get:
       operationId: GetAgentRun
       summary: Get an agent run (polling target).
       description: |
         Query. Poll this resource after a `202` (R7) until `status` is terminal (Succeeded, Failed, Escalated,
-        Cancelled). Escalation is visible through `status = Escalated`, `escalationKind` and `failureReason`
-        (ADR 0010); the task is then blocked or back in Backlog (state-machines/agent-run.md, D5).
+        Cancelled). Escalation is visible through `status = Escalated`, `escalationKind` and `reason`
+        (ADR 0010); the task is then blocked or back in Backlog (state-machines/agent-run.md, D5). A Failed, Cancelled or Escalated pipeline run is retried through `AssignTask`
+        (hand the task to a human, then back to the agent; assigning the agent again is 409 `Tasks.SameAssignee`).
       tags: [agents]
       x-moscow: must
       x-domain-command: query
@@ -325,7 +336,7 @@ paths:
                 queuedAt: '2026-10-22T10:00:00Z'
                 startedAt: '2026-10-22T10:00:04Z'
                 finishedAt: '2026-10-22T10:09:30Z'
-                failureReason: The reviewer bounced more than 3 times.
+                reason: The reviewer bounced more than 3 times.
                 escalationKind: ReviewLoopLimit
                 attempt: 1
                 tokenBudget: 100000
@@ -345,9 +356,11 @@ paths:
                     at: '2026-10-22T10:00:40Z'
                 hasProposal: false
         '401':
-          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '404':
           $ref: '../components/common.yaml#/components/responses/NotFound'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
   /agent-runs/{runId}/cancellation:
     post:
       operationId: CancelAgentRun
@@ -367,7 +380,7 @@ paths:
         '202':
           $ref: '#/components/responses/RunAccepted'
         '401':
-          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '404':
           $ref: '../components/common.yaml#/components/responses/NotFound'
         '409':
@@ -409,9 +422,11 @@ paths:
                 createdAt: '2026-10-22T10:20:00Z'
                 approval: null
         '401':
-          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '404':
           $ref: '../components/common.yaml#/components/responses/NotFound'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
   /agent-runs/{runId}/proposal/approval:
     post:
       operationId: ApproveAgentRunProposal
@@ -423,7 +438,7 @@ paths:
         (409). The command does not exist in the domain yet; both codes are requests.
       tags: [agents]
       x-moscow: could
-      x-domain-command: AgentRun.ApproveProposal
+      x-domain-command: AgentRun.ApproveProposal (requested)
       x-authz: ProjectAccess
       # DECISION: AgentRun has no ApproveProposal method. Kept because R11 mandates the path; the domain change
       # is listed as a request. Approval does not push or apply anything (ADR 0009).
@@ -442,7 +457,7 @@ paths:
                   userId: 3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10
                 approvedAt: '2026-10-22T11:00:00Z'
         '401':
-          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '404':
           $ref: '../components/common.yaml#/components/responses/NotFound'
         '409':
@@ -461,7 +476,7 @@ paths:
       x-domain-command: query
       x-authz: ProjectAccess
       parameters:
-        - $ref: '#/components/parameters/TaskId'
+        - $ref: '../components/common.yaml#/components/parameters/TaskId'
       responses:
         '200':
           description: The checkpoints.
@@ -477,22 +492,25 @@ paths:
                     author: { kind: Agent }
                     at: '2026-10-22T10:05:00Z'
         '401':
-          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '404':
           $ref: '../components/common.yaml#/components/responses/NotFound'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
     post:
       operationId: AddTaskCheckpoint
       summary: Add a checkpoint to the task memory.
       description: |
         Domain command `TaskItem.AddCheckpoint(kind, note, author, now)` with the caller as author (rule T-26). Errors:
         `Tasks.CheckpointNoteRequired` (400). Append-only; no `If-Match` is needed because it cannot conflict with task
-        field edits (same treatment as comments).
+        field edits (same treatment as comments). Entries written here are human-authored: they are distinguishable by
+        `author.kind = Human` and are included in agent prompts as human-authored notes, never as the agent's own memory.
       tags: [agents]
       x-moscow: should
       x-domain-command: TaskItem.AddCheckpoint
       x-authz: ProjectAccess
       parameters:
-        - $ref: '#/components/parameters/TaskId'
+        - $ref: '../components/common.yaml#/components/parameters/TaskId'
       requestBody:
         required: true
         content:
@@ -518,7 +536,7 @@ paths:
         '400':
           $ref: '../components/common.yaml#/components/responses/BadRequest'
         '401':
-          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '404':
           $ref: '../components/common.yaml#/components/responses/NotFound'
         '429':
@@ -535,7 +553,7 @@ paths:
       x-domain-command: query
       x-authz: ProjectAccess
       parameters:
-        - $ref: '#/components/parameters/TaskId'
+        - $ref: '../components/common.yaml#/components/parameters/TaskId'
       responses:
         '200':
           description: The summaries.
@@ -551,21 +569,25 @@ paths:
                     outcome: Completed
                     at: '2026-10-22T10:30:00Z'
         '401':
-          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '404':
           $ref: '../components/common.yaml#/components/responses/NotFound'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
     post:
       operationId: AddTaskSummary
       summary: Add a summary to the task memory.
       description: |
         Domain command `TaskItem.AddSummary(author, body, outcome, now)` with the caller as author (rules T-26, T-32).
-        Errors: `Tasks.SummaryBodyRequired` (400).
+        Errors: `Tasks.SummaryBodyRequired` (400). Append-only, no `If-Match` (same treatment as comments). Entries written here
+        are human-authored: they are distinguishable by `author.kind = Human` and are included in agent prompts as
+        human-authored notes, never as the agent's own memory.
       tags: [agents]
       x-moscow: should
       x-domain-command: TaskItem.AddSummary
       x-authz: ProjectAccess
       parameters:
-        - $ref: '#/components/parameters/TaskId'
+        - $ref: '../components/common.yaml#/components/parameters/TaskId'
       requestBody:
         required: true
         content:
@@ -591,7 +613,7 @@ paths:
         '400':
           $ref: '../components/common.yaml#/components/responses/BadRequest'
         '401':
-          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '404':
           $ref: '../components/common.yaml#/components/responses/NotFound'
         '429':
@@ -603,13 +625,6 @@ components:
       scheme: bearer
       bearerFormat: JWT
   parameters:
-    TaskId:
-      name: taskId
-      in: path
-      required: true
-      description: Task id.
-      schema:
-        $ref: '../components/common.yaml#/components/schemas/Id'
     RunId:
       name: runId
       in: path
@@ -685,10 +700,6 @@ components:
       type: string
       description: Flag members of ReviewFindingKinds, serialized as an array; None is the empty array.
       enum: [Design, Pattern, Other]
-    Score:
-      type: integer
-      description: Story-point score (Common.ScoreInvalid otherwise).
-      enum: [1, 2, 3, 5, 8, 13]
     RunLimits:
       type: object
       additionalProperties: false
@@ -777,9 +788,10 @@ components:
           oneOf:
             - $ref: '../components/common.yaml#/components/schemas/Timestamp'
             - type: 'null'
-        failureReason:
+        reason:
           type: [string, 'null']
-          description: Reason of a Failed or Escalated run.
+          maxLength: 2000
+          description: Reason of a Failed or Escalated run (R7; the domain field is `FailureReason`).
         escalationKind:
           oneOf:
             - $ref: '#/components/schemas/EscalationKind'
@@ -855,6 +867,7 @@ components:
           $ref: '../components/common.yaml#/components/schemas/Id'
         text:
           type: string
+          maxLength: 2000
           readOnly: true
         questionCommentId:
           $ref: '../components/common.yaml#/components/schemas/Id'
@@ -874,7 +887,7 @@ components:
       type: object
       description: |
         Refinement round with the analyst output (R11). `isReady` is true when the outcome is Ready.
-        The analyst `rationale` is not persisted on the round by the domain, so it is not exposed (request in the report).
+        The analyst `rationale` (R11) is not persisted on the round by the domain, so it is not exposed until the domain persists it (ADR 0045; request in the report).
       additionalProperties: false
       required: [id, taskId, roundNumber, proposedScore, outcome, isReady, createdAt, questions]
       properties:
@@ -887,10 +900,10 @@ components:
           minimum: 1
           maximum: 3
         proposedScore:
-          $ref: '#/components/schemas/Score'
+          $ref: '../components/common.yaml#/components/schemas/Score'
         confirmedScore:
           oneOf:
-            - $ref: '#/components/schemas/Score'
+            - $ref: '../components/common.yaml#/components/schemas/Score'
             - type: 'null'
         outcome:
           type: string
@@ -946,7 +959,7 @@ components:
       required: [score]
       properties:
         score:
-          $ref: '#/components/schemas/Score'
+          $ref: '../components/common.yaml#/components/schemas/Score'
       examples:
         - score: 8
     ReviewerFinding:
@@ -1032,6 +1045,7 @@ components:
           $ref: '#/components/schemas/CheckpointKind'
         note:
           type: string
+          maxLength: 4000
         author:
           $ref: '../components/common.yaml#/components/schemas/Actor'
         at:
@@ -1063,6 +1077,7 @@ components:
         note:
           type: string
           minLength: 1
+          maxLength: 4000
       examples:
         - { kind: Progress, note: Payment client refactor merged locally. }
     TaskSummary:

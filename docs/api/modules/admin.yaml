@@ -28,7 +28,7 @@ paths:
         Domain command `User.Create` (the creator is the authenticated admin; `emailTaken` comes from
         `IUserRepository.ExistsByEmailAsync`). The application hashes `password` and stores only the hash. Fails with
         400 `Identity.EmailInvalid` or `Identity.DisplayNameInvalid` (or `Identity.PasswordPolicy`, 12 to 128 characters), 409
-        `Identity.EmailTaken`, 403 `Identity.CreatorNotAdmin` (caller is not an active admin). Raises `UserCreated`. The first
+        `Identity.EmailTaken`. A non-administrator caller is rejected earlier by the authorization gate (403 `Auth.AdminRequired`), so the domain's `Identity.CreatorNotAdmin` is unreachable. Raises `UserCreated`. The first
         administrator is created by the seeding step with `User.CreateInitialAdmin`, which is not an API operation.
       x-authz: Administrator
       x-moscow: must
@@ -68,9 +68,9 @@ paths:
         '400':
           $ref: '../components/common.yaml#/components/responses/BadRequest'
         '401':
-          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '403':
-          $ref: '#/components/responses/AdminRequired'
+          $ref: '../components/common.yaml#/components/responses/AdminRequired'
         '409':
           description: A user with this email exists (`Identity.EmailTaken`).
           content:
@@ -104,7 +104,7 @@ paths:
           in: query
           description: Only users with this global role.
           schema:
-            $ref: '#/components/schemas/Role'
+            $ref: '../components/common.yaml#/components/schemas/Role'
         - name: isActive
           in: query
           description: Only active (true) or inactive (false) users.
@@ -131,12 +131,14 @@ paths:
         '400':
           $ref: '../components/common.yaml#/components/responses/BadRequest'
         '401':
-          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '403':
-          $ref: '#/components/responses/AdminRequired'
+          $ref: '../components/common.yaml#/components/responses/AdminRequired'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
   /admin/users/{userId}:
     parameters:
-      - $ref: '#/components/parameters/UserId'
+      - $ref: '../components/common.yaml#/components/parameters/UserId'
     get:
       operationId: GetUser
       tags: [admin]
@@ -162,14 +164,16 @@ paths:
                     isActive: true
                     createdAt: '2026-10-22T09:35:00Z'
         '401':
-          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '403':
-          $ref: '#/components/responses/AdminRequired'
+          $ref: '../components/common.yaml#/components/responses/AdminRequired'
         '404':
           $ref: '#/components/responses/UserNotFound'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
   /admin/users/{userId}/role:
     parameters:
-      - $ref: '#/components/parameters/UserId'
+      - $ref: '../components/common.yaml#/components/parameters/UserId'
     put:
       operationId: ChangeUserRole
       tags: [admin]
@@ -211,16 +215,18 @@ paths:
         '400':
           $ref: '../components/common.yaml#/components/responses/BadRequest'
         '401':
-          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '403':
-          $ref: '#/components/responses/AdminRequired'
+          $ref: '../components/common.yaml#/components/responses/AdminRequired'
         '404':
           $ref: '#/components/responses/UserNotFound'
         '409':
           $ref: '#/components/responses/LastAdmin'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
   /admin/users/{userId}/deactivation:
     parameters:
-      - $ref: '#/components/parameters/UserId'
+      - $ref: '../components/common.yaml#/components/parameters/UserId'
     post:
       operationId: DeactivateUser
       tags: [admin]
@@ -250,16 +256,18 @@ paths:
                     isActive: false
                     createdAt: '2026-10-22T09:35:00Z'
         '401':
-          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '403':
-          $ref: '#/components/responses/AdminRequired'
+          $ref: '../components/common.yaml#/components/responses/AdminRequired'
         '404':
           $ref: '#/components/responses/UserNotFound'
         '409':
           $ref: '#/components/responses/LastAdmin'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
   /admin/users/{userId}/reactivation:
     parameters:
-      - $ref: '#/components/parameters/UserId'
+      - $ref: '../components/common.yaml#/components/parameters/UserId'
     post:
       operationId: ReactivateUser
       tags: [admin]
@@ -287,9 +295,9 @@ paths:
                     isActive: true
                     createdAt: '2026-10-22T09:35:00Z'
         '401':
-          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '403':
-          $ref: '#/components/responses/AdminRequired'
+          $ref: '../components/common.yaml#/components/responses/AdminRequired'
         '404':
           $ref: '#/components/responses/UserNotFound'
         '409':
@@ -306,6 +314,8 @@ paths:
                     status: 409
                     code: Identity.UserAlreadyActive
                     traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
   /admin/ai-provider:
     get:
       operationId: GetAiProvider
@@ -336,18 +346,20 @@ paths:
                     updatedBy: 3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10
                     updatedAt: '2026-10-22T10:00:00Z'
         '401':
-          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '403':
-          $ref: '#/components/responses/AdminRequired'
+          $ref: '../components/common.yaml#/components/responses/AdminRequired'
         '404':
           $ref: '#/components/responses/ProviderNotConfigured'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
     put:
       operationId: ConfigureAiProvider
       tags: [admin]
       summary: Create or replace the AI provider configuration
       description: >-
         Idempotent upsert of the singleton: `AiProviderConfig.Configure` the first time (201), `AiProviderConfig.Update` after
-        that (200). Rules: `Agents.NotAdmin` 403; `Agents.ModelRequired`, `Agents.MaxTokensInvalid` (greater than zero),
+        that (200). Rules (a non-administrator is rejected earlier with 403 `Auth.AdminRequired`, so `Agents.NotAdmin` is unreachable): `Agents.ModelRequired`, `Agents.MaxTokensInvalid` (greater than zero),
         `Agents.EndpointInvalid` (absolute http/https), `Agents.ApiKeyRequired` (Commercial without a key),
         `Agents.EndpointRequired` (Ollama without endpoint), all 400. `apiKey` is write-only: when omitted on an update the
         stored key is kept (the application resolves the final value, domain DECISION A-8); on the first configuration of a
@@ -355,7 +367,7 @@ paths:
         only for Ollama; switching to Ollama keeps the stored key unused). Raises `AiProviderConfigChanged`.
       x-authz: Administrator
       x-moscow: must
-      x-domain-command: AiProviderConfig.Update
+      x-domain-command: AiProviderConfig.Configure | AiProviderConfig.Update
       requestBody:
         required: true
         content:
@@ -414,16 +426,20 @@ paths:
         '400':
           $ref: '../components/common.yaml#/components/responses/BadRequest'
         '401':
-          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '403':
-          $ref: '#/components/responses/AdminRequired'
+          $ref: '../components/common.yaml#/components/responses/AdminRequired'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
   /admin/ai-provider/test:
     post:
       operationId: TestAiProvider
       tags: [admin]
       summary: Check connectivity to the configured AI provider
       description: >-
-        Query-like check (no aggregate change) against the saved configuration; no request body. A provider failure
+        Query-like check (no aggregate change) against the saved configuration; no request body. The target is the stored
+        `endpoint`, so the call is an SSRF surface: administrator only is the mitigation, and the `message` is a fixed,
+        sanitized text that never echoes response bodies, resolved addresses or exception text. A provider failure
         (unreachable, bad key) is a successful test call with `ok: false` and a sanitized `message`, not an HTTP error, so the
         UI can show it inline. The response never contains the key or provider response bodies. Not configured: 404
         `Agents.ProviderNotConfigured`. Rate limited (429) because every call spends provider quota.
@@ -452,9 +468,9 @@ paths:
                     latencyMs: 5000
                     message: The provider did not answer within 5 seconds.
         '401':
-          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '403':
-          $ref: '#/components/responses/AdminRequired'
+          $ref: '../components/common.yaml#/components/responses/AdminRequired'
         '404':
           $ref: '#/components/responses/ProviderNotConfigured'
         '429':
@@ -465,31 +481,7 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
-  parameters:
-    UserId:
-      name: userId
-      in: path
-      required: true
-      description: Id of the user.
-      schema:
-        $ref: '../components/common.yaml#/components/schemas/Id'
   responses:
-    AdminRequired:
-      description: >-
-        The caller is authenticated but is not an administrator. Codes: `Identity.CreatorNotAdmin` (CreateUser),
-        `Agents.NotAdmin` (provider operations), `Auth.AdminRequired` (all others).
-      content:
-        application/problem+json:
-          schema:
-            $ref: '../components/common.yaml#/components/schemas/Problem'
-          examples:
-            notAdmin:
-              value:
-                type: about:blank
-                title: Administrator role required
-                status: 403
-                code: Auth.AdminRequired
-                traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
     UserNotFound:
       description: No user with this id (`Identity.UserNotFound`, application level, see report).
       content:
@@ -533,10 +525,6 @@ components:
                 code: Agents.ProviderNotConfigured
                 traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
   schemas:
-    Role:
-      type: string
-      description: Global role (`Role` enum).
-      enum: [Member, Admin]
     ProviderKind:
       type: string
       description: AI provider kind (`ProviderKind` enum).
@@ -558,7 +546,7 @@ components:
           minLength: 1
           maxLength: 100
         role:
-          $ref: '#/components/schemas/Role'
+          $ref: '../components/common.yaml#/components/schemas/Role'
         isActive:
           type: boolean
         createdAt:
@@ -613,7 +601,7 @@ components:
           maxLength: 128
           description: Initial password chosen by the administrator. Never returned.
         role:
-          $ref: '#/components/schemas/Role'
+          $ref: '../components/common.yaml#/components/schemas/Role'
       examples:
         - email: grace@taskpilot.example
           displayName: Grace Member
@@ -625,7 +613,7 @@ components:
       required: [role]
       properties:
         role:
-          $ref: '#/components/schemas/Role'
+          $ref: '../components/common.yaml#/components/schemas/Role'
       examples:
         - role: Admin
     AiProvider:

@@ -4,9 +4,10 @@
 # Module-wide conventions (WS3):
 # - ETag / If-Match (R8): the ETag is the TaskItem aggregate `Version` (rowversion shadow property, docs/db/schema.md), so no schema
 #   change is needed. If-Match is REQUIRED on operations that change the task's own fields (PATCH, moves, block, unblock, promotion,
-#   assignee).
-#   # DECISION: comments, links and attachments are child-collection operations and do NOT require If-Match (a new comment must not
-#   fail because someone moved the card). They still bump the aggregate version, so a previously read ETag becomes stale (ADR 0039).
+#   assignee) and on the destructive child edits `EditComment` and `RemoveLink`.
+#   # DECISION: `AddComment`, `AddLink`, `UploadAttachment` (and the agents-module `AddTaskCheckpoint`, `AddTaskSummary`,
+#   `AnswerRefinementQuestion`) are append-only child operations and do NOT require If-Match (a new comment must not fail because
+#   someone moved the card). They still bump the aggregate version, so a previously read ETag becomes stale (ADR 0039).
 # - Every operation can additionally return 401 (missing or expired token), 404 (task or project missing OR not accessible, R4,
 #   no enumeration) and 429. They are listed per operation.
 # - Domain error kinds map per R2: Validation 400, NotFound 404, Conflict 409, Forbidden 403.
@@ -42,7 +43,7 @@ paths:
       x-domain-command: query
       x-authz: ProjectAccess
       parameters:
-        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '../components/common.yaml#/components/parameters/ProjectId'
       responses:
         '200':
           description: The board.
@@ -54,7 +55,7 @@ paths:
                 board:
                   $ref: '#/components/examples/Board'
         '401':
-          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '404':
           $ref: '../components/common.yaml#/components/responses/NotFound'
         '429':
@@ -76,7 +77,7 @@ paths:
       x-domain-command: TaskItem.Create
       x-authz: ProjectAccess
       parameters:
-        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '../components/common.yaml#/components/parameters/ProjectId'
       requestBody:
         required: true
         content:
@@ -104,7 +105,7 @@ paths:
         '400':
           $ref: '../components/common.yaml#/components/responses/BadRequest'
         '401':
-          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '404':
           $ref: '../components/common.yaml#/components/responses/NotFound'
         '409':
@@ -125,7 +126,7 @@ paths:
       x-domain-command: query
       x-authz: ProjectAccess
       parameters:
-        - $ref: '#/components/parameters/TaskId'
+        - $ref: '../components/common.yaml#/components/parameters/TaskId'
       responses:
         '200':
           description: The task.
@@ -140,7 +141,7 @@ paths:
                 task:
                   $ref: '#/components/examples/TaskDoing'
         '401':
-          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '404':
           $ref: '../components/common.yaml#/components/responses/NotFound'
         '429':
@@ -157,12 +158,12 @@ paths:
         # here; a request for `TaskItem.Edit(title, description)` is listed in the report. When it exists they are added to
         # `UpdateTaskRequest` without breaking clients (the schema is additive).
 
-        Errors: 400 (`Common.*` invalid position, empty patch), 401, 404, 409 (`Tasks.TaskClosed`), 412, 415, 428, 429.
+        Errors: 400 (`Validation.Failed`: invalid `position`, empty patch), 401, 404, 409 (`Tasks.TaskClosed`), 412, 415, 428, 429.
       x-moscow: should
       x-domain-command: TaskItem.Move
       x-authz: ProjectAccess
       parameters:
-        - $ref: '#/components/parameters/TaskId'
+        - $ref: '../components/common.yaml#/components/parameters/TaskId'
         - $ref: '../components/common.yaml#/components/parameters/IfMatch'
       requestBody:
         required: true
@@ -189,7 +190,7 @@ paths:
         '400':
           $ref: '../components/common.yaml#/components/responses/BadRequest'
         '401':
-          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '404':
           $ref: '../components/common.yaml#/components/responses/NotFound'
         '409':
@@ -208,23 +209,25 @@ paths:
       tags: [tasks]
       summary: Move a task to another column
       description: |
-        The single status-change endpoint (R5, ADR 0038). `TaskTransitions.ForDrag(from, to)` resolves the board command (T-34, ADR 0015),
-        then the API invokes it on the aggregate:
+        The single status-change endpoint (R5, ADR 0038). `TaskTransitions.ForDrag(from, to)` is a policy, not a command: it resolves which of the five board commands runs
+        (T-34, ADR 0015), then the API invokes that command on the aggregate:
         `ToDo->Doing` `TaskItem.StartDoing`, `Doing->Review` `TaskItem.SendToReview`, `Review->Doing` `TaskItem.ReturnToDoing`,
         `Review->Done` `TaskItem.Complete`, `ToDo|Doing|Review->Backlog` `TaskItem.ReturnToBacklog`. Every change raises
         `TaskStatusChanged`. Rules: T-04..T-10, T-11 (a blocked task cannot move forward but may go back, ADR 0017), Done is terminal
         (ADR 0016). `Backlog->ToDo` is NOT a move: use `PromoteTask`. `EscalateForMissingContext` is agent-driven and not exposed.
 
-        `position` (optional) is applied with `TaskItem.Move` in the same unit of work; when omitted the server appends the card to the
-        end of the target column (the domain does not recompute `position` on status change, A-11.5).
+        `position` (optional) is applied with `TaskItem.Move` BEFORE the status command, in the same unit of work (a task in Done refuses
+        `Move` with `Tasks.TaskClosed`, so applying it after `Complete` would always fail). When `to` is `Done`, `position` is ignored
+        and the card keeps its current `position`. When `position` is omitted the server appends the card to the end of the target
+        column (the domain does not recompute `position` on status change, A-11.5).
 
         Errors: 400 (`Tasks.AssigneeRequired`: `StartDoing` needs an assignee; invalid `to`), 401, 404, 409 (`Tasks.InvalidTransition`,
         `Tasks.Blocked`, `Tasks.TaskClosed`), 412, 428, 429.
       x-moscow: must
-      x-domain-command: TaskTransitions.ForDrag
+      x-domain-command: TaskTransitions.ForDrag # policy only; the command run is one of StartDoing | SendToReview | ReturnToDoing | Complete | ReturnToBacklog
       x-authz: ProjectAccess
       parameters:
-        - $ref: '#/components/parameters/TaskId'
+        - $ref: '../components/common.yaml#/components/parameters/TaskId'
         - $ref: '../components/common.yaml#/components/parameters/IfMatch'
       requestBody:
         required: true
@@ -251,7 +254,7 @@ paths:
         '400':
           $ref: '../components/common.yaml#/components/responses/BadRequest'
         '401':
-          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '404':
           $ref: '../components/common.yaml#/components/responses/NotFound'
         '409':
@@ -272,13 +275,17 @@ paths:
         refinement round of this task that finished Ready; the API obtains the proof with `RefinementRound.ToReadyRefinement()` and the
         task takes the round's confirmed score. Raises `TaskStatusChanged`. Rounds themselves belong to the agents module.
 
+        This is the MANUAL RETRY path. In the normal flow the in-process handler `EvaluateRefinementOnAnalystSucceeded` promotes the
+        task automatically in the same unit of work that makes the round Ready (ADR 0044). Call `PromoteTask` only when that
+        automatic promotion failed (for example `Tasks.Blocked`) and the task is still in Backlog with a Ready round.
+
         Errors: 400 (`Tasks.RoundMismatch`: the round is not of this task), 401, 404 (task or round), 409 (`Tasks.InvalidTransition`
         not in Backlog, `Tasks.Blocked`, `Refinement.NotReady` round not Ready), 412, 428, 429.
       x-moscow: must
       x-domain-command: TaskItem.PromoteToToDo
       x-authz: ProjectAccess
       parameters:
-        - $ref: '#/components/parameters/TaskId'
+        - $ref: '../components/common.yaml#/components/parameters/TaskId'
         - $ref: '../components/common.yaml#/components/parameters/IfMatch'
       requestBody:
         required: true
@@ -305,7 +312,7 @@ paths:
         '400':
           $ref: '../components/common.yaml#/components/responses/BadRequest'
         '401':
-          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '404':
           $ref: '../components/common.yaml#/components/responses/NotFound'
         '409':
@@ -331,7 +338,7 @@ paths:
       x-domain-command: TaskItem.FlagBlocked
       x-authz: ProjectAccess
       parameters:
-        - $ref: '#/components/parameters/TaskId'
+        - $ref: '../components/common.yaml#/components/parameters/TaskId'
         - $ref: '../components/common.yaml#/components/parameters/IfMatch'
       requestBody:
         required: true
@@ -358,7 +365,7 @@ paths:
         '400':
           $ref: '../components/common.yaml#/components/responses/BadRequest'
         '401':
-          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '404':
           $ref: '../components/common.yaml#/components/responses/NotFound'
         '409':
@@ -382,7 +389,7 @@ paths:
       x-domain-command: TaskItem.ClearBlock
       x-authz: ProjectAccess
       parameters:
-        - $ref: '#/components/parameters/TaskId'
+        - $ref: '../components/common.yaml#/components/parameters/TaskId'
         - $ref: '../components/common.yaml#/components/parameters/IfMatch'
       responses:
         '200':
@@ -398,7 +405,7 @@ paths:
                 task:
                   $ref: '#/components/examples/TaskDoing'
         '401':
-          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '404':
           $ref: '../components/common.yaml#/components/responses/NotFound'
         '409':
@@ -419,13 +426,22 @@ paths:
         task without assignee -> `TaskItem.Assign` (T-12: records no Reassignment, raises no event); task with an assignee ->
         `TaskItem.Reassign` (T-13..T-16: records a `Reassignment`, raises `TaskReassigned`). Refused in Done.
 
-        Outcomes: human->agent returns `202 Accepted` with `Location: /api/v1/agent-runs/{runId}` and the queued run (R7): the reassignment
-        and `AgentRun.Queue` commit together and the worker is notified after commit (ADR 0029). Human->human and agent->human return 200
-        with the task. A FIRST assignment (no previous assignee) always returns 200, even when the assignee is the agent, and queues no run
+        Outcomes: human->agent returns `202 Accepted` with `Location: /api/v1/agent-runs/{runId}` and the queued run (R7). The run is
+        queued by the in-process handler `QueueRunOnReassignedToAgent` in the same unit of work as the reassignment; the 202 carrying
+        the run id depends on the after-commit hook of task 2.7 (`AgentRunQueued` event), and until it exists the worker may only pick
+        the run up at the next Queued-run sweep (ADR 0040, ADR 0042). Human->human and agent->human return 200 with the task. A FIRST assignment (no previous assignee) always returns 200, even when the assignee is the agent, and queues no run
         (# DECISION: `Assign` raises no event, so there is nothing to start work from; hand the task to the agent by reassigning).
 
         `instruction` is required when a human hands the task to the agent (400 with `errors.instruction`, `Tasks.InstructionRequired`;
         422 is not used). `contextNote` is required by `Reassign` (`Tasks.ContextNoteRequired`) and ignored on a first assignment.
+        Known gaps of the task state machine, surfaced here: (G7) a human->agent hand-over of a task that is not in ToDo (Backlog,
+        Review) still queues a run whose `StartDoing` is then refused with `Tasks.InvalidTransition`, so the run fails and the board
+        does not change: hand the task to the agent while it is in ToDo. (G4) a FIRST assignment never starts a run, even to the agent.
+
+        RETRY: after a pipeline run ends Failed, Cancelled or Escalated the assignee stays the agent, so assigning the agent again
+        returns 409 `Tasks.SameAssignee`. The supported retry is the two-step hand-over: assign the task to a human, then assign it
+        back to the agent (each step needs a `contextNote` and records a `Reassignment`). A retry command, or allowing `SameAssignee`
+        when the last run is terminal, is a requested domain change; there is no extra endpoint.
         # DECISION: R6's body lists no context note, but the domain refuses a reassignment without one, so it is part of the request.
         `workingBranch` is required unless the task already has one (`Tasks.WorkingBranchRequired`, `Common.BranchNameInvalid` for a bad
         git ref). A human assignee must be a user with access to the project (400 `errors.assignee`).
@@ -433,10 +449,10 @@ paths:
         Errors: 400, 401, 404, 409 (`Tasks.SameAssignee`, `Tasks.TaskClosed`; plus `Agents.*` conflicts when the run cannot be queued),
         412, 428, 429.
       x-moscow: must
-      x-domain-command: TaskItem.Reassign
+      x-domain-command: TaskItem.Assign | TaskItem.Reassign
       x-authz: ProjectAccess
       parameters:
-        - $ref: '#/components/parameters/TaskId'
+        - $ref: '../components/common.yaml#/components/parameters/TaskId'
         - $ref: '../components/common.yaml#/components/parameters/IfMatch'
       requestBody:
         required: true
@@ -465,7 +481,7 @@ paths:
         '400':
           $ref: '../components/common.yaml#/components/responses/BadRequest'
         '401':
-          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '404':
           $ref: '../components/common.yaml#/components/responses/NotFound'
         '409':
@@ -483,14 +499,14 @@ paths:
       summary: List the comments of a task
       description: |
         Cursor-paginated (R9), oldest first. Includes the agent's comments and the questions/answers of refinement rounds.
-        Read-only query.
+        Read-only query. Must: `AnswerRefinementQuestion` creates a comment the UI could not otherwise show.
 
         Errors: 400 (invalid `limit` or `cursor`), 401, 404, 429.
-      x-moscow: should
+      x-moscow: must
       x-domain-command: query
       x-authz: ProjectAccess
       parameters:
-        - $ref: '#/components/parameters/TaskId'
+        - $ref: '../components/common.yaml#/components/parameters/TaskId'
         - $ref: '../components/common.yaml#/components/parameters/Limit'
         - $ref: '../components/common.yaml#/components/parameters/Cursor'
       responses:
@@ -506,7 +522,7 @@ paths:
         '400':
           $ref: '../components/common.yaml#/components/responses/BadRequest'
         '401':
-          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '404':
           $ref: '../components/common.yaml#/components/responses/NotFound'
         '429':
@@ -524,7 +540,7 @@ paths:
       x-domain-command: TaskItem.AddComment
       x-authz: ProjectAccess
       parameters:
-        - $ref: '#/components/parameters/TaskId'
+        - $ref: '../components/common.yaml#/components/parameters/TaskId'
       requestBody:
         required: true
         content:
@@ -550,7 +566,7 @@ paths:
         '400':
           $ref: '../components/common.yaml#/components/responses/BadRequest'
         '401':
-          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '404':
           $ref: '../components/common.yaml#/components/responses/NotFound'
         '429':
@@ -562,16 +578,18 @@ paths:
       summary: Edit a comment
       description: |
         Domain command `TaskItem.EditComment` (T-21, T-22). Only the author of a human comment can edit it; `editedAt` is set. Comments
-        written by the agent are immutable. There is no delete: the domain has no such command.
+        written by the agent are immutable. There is no delete: the domain has no such command. `If-Match` is required because an edit
+        can overwrite a concurrent edit (R8, ADR 0039).
 
         Errors: 400 (`Tasks.CommentBodyRequired`), 401, 403 (`Tasks.NotCommentAuthor`, `Tasks.AgentCommentImmutable`),
-        404 (task or `Tasks.CommentNotFound`), 415, 429.
+        404 (task or `Tasks.CommentNotFound`), 412, 415, 428, 429.
       x-moscow: could
       x-domain-command: TaskItem.EditComment
       x-authz: ProjectAccess
       parameters:
-        - $ref: '#/components/parameters/TaskId'
+        - $ref: '../components/common.yaml#/components/parameters/TaskId'
         - $ref: '#/components/parameters/CommentId'
+        - $ref: '../components/common.yaml#/components/parameters/IfMatch'
       requestBody:
         required: true
         content:
@@ -594,13 +612,17 @@ paths:
         '400':
           $ref: '../components/common.yaml#/components/responses/BadRequest'
         '401':
-          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '403':
           $ref: '../components/common.yaml#/components/responses/Forbidden'
         '404':
           $ref: '../components/common.yaml#/components/responses/NotFound'
+        '412':
+          $ref: '../components/common.yaml#/components/responses/PreconditionFailed'
         '415':
           $ref: '#/components/responses/UnsupportedMediaType'
+        '428':
+          $ref: '../components/common.yaml#/components/responses/PreconditionRequired'
         '429':
           $ref: '../components/common.yaml#/components/responses/TooManyRequests'
   /tasks/{taskId}/links:
@@ -619,7 +641,7 @@ paths:
       x-domain-command: TaskItem.AddLink
       x-authz: ProjectAccess
       parameters:
-        - $ref: '#/components/parameters/TaskId'
+        - $ref: '../components/common.yaml#/components/parameters/TaskId'
       requestBody:
         required: true
         content:
@@ -645,7 +667,7 @@ paths:
         '400':
           $ref: '../components/common.yaml#/components/responses/BadRequest'
         '401':
-          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '404':
           $ref: '../components/common.yaml#/components/responses/NotFound'
         '409':
@@ -658,22 +680,28 @@ paths:
       tags: [tasks]
       summary: Remove a link
       description: |
-        Domain command `TaskItem.RemoveLink` (T-23).
+        Domain command `TaskItem.RemoveLink` (T-23). `If-Match` is required because removing a link can race with another edit of the
+        link list (R8, ADR 0039).
 
-        Errors: 401, 404 (task or `Tasks.LinkNotFound`), 429.
+        Errors: 401, 404 (task or `Tasks.LinkNotFound`), 412, 428, 429.
       x-moscow: could
       x-domain-command: TaskItem.RemoveLink
       x-authz: ProjectAccess
       parameters:
-        - $ref: '#/components/parameters/TaskId'
+        - $ref: '../components/common.yaml#/components/parameters/TaskId'
         - $ref: '#/components/parameters/LinkId'
+        - $ref: '../components/common.yaml#/components/parameters/IfMatch'
       responses:
         '204':
           description: Link removed.
         '401':
-          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '404':
           $ref: '../components/common.yaml#/components/responses/NotFound'
+        '412':
+          $ref: '../components/common.yaml#/components/responses/PreconditionFailed'
+        '428':
+          $ref: '../components/common.yaml#/components/responses/PreconditionRequired'
         '429':
           $ref: '../components/common.yaml#/components/responses/TooManyRequests'
   /tasks/{taskId}/attachments:
@@ -689,7 +717,7 @@ paths:
       x-domain-command: query
       x-authz: ProjectAccess
       parameters:
-        - $ref: '#/components/parameters/TaskId'
+        - $ref: '../components/common.yaml#/components/parameters/TaskId'
       responses:
         '200':
           description: The attachments, oldest first.
@@ -701,7 +729,7 @@ paths:
                 list:
                   $ref: '#/components/examples/AttachmentList'
         '401':
-          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '404':
           $ref: '../components/common.yaml#/components/responses/NotFound'
         '429':
@@ -727,7 +755,7 @@ paths:
       x-authz: ProjectAccess
       x-max-size-bytes: 10485760
       parameters:
-        - $ref: '#/components/parameters/TaskId'
+        - $ref: '../components/common.yaml#/components/parameters/TaskId'
       requestBody:
         required: true
         content:
@@ -753,7 +781,7 @@ paths:
         '400':
           $ref: '../components/common.yaml#/components/responses/BadRequest'
         '401':
-          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '404':
           $ref: '../components/common.yaml#/components/responses/NotFound'
         '413':
@@ -774,7 +802,7 @@ paths:
       x-domain-command: query
       x-authz: ProjectAccess
       parameters:
-        - $ref: '#/components/parameters/TaskId'
+        - $ref: '../components/common.yaml#/components/parameters/TaskId'
         - $ref: '#/components/parameters/AttachmentId'
       responses:
         '200':
@@ -796,7 +824,7 @@ paths:
                 type: string
                 contentMediaType: application/octet-stream
         '401':
-          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '404':
           $ref: '../components/common.yaml#/components/responses/NotFound'
         '429':
@@ -819,7 +847,7 @@ paths:
       x-domain-command: query
       x-authz: ProjectAccess
       parameters:
-        - $ref: '#/components/parameters/TaskId'
+        - $ref: '../components/common.yaml#/components/parameters/TaskId'
         - $ref: '../components/common.yaml#/components/parameters/Limit'
         - $ref: '../components/common.yaml#/components/parameters/Cursor'
       responses:
@@ -835,7 +863,7 @@ paths:
         '400':
           $ref: '../components/common.yaml#/components/responses/BadRequest'
         '401':
-          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '404':
           $ref: '../components/common.yaml#/components/responses/NotFound'
         '429':
@@ -847,18 +875,6 @@ components:
       scheme: bearer
       bearerFormat: JWT
   parameters:
-    ProjectId:
-      name: projectId
-      in: path
-      required: true
-      schema:
-        $ref: '../components/common.yaml#/components/schemas/Id'
-    TaskId:
-      name: taskId
-      in: path
-      required: true
-      schema:
-        $ref: '../components/common.yaml#/components/schemas/Id'
     CommentId:
       name: commentId
       in: path
@@ -898,10 +914,6 @@ components:
             code: Tasks.AttachmentTooLarge
             traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
   schemas:
-    Score:
-      type: integer
-      description: Story-point score (D7), one of the Fibonacci values the domain allows.
-      enum: [1, 2, 3, 5, 8, 13]
     NullableActor:
       description: An actor or null.
       oneOf:
@@ -943,7 +955,7 @@ components:
       type: object
       description: Summary projection of a task for the board (R9).
       additionalProperties: false
-      required: [id, key, number, title, status, position, reporter, assignee, score, blocked, updatedAt, commentCount, attachmentCount]
+      required: [id, key, number, title, status, position, reporter, assignee, score, blocked, updatedAt, version, commentCount, attachmentCount]
       properties:
         id:
           $ref: '../components/common.yaml#/components/schemas/Id'
@@ -968,12 +980,19 @@ components:
           $ref: '#/components/schemas/NullableActor'
         score:
           oneOf:
-            - $ref: '#/components/schemas/Score'
+            - $ref: '../components/common.yaml#/components/schemas/Score'
             - type: 'null'
         blocked:
           $ref: '#/components/schemas/NullableBlockInfo'
         updatedAt:
           $ref: '../components/common.yaml#/components/schemas/Timestamp'
+        version:
+          type: integer
+          format: int64
+          minimum: 0
+          description: >-
+            Concurrency token of the task. The ETag of the task is `"<version>"`, so a board drag can send
+            `If-Match: "<version>"` without a `GetTask` first (ADR 0039).
         commentCount:
           type: integer
           minimum: 0
@@ -1091,7 +1110,7 @@ components:
           $ref: '#/components/schemas/NullableActor'
         score:
           oneOf:
-            - $ref: '#/components/schemas/Score'
+            - $ref: '../components/common.yaml#/components/schemas/Score'
             - type: 'null'
         workingBranch:
           type: [string, 'null']
@@ -1334,6 +1353,7 @@ components:
                 score: null
                 blocked: null
                 updatedAt: '2026-10-22T09:30:00Z'
+                version: 1
                 commentCount: 0
                 attachmentCount: 0
           - status: ToDo
@@ -1351,6 +1371,7 @@ components:
                 score: 5
                 blocked: null
                 updatedAt: '2026-10-22T10:05:00Z'
+                version: 7
                 commentCount: 3
                 attachmentCount: 1
           - status: Review

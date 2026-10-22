@@ -19,3 +19,7 @@ No `PATCH /projects/{id}` is exposed. Archival is the `archival` sub-resource (`
 ## Consequences
 
 Renaming a project or editing its description needs a new domain method first; listed as a request in the WS2 report.
+
+## Addendum (review 1, finding 1): project members lookup
+
+Team members are exposed as ids only and `ListUsers` is administrator-only, so a Member could not resolve any `Actor.userId` to a name or build the assignee picker of `AssignTask`. `GET /projects/{projectId}/members` (`ListProjectMembers`, `x-authz: ProjectAccess`, Must, cursor paginated) returns the users reachable through the teams granted access, as `{ id, displayName, isActive }` and never the email. It is a read-only projection over `Project.Access` and `Team.Members`; it adds no domain command and no new ADR number.
