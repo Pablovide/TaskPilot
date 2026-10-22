@@ -4,6 +4,10 @@ openapi: 3.1.0
 info:
   title: TaskPilot admin module
   version: 1.0.0
+  description: >-
+    Installation administration (R3, R4, R10, ADR 0008): user management and the AI provider singleton. Every operation
+    requires the global `Admin` role. A non-admin caller gets 403 here (the admin area is not a hidden resource: its
+    existence is public, see ADR 0033). Secrets are write-only (R10, ADR 0022).
   license:
     name: Proprietary
     identifier: LicenseRef-Proprietary
@@ -13,11 +17,704 @@ security:
   - bearerAuth: []
 tags:
   - name: admin
-    description: admin module operations.
-paths: {}
+    description: User management and the installation-wide AI provider configuration (Administrator only).
+paths:
+  /admin/users:
+    post:
+      operationId: CreateUser
+      tags: [admin]
+      summary: Create a user
+      description: >-
+        Domain command `User.Create` (the creator is the authenticated admin; `emailTaken` comes from
+        `IUserRepository.ExistsByEmailAsync`). The application hashes `password` and stores only the hash. Fails with
+        400 `Identity.EmailInvalid` or `Identity.DisplayNameInvalid` (or `Identity.PasswordPolicy`, 12 to 128 characters), 409
+        `Identity.EmailTaken`, 403 `Identity.CreatorNotAdmin` (caller is not an active admin). Raises `UserCreated`. The first
+        administrator is created by the seeding step with `User.CreateInitialAdmin`, which is not an API operation.
+      x-authz: Administrator
+      x-moscow: must
+      x-domain-command: User.Create
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateUserRequest'
+            examples:
+              member:
+                value:
+                  email: grace@taskpilot.example
+                  displayName: Grace Member
+                  password: initial-passphrase-2026
+                  role: Member
+      responses:
+        '201':
+          description: User created.
+          headers:
+            Location:
+              $ref: '../components/common.yaml#/components/headers/Location'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+              examples:
+                member:
+                  value:
+                    id: 7c1d4e52-8b36-4f0a-a5c9-2e8d3b6f1a47
+                    email: grace@taskpilot.example
+                    displayName: Grace Member
+                    role: Member
+                    isActive: true
+                    createdAt: '2026-10-22T09:35:00Z'
+        '400':
+          $ref: '../components/common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AdminRequired'
+        '409':
+          description: A user with this email exists (`Identity.EmailTaken`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../components/common.yaml#/components/schemas/Problem'
+              examples:
+                taken:
+                  value:
+                    type: about:blank
+                    title: Email already registered
+                    status: 409
+                    code: Identity.EmailTaken
+                    traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
+    get:
+      operationId: ListUsers
+      tags: [admin]
+      summary: List users
+      description: >-
+        Query. Cursor paginated (R9, `limit` default 50 max 200), ordered by `createdAt` then `id` ascending; the cursor is
+        opaque. Optional filters `role` and `isActive`. Inactive users are included unless filtered out.
+      x-authz: Administrator
+      x-moscow: must
+      x-domain-command: query
+      parameters:
+        - $ref: '../components/common.yaml#/components/parameters/Limit'
+        - $ref: '../components/common.yaml#/components/parameters/Cursor'
+        - name: role
+          in: query
+          description: Only users with this global role.
+          schema:
+            $ref: '#/components/schemas/Role'
+        - name: isActive
+          in: query
+          description: Only active (true) or inactive (false) users.
+          schema:
+            type: boolean
+      responses:
+        '200':
+          description: One page of users.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserPage'
+              examples:
+                page:
+                  value:
+                    items:
+                      - id: 3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10
+                        email: admin@taskpilot.example
+                        displayName: Ada Admin
+                        role: Admin
+                        isActive: true
+                        createdAt: '2026-10-22T09:30:00Z'
+                    nextCursor: eyJjIjoiMjAyNi0xMC0yMlQwOTozMDowMFoifQ
+        '400':
+          $ref: '../components/common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AdminRequired'
+  /admin/users/{userId}:
+    parameters:
+      - $ref: '#/components/parameters/UserId'
+    get:
+      operationId: GetUser
+      tags: [admin]
+      summary: Get a user
+      description: Query. Returns the user, including inactive ones. Unknown id gives 404 `Identity.UserNotFound`.
+      x-authz: Administrator
+      x-moscow: must
+      x-domain-command: query
+      responses:
+        '200':
+          description: The user.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+              examples:
+                member:
+                  value:
+                    id: 7c1d4e52-8b36-4f0a-a5c9-2e8d3b6f1a47
+                    email: grace@taskpilot.example
+                    displayName: Grace Member
+                    role: Member
+                    isActive: true
+                    createdAt: '2026-10-22T09:35:00Z'
+        '401':
+          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AdminRequired'
+        '404':
+          $ref: '#/components/responses/UserNotFound'
+  /admin/users/{userId}/role:
+    parameters:
+      - $ref: '#/components/parameters/UserId'
+    put:
+      operationId: ChangeUserRole
+      tags: [admin]
+      summary: Set a user's global role
+      description: >-
+        Domain command `User.ChangeRole` (`activeAdminCount` from `IUserRepository.CountActiveAdminsAsync`). Setting the role
+        the user already has succeeds as a no-op. Demoting the last active admin fails with 409 `Identity.LastAdmin`. An
+        inactive user's role can still be changed. DECISION: users carry a rowversion (docs/db/schema.md) but R8 limits
+        If-Match to tasks, so user operations do not use ETags.
+      x-authz: Administrator
+      x-moscow: must
+      x-domain-command: User.ChangeRole
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangeRoleRequest'
+            examples:
+              promote:
+                value:
+                  role: Admin
+      responses:
+        '200':
+          description: The user with the new role.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+              examples:
+                promoted:
+                  value:
+                    id: 7c1d4e52-8b36-4f0a-a5c9-2e8d3b6f1a47
+                    email: grace@taskpilot.example
+                    displayName: Grace Member
+                    role: Admin
+                    isActive: true
+                    createdAt: '2026-10-22T09:35:00Z'
+        '400':
+          $ref: '../components/common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AdminRequired'
+        '404':
+          $ref: '#/components/responses/UserNotFound'
+        '409':
+          $ref: '#/components/responses/LastAdmin'
+  /admin/users/{userId}/deactivation:
+    parameters:
+      - $ref: '#/components/parameters/UserId'
+    post:
+      operationId: DeactivateUser
+      tags: [admin]
+      summary: Deactivate a user
+      description: >-
+        Domain command `User.Deactivate`. Marks the user inactive and revokes all their refresh tokens in the same unit of work;
+        an access token already issued stays valid until it expires but every authenticated request re-checks `IsActive`
+        and fails with 401 `Identity.UserInactive`. Already inactive: 409 `Identity.UserAlreadyInactive`. Last active admin: 409
+        `Identity.LastAdmin`. An administrator may deactivate themselves unless they are the last one.
+      x-authz: Administrator
+      x-moscow: must
+      x-domain-command: User.Deactivate
+      responses:
+        '200':
+          description: The deactivated user.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+              examples:
+                inactive:
+                  value:
+                    id: 7c1d4e52-8b36-4f0a-a5c9-2e8d3b6f1a47
+                    email: grace@taskpilot.example
+                    displayName: Grace Member
+                    role: Member
+                    isActive: false
+                    createdAt: '2026-10-22T09:35:00Z'
+        '401':
+          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AdminRequired'
+        '404':
+          $ref: '#/components/responses/UserNotFound'
+        '409':
+          $ref: '#/components/responses/LastAdmin'
+  /admin/users/{userId}/reactivation:
+    parameters:
+      - $ref: '#/components/parameters/UserId'
+    post:
+      operationId: ReactivateUser
+      tags: [admin]
+      summary: Reactivate a user
+      description: >-
+        Domain command `User.Reactivate`. Revoked refresh tokens stay revoked, the user signs in again. Already active: 409
+        `Identity.UserAlreadyActive`.
+      x-authz: Administrator
+      x-moscow: should
+      x-domain-command: User.Reactivate
+      responses:
+        '200':
+          description: The reactivated user.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+              examples:
+                active:
+                  value:
+                    id: 7c1d4e52-8b36-4f0a-a5c9-2e8d3b6f1a47
+                    email: grace@taskpilot.example
+                    displayName: Grace Member
+                    role: Member
+                    isActive: true
+                    createdAt: '2026-10-22T09:35:00Z'
+        '401':
+          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AdminRequired'
+        '404':
+          $ref: '#/components/responses/UserNotFound'
+        '409':
+          description: The user is already active (`Identity.UserAlreadyActive`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../components/common.yaml#/components/schemas/Problem'
+              examples:
+                already:
+                  value:
+                    type: about:blank
+                    title: The user is already active
+                    status: 409
+                    code: Identity.UserAlreadyActive
+                    traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+  /admin/ai-provider:
+    get:
+      operationId: GetAiProvider
+      tags: [admin]
+      summary: Get the AI provider configuration
+      description: >-
+        Query on the installation-wide singleton `AiProviderConfig` (ADR 0008). The API key is never returned, only
+        `hasApiKey` (R10). Never configured: 404 `Agents.ProviderNotConfigured` (`IAiProviderConfigRepository.GetAsync`
+        returned null).
+      x-authz: Administrator
+      x-moscow: must
+      x-domain-command: query
+      responses:
+        '200':
+          description: The current configuration.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AiProvider'
+              examples:
+                commercial:
+                  value:
+                    kind: Commercial
+                    model: claude-sonnet-5-5
+                    endpoint: null
+                    hasApiKey: true
+                    maxTokensPerRun: 200000
+                    updatedBy: 3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10
+                    updatedAt: '2026-10-22T10:00:00Z'
+        '401':
+          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AdminRequired'
+        '404':
+          $ref: '#/components/responses/ProviderNotConfigured'
+    put:
+      operationId: ConfigureAiProvider
+      tags: [admin]
+      summary: Create or replace the AI provider configuration
+      description: >-
+        Idempotent upsert of the singleton: `AiProviderConfig.Configure` the first time (201), `AiProviderConfig.Update` after
+        that (200). Rules: `Agents.NotAdmin` 403; `Agents.ModelRequired`, `Agents.MaxTokensInvalid` (greater than zero),
+        `Agents.EndpointInvalid` (absolute http/https), `Agents.ApiKeyRequired` (Commercial without a key),
+        `Agents.EndpointRequired` (Ollama without endpoint), all 400. `apiKey` is write-only: when omitted on an update the
+        stored key is kept (the application resolves the final value, domain DECISION A-8); on the first configuration of a
+        Commercial provider it is required. A key cannot be cleared through the API (DECISION: the domain allows a null key
+        only for Ollama; switching to Ollama keeps the stored key unused). Raises `AiProviderConfigChanged`.
+      x-authz: Administrator
+      x-moscow: must
+      x-domain-command: AiProviderConfig.Update
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConfigureAiProviderRequest'
+            examples:
+              commercial:
+                value:
+                  kind: Commercial
+                  model: claude-sonnet-5-5
+                  apiKey: sk-example-not-a-real-key
+                  maxTokensPerRun: 200000
+              ollama:
+                value:
+                  kind: Ollama
+                  model: llama3.1:8b
+                  endpoint: http://ollama.internal:11434
+                  maxTokensPerRun: 100000
+      responses:
+        '200':
+          description: Configuration updated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AiProvider'
+              examples:
+                ollama:
+                  value:
+                    kind: Ollama
+                    model: llama3.1:8b
+                    endpoint: http://ollama.internal:11434
+                    hasApiKey: false
+                    maxTokensPerRun: 100000
+                    updatedBy: 3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10
+                    updatedAt: '2026-10-22T10:05:00Z'
+        '201':
+          description: Configuration created (first time).
+          headers:
+            Location:
+              $ref: '../components/common.yaml#/components/headers/Location'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AiProvider'
+              examples:
+                commercial:
+                  value:
+                    kind: Commercial
+                    model: claude-sonnet-5-5
+                    endpoint: null
+                    hasApiKey: true
+                    maxTokensPerRun: 200000
+                    updatedBy: 3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10
+                    updatedAt: '2026-10-22T10:00:00Z'
+        '400':
+          $ref: '../components/common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AdminRequired'
+  /admin/ai-provider/test:
+    post:
+      operationId: TestAiProvider
+      tags: [admin]
+      summary: Check connectivity to the configured AI provider
+      description: >-
+        Query-like check (no aggregate change) against the saved configuration; no request body. A provider failure
+        (unreachable, bad key) is a successful test call with `ok: false` and a sanitized `message`, not an HTTP error, so the
+        UI can show it inline. The response never contains the key or provider response bodies. Not configured: 404
+        `Agents.ProviderNotConfigured`. Rate limited (429) because every call spends provider quota.
+      x-authz: Administrator
+      x-moscow: should
+      x-domain-command: query
+      responses:
+        '200':
+          description: Result of the connectivity check.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AiProviderTestResult'
+              examples:
+                reachable:
+                  value:
+                    ok: true
+                    kind: Commercial
+                    model: claude-sonnet-5-5
+                    latencyMs: 412
+                unreachable:
+                  value:
+                    ok: false
+                    kind: Ollama
+                    model: llama3.1:8b
+                    latencyMs: 5000
+                    message: The provider did not answer within 5 seconds.
+        '401':
+          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AdminRequired'
+        '404':
+          $ref: '#/components/responses/ProviderNotConfigured'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
 components:
   securitySchemes:
     bearerAuth:
       type: http
       scheme: bearer
       bearerFormat: JWT
+  parameters:
+    UserId:
+      name: userId
+      in: path
+      required: true
+      description: Id of the user.
+      schema:
+        $ref: '../components/common.yaml#/components/schemas/Id'
+  responses:
+    AdminRequired:
+      description: >-
+        The caller is authenticated but is not an administrator. Codes: `Identity.CreatorNotAdmin` (CreateUser),
+        `Agents.NotAdmin` (provider operations), `Auth.AdminRequired` (all others).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../components/common.yaml#/components/schemas/Problem'
+          examples:
+            notAdmin:
+              value:
+                type: about:blank
+                title: Administrator role required
+                status: 403
+                code: Auth.AdminRequired
+                traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+    UserNotFound:
+      description: No user with this id (`Identity.UserNotFound`, application level, see report).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../components/common.yaml#/components/schemas/Problem'
+          examples:
+            missing:
+              value:
+                type: about:blank
+                title: User not found
+                status: 404
+                code: Identity.UserNotFound
+                traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+    LastAdmin:
+      description: The change would leave the installation without an active admin (`Identity.LastAdmin`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../components/common.yaml#/components/schemas/Problem'
+          examples:
+            lastAdmin:
+              value:
+                type: about:blank
+                title: The last active admin cannot be deactivated or demoted
+                status: 409
+                code: Identity.LastAdmin
+                traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+    ProviderNotConfigured:
+      description: The AI provider was never configured (`Agents.ProviderNotConfigured`, application level, see report).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../components/common.yaml#/components/schemas/Problem'
+          examples:
+            missing:
+              value:
+                type: about:blank
+                title: AI provider not configured
+                status: 404
+                code: Agents.ProviderNotConfigured
+                traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+  schemas:
+    Role:
+      type: string
+      description: Global role (`Role` enum).
+      enum: [Member, Admin]
+    ProviderKind:
+      type: string
+      description: AI provider kind (`ProviderKind` enum).
+      enum: [Commercial, Ollama]
+    User:
+      type: object
+      description: A user as seen by an administrator. The password hash and refresh tokens are never exposed.
+      additionalProperties: false
+      required: [id, email, displayName, role, isActive, createdAt]
+      properties:
+        id:
+          $ref: '../components/common.yaml#/components/schemas/Id'
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 100
+        role:
+          $ref: '#/components/schemas/Role'
+        isActive:
+          type: boolean
+        createdAt:
+          $ref: '../components/common.yaml#/components/schemas/Timestamp'
+      examples:
+        - id: 7c1d4e52-8b36-4f0a-a5c9-2e8d3b6f1a47
+          email: grace@taskpilot.example
+          displayName: Grace Member
+          role: Member
+          isActive: true
+          createdAt: '2026-10-22T09:35:00Z'
+    UserPage:
+      description: One page of users.
+      allOf:
+        - $ref: '../components/common.yaml#/components/schemas/CursorPage'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/User'
+      examples:
+        - items:
+            - id: 3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10
+              email: admin@taskpilot.example
+              displayName: Ada Admin
+              role: Admin
+              isActive: true
+              createdAt: '2026-10-22T09:30:00Z'
+          nextCursor: null
+    CreateUserRequest:
+      type: object
+      additionalProperties: false
+      required: [email, displayName, password, role]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+          description: Normalized by the domain (trimmed, lowercase); unique (`Identity.EmailTaken`).
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: Trimmed; control characters are rejected.
+        password:
+          type: string
+          writeOnly: true
+          # DECISION: the domain has no password policy; the API enforces 12..128 characters before hashing.
+          minLength: 12
+          maxLength: 128
+          description: Initial password chosen by the administrator. Never returned.
+        role:
+          $ref: '#/components/schemas/Role'
+      examples:
+        - email: grace@taskpilot.example
+          displayName: Grace Member
+          password: initial-passphrase-2026
+          role: Member
+    ChangeRoleRequest:
+      type: object
+      additionalProperties: false
+      required: [role]
+      properties:
+        role:
+          $ref: '#/components/schemas/Role'
+      examples:
+        - role: Admin
+    AiProvider:
+      type: object
+      description: The AI provider configuration. `apiKey` is write-only and never appears here (R10).
+      additionalProperties: false
+      required: [kind, model, endpoint, hasApiKey, maxTokensPerRun, updatedBy, updatedAt]
+      properties:
+        kind:
+          $ref: '#/components/schemas/ProviderKind'
+        model:
+          type: string
+          minLength: 1
+          maxLength: 200
+        endpoint:
+          type: [string, 'null']
+          format: uri
+          maxLength: 2048
+        hasApiKey:
+          type: boolean
+          readOnly: true
+        maxTokensPerRun:
+          type: integer
+          minimum: 1
+        updatedBy:
+          $ref: '../components/common.yaml#/components/schemas/Id'
+        updatedAt:
+          $ref: '../components/common.yaml#/components/schemas/Timestamp'
+      examples:
+        - kind: Commercial
+          model: claude-sonnet-5-5
+          endpoint: null
+          hasApiKey: true
+          maxTokensPerRun: 200000
+          updatedBy: 3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10
+          updatedAt: '2026-10-22T10:00:00Z'
+    ConfigureAiProviderRequest:
+      type: object
+      additionalProperties: false
+      required: [kind, model, maxTokensPerRun]
+      properties:
+        kind:
+          $ref: '#/components/schemas/ProviderKind'
+        model:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: Trimmed by the domain.
+        endpoint:
+          type: [string, 'null']
+          format: uri
+          maxLength: 2048
+          description: Absolute http or https URL. Required for `Ollama`.
+        apiKey:
+          type: string
+          writeOnly: true
+          minLength: 1
+          maxLength: 2000
+          description: >-
+            Provider API key, encrypted at rest (ADR 0022). Required for `Commercial` on first configuration; omitted on
+            update keeps the stored key. Never returned.
+        maxTokensPerRun:
+          type: integer
+          minimum: 1
+          description: Token budget of a single agent run (`Agents.MaxTokensInvalid` when not greater than zero).
+      examples:
+        - kind: Commercial
+          model: claude-sonnet-5-5
+          apiKey: sk-example-not-a-real-key
+          maxTokensPerRun: 200000
+    AiProviderTestResult:
+      type: object
+      additionalProperties: false
+      required: [ok, kind, model, latencyMs]
+      properties:
+        ok:
+          type: boolean
+        kind:
+          $ref: '#/components/schemas/ProviderKind'
+        model:
+          type: string
+        latencyMs:
+          type: integer
+          minimum: 0
+        message:
+          type: string
+          description: Sanitized failure reason; present only when `ok` is false.
+      examples:
+        - ok: true
+          kind: Commercial
+          model: claude-sonnet-5-5
+          latencyMs: 412
