@@ -1,9 +1,22 @@
 # Module: tasks. Standalone OpenAPI 3.1 document (owned by its workstream); the lead wires its
 # path items into docs/api/openapi.yaml at integration. Shared components: ../components/common.yaml.
+#
+# Module-wide conventions (WS3):
+# - ETag / If-Match (R8): the ETag is the TaskItem aggregate `Version` (rowversion shadow property, docs/db/schema.md), so no schema
+#   change is needed. If-Match is REQUIRED on operations that change the task's own fields (PATCH, moves, block, unblock, promotion,
+#   assignee).
+#   # DECISION: comments, links and attachments are child-collection operations and do NOT require If-Match (a new comment must not
+#   fail because someone moved the card). They still bump the aggregate version, so a previously read ETag becomes stale (ADR 0039).
+# - Every operation can additionally return 401 (missing or expired token), 404 (task or project missing OR not accessible, R4,
+#   no enumeration) and 429. They are listed per operation.
+# - Domain error kinds map per R2: Validation 400, NotFound 404, Conflict 409, Forbidden 403.
+# - Actor of every command is the authenticated caller as `Actor { kind: Human, userId }`; the API never lets a client claim to be the
+#   agent. Authorization (`x-authz: ProjectAccess`) means the caller's teams have access to the task's project.
 openapi: 3.1.0
 info:
   title: TaskPilot tasks module
   version: 1.0.0
+  description: Board projection, tasks, moves, block/unblock, promotion, assignee, comments, links, attachments and activity.
   license:
     name: Proprietary
     identifier: LicenseRef-Proprietary
@@ -13,11 +26,1559 @@ security:
   - bearerAuth: []
 tags:
   - name: tasks
-    description: tasks module operations.
-paths: {}
+    description: Board, tasks and everything that hangs from a task (comments, links, attachments, activity).
+paths:
+  /projects/{projectId}/board:
+    get:
+      operationId: GetBoard
+      tags: [tasks]
+      summary: Get the board of a project
+      description: |
+        Board projection (R9): the five fixed columns (D5) in board order, each with its task cards sorted by `position` ascending,
+        in ONE call. Not paginated. Cards are a summary projection; use `GetTask` for the full task. Read-only query, no domain command.
+
+        Errors: 401, 404 (project missing or not accessible; application-level not found, no domain code), 429.
+      x-moscow: must
+      x-domain-command: query
+      x-authz: ProjectAccess
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      responses:
+        '200':
+          description: The board.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Board'
+              examples:
+                board:
+                  $ref: '#/components/examples/Board'
+        '401':
+          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+        '404':
+          $ref: '../components/common.yaml#/components/responses/NotFound'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
+  /projects/{projectId}/tasks:
+    post:
+      operationId: CreateTask
+      tags: [tasks]
+      summary: Create a task
+      description: |
+        Domain commands `Project.ReserveTaskNumber` then `TaskItem.Create` (T-01, T-02, P-15, P-16, P-17). The task starts in Backlog,
+        reporter is the caller, the number is reserved from the project counter and never reused. `position` is computed by the server:
+        the end of the Backlog column (`TaskItem.Create` takes a caller-supplied fractional index, A-11.5).
+        Raises `TaskCreated`.
+
+        Errors: 400 (`Tasks.TitleRequired`, `errors.title` over 200 characters), 401, 404, 409 (`Projects.Archived`: no tasks in an
+        archived project), 429.
+      x-moscow: must
+      x-domain-command: TaskItem.Create
+      x-authz: ProjectAccess
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTaskRequest'
+            examples:
+              create:
+                $ref: '#/components/examples/CreateTaskRequest'
+      responses:
+        '201':
+          description: Task created.
+          headers:
+            ETag:
+              $ref: '../components/common.yaml#/components/headers/ETag'
+            Location:
+              $ref: '../components/common.yaml#/components/headers/Location'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+              examples:
+                task:
+                  $ref: '#/components/examples/TaskBacklog'
+        '400':
+          $ref: '../components/common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+        '404':
+          $ref: '../components/common.yaml#/components/responses/NotFound'
+        '409':
+          $ref: '../components/common.yaml#/components/responses/Conflict'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
+  /tasks/{taskId}:
+    get:
+      operationId: GetTask
+      tags: [tasks]
+      summary: Get a task
+      description: |
+        Full task: fields, block state, links and reassignment history. Comments, attachments and activity are sub-resources.
+        The response carries the `ETag` to send as `If-Match` (R8). Read-only query.
+
+        Errors: 401, 404, 429.
+      x-moscow: must
+      x-domain-command: query
+      x-authz: ProjectAccess
+      parameters:
+        - $ref: '#/components/parameters/TaskId'
+      responses:
+        '200':
+          description: The task.
+          headers:
+            ETag:
+              $ref: '../components/common.yaml#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+              examples:
+                task:
+                  $ref: '#/components/examples/TaskDoing'
+        '401':
+          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+        '404':
+          $ref: '../components/common.yaml#/components/responses/NotFound'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
+    patch:
+      operationId: UpdateTask
+      tags: [tasks]
+      summary: Edit the editable fields of a task (merge patch)
+      description: |
+        JSON merge patch (RFC 7396) of the task's editable fields (R5). Domain command `TaskItem.Move(position)` (T-30): reorders the
+        card inside its column without changing its status. Refused for a task in Done.
+
+        # DECISION: the domain has NO command to edit `title` or `description` (only `Create` sets them), so they are NOT patchable
+        # here; a request for `TaskItem.Edit(title, description)` is listed in the report. When it exists they are added to
+        # `UpdateTaskRequest` without breaking clients (the schema is additive).
+
+        Errors: 400 (`Common.*` invalid position, empty patch), 401, 404, 409 (`Tasks.TaskClosed`), 412, 415, 428, 429.
+      x-moscow: should
+      x-domain-command: TaskItem.Move
+      x-authz: ProjectAccess
+      parameters:
+        - $ref: '#/components/parameters/TaskId'
+        - $ref: '../components/common.yaml#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: '#/components/schemas/UpdateTaskRequest'
+            examples:
+              reorder:
+                $ref: '#/components/examples/UpdateTaskRequest'
+      responses:
+        '200':
+          description: Task updated.
+          headers:
+            ETag:
+              $ref: '../components/common.yaml#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+              examples:
+                task:
+                  $ref: '#/components/examples/TaskDoing'
+        '400':
+          $ref: '../components/common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+        '404':
+          $ref: '../components/common.yaml#/components/responses/NotFound'
+        '409':
+          $ref: '../components/common.yaml#/components/responses/Conflict'
+        '412':
+          $ref: '../components/common.yaml#/components/responses/PreconditionFailed'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '428':
+          $ref: '../components/common.yaml#/components/responses/PreconditionRequired'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
+  /tasks/{taskId}/moves:
+    post:
+      operationId: MoveTask
+      tags: [tasks]
+      summary: Move a task to another column
+      description: |
+        The single status-change endpoint (R5, ADR 0038). `TaskTransitions.ForDrag(from, to)` resolves the board command (T-34, ADR 0015),
+        then the API invokes it on the aggregate:
+        `ToDo->Doing` `TaskItem.StartDoing`, `Doing->Review` `TaskItem.SendToReview`, `Review->Doing` `TaskItem.ReturnToDoing`,
+        `Review->Done` `TaskItem.Complete`, `ToDo|Doing|Review->Backlog` `TaskItem.ReturnToBacklog`. Every change raises
+        `TaskStatusChanged`. Rules: T-04..T-10, T-11 (a blocked task cannot move forward but may go back, ADR 0017), Done is terminal
+        (ADR 0016). `Backlog->ToDo` is NOT a move: use `PromoteTask`. `EscalateForMissingContext` is agent-driven and not exposed.
+
+        `position` (optional) is applied with `TaskItem.Move` in the same unit of work; when omitted the server appends the card to the
+        end of the target column (the domain does not recompute `position` on status change, A-11.5).
+
+        Errors: 400 (`Tasks.AssigneeRequired`: `StartDoing` needs an assignee; invalid `to`), 401, 404, 409 (`Tasks.InvalidTransition`,
+        `Tasks.Blocked`, `Tasks.TaskClosed`), 412, 428, 429.
+      x-moscow: must
+      x-domain-command: TaskTransitions.ForDrag
+      x-authz: ProjectAccess
+      parameters:
+        - $ref: '#/components/parameters/TaskId'
+        - $ref: '../components/common.yaml#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MoveTaskRequest'
+            examples:
+              toReview:
+                $ref: '#/components/examples/MoveTaskRequest'
+      responses:
+        '200':
+          description: Task moved; the body is the updated task.
+          headers:
+            ETag:
+              $ref: '../components/common.yaml#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+              examples:
+                task:
+                  $ref: '#/components/examples/TaskDoing'
+        '400':
+          $ref: '../components/common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+        '404':
+          $ref: '../components/common.yaml#/components/responses/NotFound'
+        '409':
+          $ref: '../components/common.yaml#/components/responses/Conflict'
+        '412':
+          $ref: '../components/common.yaml#/components/responses/PreconditionFailed'
+        '428':
+          $ref: '../components/common.yaml#/components/responses/PreconditionRequired'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
+  /tasks/{taskId}/promotion:
+    post:
+      operationId: PromoteTask
+      tags: [tasks]
+      summary: Promote a task from Backlog to ToDo
+      description: |
+        Domain command `TaskItem.PromoteToToDo(ReadyRefinement)` (T-03, T-11, ADR 0019). The only Backlog->ToDo path: the caller names a
+        refinement round of this task that finished Ready; the API obtains the proof with `RefinementRound.ToReadyRefinement()` and the
+        task takes the round's confirmed score. Raises `TaskStatusChanged`. Rounds themselves belong to the agents module.
+
+        Errors: 400 (`Tasks.RoundMismatch`: the round is not of this task), 401, 404 (task or round), 409 (`Tasks.InvalidTransition`
+        not in Backlog, `Tasks.Blocked`, `Refinement.NotReady` round not Ready), 412, 428, 429.
+      x-moscow: must
+      x-domain-command: TaskItem.PromoteToToDo
+      x-authz: ProjectAccess
+      parameters:
+        - $ref: '#/components/parameters/TaskId'
+        - $ref: '../components/common.yaml#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PromoteTaskRequest'
+            examples:
+              promote:
+                $ref: '#/components/examples/PromoteTaskRequest'
+      responses:
+        '200':
+          description: Task promoted to ToDo.
+          headers:
+            ETag:
+              $ref: '../components/common.yaml#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+              examples:
+                task:
+                  $ref: '#/components/examples/TaskDoing'
+        '400':
+          $ref: '../components/common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+        '404':
+          $ref: '../components/common.yaml#/components/responses/NotFound'
+        '409':
+          $ref: '../components/common.yaml#/components/responses/Conflict'
+        '412':
+          $ref: '../components/common.yaml#/components/responses/PreconditionFailed'
+        '428':
+          $ref: '../components/common.yaml#/components/responses/PreconditionRequired'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
+  /tasks/{taskId}/block:
+    post:
+      operationId: BlockTask
+      tags: [tasks]
+      summary: Flag a task as blocked
+      description: |
+        Domain command `TaskItem.FlagBlocked(reason)` (T-17, T-11). Blocked is a flag, not a status: the card stays in its column and
+        keeps its assignee, but cannot move forward (ADR 0017). Raises `TaskBlocked`; an in-process handler stops agent work on the task.
+        Refused in Done.
+
+        Errors: 400 (`Tasks.BlockReasonRequired`), 401, 404, 409 (`Tasks.AlreadyBlocked`, `Tasks.TaskClosed`), 412, 428, 429.
+      x-moscow: should
+      x-domain-command: TaskItem.FlagBlocked
+      x-authz: ProjectAccess
+      parameters:
+        - $ref: '#/components/parameters/TaskId'
+        - $ref: '../components/common.yaml#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BlockTaskRequest'
+            examples:
+              block:
+                $ref: '#/components/examples/BlockTaskRequest'
+      responses:
+        '200':
+          description: Task flagged blocked.
+          headers:
+            ETag:
+              $ref: '../components/common.yaml#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+              examples:
+                task:
+                  $ref: '#/components/examples/TaskBlocked'
+        '400':
+          $ref: '../components/common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+        '404':
+          $ref: '../components/common.yaml#/components/responses/NotFound'
+        '409':
+          $ref: '../components/common.yaml#/components/responses/Conflict'
+        '412':
+          $ref: '../components/common.yaml#/components/responses/PreconditionFailed'
+        '428':
+          $ref: '../components/common.yaml#/components/responses/PreconditionRequired'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
+  /tasks/{taskId}/unblock:
+    post:
+      operationId: UnblockTask
+      tags: [tasks]
+      summary: Clear the blocked flag of a task
+      description: |
+        Domain command `TaskItem.ClearBlock` (T-18). Raises `TaskUnblocked`. No request body.
+
+        Errors: 401, 404, 409 (`Tasks.NotBlocked`), 412, 428, 429.
+      x-moscow: should
+      x-domain-command: TaskItem.ClearBlock
+      x-authz: ProjectAccess
+      parameters:
+        - $ref: '#/components/parameters/TaskId'
+        - $ref: '../components/common.yaml#/components/parameters/IfMatch'
+      responses:
+        '200':
+          description: Block cleared.
+          headers:
+            ETag:
+              $ref: '../components/common.yaml#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+              examples:
+                task:
+                  $ref: '#/components/examples/TaskDoing'
+        '401':
+          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+        '404':
+          $ref: '../components/common.yaml#/components/responses/NotFound'
+        '409':
+          $ref: '../components/common.yaml#/components/responses/Conflict'
+        '412':
+          $ref: '../components/common.yaml#/components/responses/PreconditionFailed'
+        '428':
+          $ref: '../components/common.yaml#/components/responses/PreconditionRequired'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
+  /tasks/{taskId}/assignee:
+    put:
+      operationId: AssignTask
+      tags: [tasks]
+      summary: Assign or reassign a task
+      description: |
+        Sets the assignee (R6, ADR 0040). The API chooses the domain command from the current state:
+        task without assignee -> `TaskItem.Assign` (T-12: records no Reassignment, raises no event); task with an assignee ->
+        `TaskItem.Reassign` (T-13..T-16: records a `Reassignment`, raises `TaskReassigned`). Refused in Done.
+
+        Outcomes: human->agent returns `202 Accepted` with `Location: /api/v1/agent-runs/{runId}` and the queued run (R7): the reassignment
+        and `AgentRun.Queue` commit together and the worker is notified after commit (ADR 0029). Human->human and agent->human return 200
+        with the task. A FIRST assignment (no previous assignee) always returns 200, even when the assignee is the agent, and queues no run
+        (# DECISION: `Assign` raises no event, so there is nothing to start work from; hand the task to the agent by reassigning).
+
+        `instruction` is required when a human hands the task to the agent (400 with `errors.instruction`, `Tasks.InstructionRequired`;
+        422 is not used). `contextNote` is required by `Reassign` (`Tasks.ContextNoteRequired`) and ignored on a first assignment.
+        # DECISION: R6's body lists no context note, but the domain refuses a reassignment without one, so it is part of the request.
+        `workingBranch` is required unless the task already has one (`Tasks.WorkingBranchRequired`, `Common.BranchNameInvalid` for a bad
+        git ref). A human assignee must be a user with access to the project (400 `errors.assignee`).
+
+        Errors: 400, 401, 404, 409 (`Tasks.SameAssignee`, `Tasks.TaskClosed`; plus `Agents.*` conflicts when the run cannot be queued),
+        412, 428, 429.
+      x-moscow: must
+      x-domain-command: TaskItem.Reassign
+      x-authz: ProjectAccess
+      parameters:
+        - $ref: '#/components/parameters/TaskId'
+        - $ref: '../components/common.yaml#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssignTaskRequest'
+            examples:
+              handToAgent:
+                $ref: '#/components/examples/AssignTaskRequest'
+      responses:
+        '200':
+          description: Assignee set; the body is the updated task (first assignment, human->human, agent->human).
+          headers:
+            ETag:
+              $ref: '../components/common.yaml#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+              examples:
+                task:
+                  $ref: '#/components/examples/TaskDoing'
+        '202':
+          description: Human->agent reassignment accepted; an agent run is queued (R7). Poll the run resource.
+          headers:
+            Location:
+              $ref: '../components/common.yaml#/components/headers/Location'
+            ETag:
+              $ref: '../components/common.yaml#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QueuedAgentRun'
+              examples:
+                run:
+                  $ref: '#/components/examples/QueuedAgentRun'
+        '400':
+          $ref: '../components/common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+        '404':
+          $ref: '../components/common.yaml#/components/responses/NotFound'
+        '409':
+          $ref: '../components/common.yaml#/components/responses/Conflict'
+        '412':
+          $ref: '../components/common.yaml#/components/responses/PreconditionFailed'
+        '428':
+          $ref: '../components/common.yaml#/components/responses/PreconditionRequired'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
+  /tasks/{taskId}/comments:
+    get:
+      operationId: ListComments
+      tags: [tasks]
+      summary: List the comments of a task
+      description: |
+        Cursor-paginated (R9), oldest first. Includes the agent's comments and the questions/answers of refinement rounds.
+        Read-only query.
+
+        Errors: 400 (invalid `limit` or `cursor`), 401, 404, 429.
+      x-moscow: should
+      x-domain-command: query
+      x-authz: ProjectAccess
+      parameters:
+        - $ref: '#/components/parameters/TaskId'
+        - $ref: '../components/common.yaml#/components/parameters/Limit'
+        - $ref: '../components/common.yaml#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: A page of comments.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommentPage'
+              examples:
+                page:
+                  $ref: '#/components/examples/CommentPage'
+        '400':
+          $ref: '../components/common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+        '404':
+          $ref: '../components/common.yaml#/components/responses/NotFound'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
+    post:
+      operationId: AddComment
+      tags: [tasks]
+      summary: Add a comment to a task
+      description: |
+        Domain command `TaskItem.AddComment` (T-20). Author is the caller. `replyTo` must be a comment of the same task. Raises
+        `CommentAdded`. Allowed in every status, including Done.
+
+        Errors: 400 (`Tasks.CommentBodyRequired`), 401, 404 (task, or `Tasks.CommentNotFound` for `replyTo`), 429.
+      x-moscow: should
+      x-domain-command: TaskItem.AddComment
+      x-authz: ProjectAccess
+      parameters:
+        - $ref: '#/components/parameters/TaskId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddCommentRequest'
+            examples:
+              comment:
+                $ref: '#/components/examples/AddCommentRequest'
+      responses:
+        '201':
+          description: Comment added.
+          headers:
+            Location:
+              $ref: '../components/common.yaml#/components/headers/Location'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Comment'
+              examples:
+                comment:
+                  $ref: '#/components/examples/Comment'
+        '400':
+          $ref: '../components/common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+        '404':
+          $ref: '../components/common.yaml#/components/responses/NotFound'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
+  /tasks/{taskId}/comments/{commentId}:
+    patch:
+      operationId: EditComment
+      tags: [tasks]
+      summary: Edit a comment
+      description: |
+        Domain command `TaskItem.EditComment` (T-21, T-22). Only the author of a human comment can edit it; `editedAt` is set. Comments
+        written by the agent are immutable. There is no delete: the domain has no such command.
+
+        Errors: 400 (`Tasks.CommentBodyRequired`), 401, 403 (`Tasks.NotCommentAuthor`, `Tasks.AgentCommentImmutable`),
+        404 (task or `Tasks.CommentNotFound`), 415, 429.
+      x-moscow: could
+      x-domain-command: TaskItem.EditComment
+      x-authz: ProjectAccess
+      parameters:
+        - $ref: '#/components/parameters/TaskId'
+        - $ref: '#/components/parameters/CommentId'
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: '#/components/schemas/EditCommentRequest'
+            examples:
+              edit:
+                $ref: '#/components/examples/EditCommentRequest'
+      responses:
+        '200':
+          description: Comment edited.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Comment'
+              examples:
+                comment:
+                  $ref: '#/components/examples/Comment'
+        '400':
+          $ref: '../components/common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: '../components/common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: '../components/common.yaml#/components/responses/NotFound'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
+  /tasks/{taskId}/links:
+    post:
+      operationId: AddLink
+      tags: [tasks]
+      summary: Link a task to another task
+      description: |
+        Domain command `TaskItem.AddLink` (T-23, T-24). `linkType` defaults to `RelatesTo`. No self-links and no duplicate
+        (same target and same type). The links are returned in `GetTask`.
+        # DECISION: the domain cannot load other tasks (A-11.9), so the API checks that the target exists in the SAME project
+        # (application-level 404 for the target otherwise, no enumeration). Dependency cycles are not checked (not in the domain).
+
+        Errors: 400 (`Tasks.SelfLink`, invalid `linkType`), 401, 404, 409 (`Tasks.DuplicateLink`), 429.
+      x-moscow: could
+      x-domain-command: TaskItem.AddLink
+      x-authz: ProjectAccess
+      parameters:
+        - $ref: '#/components/parameters/TaskId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddLinkRequest'
+            examples:
+              link:
+                $ref: '#/components/examples/AddLinkRequest'
+      responses:
+        '201':
+          description: Link added.
+          headers:
+            Location:
+              $ref: '../components/common.yaml#/components/headers/Location'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskLink'
+              examples:
+                link:
+                  $ref: '#/components/examples/TaskLink'
+        '400':
+          $ref: '../components/common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+        '404':
+          $ref: '../components/common.yaml#/components/responses/NotFound'
+        '409':
+          $ref: '../components/common.yaml#/components/responses/Conflict'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
+  /tasks/{taskId}/links/{linkId}:
+    delete:
+      operationId: RemoveLink
+      tags: [tasks]
+      summary: Remove a link
+      description: |
+        Domain command `TaskItem.RemoveLink` (T-23).
+
+        Errors: 401, 404 (task or `Tasks.LinkNotFound`), 429.
+      x-moscow: could
+      x-domain-command: TaskItem.RemoveLink
+      x-authz: ProjectAccess
+      parameters:
+        - $ref: '#/components/parameters/TaskId'
+        - $ref: '#/components/parameters/LinkId'
+      responses:
+        '204':
+          description: Link removed.
+        '401':
+          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+        '404':
+          $ref: '../components/common.yaml#/components/responses/NotFound'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
+  /tasks/{taskId}/attachments:
+    get:
+      operationId: ListAttachments
+      tags: [tasks]
+      summary: List the attachments of a task
+      description: |
+        Attachment metadata (the storage key is never exposed). Read-only query.
+
+        Errors: 401, 404, 429.
+      x-moscow: should
+      x-domain-command: query
+      x-authz: ProjectAccess
+      parameters:
+        - $ref: '#/components/parameters/TaskId'
+      responses:
+        '200':
+          description: The attachments, oldest first.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AttachmentList'
+              examples:
+                list:
+                  $ref: '#/components/examples/AttachmentList'
+        '401':
+          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+        '404':
+          $ref: '../components/common.yaml#/components/responses/NotFound'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
+    post:
+      operationId: UploadAttachment
+      tags: [tasks]
+      summary: Upload an attachment
+      description: |
+        Domain command `TaskItem.AddAttachment` (T-25), R13. `multipart/form-data` with one `file` part. Maximum size 10 MiB
+        (10485760 bytes), declared in `x-max-size-bytes`; the API rejects an oversized body with 413 BEFORE buffering it and passes the
+        same limit to the domain as `maxSizeBytes`.
+        # DECISION: the domain takes `maxSizeBytes` as a parameter and invents no default (A-11.11); 10 MiB is the contract value and
+        # must be bound to configuration (`Attachments:MaxSizeBytes`) in the implementation task.
+        # DECISION: `Tasks.AttachmentTooLarge` is a Validation error in the domain (400) but R13 mandates 413, so the API maps it to 413
+        # with that same `code`.
+        The file is stored outside SQL (storage key kept server-side). Uploader is the caller. Allowed in every status.
+
+        Errors: 400 (`Tasks.AttachmentInvalid`: missing part, empty file, no name or content type), 401, 404, 413
+        (`Tasks.AttachmentTooLarge`), 429.
+      x-moscow: should
+      x-domain-command: TaskItem.AddAttachment
+      x-authz: ProjectAccess
+      x-max-size-bytes: 10485760
+      parameters:
+        - $ref: '#/components/parameters/TaskId'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/UploadAttachmentRequest'
+            encoding:
+              file:
+                contentType: application/octet-stream
+      responses:
+        '201':
+          description: Attachment stored.
+          headers:
+            Location:
+              $ref: '../components/common.yaml#/components/headers/Location'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Attachment'
+              examples:
+                attachment:
+                  $ref: '#/components/examples/Attachment'
+        '400':
+          $ref: '../components/common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+        '404':
+          $ref: '../components/common.yaml#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
+  /tasks/{taskId}/attachments/{attachmentId}/content:
+    get:
+      operationId: DownloadAttachment
+      tags: [tasks]
+      summary: Download an attachment
+      description: |
+        Streams the stored file with `Content-Disposition: attachment; filename="..."` and the stored content type (R13).
+        Read-only query.
+
+        Errors: 401, 404 (task or attachment missing or not accessible; the domain has no attachment-not-found error), 429.
+      x-moscow: should
+      x-domain-command: query
+      x-authz: ProjectAccess
+      parameters:
+        - $ref: '#/components/parameters/TaskId'
+        - $ref: '#/components/parameters/AttachmentId'
+      responses:
+        '200':
+          description: The file content.
+          headers:
+            Content-Disposition:
+              description: Always `attachment` with the original file name.
+              schema:
+                type: string
+              example: attachment; filename="login-error.png"
+            Content-Length:
+              description: Size in bytes.
+              schema:
+                type: integer
+                format: int64
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                contentMediaType: application/octet-stream
+        '401':
+          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+        '404':
+          $ref: '../components/common.yaml#/components/responses/NotFound'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
+  /tasks/{taskId}/activity:
+    get:
+      operationId: ListTaskActivity
+      tags: [tasks]
+      summary: List the activity history of a task
+      description: |
+        Append-only `ActivityEntry` history (R12), newest first, cursor-paginated (R9). Includes agent actions with `tokenUsage`
+        (input/output/total). Read-only query.
+        # DECISION: the domain `ActivityEntry` records `TokenUsage` only; it has no model name and no cost, so neither is exposed
+        # (request listed in the report). `data` is the opaque text the handler wrote; its content is not part of this contract.
+        # DECISION: `ActivityType.Assigned` has no producing event in the domain (A-6), so first assignments may be absent until the
+        # application layer records them.
+
+        Errors: 400 (invalid `limit` or `cursor`), 401, 404, 429.
+      x-moscow: should
+      x-domain-command: query
+      x-authz: ProjectAccess
+      parameters:
+        - $ref: '#/components/parameters/TaskId'
+        - $ref: '../components/common.yaml#/components/parameters/Limit'
+        - $ref: '../components/common.yaml#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: A page of activity entries.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActivityPage'
+              examples:
+                page:
+                  $ref: '#/components/examples/ActivityPage'
+        '400':
+          $ref: '../components/common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: '../components/common.yaml#/components/responses/Unauthorized'
+        '404':
+          $ref: '../components/common.yaml#/components/responses/NotFound'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
 components:
   securitySchemes:
     bearerAuth:
       type: http
       scheme: bearer
       bearerFormat: JWT
+  parameters:
+    ProjectId:
+      name: projectId
+      in: path
+      required: true
+      schema:
+        $ref: '../components/common.yaml#/components/schemas/Id'
+    TaskId:
+      name: taskId
+      in: path
+      required: true
+      schema:
+        $ref: '../components/common.yaml#/components/schemas/Id'
+    CommentId:
+      name: commentId
+      in: path
+      required: true
+      schema:
+        $ref: '../components/common.yaml#/components/schemas/Id'
+    LinkId:
+      name: linkId
+      in: path
+      required: true
+      schema:
+        $ref: '../components/common.yaml#/components/schemas/Id'
+    AttachmentId:
+      name: attachmentId
+      in: path
+      required: true
+      schema:
+        $ref: '../components/common.yaml#/components/schemas/Id'
+  responses:
+    UnsupportedMediaType:
+      description: The body is not `application/merge-patch+json` (415, R2).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../components/common.yaml#/components/schemas/Problem'
+    PayloadTooLarge:
+      description: The upload exceeds the maximum attachment size (R13), `Tasks.AttachmentTooLarge`.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../components/common.yaml#/components/schemas/Problem'
+          example:
+            type: about:blank
+            title: Attachment too large
+            status: 413
+            detail: The attachment exceeds the maximum allowed size of 10485760 bytes.
+            code: Tasks.AttachmentTooLarge
+            traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+  schemas:
+    Score:
+      type: integer
+      description: Story-point score (D7), one of the Fibonacci values the domain allows.
+      enum: [1, 2, 3, 5, 8, 13]
+    NullableActor:
+      description: An actor or null.
+      oneOf:
+        - $ref: '../components/common.yaml#/components/schemas/Actor'
+        - type: 'null'
+    BlockInfo:
+      type: object
+      description: Why the task is blocked (`BlockReason`).
+      additionalProperties: false
+      required: [text, at]
+      properties:
+        text:
+          type: string
+          maxLength: 1000
+        at:
+          $ref: '../components/common.yaml#/components/schemas/Timestamp'
+    NullableBlockInfo:
+      description: The block, or null when the task is not blocked.
+      oneOf:
+        - $ref: '#/components/schemas/BlockInfo'
+        - type: 'null'
+    LinkType:
+      type: string
+      enum: [RelatesTo, Blocks, DependsOn]
+    ActivityType:
+      type: string
+      enum:
+        - TaskCreated
+        - StatusChanged
+        - Assigned
+        - Reassigned
+        - Blocked
+        - Unblocked
+        - CommentAdded
+        - RefinementEvaluated
+        - AgentRunStarted
+        - AgentRunFinished
+    TaskCard:
+      type: object
+      description: Summary projection of a task for the board (R9).
+      additionalProperties: false
+      required: [id, key, number, title, status, position, reporter, assignee, score, blocked, updatedAt, commentCount, attachmentCount]
+      properties:
+        id:
+          $ref: '../components/common.yaml#/components/schemas/Id'
+        key:
+          type: string
+          description: Display key composed on read from the project key and the task number (P-17).
+          examples: ['TP-42']
+        number:
+          type: integer
+          minimum: 1
+        title:
+          type: string
+          maxLength: 200
+        status:
+          $ref: '../components/common.yaml#/components/schemas/TaskStatus'
+        position:
+          type: number
+          description: Fractional ordering inside the column (A-11.5), ascending.
+        reporter:
+          $ref: '../components/common.yaml#/components/schemas/Actor'
+        assignee:
+          $ref: '#/components/schemas/NullableActor'
+        score:
+          oneOf:
+            - $ref: '#/components/schemas/Score'
+            - type: 'null'
+        blocked:
+          $ref: '#/components/schemas/NullableBlockInfo'
+        updatedAt:
+          $ref: '../components/common.yaml#/components/schemas/Timestamp'
+        commentCount:
+          type: integer
+          minimum: 0
+        attachmentCount:
+          type: integer
+          minimum: 0
+    BoardColumn:
+      type: object
+      additionalProperties: false
+      required: [status, tasks]
+      properties:
+        status:
+          $ref: '../components/common.yaml#/components/schemas/TaskStatus'
+        tasks:
+          type: array
+          items:
+            $ref: '#/components/schemas/TaskCard'
+    Board:
+      type: object
+      description: The five fixed columns of a project, in board order (Backlog, ToDo, Doing, Review, Done).
+      additionalProperties: false
+      required: [projectId, columns]
+      properties:
+        projectId:
+          $ref: '../components/common.yaml#/components/schemas/Id'
+        columns:
+          type: array
+          minItems: 5
+          maxItems: 5
+          items:
+            $ref: '#/components/schemas/BoardColumn'
+    TaskLink:
+      type: object
+      description: A link from a task to another task.
+      additionalProperties: false
+      required: [id, targetTaskId, linkType]
+      properties:
+        id:
+          $ref: '../components/common.yaml#/components/schemas/Id'
+        targetTaskId:
+          $ref: '../components/common.yaml#/components/schemas/Id'
+        linkType:
+          $ref: '#/components/schemas/LinkType'
+    Reassignment:
+      type: object
+      description: Recorded hand-over between two assignees (`Reassignment` entity). A first assignment is not recorded.
+      additionalProperties: false
+      required: [id, from, to, contextNote, instruction, branch, by, at]
+      properties:
+        id:
+          $ref: '../components/common.yaml#/components/schemas/Id'
+        from:
+          $ref: '../components/common.yaml#/components/schemas/Actor'
+        to:
+          $ref: '../components/common.yaml#/components/schemas/Actor'
+        contextNote:
+          type: string
+          maxLength: 4000
+        instruction:
+          type: [string, 'null']
+          maxLength: 4000
+        branch:
+          type: string
+          maxLength: 255
+        by:
+          $ref: '../components/common.yaml#/components/schemas/Actor'
+        at:
+          $ref: '../components/common.yaml#/components/schemas/Timestamp'
+    Task:
+      type: object
+      description: Full task. Responses carry the `ETag` header (R8).
+      additionalProperties: false
+      required:
+        - id
+        - projectId
+        - key
+        - number
+        - title
+        - description
+        - status
+        - position
+        - reporter
+        - assignee
+        - score
+        - workingBranch
+        - blocked
+        - reportedAt
+        - updatedAt
+        - resolvedAt
+        - links
+        - reassignments
+      properties:
+        id:
+          $ref: '../components/common.yaml#/components/schemas/Id'
+        projectId:
+          $ref: '../components/common.yaml#/components/schemas/Id'
+        key:
+          type: string
+          examples: ['TP-42']
+        number:
+          type: integer
+          minimum: 1
+        title:
+          type: string
+          maxLength: 200
+        description:
+          type: string
+        status:
+          $ref: '../components/common.yaml#/components/schemas/TaskStatus'
+        position:
+          type: number
+        reporter:
+          $ref: '../components/common.yaml#/components/schemas/Actor'
+        assignee:
+          $ref: '#/components/schemas/NullableActor'
+        score:
+          oneOf:
+            - $ref: '#/components/schemas/Score'
+            - type: 'null'
+        workingBranch:
+          type: [string, 'null']
+          maxLength: 255
+        blocked:
+          $ref: '#/components/schemas/NullableBlockInfo'
+        reportedAt:
+          $ref: '../components/common.yaml#/components/schemas/Timestamp'
+        updatedAt:
+          $ref: '../components/common.yaml#/components/schemas/Timestamp'
+        resolvedAt:
+          oneOf:
+            - $ref: '../components/common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+        links:
+          type: array
+          items:
+            $ref: '#/components/schemas/TaskLink'
+        reassignments:
+          type: array
+          description: Hand-over history, oldest first.
+          items:
+            $ref: '#/components/schemas/Reassignment'
+    CreateTaskRequest:
+      type: object
+      additionalProperties: false
+      required: [title]
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description:
+          type: string
+          description: Defaults to an empty string.
+    UpdateTaskRequest:
+      type: object
+      description: Merge patch. Only `position` is editable today (see the DECISION on `UpdateTask`).
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        position:
+          type: number
+          description: New fractional position inside the current column.
+    MoveTaskRequest:
+      type: object
+      additionalProperties: false
+      required: [to]
+      properties:
+        to:
+          $ref: '../components/common.yaml#/components/schemas/TaskStatus'
+        position:
+          type: number
+          description: Position in the target column; defaults to the end of the column.
+    PromoteTaskRequest:
+      type: object
+      additionalProperties: false
+      required: [refinementRoundId]
+      properties:
+        refinementRoundId:
+          $ref: '../components/common.yaml#/components/schemas/Id'
+    BlockTaskRequest:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 1000
+    AssignTaskRequest:
+      type: object
+      additionalProperties: false
+      required: [assignee]
+      properties:
+        assignee:
+          $ref: '../components/common.yaml#/components/schemas/Actor'
+        workingBranch:
+          type: string
+          maxLength: 255
+          description: Git branch the work happens on. Required unless the task already has one.
+        contextNote:
+          type: string
+          maxLength: 4000
+          description: Required when the task already has an assignee (reassignment).
+        instruction:
+          type: string
+          maxLength: 4000
+          description: Required when a human hands the task to the agent.
+    AddCommentRequest:
+      type: object
+      additionalProperties: false
+      required: [body]
+      properties:
+        body:
+          type: string
+          minLength: 1
+        replyTo:
+          $ref: '../components/common.yaml#/components/schemas/Id'
+    EditCommentRequest:
+      type: object
+      additionalProperties: false
+      required: [body]
+      properties:
+        body:
+          type: string
+          minLength: 1
+    AddLinkRequest:
+      type: object
+      additionalProperties: false
+      required: [targetTaskId]
+      properties:
+        targetTaskId:
+          $ref: '../components/common.yaml#/components/schemas/Id'
+        linkType:
+          $ref: '#/components/schemas/LinkType'
+    UploadAttachmentRequest:
+      type: object
+      additionalProperties: false
+      required: [file]
+      properties:
+        file:
+          type: string
+          contentMediaType: application/octet-stream
+          description: The file. Maximum 10 MiB; the part's file name and content type are stored.
+    Comment:
+      type: object
+      additionalProperties: false
+      required: [id, taskId, author, body, createdAt, editedAt, replyTo]
+      properties:
+        id:
+          $ref: '../components/common.yaml#/components/schemas/Id'
+        taskId:
+          $ref: '../components/common.yaml#/components/schemas/Id'
+        author:
+          $ref: '../components/common.yaml#/components/schemas/Actor'
+        body:
+          type: string
+        createdAt:
+          $ref: '../components/common.yaml#/components/schemas/Timestamp'
+        editedAt:
+          oneOf:
+            - $ref: '../components/common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+        replyTo:
+          oneOf:
+            - $ref: '../components/common.yaml#/components/schemas/Id'
+            - type: 'null'
+    CommentPage:
+      allOf:
+        - $ref: '../components/common.yaml#/components/schemas/CursorPage'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/Comment'
+    Attachment:
+      type: object
+      description: Attachment metadata (the storage key is internal and never returned).
+      additionalProperties: false
+      required: [id, taskId, fileName, contentType, sizeBytes, uploadedBy, uploadedAt]
+      properties:
+        id:
+          $ref: '../components/common.yaml#/components/schemas/Id'
+        taskId:
+          $ref: '../components/common.yaml#/components/schemas/Id'
+        fileName:
+          type: string
+          maxLength: 255
+        contentType:
+          type: string
+          maxLength: 255
+        sizeBytes:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 10485760
+        uploadedBy:
+          $ref: '../components/common.yaml#/components/schemas/Id'
+        uploadedAt:
+          $ref: '../components/common.yaml#/components/schemas/Timestamp'
+    AttachmentList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Attachment'
+    TokenUsage:
+      type: object
+      description: Token usage of an agent action (`TokenUsage`). `total` is input plus output.
+      additionalProperties: false
+      required: [input, output, total]
+      properties:
+        input:
+          type: integer
+          format: int64
+          minimum: 0
+        output:
+          type: integer
+          format: int64
+          minimum: 0
+        total:
+          type: integer
+          format: int64
+          minimum: 0
+    ActivityEntry:
+      type: object
+      additionalProperties: false
+      required: [id, taskId, actor, type, data, tokenUsage, occurredAt]
+      properties:
+        id:
+          $ref: '../components/common.yaml#/components/schemas/Id'
+        taskId:
+          $ref: '../components/common.yaml#/components/schemas/Id'
+        actor:
+          $ref: '../components/common.yaml#/components/schemas/Actor'
+        type:
+          $ref: '#/components/schemas/ActivityType'
+        data:
+          type: string
+          description: Opaque description of the event written by the handler.
+        tokenUsage:
+          oneOf:
+            - $ref: '#/components/schemas/TokenUsage'
+            - type: 'null'
+        occurredAt:
+          $ref: '../components/common.yaml#/components/schemas/Timestamp'
+    ActivityPage:
+      allOf:
+        - $ref: '../components/common.yaml#/components/schemas/CursorPage'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/ActivityEntry'
+    # SHARED-CANDIDATE: minimal reference to a queued AgentRun (R7). The real AgentRun resource is defined by the agents module; at
+    # integration the lead should replace this by `agents.yaml#/components/schemas/AgentRun` (or a shared AgentRunRef in common.yaml).
+    QueuedAgentRun:
+      type: object
+      description: The agent run queued by a human->agent reassignment. Full resource at `href` (`GET /agent-runs/{runId}`).
+      additionalProperties: false
+      required: [id, taskId, kind, status, href]
+      properties:
+        id:
+          $ref: '../components/common.yaml#/components/schemas/Id'
+        taskId:
+          $ref: '../components/common.yaml#/components/schemas/Id'
+        kind:
+          type: string
+          enum: [Analyst, Pipeline]
+        status:
+          type: string
+          enum: [Queued, Running, Succeeded, Failed, Escalated, Cancelled]
+        href:
+          type: string
+          format: uri-reference
+          description: URL of the AgentRun resource, same as the `Location` header.
+  examples:
+    Board:
+      value:
+        projectId: 9a1d6c52-3f0e-4b7a-8c11-5e2d7f4a0b33
+        columns:
+          - status: Backlog
+            tasks:
+              - id: 7d1c4a90-2b6e-4f35-9a18-c0e5b3d2f711
+                key: TP-43
+                number: 43
+                title: Add password reset
+                status: Backlog
+                position: 1.5
+                reporter: {kind: Human, userId: 3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10}
+                assignee: null
+                score: null
+                blocked: null
+                updatedAt: '2026-10-22T09:30:00Z'
+                commentCount: 0
+                attachmentCount: 0
+          - status: ToDo
+            tasks: []
+          - status: Doing
+            tasks:
+              - id: 5b8e0d13-6c24-4a9f-b7d0-1e3a9c4f8a22
+                key: TP-42
+                number: 42
+                title: Fix login redirect
+                status: Doing
+                position: 1
+                reporter: {kind: Human, userId: 3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10}
+                assignee: {kind: Agent}
+                score: 5
+                blocked: null
+                updatedAt: '2026-10-22T10:05:00Z'
+                commentCount: 3
+                attachmentCount: 1
+          - status: Review
+            tasks: []
+          - status: Done
+            tasks: []
+    CreateTaskRequest:
+      value:
+        title: Add password reset
+        description: Users must be able to reset a forgotten password by email.
+    TaskBacklog:
+      value:
+        id: 7d1c4a90-2b6e-4f35-9a18-c0e5b3d2f711
+        projectId: 9a1d6c52-3f0e-4b7a-8c11-5e2d7f4a0b33
+        key: TP-43
+        number: 43
+        title: Add password reset
+        description: Users must be able to reset a forgotten password by email.
+        status: Backlog
+        position: 1.5
+        reporter: {kind: Human, userId: 3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10}
+        assignee: null
+        score: null
+        workingBranch: null
+        blocked: null
+        reportedAt: '2026-10-22T09:30:00Z'
+        updatedAt: '2026-10-22T09:30:00Z'
+        resolvedAt: null
+        links: []
+        reassignments: []
+    TaskDoing:
+      value:
+        id: 5b8e0d13-6c24-4a9f-b7d0-1e3a9c4f8a22
+        projectId: 9a1d6c52-3f0e-4b7a-8c11-5e2d7f4a0b33
+        key: TP-42
+        number: 42
+        title: Fix login redirect
+        description: After login the user lands on a 404.
+        status: Doing
+        position: 1
+        reporter: {kind: Human, userId: 3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10}
+        assignee: {kind: Agent}
+        score: 5
+        workingBranch: fix/login-redirect
+        blocked: null
+        reportedAt: '2026-10-21T14:00:00Z'
+        updatedAt: '2026-10-22T10:05:00Z'
+        resolvedAt: null
+        links:
+          - id: 0c9f2e41-8d37-4b5a-a6e0-3f1b7d9c5a44
+            targetTaskId: 7d1c4a90-2b6e-4f35-9a18-c0e5b3d2f711
+            linkType: RelatesTo
+        reassignments:
+          - id: 4e7a1b82-9c03-4d6f-8b25-a1d0c3e5f966
+            from: {kind: Human, userId: 3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10}
+            to: {kind: Agent}
+            contextNote: Repro steps are in the first comment.
+            instruction: Fix the redirect and add a regression test.
+            branch: fix/login-redirect
+            by: {kind: Human, userId: 3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10}
+            at: '2026-10-22T10:00:00Z'
+    TaskBlocked:
+      value:
+        id: 5b8e0d13-6c24-4a9f-b7d0-1e3a9c4f8a22
+        projectId: 9a1d6c52-3f0e-4b7a-8c11-5e2d7f4a0b33
+        key: TP-42
+        number: 42
+        title: Fix login redirect
+        description: After login the user lands on a 404.
+        status: Doing
+        position: 1
+        reporter: {kind: Human, userId: 3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10}
+        assignee: {kind: Agent}
+        score: 5
+        workingBranch: fix/login-redirect
+        blocked: {text: Waiting for the identity provider fix., at: '2026-10-22T11:00:00Z'}
+        reportedAt: '2026-10-21T14:00:00Z'
+        updatedAt: '2026-10-22T11:00:00Z'
+        resolvedAt: null
+        links: []
+        reassignments: []
+    UpdateTaskRequest:
+      value:
+        position: 2.5
+    MoveTaskRequest:
+      value:
+        to: Review
+        position: 1
+    PromoteTaskRequest:
+      value:
+        refinementRoundId: 2f6b9d04-1a73-4c8e-b5f2-7e0d3a9c1b55
+    BlockTaskRequest:
+      value:
+        reason: Waiting for the identity provider fix.
+    AssignTaskRequest:
+      value:
+        assignee: {kind: Agent}
+        workingBranch: fix/login-redirect
+        contextNote: Repro steps are in the first comment.
+        instruction: Fix the redirect and add a regression test.
+    QueuedAgentRun:
+      value:
+        id: 8c3e5a17-4b90-4d2f-a6e1-9f0b7d3c2a88
+        taskId: 5b8e0d13-6c24-4a9f-b7d0-1e3a9c4f8a22
+        kind: Pipeline
+        status: Queued
+        href: /api/v1/agent-runs/8c3e5a17-4b90-4d2f-a6e1-9f0b7d3c2a88
+    AddCommentRequest:
+      value:
+        body: The redirect works locally but not behind the proxy.
+    EditCommentRequest:
+      value:
+        body: The redirect works locally but not behind the reverse proxy.
+    Comment:
+      value:
+        id: 6a2d8f30-5e19-4b7c-9d04-e1c3a5b7f299
+        taskId: 5b8e0d13-6c24-4a9f-b7d0-1e3a9c4f8a22
+        author: {kind: Human, userId: 3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10}
+        body: The redirect works locally but not behind the proxy.
+        createdAt: '2026-10-22T10:10:00Z'
+        editedAt: null
+        replyTo: null
+    CommentPage:
+      value:
+        items:
+          - id: 6a2d8f30-5e19-4b7c-9d04-e1c3a5b7f299
+            taskId: 5b8e0d13-6c24-4a9f-b7d0-1e3a9c4f8a22
+            author: {kind: Human, userId: 3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10}
+            body: The redirect works locally but not behind the proxy.
+            createdAt: '2026-10-22T10:10:00Z'
+            editedAt: null
+            replyTo: null
+        nextCursor: null
+    AddLinkRequest:
+      value:
+        targetTaskId: 7d1c4a90-2b6e-4f35-9a18-c0e5b3d2f711
+        linkType: DependsOn
+    TaskLink:
+      value:
+        id: 0c9f2e41-8d37-4b5a-a6e0-3f1b7d9c5a44
+        targetTaskId: 7d1c4a90-2b6e-4f35-9a18-c0e5b3d2f711
+        linkType: DependsOn
+    Attachment:
+      value:
+        id: 1b4d7e92-0a68-4c3f-8e5b-d2f9a1c6b377
+        taskId: 5b8e0d13-6c24-4a9f-b7d0-1e3a9c4f8a22
+        fileName: login-error.png
+        contentType: image/png
+        sizeBytes: 48213
+        uploadedBy: 3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10
+        uploadedAt: '2026-10-22T10:12:00Z'
+    AttachmentList:
+      value:
+        items:
+          - id: 1b4d7e92-0a68-4c3f-8e5b-d2f9a1c6b377
+            taskId: 5b8e0d13-6c24-4a9f-b7d0-1e3a9c4f8a22
+            fileName: login-error.png
+            contentType: image/png
+            sizeBytes: 48213
+            uploadedBy: 3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10
+            uploadedAt: '2026-10-22T10:12:00Z'
+    ActivityPage:
+      value:
+        items:
+          - id: 3d9a5c71-7e02-4f8b-b1a6-c4e0d2f8a533
+            taskId: 5b8e0d13-6c24-4a9f-b7d0-1e3a9c4f8a22
+            actor: {kind: Agent}
+            type: AgentRunFinished
+            data: Pipeline run succeeded, patch proposed.
+            tokenUsage: {input: 18250, output: 4120, total: 22370}
+            occurredAt: '2026-10-22T10:40:00Z'
+          - id: 9e1b3d57-2c84-4a06-8f7d-b5a0c2e4d611
+            taskId: 5b8e0d13-6c24-4a9f-b7d0-1e3a9c4f8a22
+            actor: {kind: Human, userId: 3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10}
+            type: Reassigned
+            data: Handed to the agent on branch fix/login-redirect.
+            tokenUsage: null
+            occurredAt: '2026-10-22T10:00:00Z'
+        nextCursor: null

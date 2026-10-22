@@ -1,0 +1,74 @@
+# Flow: board move
+
+Operations: `GetBoard`, `MoveTask`, `PromoteTask`, `UpdateTask` (tasks module). Rules: T-04..T-11, T-30, T-34; ADR 0015, 0016, 0017, 0038, 0039.
+
+## Dragging a card between columns
+
+The client sends the `ETag` it read with the task. `TaskTransitions.ForDrag` picks the command; the aggregate still enforces its own guards.
+
+```mermaid
+sequenceDiagram
+    participant Web
+    participant Api
+    participant Domain
+    participant SQL as SQL Server
+    Web->>Api: GetBoard (projectId)
+    Api->>SQL: read five columns, cards by position
+    Api-->>Web: 200 Board (cards, no ETag per card)
+    Web->>Api: GetTask (taskId)
+    Api-->>Web: 200 Task + ETag "7"
+    Web->>Api: MoveTask {to: Review, position} If-Match "7"
+    Api->>SQL: load TaskItem (Version 7)
+    Api->>Domain: TaskTransitions.ForDrag(Doing, Review)
+    Domain-->>Api: BoardDragCommand.SendToReview
+    Api->>Domain: TaskItem.SendToReview(by, now)
+    Domain-->>Api: Success, raises TaskStatusChanged
+    Api->>Domain: TaskItem.Move(position)
+    Api->>SQL: SaveChanges (Version check), dispatch TaskStatusChanged -> ActivityEntry
+    Api-->>Web: 200 Task + ETag "8"
+```
+
+## Failure paths
+
+```mermaid
+sequenceDiagram
+    participant Web
+    participant Api
+    participant Domain
+    participant SQL as SQL Server
+    Web->>Api: MoveTask {to: ToDo} If-Match "7"
+    Api->>Domain: TaskTransitions.ForDrag(Backlog, ToDo)
+    Domain-->>Api: Failure Tasks.InvalidTransition
+    Api-->>Web: 409 problem+json Tasks.InvalidTransition (use PromoteTask)
+    Web->>Api: MoveTask {to: Doing} If-Match "6" (stale)
+    Api->>SQL: load TaskItem (Version 8)
+    Api-->>Web: 412 problem+json (reload the task)
+    Web->>Api: MoveTask {to: Done} (no If-Match)
+    Api-->>Web: 428 problem+json
+    Web->>Api: MoveTask {to: Doing} If-Match "8" (blocked task in Review)
+    Api->>Domain: TaskItem.ReturnToDoing(by, now)
+    Domain-->>Api: Success (backward moves are allowed while blocked)
+    Api-->>Web: 200 Task + ETag "9"
+```
+
+A forward move of a blocked task fails with 409 `Tasks.Blocked`; `StartDoing` without an assignee fails with 400 `Tasks.AssigneeRequired`.
+
+## Backlog to ToDo
+
+```mermaid
+sequenceDiagram
+    participant Web
+    participant Api
+    participant Domain
+    participant SQL as SQL Server
+    Web->>Api: PromoteTask {refinementRoundId} If-Match "3"
+    Api->>SQL: load TaskItem and RefinementRound
+    Api->>Domain: RefinementRound.ToReadyRefinement()
+    Domain-->>Api: ReadyRefinement (or Refinement.NotReady, 409)
+    Api->>Domain: TaskItem.PromoteToToDo(ready, by, now)
+    Domain-->>Api: Success, raises TaskStatusChanged, Score = confirmed score
+    Api->>SQL: SaveChanges
+    Api-->>Web: 200 Task + ETag "4"
+```
+
+Reordering inside a column is `UpdateTask {position}` (`TaskItem.Move`), also under `If-Match`.
