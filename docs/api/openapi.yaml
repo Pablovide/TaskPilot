@@ -1,0 +1,53 @@
+openapi: 3.1.0
+info:
+  title: TaskPilot API
+  version: 1.0.0
+  summary: REST contract for the TaskPilot MVP.
+  description: |
+    Contract-first source of truth (ADR to be written by WS1, R14). See `docs/api/conventions.md`.
+    Controllers, DTOs and the runtime OpenAPI document must stay equivalent to this file.
+  license:
+    name: Proprietary
+    identifier: LicenseRef-Proprietary
+servers:
+  - url: /api/v1
+    description: Same-origin API base path (URL versioning).
+security:
+  - bearerAuth: []
+tags:
+  - name: identity
+    description: Authentication, current user, password.
+  - name: admin
+    description: Administrator-only installation settings and user management.
+  - name: projects
+    description: Projects, teams, project access, repository link, project settings.
+  - name: tasks
+    description: Board, tasks, moves, assignee, comments, links, attachments, activity.
+  - name: agents
+    description: Refinement rounds, agent runs, cancellation, proposals, task memory.
+paths:
+  # PLACEHOLDER: removed when WS1 is integrated (the real /auth/refresh lives in modules/identity.yaml).
+  /auth/refresh:
+    post:
+      operationId: RefreshSessionPlaceholder
+      summary: Placeholder until WS1 is merged.
+      tags: [identity]
+      security:
+        - refreshCookie: []
+      responses:
+        '200':
+          description: Placeholder.
+        '401':
+          $ref: './components/common.yaml#/components/responses/Unauthorized'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Short-lived access token returned by `POST /auth/login` and `POST /auth/refresh`.
+    refreshCookie:
+      type: apiKey
+      in: cookie
+      name: refreshToken
+      description: httpOnly, Secure, SameSite=Strict refresh cookie scoped to `Path=/api/v1/auth` (R3).

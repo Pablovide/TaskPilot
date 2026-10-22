@@ -1,0 +1,21 @@
+extends:
+  - recommended
+
+apis:
+  main:
+    root: docs/api/openapi.yaml
+
+rules:
+  operation-operationId: error
+  operation-operationId-unique: error
+  no-unused-components: error
+  # Tags carry module names; servers are declared on the root only.
+  operation-4xx-response: error
+  # Every 4xx/5xx response must use the shared Problem schema (application/problem+json).
+  rule/problem-details-on-errors:
+    subject:
+      type: Response
+      filterInParentKeys: ['400','401','403','404','409','412','413','415','428','429','500']
+    assertions:
+      required:
+        - content

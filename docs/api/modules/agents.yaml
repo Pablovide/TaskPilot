@@ -1,0 +1,23 @@
+# Module: agents. Standalone OpenAPI 3.1 document (owned by its workstream); the lead wires its
+# path items into docs/api/openapi.yaml at integration. Shared components: ../components/common.yaml.
+openapi: 3.1.0
+info:
+  title: TaskPilot agents module
+  version: 1.0.0
+  license:
+    name: Proprietary
+    identifier: LicenseRef-Proprietary
+servers:
+  - url: /api/v1
+security:
+  - bearerAuth: []
+tags:
+  - name: agents
+    description: agents module operations.
+paths: {}
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
