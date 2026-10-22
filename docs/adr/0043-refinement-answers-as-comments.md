@@ -21,5 +21,4 @@ worker's command.
 
 ## Consequences
 The answer text is validated with the comment rules (`Tasks.CommentBodyRequired`). The domain still receives a `CommentId`, so
-no domain change is needed. Confirming a score after the task was promoted cannot be detected by the domain; the application
-must refuse it (request in the WS4 report).
+no domain change is needed. Auto-promotion by the handler `EvaluateRefinementOnAnalystSucceeded` stays (the architecture is authoritative), so `ConfirmRefinementScore` is valid only while the round is Ready and the task is still in Backlog; the domain cannot detect a promoted task, so the application refuses with 409 `Refinement.AlreadyPromoted` (API-layer code). `PromoteTask` is the manual retry path after `Tasks.Blocked`. A domain/application request records making the promoted state a domain rule.

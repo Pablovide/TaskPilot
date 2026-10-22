@@ -9,7 +9,7 @@ Several people (and the agent) edit the same card. Last-write-wins would silentl
 
 ## Decision
 
-Task responses carry `ETag` (the encoded `Version`). Operations that change the task's own fields (`UpdateTask`, `MoveTask`, `PromoteTask`, `BlockTask`, `UnblockTask`, `AssignTask`) require `If-Match`: 428 when missing, 412 on mismatch. Child-collection operations (comments, links, attachments) do not require it, so a new comment never rejects a concurrent move, but they bump the version and make earlier ETags stale. The application read model must surface the shadow `Version`; no migration is needed.
+Task responses carry `ETag` (the encoded `Version`). Operations that change the task's own fields (`UpdateTask`, `MoveTask`, `PromoteTask`, `BlockTask`, `UnblockTask`, `AssignTask`) require `If-Match`: 428 when missing, 412 on mismatch. `EditComment` and `RemoveLink` also require it, because they are destructive edits of existing child data where a lost update is plausible. The operations that do NOT require `If-Match` are the append-only ones: `AddComment`, `AddLink`, `UploadAttachment`, `AddTaskCheckpoint`, `AddTaskSummary` and `AnswerRefinementQuestion`; a new entry cannot overwrite another, and a new comment must not reject a concurrent move. They still bump the version and make earlier ETags stale. Operations on other resources (users, AI provider, projects, teams) use no ETags. The application read model must surface the shadow `Version`; no migration is needed.
 
 ## Options considered
 
@@ -19,4 +19,4 @@ Task responses carry `ETag` (the encoded `Version`). Operations that change the 
 
 ## Consequences
 
-Clients re-read the task after a 412. The board payload has no per-card ETag, so a client takes the ETag from `GetTask` (or from the last mutation response) before mutating. Needs confirmation by Pablo (hence Proposed).
+Clients re-read the task after a 412. Every board card carries `version`, and the ETag is `"<version>"`, so a drag sends `If-Match` straight from the card without a `GetTask` first; a board a few seconds old can still be stale and then gets 412. Needs confirmation by Pablo (hence Proposed).

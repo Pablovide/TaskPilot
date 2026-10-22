@@ -9,8 +9,7 @@ R11 exposes the analyst output and the pipeline proposal read-only and typed, an
 the analyst rationale, and `AgentRun` has no approval command. Repository access is read-only (ADR 0009).
 
 ## Decision
-- `RefinementRound` exposes questions, proposed and confirmed score, outcome and `isReady`; the analyst rationale is not
-  exposed because it is not persisted.
+- `RefinementRound` exposes questions, proposed and confirmed score, outcome and `isReady`; the analyst rationale (R11 `rationale`) is NOT delivered until the domain persists it; R11 is only partially applied. The run exposes `reason` (R7), mapped from the domain `FailureReason`.
 - `GET /agent-runs/{runId}/proposal` returns `ChangeProposal`: plan, designNotes, unified-diff patch, testSummary and
   `reviewerFindings` derived from the Reviewer stage executions (cycle, outcome, finding kinds, rationale).
 - `POST /agent-runs/{runId}/proposal/approval` (Could) records an explicit human approval, never automatic. It applies

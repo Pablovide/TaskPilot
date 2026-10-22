@@ -11,8 +11,7 @@ verbs. The analyst trigger could be called twice, queueing two concurrent runs f
 `POST /agent-runs/{runId}/cancellation` calls `AgentRun.Cancel(by, now)` with the caller as actor and answers `202` with the
 run (R7), since the worker may still be finishing. Cancelling a terminal run is `409 Agents.InvalidTransition`. The analyst
 trigger `POST /tasks/{taskId}/analyst-runs` is refused with `409 Agents.RunAlreadyActive` while a Queued or Running run exists
-for the task (`IAgentRunRepository.GetActiveByTask`). The analyst is also refused with `409 Refinement.MaxRoundsReached` when
-the task used its rounds.
+for the task (`IAgentRunRepository.GetActiveByTask`). `QueueAnalystRun` runs these pre-checks, each with one 409 code: provider configured (`Agents.ProviderNotConfigured`), rounds left (`Refinement.MaxRoundsReached`, counted by the application), task in Backlog and not blocked (`Tasks.InvalidTransition`), no active run (`Agents.RunAlreadyActive`).
 
 ## Options considered
 - `DELETE /agent-runs/{runId}`: rejected, the run is history and stays readable.

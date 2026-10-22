@@ -9,7 +9,7 @@ The board needs status changes, and the domain exposes one command per transitio
 
 ## Decision
 
-Task fields are edited with `PATCH /tasks/{taskId}` (`application/merge-patch+json`, editable fields only). Status changes go through ONE endpoint, `POST /tasks/{taskId}/moves` `{ to, position? }`, which calls `TaskTransitions.ForDrag(from, to)` and then the named command; failure is 409 `Tasks.InvalidTransition`. Backlog to ToDo is the separate `POST /tasks/{taskId}/promotion` (needs a Ready refinement round). Other commands are action sub-resources named after the domain command (`block`, `unblock`, `assignee`). No RPC verb per transition.
+Task fields are edited with `PATCH /tasks/{taskId}` (`application/merge-patch+json`, editable fields only). Status changes go through ONE endpoint, `POST /tasks/{taskId}/moves` `{ to, position? }`, which calls `TaskTransitions.ForDrag(from, to)` (a policy that resolves which of the five board commands runs) and then that command; failure is 409 `Tasks.InvalidTransition`. When `position` is sent, `TaskItem.Move(position)` is applied BEFORE the status command (a task in Done refuses `Move`), and `position` is ignored when `to` is `Done`. Backlog to ToDo is the separate `POST /tasks/{taskId}/promotion` (needs a Ready refinement round). Other commands are action sub-resources named after the domain command (`block`, `unblock`, `assignee`). No RPC verb per transition.
 
 ## Options considered
 
