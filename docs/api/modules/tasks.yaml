@@ -276,7 +276,7 @@ paths:
         task takes the round's confirmed score. Raises `TaskStatusChanged`. Rounds themselves belong to the agents module.
 
         This is the MANUAL RETRY path. In the normal flow the in-process handler `EvaluateRefinementOnAnalystSucceeded` promotes the
-        task automatically in the same unit of work that makes the round Ready (ADR 0044). Call `PromoteTask` only when that
+        task automatically in the same unit of work that makes the round Ready (ADR 0043). Call `PromoteTask` only when that
         automatic promotion failed (for example `Tasks.Blocked`) and the task is still in Backlog with a Ready round.
 
         Errors: 400 (`Tasks.RoundMismatch`: the round is not of this task), 401, 404 (task or round), 409 (`Tasks.InvalidTransition`

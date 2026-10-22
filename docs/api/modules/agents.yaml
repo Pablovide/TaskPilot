@@ -166,7 +166,7 @@ paths:
         Domain command `RefinementRound.ConfirmScore` (rule A-13). Human only: the acting user always comes from the access
         token, so the domain's `Refinement.HumanRequired` cannot occur. Valid only while the round is `Ready` AND the task is
         still in Backlog. The in-process handler `EvaluateRefinementOnAnalystSucceeded` promotes the task in the same unit of work
-        that makes the round Ready (ADR 0044), so in the normal flow the window is already closed: a confirmation after the task
+        that makes the round Ready (ADR 0043), so in the normal flow the window is already closed: a confirmation after the task
         left Backlog answers 409 `Refinement.AlreadyPromoted` (API-layer code), and a round that is not Ready answers 409
         `Refinement.NotReady`. The override is therefore meaningful only when the automatic promotion failed (for example
         `Tasks.Blocked`); the task then keeps the round's confirmed score when `PromoteTask` is retried. The score must be one of
