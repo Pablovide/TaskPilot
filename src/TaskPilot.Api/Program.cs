@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Microsoft.OpenApi;
 using TaskPilot.Domain;
 using TaskPilot.Infrastructure;
 
@@ -11,6 +12,19 @@ builder.Services.AddOpenApi(options =>
     {
         document.Info.Title = "TaskPilot API";
         document.Info.Version = "v1";
+        return Task.CompletedTask;
+    })
+    // A header parameter is declared only where the contract requires it (If-Match, X-Requested-With); MVC does not mark it required.
+    .AddOperationTransformer((operation, _, _) =>
+    {
+        foreach (var parameter in operation.Parameters?.OfType<OpenApiParameter>() ?? [])
+        {
+            if (parameter.In == ParameterLocation.Header)
+            {
+                parameter.Required = true;
+            }
+        }
+
         return Task.CompletedTask;
     }));
 builder.Services.AddHealthChecks();

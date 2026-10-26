@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using TaskPilot.Api.Contracts.Agents;
 using TaskPilot.Api.Contracts.Common;
 using TaskPilot.Api.Contracts.Tasks;
 
@@ -170,8 +171,7 @@ public sealed class TasksController : ApiControllerBase
     [HttpPut("tasks/{taskId:guid}/assignee", Name = "AssignTask")]
     [Produces("application/json")]
     [ProducesResponseType<TaskDto>(StatusCodes.Status200OK)]
-    // TODO(lead): AgentRunResponse at integration
-    [ProducesResponseType(StatusCodes.Status202Accepted)]
+    [ProducesResponseType<AgentRunResponse>(StatusCodes.Status202Accepted)]
     [ValidationProblemResponse]
     [ProblemResponse(StatusCodes.Status401Unauthorized)]
     [ProblemResponse(StatusCodes.Status404NotFound)]
