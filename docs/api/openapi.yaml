@@ -1,0 +1,140 @@
+openapi: 3.1.0
+info:
+  title: TaskPilot API
+  version: 1.0.0
+  summary: REST contract for the TaskPilot MVP.
+  description: |
+    Contract-first source of truth (ADR to be written by WS1, R14). See `docs/api/conventions.md`.
+    Controllers, DTOs and the runtime OpenAPI document must stay equivalent to this file.
+  license:
+    name: Proprietary
+    identifier: LicenseRef-Proprietary
+servers:
+  - url: /api/v1
+    description: Same-origin API base path (URL versioning).
+security:
+  - bearerAuth: []
+tags:
+  - name: identity
+    description: Authentication, current user, password.
+  - name: admin
+    description: Administrator-only installation settings and user management.
+  - name: projects
+    description: Projects, teams, project access, repository link, project settings.
+  - name: tasks
+    description: Board, tasks, moves, assignee, comments, links, attachments, activity.
+  - name: agents
+    description: Refinement rounds, agent runs, cancellation, proposals, task memory.
+paths:
+  /auth/login:
+    $ref: './modules/identity.yaml#/paths/~1auth~1login'
+  /auth/refresh:
+    $ref: './modules/identity.yaml#/paths/~1auth~1refresh'
+  /auth/logout:
+    $ref: './modules/identity.yaml#/paths/~1auth~1logout'
+  /me:
+    $ref: './modules/identity.yaml#/paths/~1me'
+  /me/password:
+    $ref: './modules/identity.yaml#/paths/~1me~1password'
+  /admin/users:
+    $ref: './modules/admin.yaml#/paths/~1admin~1users'
+  /admin/users/{userId}:
+    $ref: './modules/admin.yaml#/paths/~1admin~1users~1{userId}'
+  /admin/users/{userId}/role:
+    $ref: './modules/admin.yaml#/paths/~1admin~1users~1{userId}~1role'
+  /admin/users/{userId}/deactivation:
+    $ref: './modules/admin.yaml#/paths/~1admin~1users~1{userId}~1deactivation'
+  /admin/users/{userId}/reactivation:
+    $ref: './modules/admin.yaml#/paths/~1admin~1users~1{userId}~1reactivation'
+  /admin/ai-provider:
+    $ref: './modules/admin.yaml#/paths/~1admin~1ai-provider'
+  /admin/ai-provider/test:
+    $ref: './modules/admin.yaml#/paths/~1admin~1ai-provider~1test'
+  /projects:
+    $ref: './modules/projects.yaml#/paths/~1projects'
+  /projects/{projectId}:
+    $ref: './modules/projects.yaml#/paths/~1projects~1{projectId}'
+  /projects/{projectId}/archival:
+    $ref: './modules/projects.yaml#/paths/~1projects~1{projectId}~1archival'
+  /projects/{projectId}/access:
+    $ref: './modules/projects.yaml#/paths/~1projects~1{projectId}~1access'
+  /projects/{projectId}/access/{teamId}:
+    $ref: './modules/projects.yaml#/paths/~1projects~1{projectId}~1access~1{teamId}'
+  /projects/{projectId}/members:
+    $ref: './modules/projects.yaml#/paths/~1projects~1{projectId}~1members'
+  /projects/{projectId}/repository:
+    $ref: './modules/projects.yaml#/paths/~1projects~1{projectId}~1repository'
+  /teams:
+    $ref: './modules/projects.yaml#/paths/~1teams'
+  /teams/{teamId}:
+    $ref: './modules/projects.yaml#/paths/~1teams~1{teamId}'
+  /teams/{teamId}/members:
+    $ref: './modules/projects.yaml#/paths/~1teams~1{teamId}~1members'
+  /teams/{teamId}/members/{userId}:
+    $ref: './modules/projects.yaml#/paths/~1teams~1{teamId}~1members~1{userId}'
+  /projects/{projectId}/board:
+    $ref: './modules/tasks.yaml#/paths/~1projects~1{projectId}~1board'
+  /projects/{projectId}/tasks:
+    $ref: './modules/tasks.yaml#/paths/~1projects~1{projectId}~1tasks'
+  /tasks/{taskId}:
+    $ref: './modules/tasks.yaml#/paths/~1tasks~1{taskId}'
+  /tasks/{taskId}/moves:
+    $ref: './modules/tasks.yaml#/paths/~1tasks~1{taskId}~1moves'
+  /tasks/{taskId}/promotion:
+    $ref: './modules/tasks.yaml#/paths/~1tasks~1{taskId}~1promotion'
+  /tasks/{taskId}/block:
+    $ref: './modules/tasks.yaml#/paths/~1tasks~1{taskId}~1block'
+  /tasks/{taskId}/unblock:
+    $ref: './modules/tasks.yaml#/paths/~1tasks~1{taskId}~1unblock'
+  /tasks/{taskId}/assignee:
+    $ref: './modules/tasks.yaml#/paths/~1tasks~1{taskId}~1assignee'
+  /tasks/{taskId}/comments:
+    $ref: './modules/tasks.yaml#/paths/~1tasks~1{taskId}~1comments'
+  /tasks/{taskId}/comments/{commentId}:
+    $ref: './modules/tasks.yaml#/paths/~1tasks~1{taskId}~1comments~1{commentId}'
+  /tasks/{taskId}/links:
+    $ref: './modules/tasks.yaml#/paths/~1tasks~1{taskId}~1links'
+  /tasks/{taskId}/links/{linkId}:
+    $ref: './modules/tasks.yaml#/paths/~1tasks~1{taskId}~1links~1{linkId}'
+  /tasks/{taskId}/attachments:
+    $ref: './modules/tasks.yaml#/paths/~1tasks~1{taskId}~1attachments'
+  /tasks/{taskId}/attachments/{attachmentId}/content:
+    $ref: './modules/tasks.yaml#/paths/~1tasks~1{taskId}~1attachments~1{attachmentId}~1content'
+  /tasks/{taskId}/activity:
+    $ref: './modules/tasks.yaml#/paths/~1tasks~1{taskId}~1activity'
+  /tasks/{taskId}/refinement-rounds:
+    $ref: './modules/agents.yaml#/paths/~1tasks~1{taskId}~1refinement-rounds'
+  /refinement-rounds/{roundId}:
+    $ref: './modules/agents.yaml#/paths/~1refinement-rounds~1{roundId}'
+  /refinement-rounds/{roundId}/questions/{questionId}/answer:
+    $ref: './modules/agents.yaml#/paths/~1refinement-rounds~1{roundId}~1questions~1{questionId}~1answer'
+  /refinement-rounds/{roundId}/confirmed-score:
+    $ref: './modules/agents.yaml#/paths/~1refinement-rounds~1{roundId}~1confirmed-score'
+  /tasks/{taskId}/analyst-runs:
+    $ref: './modules/agents.yaml#/paths/~1tasks~1{taskId}~1analyst-runs'
+  /tasks/{taskId}/agent-runs:
+    $ref: './modules/agents.yaml#/paths/~1tasks~1{taskId}~1agent-runs'
+  /agent-runs/{runId}:
+    $ref: './modules/agents.yaml#/paths/~1agent-runs~1{runId}'
+  /agent-runs/{runId}/cancellation:
+    $ref: './modules/agents.yaml#/paths/~1agent-runs~1{runId}~1cancellation'
+  /agent-runs/{runId}/proposal:
+    $ref: './modules/agents.yaml#/paths/~1agent-runs~1{runId}~1proposal'
+  /agent-runs/{runId}/proposal/approval:
+    $ref: './modules/agents.yaml#/paths/~1agent-runs~1{runId}~1proposal~1approval'
+  /tasks/{taskId}/checkpoints:
+    $ref: './modules/agents.yaml#/paths/~1tasks~1{taskId}~1checkpoints'
+  /tasks/{taskId}/summaries:
+    $ref: './modules/agents.yaml#/paths/~1tasks~1{taskId}~1summaries'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Short-lived access token returned by `POST /auth/login` and `POST /auth/refresh`.
+    refreshCookie:
+      type: apiKey
+      in: cookie
+      name: tp_refresh
+      description: httpOnly, Secure, SameSite=Strict refresh cookie scoped to `Path=/api/v1/auth` (R3).

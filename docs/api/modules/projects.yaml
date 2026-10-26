@@ -1,0 +1,1282 @@
+# Module: projects. Standalone OpenAPI 3.1 document (owned by its workstream); the lead wires its
+# path items into docs/api/openapi.yaml at integration. Shared components: ../components/common.yaml.
+openapi: 3.1.0
+info:
+  title: TaskPilot projects module
+  version: 1.0.0
+  description: |
+    Projects, teams, team membership, project access (team grants), repository link and project settings.
+    Board and tasks belong to the tasks module.
+
+    Error `code` is the stable `DomainError.Code`. Where the domain has no error for an API-layer outcome the
+    code is marked `# DECISION` in this file and listed in the WS2 report.
+  license:
+    name: Proprietary
+    identifier: LicenseRef-Proprietary
+servers:
+  - url: /api/v1
+security:
+  - bearerAuth: []
+tags:
+  - name: projects
+    description: Projects, teams, team membership, project access, repository link and project settings.
+paths:
+  /projects:
+    get:
+      operationId: ListProjects
+      tags: [projects]
+      summary: List the projects visible to the caller
+      description: |
+        Query. Administrators see every project; other users see the projects granted to any of their teams
+        (`IProjectRepository.GetAccessibleToUserAsync`, P-08). Archived projects are hidden unless
+        `includeArchived=true`.
+      # DECISION: not paginated. R9 lists the paginated collections and projects are not among them; the
+      # domain port returns the full list.
+      x-authz: Authenticated
+      x-moscow: must
+      x-domain-command: query
+      parameters:
+        - name: includeArchived
+          in: query
+          description: Also return archived projects.
+          schema:
+            type: boolean
+            default: false
+      responses:
+        '200':
+          description: Visible projects, ordered by key.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectList'
+              examples:
+                list:
+                  value:
+                    items:
+                      - id: 6d0c5b0a-2f0e-4b5a-9c55-1c3f6d7a8e01
+                        name: TaskPilot
+                        key: TP
+                        description: Task board with AI agents.
+                        createdAt: '2026-10-01T08:00:00Z'
+                        archived: false
+                        hasRepository: true
+        '401':
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
+    post:
+      operationId: CreateProject
+      tags: [projects]
+      summary: Create a project
+      description: |
+        Domain command `Project.Create` (P-01 to P-04). The key is 2 to 10 uppercase letters and immutable (P-02);
+        it must be unique (P-03, `Projects.KeyTaken`). Name at most 100 characters, description at most 4000.
+        Errors: `Projects.NameInvalid`, `Projects.KeyInvalid`, `Projects.DescriptionTooLong` (400),
+        `Projects.KeyTaken` (409).
+      # DECISION: restricted to Administrators at the API layer. The domain does not require a role (P-04) but
+      # only an administrator can grant a team access (P-06), so a non-admin creator could never see the
+      # project they created (R4, no enumeration).
+      x-authz: Administrator
+      x-moscow: must
+      x-domain-command: Project.Create
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateProjectRequest'
+            examples:
+              create:
+                value:
+                  name: TaskPilot
+                  key: TP
+                  description: Task board with AI agents.
+      responses:
+        '201':
+          description: Project created.
+          headers:
+            Location:
+              $ref: '../components/common.yaml#/components/headers/Location'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Project'
+              examples:
+                created:
+                  value:
+                    id: 6d0c5b0a-2f0e-4b5a-9c55-1c3f6d7a8e01
+                    name: TaskPilot
+                    key: TP
+                    description: Task board with AI agents.
+                    createdAt: '2026-10-01T08:00:00Z'
+                    archived: false
+                    hasRepository: false
+        '400':
+          $ref: '#/components/responses/CreateProjectBadRequest'
+        '401':
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '../components/common.yaml#/components/responses/AdminRequired'
+        '409':
+          $ref: '#/components/responses/KeyTaken'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
+  /projects/{projectId}:
+    parameters:
+      - $ref: '../components/common.yaml#/components/parameters/ProjectId'
+    get:
+      operationId: GetProject
+      tags: [projects]
+      summary: Get a project
+      description: |
+        Query. A project the caller cannot access returns 404, not 403 (R4). Settings are the `archived` flag
+        and the `hasRepository` indicator; the repository link itself is under `/projects/{projectId}/repository`.
+      # DECISION: `nextTaskNumber` is not exposed; it is an internal counter (`Project.ReserveTaskNumber`).
+      x-authz: ProjectAccess
+      x-moscow: must
+      x-domain-command: query
+      responses:
+        '200':
+          description: The project.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Project'
+              examples:
+                project:
+                  value:
+                    id: 6d0c5b0a-2f0e-4b5a-9c55-1c3f6d7a8e01
+                    name: TaskPilot
+                    key: TP
+                    description: Task board with AI agents.
+                    createdAt: '2026-10-01T08:00:00Z'
+                    archived: false
+                    hasRepository: true
+        '401':
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/ProjectNotFound'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
+  /projects/{projectId}/archival:
+    parameters:
+      - $ref: '../components/common.yaml#/components/parameters/ProjectId'
+    post:
+      operationId: ArchiveProject
+      tags: [projects]
+      summary: Archive a project
+      description: |
+        Domain command `Project.Archive` (P-05). An archived project accepts no new tasks (P-16); access grants and
+        the repository link can still change (P-09). Errors: `Projects.Archived` (409, already archived).
+      # DECISION: Administrators only. The domain method takes no role (it leaves the decision to the
+      # application), so the API restricts it to the safest role.
+      x-authz: Administrator
+      x-moscow: should
+      x-domain-command: Project.Archive
+      responses:
+        '200':
+          description: The project, now archived.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Project'
+              examples:
+                archived:
+                  value:
+                    id: 6d0c5b0a-2f0e-4b5a-9c55-1c3f6d7a8e01
+                    name: TaskPilot
+                    key: TP
+                    description: Task board with AI agents.
+                    createdAt: '2026-10-01T08:00:00Z'
+                    archived: true
+                    hasRepository: true
+        '401':
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '../components/common.yaml#/components/responses/AdminRequired'
+        '404':
+          $ref: '#/components/responses/ProjectNotFound'
+        '409':
+          $ref: '#/components/responses/ArchiveConflict'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
+    delete:
+      operationId: UnarchiveProject
+      tags: [projects]
+      summary: Unarchive a project
+      description: |
+        Domain command `Project.Unarchive` (P-05); removes the archival, so DELETE on the `archival` sub-resource.
+        Task numbers continue where they stopped (P-15). Errors: `Projects.NotArchived` (409).
+      # DECISION: Administrators only, same as ArchiveProject.
+      x-authz: Administrator
+      x-moscow: should
+      x-domain-command: Project.Unarchive
+      responses:
+        '200':
+          description: The project, active again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Project'
+              examples:
+                active:
+                  value:
+                    id: 6d0c5b0a-2f0e-4b5a-9c55-1c3f6d7a8e01
+                    name: TaskPilot
+                    key: TP
+                    description: Task board with AI agents.
+                    createdAt: '2026-10-01T08:00:00Z'
+                    archived: false
+                    hasRepository: true
+        '401':
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '../components/common.yaml#/components/responses/AdminRequired'
+        '404':
+          $ref: '#/components/responses/ProjectNotFound'
+        '409':
+          $ref: '#/components/responses/UnarchiveConflict'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
+  /projects/{projectId}/access:
+    parameters:
+      - $ref: '../components/common.yaml#/components/parameters/ProjectId'
+    get:
+      operationId: ListProjectAccess
+      tags: [projects]
+      summary: List the teams with access to a project
+      description: Query over `Project.Accesses` (P-06). Not paginated (a project has few team grants).
+      x-authz: ProjectAccess
+      x-moscow: must
+      x-domain-command: query
+      responses:
+        '200':
+          description: Team grants on the project.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectAccessList'
+              examples:
+                grants:
+                  value:
+                    items:
+                      - teamId: 0a7e4e52-0b1e-4d7a-8f33-5b9f1c2d3e44
+                        grantedBy: 3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10
+                        grantedAt: '2026-10-01T08:05:00Z'
+        '401':
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/ProjectNotFound'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
+    post:
+      operationId: GrantProjectAccess
+      tags: [projects]
+      summary: Grant a team access to a project
+      description: |
+        Domain command `Project.GrantAccess` (P-06, event `ProjectAccessGranted`). Administrator only
+        (non-administrators get 403 `Auth.AdminRequired` from the authorization gate, so the domain's `Projects.NotAdmin` is
+        unreachable); one grant per team (`Projects.AccessAlreadyGranted`, 409). Allowed on an
+        archived project (P-09). The caller becomes `grantedBy`. The team must exist
+        (404 `Common.NotFound`, checked by the application).
+      x-authz: Administrator
+      x-moscow: must
+      x-domain-command: Project.GrantAccess
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GrantProjectAccessRequest'
+            examples:
+              grant:
+                value:
+                  teamId: 0a7e4e52-0b1e-4d7a-8f33-5b9f1c2d3e44
+      responses:
+        '201':
+          description: Access granted.
+          headers:
+            Location:
+              $ref: '../components/common.yaml#/components/headers/Location'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectAccess'
+              examples:
+                granted:
+                  value:
+                    teamId: 0a7e4e52-0b1e-4d7a-8f33-5b9f1c2d3e44
+                    grantedBy: 3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10
+                    grantedAt: '2026-10-01T08:05:00Z'
+        '400':
+          $ref: '../components/common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '../components/common.yaml#/components/responses/AdminRequired'
+        '404':
+          $ref: '#/components/responses/ProjectNotFound'
+        '409':
+          $ref: '#/components/responses/AccessAlreadyGranted'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
+  /projects/{projectId}/access/{teamId}:
+    parameters:
+      - $ref: '../components/common.yaml#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/TeamId'
+    delete:
+      operationId: RevokeProjectAccess
+      tags: [projects]
+      summary: Revoke a team's access to a project
+      description: |
+        Domain command `Project.RevokeAccess` (P-07, event `ProjectAccessRevoked`). Administrator only
+        (403 `Auth.AdminRequired`, see `GrantProjectAccess`); the team must hold a grant (`Projects.AccessNotFound`, 404).
+      x-authz: Administrator
+      x-moscow: must
+      x-domain-command: Project.RevokeAccess
+      responses:
+        '204':
+          description: Access revoked.
+        '401':
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '../components/common.yaml#/components/responses/AdminRequired'
+        '404':
+          $ref: '#/components/responses/AccessNotFound'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
+  /projects/{projectId}/members:
+    parameters:
+      - $ref: '../components/common.yaml#/components/parameters/ProjectId'
+    get:
+      operationId: ListProjectMembers
+      tags: [projects]
+      summary: List the users who can work on a project
+      description: |
+        Query. Returns the users reachable through the teams granted access to the project (`Project.Access` joined with
+        `Team.Members`; a user in several granted teams appears once). It is the lookup that turns the `Actor.userId` of
+        reporters, assignees, authors and activity into a name, and the candidate list of the `AssignTask` picker, for
+        callers who cannot use the administrator-only `ListUsers`. Items carry `id`, `displayName` and `isActive` only,
+        never the email. Inactive users are included (they may still appear as authors) and flagged with `isActive`.
+        Cursor paginated (R9), ordered by `displayName` then `id`. A project the caller cannot access is 404 (R4).
+        See ADR 0037 (addendum).
+      x-authz: ProjectAccess
+      x-moscow: must
+      x-domain-command: query
+      parameters:
+        - $ref: '../components/common.yaml#/components/parameters/Limit'
+        - $ref: '../components/common.yaml#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of project members.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectMemberPage'
+              examples:
+                page:
+                  value:
+                    items:
+                      - id: 7c1d4e52-8b36-4f0a-a5c9-2e8d3b6f1a47
+                        displayName: Grace Member
+                        isActive: true
+                    nextCursor: null
+        '400':
+          $ref: '../components/common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/ProjectNotFound'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
+  /projects/{projectId}/repository:
+    parameters:
+      - $ref: '../components/common.yaml#/components/parameters/ProjectId'
+    get:
+      operationId: GetProjectRepository
+      tags: [projects]
+      summary: Get the repository link of a project
+      description: |
+        Query over `Project.RepositoryLink` (P-10, P-13). Credentials are write-only (R10): the response carries
+        `hasCredentials`, never the secret. Errors: `Projects.RepositoryNotLinked` (404).
+      x-authz: ProjectAccess
+      x-moscow: must
+      x-domain-command: query
+      responses:
+        '200':
+          description: The repository link.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RepositoryLink'
+              examples:
+                link:
+                  value:
+                    id: 9b1d2c3e-4f50-4a61-8b72-c3d4e5f60718
+                    url: https://github.com/Pablovide/TaskPilot.git
+                    defaultBranch: main
+                    hasCredentials: true
+                    lastSyncedAt: '2026-10-21T18:00:00Z'
+        '401':
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/RepositoryNotLinked'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
+    post:
+      operationId: LinkProjectRepository
+      tags: [projects]
+      summary: Link a repository to a project
+      description: |
+        Domain command `Project.LinkRepository` (P-10, P-13). Members of a team with access and administrators
+        may both configure the repository (R4); a caller without access sees 404 (the domain's
+        `Projects.NoAccess` is masked by R4). Access to the repository is read-only (ADR 0009). One link per
+        project (`Projects.RepositoryAlreadyLinked`, 409). Allowed on an archived project (P-09).
+        Errors: `Projects.RepositoryUrlInvalid`, `Common.BranchNameInvalid` (400).
+      x-authz: ProjectAccess
+      x-moscow: must
+      x-domain-command: Project.LinkRepository
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RepositoryLinkRequest'
+            examples:
+              withCredentials:
+                value:
+                  url: https://github.com/Pablovide/TaskPilot.git
+                  defaultBranch: main
+                  credentials: ghp_exampleTokenNotReal
+              public:
+                value:
+                  url: https://github.com/Pablovide/TaskPilot.git
+                  defaultBranch: main
+      responses:
+        '201':
+          description: Repository linked.
+          headers:
+            Location:
+              $ref: '../components/common.yaml#/components/headers/Location'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RepositoryLink'
+              examples:
+                linked:
+                  value:
+                    id: 9b1d2c3e-4f50-4a61-8b72-c3d4e5f60718
+                    url: https://github.com/Pablovide/TaskPilot.git
+                    defaultBranch: main
+                    hasCredentials: true
+                    lastSyncedAt: null
+        '400':
+          $ref: '#/components/responses/RepositoryBadRequest'
+        '401':
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/ProjectNotFound'
+        '409':
+          $ref: '#/components/responses/RepositoryAlreadyLinked'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
+    put:
+      operationId: UpdateProjectRepository
+      tags: [projects]
+      summary: Replace the repository link of a project
+      description: |
+        Domain command `Project.UpdateRepositoryLink` (P-11). Full replacement: the link keeps its id, a different
+        URL resets `lastSyncedAt`. Members and administrators may both call it (R4).
+        Errors: `Projects.RepositoryNotLinked` (404), `Projects.RepositoryUrlInvalid`,
+        `Common.BranchNameInvalid` (400).
+      # DECISION: the domain overwrites the credential with the value given, so omitting `credentials`
+      # removes the stored credential. A client that wants to keep it must resend it (the API never returns
+      # it). See the report request for a "keep credential" option in the domain.
+      x-authz: ProjectAccess
+      x-moscow: should
+      x-domain-command: Project.UpdateRepositoryLink
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RepositoryLinkRequest'
+            examples:
+              update:
+                value:
+                  url: https://github.com/Pablovide/TaskPilot.git
+                  defaultBranch: develop
+                  credentials: ghp_exampleTokenNotReal
+      responses:
+        '200':
+          description: The updated repository link.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RepositoryLink'
+              examples:
+                updated:
+                  value:
+                    id: 9b1d2c3e-4f50-4a61-8b72-c3d4e5f60718
+                    url: https://github.com/Pablovide/TaskPilot.git
+                    defaultBranch: develop
+                    hasCredentials: true
+                    lastSyncedAt: '2026-10-21T18:00:00Z'
+        '400':
+          $ref: '#/components/responses/RepositoryBadRequest'
+        '401':
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/RepositoryNotLinked'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
+    delete:
+      operationId: UnlinkProjectRepository
+      tags: [projects]
+      summary: Unlink the repository of a project
+      description: |
+        Domain command `Project.UnlinkRepository` (P-12). Members and administrators may both call it (R4).
+        The stored credential is discarded. Errors: `Projects.RepositoryNotLinked` (404).
+      x-authz: ProjectAccess
+      x-moscow: should
+      x-domain-command: Project.UnlinkRepository
+      responses:
+        '204':
+          description: Repository unlinked.
+        '401':
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/RepositoryNotLinked'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
+  /teams:
+    get:
+      operationId: ListTeams
+      tags: [projects]
+      summary: List teams
+      description: |
+        Query. Administrators see all teams; other users see only the teams they belong to
+        (`ITeamRepository.GetByUserAsync`, I-15).
+      # DECISION: not paginated (R9 does not list teams).
+      x-authz: Authenticated
+      x-moscow: must
+      x-domain-command: query
+      responses:
+        '200':
+          description: Visible teams, ordered by name.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TeamList'
+              examples:
+                list:
+                  value:
+                    items:
+                      - id: 0a7e4e52-0b1e-4d7a-8f33-5b9f1c2d3e44
+                        name: Backend
+                        members:
+                          - userId: 3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10
+                            joinedAt: '2026-10-01T08:10:00Z'
+        '401':
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
+    post:
+      operationId: CreateTeam
+      tags: [projects]
+      summary: Create a team
+      description: |
+        Domain command `Team.Create` (I-14, event `TeamCreated`). The name is unique, at most 100 characters,
+        without control characters. Administrators only
+        Errors: `Identity.TeamNameInvalid` (400), `Identity.TeamNameTaken` (409).
+      # DECISION: the domain takes no role; teams are administered by Administrators because they gate
+      # project access (R4).
+      x-authz: Administrator
+      x-moscow: must
+      x-domain-command: Team.Create
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTeamRequest'
+            examples:
+              create:
+                value:
+                  name: Backend
+      responses:
+        '201':
+          description: Team created, with no members.
+          headers:
+            Location:
+              $ref: '../components/common.yaml#/components/headers/Location'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Team'
+              examples:
+                created:
+                  value:
+                    id: 0a7e4e52-0b1e-4d7a-8f33-5b9f1c2d3e44
+                    name: Backend
+                    members: []
+        '400':
+          $ref: '#/components/responses/CreateTeamBadRequest'
+        '401':
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '../components/common.yaml#/components/responses/AdminRequired'
+        '409':
+          $ref: '#/components/responses/TeamNameTaken'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
+  /teams/{teamId}:
+    parameters:
+      - $ref: '#/components/parameters/TeamId'
+    get:
+      operationId: GetTeam
+      tags: [projects]
+      summary: Get a team with its members
+      description: |
+        Query. A non-administrator who is not a member gets 404 (R4, no enumeration).
+      # DECISION: members are `{ userId, joinedAt }` only; user details come from the identity module.
+      x-authz: Authenticated
+      x-moscow: must
+      x-domain-command: query
+      responses:
+        '200':
+          description: The team.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Team'
+              examples:
+                team:
+                  value:
+                    id: 0a7e4e52-0b1e-4d7a-8f33-5b9f1c2d3e44
+                    name: Backend
+                    members:
+                      - userId: 3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10
+                        joinedAt: '2026-10-01T08:10:00Z'
+        '401':
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/TeamNotFound'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
+  /teams/{teamId}/members:
+    parameters:
+      - $ref: '#/components/parameters/TeamId'
+    post:
+      operationId: AddTeamMember
+      tags: [projects]
+      summary: Add a user to a team
+      description: |
+        Domain command `Team.AddMember` (I-15). A user joins a team at most once
+        (`Identity.MemberAlreadyInTeam`, 409). The application verifies the user before calling the domain: an unknown
+        user is 404 `Identity.UserNotFound`; an inactive user is 400 `Validation.Failed` with `errors.userId`.
+        `Identity.UserInactive` is never returned here: it stays the 401 of the caller's own inactive account.
+      x-authz: Administrator
+      x-moscow: must
+      x-domain-command: Team.AddMember
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddTeamMemberRequest'
+            examples:
+              add:
+                value:
+                  userId: 3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10
+      responses:
+        '201':
+          description: Member added.
+          headers:
+            Location:
+              $ref: '../components/common.yaml#/components/headers/Location'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TeamMember'
+              examples:
+                added:
+                  value:
+                    userId: 3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10
+                    joinedAt: '2026-10-01T08:10:00Z'
+        '400':
+          $ref: '#/components/responses/AddMemberBadRequest'
+        '401':
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '../components/common.yaml#/components/responses/AdminRequired'
+        '404':
+          $ref: '#/components/responses/TeamOrUserNotFound'
+        '409':
+          $ref: '#/components/responses/MemberAlreadyInTeam'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
+  /teams/{teamId}/members/{userId}:
+    parameters:
+      - $ref: '#/components/parameters/TeamId'
+      - $ref: '../components/common.yaml#/components/parameters/UserId'
+    delete:
+      operationId: RemoveTeamMember
+      tags: [projects]
+      summary: Remove a user from a team
+      description: |
+        Domain command `Team.RemoveMember` (I-15). The user can rejoin later. Errors:
+        `Identity.MemberNotInTeam` (404). Removing a member immediately removes the access they had through this
+        team (P-08).
+      x-authz: Administrator
+      x-moscow: must
+      x-domain-command: Team.RemoveMember
+      responses:
+        '204':
+          description: Member removed.
+        '401':
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '../components/common.yaml#/components/responses/AdminRequired'
+        '404':
+          $ref: '#/components/responses/MemberNotInTeam'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    TeamId:
+      name: teamId
+      in: path
+      required: true
+      description: Team id.
+      schema:
+        $ref: '../components/common.yaml#/components/schemas/Id'
+  schemas:
+    Project:
+      type: object
+      description: A project. Its key is immutable.
+      additionalProperties: false
+      required: [id, name, key, description, createdAt, archived, hasRepository]
+      properties:
+        id:
+          $ref: '../components/common.yaml#/components/schemas/Id'
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        key:
+          type: string
+          pattern: '^[A-Z]{2,10}$'
+          description: Prefix of task keys such as `TP-42`.
+        description:
+          type: string
+          maxLength: 4000
+        createdAt:
+          $ref: '../components/common.yaml#/components/schemas/Timestamp'
+        archived:
+          type: boolean
+        hasRepository:
+          type: boolean
+          description: True when a repository is linked.
+      readOnly: true
+      examples:
+        - id: 6d0c5b0a-2f0e-4b5a-9c55-1c3f6d7a8e01
+          name: TaskPilot
+          key: TP
+          description: Task board with AI agents.
+          createdAt: '2026-10-01T08:00:00Z'
+          archived: false
+          hasRepository: true
+    ProjectList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Project'
+      examples:
+        - items: []
+    CreateProjectRequest:
+      type: object
+      additionalProperties: false
+      required: [name, key]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        key:
+          type: string
+          pattern: '^[A-Z]{2,10}$'
+          description: 2 to 10 uppercase letters A-Z; lowercase is rejected, not normalised.
+        description:
+          type: [string, 'null']
+          maxLength: 4000
+      examples:
+        - name: TaskPilot
+          key: TP
+          description: Task board with AI agents.
+    ProjectMember:
+      type: object
+      description: A user who can work on the project through a granted team. No email is exposed.
+      additionalProperties: false
+      required: [id, displayName, isActive]
+      properties:
+        id:
+          $ref: '../components/common.yaml#/components/schemas/Id'
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 100
+        isActive:
+          type: boolean
+      readOnly: true
+      examples:
+        - id: 7c1d4e52-8b36-4f0a-a5c9-2e8d3b6f1a47
+          displayName: Grace Member
+          isActive: true
+    ProjectMemberPage:
+      description: One page of project members.
+      allOf:
+        - $ref: '../components/common.yaml#/components/schemas/CursorPage'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/ProjectMember'
+      examples:
+        - items:
+            - id: 7c1d4e52-8b36-4f0a-a5c9-2e8d3b6f1a47
+              displayName: Grace Member
+              isActive: true
+          nextCursor: null
+    ProjectAccess:
+      type: object
+      description: Grant of a project to a team.
+      additionalProperties: false
+      required: [teamId, grantedBy, grantedAt]
+      properties:
+        teamId:
+          $ref: '../components/common.yaml#/components/schemas/Id'
+        grantedBy:
+          $ref: '../components/common.yaml#/components/schemas/Id'
+        grantedAt:
+          $ref: '../components/common.yaml#/components/schemas/Timestamp'
+      readOnly: true
+      examples:
+        - teamId: 0a7e4e52-0b1e-4d7a-8f33-5b9f1c2d3e44
+          grantedBy: 3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10
+          grantedAt: '2026-10-01T08:05:00Z'
+    ProjectAccessList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProjectAccess'
+      examples:
+        - items: []
+    GrantProjectAccessRequest:
+      type: object
+      additionalProperties: false
+      required: [teamId]
+      properties:
+        teamId:
+          $ref: '../components/common.yaml#/components/schemas/Id'
+      examples:
+        - teamId: 0a7e4e52-0b1e-4d7a-8f33-5b9f1c2d3e44
+    RepositoryLink:
+      type: object
+      description: Read-only git access settings of a project (ADR 0009). The credential is never returned (R10).
+      additionalProperties: false
+      required: [id, url, defaultBranch, hasCredentials, lastSyncedAt]
+      properties:
+        id:
+          $ref: '../components/common.yaml#/components/schemas/Id'
+        url:
+          type: string
+          format: uri
+          description: Absolute http, https, ssh or git URL. scp-like addresses (`git@host:org/repo.git`) are rejected.
+        defaultBranch:
+          type: string
+          minLength: 1
+          maxLength: 255
+        hasCredentials:
+          type: boolean
+        lastSyncedAt:
+          description: Set by the worker (`Project.RecordSync`); null until the first sync or after the URL changes.
+          oneOf:
+            - $ref: '../components/common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+      readOnly: true
+      examples:
+        - id: 9b1d2c3e-4f50-4a61-8b72-c3d4e5f60718
+          url: https://github.com/Pablovide/TaskPilot.git
+          defaultBranch: main
+          hasCredentials: true
+          lastSyncedAt: null
+    RepositoryLinkRequest:
+      type: object
+      additionalProperties: false
+      required: [url, defaultBranch]
+      properties:
+        url:
+          type: string
+          format: uri
+          maxLength: 2048
+        defaultBranch:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: A valid git branch name (subset of `git check-ref-format`).
+        credentials:
+          type: string
+          writeOnly: true
+          minLength: 1
+          maxLength: 1024
+          # DECISION: plaintext token/secret up to 1024 characters; the schema column holds 4000 characters of ciphertext.
+          description: Access token or secret. Write-only; encrypted before storage (ADR 0022). Omit for a public repository.
+      examples:
+        - url: https://github.com/Pablovide/TaskPilot.git
+          defaultBranch: main
+          credentials: ghp_exampleTokenNotReal
+    TeamMember:
+      type: object
+      additionalProperties: false
+      required: [userId, joinedAt]
+      properties:
+        userId:
+          $ref: '../components/common.yaml#/components/schemas/Id'
+        joinedAt:
+          $ref: '../components/common.yaml#/components/schemas/Timestamp'
+      readOnly: true
+      examples:
+        - userId: 3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10
+          joinedAt: '2026-10-01T08:10:00Z'
+    Team:
+      type: object
+      additionalProperties: false
+      required: [id, name, members]
+      properties:
+        id:
+          $ref: '../components/common.yaml#/components/schemas/Id'
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        members:
+          type: array
+          items:
+            $ref: '#/components/schemas/TeamMember'
+      readOnly: true
+      examples:
+        - id: 0a7e4e52-0b1e-4d7a-8f33-5b9f1c2d3e44
+          name: Backend
+          members: []
+    TeamList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Team'
+      examples:
+        - items: []
+    CreateTeamRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+      examples:
+        - name: Backend
+    AddTeamMemberRequest:
+      type: object
+      additionalProperties: false
+      required: [userId]
+      properties:
+        userId:
+          $ref: '../components/common.yaml#/components/schemas/Id'
+      examples:
+        - userId: 3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10
+  responses:
+    CreateProjectBadRequest:
+      description: Validation failure. `code` is `Projects.NameInvalid`, `Projects.KeyInvalid` or `Projects.DescriptionTooLong`.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../components/common.yaml#/components/schemas/ValidationProblem'
+          examples:
+            keyInvalid:
+              value:
+                type: about:blank
+                title: Validation failed
+                status: 400
+                detail: Project key must be 2 to 10 uppercase letters (A-Z).
+                code: Projects.KeyInvalid
+                traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+                errors:
+                  key: ['Project key must be 2 to 10 uppercase letters (A-Z).']
+    RepositoryBadRequest:
+      description: Validation failure. `code` is `Projects.RepositoryUrlInvalid` or `Common.BranchNameInvalid`.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../components/common.yaml#/components/schemas/ValidationProblem'
+          examples:
+            urlInvalid:
+              value:
+                type: about:blank
+                title: Validation failed
+                status: 400
+                detail: Repository URL must be an absolute http, https, ssh or git URL.
+                code: Projects.RepositoryUrlInvalid
+                traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+                errors:
+                  url: ['Repository URL must be an absolute http, https, ssh or git URL.']
+    CreateTeamBadRequest:
+      description: Validation failure. `code` is `Identity.TeamNameInvalid`.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../components/common.yaml#/components/schemas/ValidationProblem'
+          examples:
+            nameInvalid:
+              value:
+                type: about:blank
+                title: Validation failed
+                status: 400
+                detail: Team name must be between 1 and 100 characters.
+                code: Identity.TeamNameInvalid
+                traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+                errors:
+                  name: ['Team name must be between 1 and 100 characters.']
+    AddMemberBadRequest:
+      description: Validation failure. `code` is `Validation.Failed`; `errors.userId` explains that the user is inactive.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../components/common.yaml#/components/schemas/ValidationProblem'
+          examples:
+            userInactive:
+              value:
+                type: about:blank
+                title: Validation failed
+                status: 400
+                detail: The user is inactive.
+                code: Validation.Failed
+                traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+                errors:
+                  userId: ['The user is inactive.']
+    ProjectNotFound:
+      description: |
+        The project does not exist or the caller has no access (R4). `code` is `Common.NotFound`
+      # DECISION: the domain has no "project not found" error; `Common.NotFound` is used for missing aggregates.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../components/common.yaml#/components/schemas/Problem'
+          examples:
+            notFound:
+              value:
+                type: about:blank
+                title: Not found
+                status: 404
+                code: Common.NotFound
+                traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+    TeamOrUserNotFound:
+      description: >-
+        The team does not exist or the caller cannot see it (`Common.NotFound`, R4), or the user in the body does not exist
+        (`Identity.UserNotFound`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../components/common.yaml#/components/schemas/Problem'
+          examples:
+            userMissing:
+              value:
+                type: about:blank
+                title: User not found
+                status: 404
+                code: Identity.UserNotFound
+                traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+    TeamNotFound:
+      description: The team does not exist, or the caller is not an administrator or member (R4). `code` is `Common.NotFound`.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../components/common.yaml#/components/schemas/Problem'
+          examples:
+            notFound:
+              value:
+                type: about:blank
+                title: Not found
+                status: 404
+                code: Common.NotFound
+                traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+    RepositoryNotLinked:
+      description: The project is not found or inaccessible (`Common.NotFound`), or has no linked repository (`Projects.RepositoryNotLinked`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../components/common.yaml#/components/schemas/Problem'
+          examples:
+            notLinked:
+              value:
+                type: about:blank
+                title: Not found
+                status: 404
+                detail: The project has no linked repository.
+                code: Projects.RepositoryNotLinked
+                traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+    AccessNotFound:
+      description: The project is not found (`Common.NotFound`) or the team has no grant (`Projects.AccessNotFound`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../components/common.yaml#/components/schemas/Problem'
+          examples:
+            noGrant:
+              value:
+                type: about:blank
+                title: Not found
+                status: 404
+                detail: The team has no access grant on this project.
+                code: Projects.AccessNotFound
+                traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+    MemberNotInTeam:
+      description: The team is not found (`Common.NotFound`) or the user is not a member (`Identity.MemberNotInTeam`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../components/common.yaml#/components/schemas/Problem'
+          examples:
+            notMember:
+              value:
+                type: about:blank
+                title: Not found
+                status: 404
+                detail: The user is not a member of the team.
+                code: Identity.MemberNotInTeam
+                traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+    KeyTaken:
+      description: A project with this key exists (`Projects.KeyTaken`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../components/common.yaml#/components/schemas/Problem'
+          examples:
+            keyTaken:
+              value:
+                type: about:blank
+                title: Conflict
+                status: 409
+                detail: A project with this key already exists.
+                code: Projects.KeyTaken
+                traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+    ArchiveConflict:
+      description: The project is already archived (`Projects.Archived`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../components/common.yaml#/components/schemas/Problem'
+          examples:
+            archived:
+              value:
+                type: about:blank
+                title: Conflict
+                status: 409
+                detail: The project is archived.
+                code: Projects.Archived
+                traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+    UnarchiveConflict:
+      description: The project is not archived (`Projects.NotArchived`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../components/common.yaml#/components/schemas/Problem'
+          examples:
+            notArchived:
+              value:
+                type: about:blank
+                title: Conflict
+                status: 409
+                detail: The project is not archived.
+                code: Projects.NotArchived
+                traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+    AccessAlreadyGranted:
+      description: The team already has access (`Projects.AccessAlreadyGranted`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../components/common.yaml#/components/schemas/Problem'
+          examples:
+            duplicate:
+              value:
+                type: about:blank
+                title: Conflict
+                status: 409
+                detail: The team already has access to this project.
+                code: Projects.AccessAlreadyGranted
+                traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+    RepositoryAlreadyLinked:
+      description: The project already has a repository (`Projects.RepositoryAlreadyLinked`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../components/common.yaml#/components/schemas/Problem'
+          examples:
+            linked:
+              value:
+                type: about:blank
+                title: Conflict
+                status: 409
+                detail: The project already has a linked repository.
+                code: Projects.RepositoryAlreadyLinked
+                traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+    TeamNameTaken:
+      description: A team with this name exists (`Identity.TeamNameTaken`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../components/common.yaml#/components/schemas/Problem'
+          examples:
+            taken:
+              value:
+                type: about:blank
+                title: Conflict
+                status: 409
+                detail: A team with this name already exists.
+                code: Identity.TeamNameTaken
+                traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+    MemberAlreadyInTeam:
+      description: The user is already a member (`Identity.MemberAlreadyInTeam`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../components/common.yaml#/components/schemas/Problem'
+          examples:
+            duplicate:
+              value:
+                type: about:blank
+                title: Conflict
+                status: 409
+                detail: The user is already a member of the team.
+                code: Identity.MemberAlreadyInTeam
+                traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01

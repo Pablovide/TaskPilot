@@ -1,0 +1,1126 @@
+# Module: agents. Standalone OpenAPI 3.1 document (owned by its workstream); the lead wires its
+# path items into docs/api/openapi.yaml at integration. Shared components: ../components/common.yaml.
+openapi: 3.1.0
+info:
+  title: TaskPilot agents module
+  version: 1.0.0
+  description: |
+    Refinement rounds and answers, the analyst trigger, agent runs, cooperative cancellation, the read-only pipeline
+    proposal, and task memory (checkpoints and summaries). Long-running agent work is asynchronous (R7): operations that
+    queue an AgentRun return `202 Accepted` with `Location: /api/v1/agent-runs/{runId}` and the run resource; clients poll
+    `GET /agent-runs/{runId}`. The run resource defined here (`AgentRun`) is the single run schema other modules link to.
+    Flows: `docs/api/flows/refinement.md`, `docs/api/flows/agent-run.md`.
+  license:
+    name: Proprietary
+    identifier: LicenseRef-Proprietary
+servers:
+  - url: /api/v1
+security:
+  - bearerAuth: []
+tags:
+  - name: agents
+    description: Refinement rounds, agent runs, cancellation, proposals and task memory.
+paths:
+  /tasks/{taskId}/refinement-rounds:
+    get:
+      operationId: ListRefinementRounds
+      summary: List the refinement rounds of a task.
+      description: |
+        Query. Returns every `RefinementRound` of the task ordered by `roundNumber`. A task has at most
+        `RefinementRound.DefaultMaxRounds` (3) rounds (rule A-10), so the list is not paginated.
+        The analyst output (questions, proposed score, readiness) is exposed read-only (R11).
+      tags: [agents]
+      x-moscow: must
+      x-domain-command: query
+      x-authz: ProjectAccess
+      parameters:
+        - $ref: '../components/common.yaml#/components/parameters/TaskId'
+      responses:
+        '200':
+          description: The rounds of the task.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RefinementRoundList'
+              example:
+                items:
+                  - id: 5b0f6a52-8a0e-4f77-9a8f-5d3b0c1a7e11
+                    taskId: 3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10
+                    roundNumber: 1
+                    proposedScore: 5
+                    outcome: Open
+                    isReady: false
+                    createdAt: '2026-10-22T09:30:00Z'
+                    questions:
+                      - id: 7c1d2e3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f
+                        text: Which payment providers must be supported?
+                        questionCommentId: 9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d
+        '401':
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
+        '404':
+          $ref: '../components/common.yaml#/components/responses/NotFound'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
+  /refinement-rounds/{roundId}:
+    get:
+      operationId: GetRefinementRound
+      summary: Get one refinement round.
+      description: Query. Returns the round with its questions and the linked question and answer comment ids.
+      tags: [agents]
+      x-moscow: must
+      x-domain-command: query
+      x-authz: ProjectAccess
+      parameters:
+        - $ref: '#/components/parameters/RoundId'
+      responses:
+        '200':
+          description: The round.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RefinementRound'
+              example:
+                id: 5b0f6a52-8a0e-4f77-9a8f-5d3b0c1a7e11
+                taskId: 3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10
+                roundNumber: 1
+                proposedScore: 5
+                confirmedScore: 5
+                outcome: Ready
+                isReady: true
+                createdAt: '2026-10-22T09:30:00Z'
+                evaluatedAt: '2026-10-22T09:45:00Z'
+                questions:
+                  - id: 7c1d2e3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f
+                    text: Which payment providers must be supported?
+                    questionCommentId: 9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d
+                    answerCommentId: 1f2e3d4c-5b6a-4978-8a9b-0c1d2e3f4a5b
+                    answeredAt: '2026-10-22T09:40:00Z'
+        '401':
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
+        '404':
+          $ref: '../components/common.yaml#/components/responses/NotFound'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
+  /refinement-rounds/{roundId}/questions/{questionId}/answer:
+    post:
+      operationId: AnswerRefinementQuestion
+      summary: Answer a refinement question.
+      description: |
+        Domain command `RefinementRound.AnswerQuestion`. Creates a human comment on the task from `body` and links it as
+        the answer, atomically (rules A-11, T-20). Append-only, no `If-Match`. Errors: `Refinement.NotOpen` (409, round already evaluated),
+        `Refinement.AlreadyAnswered` (409), `Refinement.QuestionNotFound` (404, the question is not in this round),
+        `Tasks.CommentBodyRequired` (400). The answer is applied when the analyst re-runs and evaluates the round.
+      tags: [agents]
+      x-moscow: must
+      x-domain-command: RefinementRound.AnswerQuestion
+      x-authz: ProjectAccess
+      # DECISION: the domain links an existing CommentId; the API accepts the answer text and creates the comment in the
+      # same unit of work (one call, no orphan comment) instead of asking the client to post a comment and then link it.
+      parameters:
+        - $ref: '#/components/parameters/RoundId'
+        - $ref: '#/components/parameters/QuestionId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AnswerRefinementQuestionRequest'
+            example:
+              body: Stripe and PayPal, nothing else for the MVP.
+      responses:
+        '200':
+          description: The round with the question marked answered.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RefinementRound'
+              example:
+                id: 5b0f6a52-8a0e-4f77-9a8f-5d3b0c1a7e11
+                taskId: 3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10
+                roundNumber: 1
+                proposedScore: 5
+                outcome: Open
+                isReady: false
+                createdAt: '2026-10-22T09:30:00Z'
+                questions:
+                  - id: 7c1d2e3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f
+                    text: Which payment providers must be supported?
+                    questionCommentId: 9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d
+                    answerCommentId: 1f2e3d4c-5b6a-4978-8a9b-0c1d2e3f4a5b
+                    answeredAt: '2026-10-22T09:40:00Z'
+        '400':
+          $ref: '../components/common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
+        '404':
+          $ref: '../components/common.yaml#/components/responses/NotFound'
+        '409':
+          $ref: '../components/common.yaml#/components/responses/Conflict'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
+  /refinement-rounds/{roundId}/confirmed-score:
+    put:
+      operationId: ConfirmRefinementScore
+      summary: Confirm or override the score of a Ready round.
+      description: |
+        Domain command `RefinementRound.ConfirmScore` (rule A-13). Human only: the acting user always comes from the access
+        token, so the domain's `Refinement.HumanRequired` cannot occur. Valid only while the round is `Ready` AND the task is
+        still in Backlog. The in-process handler `EvaluateRefinementOnAnalystSucceeded` promotes the task in the same unit of work
+        that makes the round Ready (ADR 0043), so in the normal flow the window is already closed: a confirmation after the task
+        left Backlog answers 409 `Refinement.AlreadyPromoted` (API-layer code), and a round that is not Ready answers 409
+        `Refinement.NotReady`. The override is therefore meaningful only when the automatic promotion failed (for example
+        `Tasks.Blocked`); the task then keeps the round's confirmed score when `PromoteTask` is retried. The score must be one of
+        1, 2, 3, 5, 8, 13 (`Common.ScoreInvalid` 400).
+      tags: [agents]
+      x-moscow: must
+      x-domain-command: RefinementRound.ConfirmScore
+      x-authz: ProjectAccess
+      # DECISION: the domain cannot know that the task was already promoted (RefinementRound DECISION A-5); the API
+      # refuses a confirmation after promotion with 409 `Refinement.AlreadyPromoted` (API-layer code, see conventions.md).
+      parameters:
+        - $ref: '#/components/parameters/RoundId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConfirmRefinementScoreRequest'
+            example:
+              score: 8
+      responses:
+        '200':
+          description: The round with the confirmed score.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RefinementRound'
+              example:
+                id: 5b0f6a52-8a0e-4f77-9a8f-5d3b0c1a7e11
+                taskId: 3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10
+                roundNumber: 1
+                proposedScore: 5
+                confirmedScore: 8
+                outcome: Ready
+                isReady: true
+                createdAt: '2026-10-22T09:30:00Z'
+                evaluatedAt: '2026-10-22T09:45:00Z'
+                questions: []
+        '400':
+          $ref: '../components/common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
+        '404':
+          $ref: '../components/common.yaml#/components/responses/NotFound'
+        '409':
+          $ref: '../components/common.yaml#/components/responses/Conflict'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
+  /tasks/{taskId}/analyst-runs:
+    post:
+      operationId: QueueAnalystRun
+      summary: Trigger the analyst for a task.
+      description: |
+        Domain command `AgentRun.Queue(taskId, Analyst, tokenBudget, limits, now)` (rules A-15, A-29). The token budget is
+        copied from the AI provider config (`MaxTokensPerRun`) by the server. Asynchronous (R7): returns `202` with
+        `Location` of the queued run. The in-process handler `EvaluateRefinementOnAnalystSucceeded` later evaluates the open
+        round and either creates the next one or promotes the task (state-machines/refinement-round.md).
+
+        The API runs these pre-checks, in this order, before calling `AgentRun.Queue` (the domain checks none of them), each
+        failing with exactly one 409 code: the AI provider is configured (`Agents.ProviderNotConfigured`); the task has rounds
+        left (`Refinement.MaxRoundsReached`, counted by the application because `RefinementRound.Create` raises it later in the
+        worker); the task is in Backlog and not blocked (`Tasks.InvalidTransition`); no Queued or Running run exists for the
+        task (`Agents.RunAlreadyActive`, request for a new DomainError).
+      tags: [agents]
+      x-moscow: must
+      x-domain-command: AgentRun.Queue
+      x-authz: ProjectAccess
+      # DECISION: at most one active run per task; the repository offers GetActiveByTask but the domain has no error for it.
+      parameters:
+        - $ref: '../components/common.yaml#/components/parameters/TaskId'
+      responses:
+        '202':
+          $ref: '#/components/responses/RunAccepted'
+        '401':
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
+        '404':
+          $ref: '../components/common.yaml#/components/responses/NotFound'
+        '409':
+          $ref: '../components/common.yaml#/components/responses/Conflict'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
+  /tasks/{taskId}/agent-runs:
+    get:
+      operationId: ListTaskAgentRuns
+      summary: List the agent runs of a task, newest first.
+      description: |
+        Query (`IAgentRunRepository.GetByTaskAsync`). Cursor-paginated (R9). Optional filter by status.
+      tags: [agents]
+      x-moscow: must
+      x-domain-command: query
+      x-authz: ProjectAccess
+      parameters:
+        - $ref: '../components/common.yaml#/components/parameters/TaskId'
+        - $ref: '../components/common.yaml#/components/parameters/Limit'
+        - $ref: '../components/common.yaml#/components/parameters/Cursor'
+        - name: status
+          in: query
+          description: Return only runs in this status.
+          schema:
+            $ref: '#/components/schemas/AgentRunStatus'
+      responses:
+        '200':
+          description: A page of runs.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentRunPage'
+              example:
+                items:
+                  - id: 0e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3a4b
+                    taskId: 3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10
+                    kind: Analyst
+                    status: Succeeded
+                    queuedAt: '2026-10-22T09:30:00Z'
+                    startedAt: '2026-10-22T09:30:05Z'
+                    finishedAt: '2026-10-22T09:31:10Z'
+                    attempt: 1
+                    tokenBudget: 100000
+                    tokenUsage: { input: 4200, output: 800, total: 5000 }
+                    limits: { maxReviewCycles: 3, maxTestCycles: 3, maxStageExecutions: 20, maxAttempts: 3 }
+                    reviewCycles: 0
+                    testCycles: 0
+                    totalStageExecutions: 0
+                    stages: []
+                    hasProposal: false
+                nextCursor: null
+        '400':
+          $ref: '../components/common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
+        '404':
+          $ref: '../components/common.yaml#/components/responses/NotFound'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
+  /agent-runs/{runId}:
+    get:
+      operationId: GetAgentRun
+      summary: Get an agent run (polling target).
+      description: |
+        Query. Poll this resource after a `202` (R7) until `status` is terminal (Succeeded, Failed, Escalated,
+        Cancelled). Escalation is visible through `status = Escalated`, `escalationKind` and `reason`
+        (ADR 0010); the task is then blocked or back in Backlog (state-machines/agent-run.md, D5). A Failed, Cancelled or Escalated pipeline run is retried through `AssignTask`
+        (hand the task to a human, then back to the agent; assigning the agent again is 409 `Tasks.SameAssignee`).
+      tags: [agents]
+      x-moscow: must
+      x-domain-command: query
+      x-authz: ProjectAccess
+      parameters:
+        - $ref: '#/components/parameters/RunId'
+      responses:
+        '200':
+          description: The run.
+          headers:
+            Retry-After:
+              description: Seconds to wait before polling again; present only while the run is Queued or Running.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentRun'
+              example:
+                id: 0e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3a4b
+                taskId: 3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10
+                kind: Pipeline
+                status: Escalated
+                queuedAt: '2026-10-22T10:00:00Z'
+                startedAt: '2026-10-22T10:00:04Z'
+                finishedAt: '2026-10-22T10:09:30Z'
+                reason: The reviewer bounced more than 3 times.
+                escalationKind: ReviewLoopLimit
+                attempt: 1
+                tokenBudget: 100000
+                tokenUsage: { input: 61000, output: 12000, total: 73000 }
+                limits: { maxReviewCycles: 3, maxTestCycles: 3, maxStageExecutions: 20, maxAttempts: 3 }
+                reviewCycles: 4
+                testCycles: 0
+                totalStageExecutions: 14
+                nextStage: Implementer
+                stages:
+                  - stage: Planner
+                    cycle: 1
+                    output: Plan the change in three steps.
+                    outcome: Pass
+                    findings: []
+                    tokenUsage: { input: 3000, output: 600, total: 3600 }
+                    at: '2026-10-22T10:00:40Z'
+                hasProposal: false
+        '401':
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
+        '404':
+          $ref: '../components/common.yaml#/components/responses/NotFound'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
+  /agent-runs/{runId}/cancellation:
+    post:
+      operationId: CancelAgentRun
+      summary: Cancel an agent run cooperatively.
+      description: |
+        Domain command `AgentRun.Cancel(by, now)` with the caller as `by` (rule A-27, ADR 0013). Valid while the run is
+        Queued or Running; the status flips to Cancelled immediately and a running worker stops at its next check, so a
+        late result is discarded. Returns `202` (R7) with the run and `Location`. Cancelling a terminal run returns 409
+        `Agents.InvalidTransition`.
+      tags: [agents]
+      x-moscow: must
+      x-domain-command: AgentRun.Cancel
+      x-authz: ProjectAccess
+      parameters:
+        - $ref: '#/components/parameters/RunId'
+      responses:
+        '202':
+          $ref: '#/components/responses/RunAccepted'
+        '401':
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
+        '404':
+          $ref: '../components/common.yaml#/components/responses/NotFound'
+        '409':
+          $ref: '../components/common.yaml#/components/responses/Conflict'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
+  /agent-runs/{runId}/proposal:
+    get:
+      operationId: GetAgentRunProposal
+      summary: Get the change proposal of a pipeline run.
+      description: |
+        Query. Read-only typed pipeline output (R11): plan, design notes, unified-diff patch, test summary and the
+        reviewer findings derived from the Reviewer stage executions. Only a Succeeded Pipeline run has a proposal
+        (rule A-26); otherwise 404 `Agents.ProposalNotFound` (request for a new DomainError).
+      tags: [agents]
+      x-moscow: must
+      x-domain-command: query
+      x-authz: ProjectAccess
+      parameters:
+        - $ref: '#/components/parameters/RunId'
+      responses:
+        '200':
+          description: The proposal.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChangeProposal'
+              example:
+                runId: 0e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3a4b
+                plan: Add a retry policy to the payment client.
+                designNotes: Use Polly with exponential backoff.
+                patch: "--- a/PaymentClient.cs\n+++ b/PaymentClient.cs\n@@ -1 +1,2 @@\n+// retry\n"
+                testSummary: 12 tests passed.
+                reviewerFindings:
+                  - cycle: 1
+                    outcome: Pass
+                    kinds: []
+                    rationale: No issues found.
+                createdAt: '2026-10-22T10:20:00Z'
+                approval: null
+        '401':
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
+        '404':
+          $ref: '../components/common.yaml#/components/responses/NotFound'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
+  /agent-runs/{runId}/proposal/approval:
+    post:
+      operationId: ApproveAgentRunProposal
+      summary: Explicitly approve the change proposal of a run.
+      description: |
+        Explicit human action, never automatic (R11, Could, #14). Records the approval by the caller. Repository access
+        is read-only (ADR 0009), so applying the patch is outside this contract: approval is the signal the application
+        or a later task acts on. Errors: `Agents.ProposalNotFound` (404, no proposal), `Agents.ProposalAlreadyApproved`
+        (409). The command does not exist in the domain yet; both codes are requests.
+      tags: [agents]
+      x-moscow: could
+      x-domain-command: AgentRun.ApproveProposal (requested)
+      x-authz: ProjectAccess
+      # DECISION: AgentRun has no ApproveProposal method. Kept because R11 mandates the path; the domain change
+      # is listed as a request. Approval does not push or apply anything (ADR 0009).
+      parameters:
+        - $ref: '#/components/parameters/RunId'
+      responses:
+        '200':
+          description: The approval record.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProposalApproval'
+              example:
+                approvedBy:
+                  kind: Human
+                  userId: 3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10
+                approvedAt: '2026-10-22T11:00:00Z'
+        '401':
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
+        '404':
+          $ref: '../components/common.yaml#/components/responses/NotFound'
+        '409':
+          $ref: '../components/common.yaml#/components/responses/Conflict'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
+  /tasks/{taskId}/checkpoints:
+    get:
+      operationId: ListTaskCheckpoints
+      summary: List the memory checkpoints of a task.
+      description: |
+        Query. Checkpoints are append-only task memory (rule T-26), returned in insertion order. Not paginated (R9 does
+        not list them); the response is an `items` envelope so a cursor can be added later.
+      tags: [agents]
+      x-moscow: should
+      x-domain-command: query
+      x-authz: ProjectAccess
+      parameters:
+        - $ref: '../components/common.yaml#/components/parameters/TaskId'
+      responses:
+        '200':
+          description: The checkpoints.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckpointList'
+              example:
+                items:
+                  - id: 2a3b4c5d-6e7f-4a8b-9c0d-1e2f3a4b5c6d
+                    kind: Decision
+                    note: Use the existing HTTP client abstraction.
+                    author: { kind: Agent }
+                    at: '2026-10-22T10:05:00Z'
+        '401':
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
+        '404':
+          $ref: '../components/common.yaml#/components/responses/NotFound'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
+    post:
+      operationId: AddTaskCheckpoint
+      summary: Add a checkpoint to the task memory.
+      description: |
+        Domain command `TaskItem.AddCheckpoint(kind, note, author, now)` with the caller as author (rule T-26). Errors:
+        `Tasks.CheckpointNoteRequired` (400). Append-only; no `If-Match` is needed because it cannot conflict with task
+        field edits (same treatment as comments). Entries written here are human-authored: they are distinguishable by
+        `author.kind = Human` and are included in agent prompts as human-authored notes, never as the agent's own memory.
+      tags: [agents]
+      x-moscow: should
+      x-domain-command: TaskItem.AddCheckpoint
+      x-authz: ProjectAccess
+      parameters:
+        - $ref: '../components/common.yaml#/components/parameters/TaskId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddCheckpointRequest'
+            example:
+              kind: Progress
+              note: Payment client refactor merged locally.
+      responses:
+        '201':
+          description: The checkpoint was added.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Checkpoint'
+              example:
+                id: 2a3b4c5d-6e7f-4a8b-9c0d-1e2f3a4b5c6d
+                kind: Progress
+                note: Payment client refactor merged locally.
+                author: { kind: Human, userId: 3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10 }
+                at: '2026-10-22T10:05:00Z'
+        '400':
+          $ref: '../components/common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
+        '404':
+          $ref: '../components/common.yaml#/components/responses/NotFound'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
+  /tasks/{taskId}/summaries:
+    get:
+      operationId: ListTaskSummaries
+      summary: List the summaries of a task.
+      description: |
+        Query. `TaskSummary` entries are append-only task memory (rules T-26, T-32), returned in insertion order.
+        Not paginated, same as checkpoints.
+      tags: [agents]
+      x-moscow: should
+      x-domain-command: query
+      x-authz: ProjectAccess
+      parameters:
+        - $ref: '../components/common.yaml#/components/parameters/TaskId'
+      responses:
+        '200':
+          description: The summaries.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskSummaryList'
+              example:
+                items:
+                  - id: 4c5d6e7f-8a9b-4c0d-8e1f-2a3b4c5d6e7f
+                    author: { kind: Agent }
+                    body: Added retry to the payment client; tests pass.
+                    outcome: Completed
+                    at: '2026-10-22T10:30:00Z'
+        '401':
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
+        '404':
+          $ref: '../components/common.yaml#/components/responses/NotFound'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
+    post:
+      operationId: AddTaskSummary
+      summary: Add a summary to the task memory.
+      description: |
+        Domain command `TaskItem.AddSummary(author, body, outcome, now)` with the caller as author (rules T-26, T-32).
+        Errors: `Tasks.SummaryBodyRequired` (400). Append-only, no `If-Match` (same treatment as comments). Entries written here
+        are human-authored: they are distinguishable by `author.kind = Human` and are included in agent prompts as
+        human-authored notes, never as the agent's own memory.
+      tags: [agents]
+      x-moscow: should
+      x-domain-command: TaskItem.AddSummary
+      x-authz: ProjectAccess
+      parameters:
+        - $ref: '../components/common.yaml#/components/parameters/TaskId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddTaskSummaryRequest'
+            example:
+              body: Delivered partially; refunds still missing.
+              outcome: Partial
+      responses:
+        '201':
+          description: The summary was added.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskSummary'
+              example:
+                id: 4c5d6e7f-8a9b-4c0d-8e1f-2a3b4c5d6e7f
+                author: { kind: Human, userId: 3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10 }
+                body: Delivered partially; refunds still missing.
+                outcome: Partial
+                at: '2026-10-22T10:30:00Z'
+        '400':
+          $ref: '../components/common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
+        '404':
+          $ref: '../components/common.yaml#/components/responses/NotFound'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    RunId:
+      name: runId
+      in: path
+      required: true
+      description: Agent run id.
+      schema:
+        $ref: '../components/common.yaml#/components/schemas/Id'
+    RoundId:
+      name: roundId
+      in: path
+      required: true
+      description: Refinement round id.
+      schema:
+        $ref: '../components/common.yaml#/components/schemas/Id'
+    QuestionId:
+      name: questionId
+      in: path
+      required: true
+      description: Refinement question id.
+      schema:
+        $ref: '../components/common.yaml#/components/schemas/Id'
+  responses:
+    # Shared by agents and tasks (AssignTask, human->agent): tasks.yaml references this response.
+    RunAccepted:
+      description: |
+        Accepted (R7). The run is queued or cancelling; poll `Location`. Cancellation of a running run is cooperative, so the
+        worker may still be finishing its current call.
+      headers:
+        Location:
+          $ref: '../components/common.yaml#/components/headers/Location'
+        Retry-After:
+          description: Seconds to wait before polling.
+          schema:
+            type: integer
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/AgentRun'
+          example:
+            id: 0e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3a4b
+            taskId: 3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10
+            kind: Analyst
+            status: Queued
+            queuedAt: '2026-10-22T09:30:00Z'
+            attempt: 0
+            tokenBudget: 100000
+            tokenUsage: { input: 0, output: 0, total: 0 }
+            limits: { maxReviewCycles: 3, maxTestCycles: 3, maxStageExecutions: 20, maxAttempts: 3 }
+            reviewCycles: 0
+            testCycles: 0
+            totalStageExecutions: 0
+            stages: []
+            hasProposal: false
+  schemas:
+    # AgentRun and its enums are the single run schema other modules link to.
+    AgentRunKind:
+      type: string
+      enum: [Analyst, Pipeline]
+    AgentRunStatus:
+      type: string
+      enum: [Queued, Running, Succeeded, Failed, Escalated, Cancelled]
+    EscalationKind:
+      type: string
+      description: Why a run was handed to humans (ADR 0010). Set only while `status` is Escalated.
+      enum: [MissingContext, Blocked, ReviewLoopLimit, TestLoopLimit, StageLimit, TokenBudget]
+    PipelineStage:
+      type: string
+      enum: [Planner, Architect, Implementer, Reviewer, Tester]
+    StageOutcome:
+      type: string
+      enum: [Pass, Bounce, Blocked]
+    ReviewFindingKind:
+      type: string
+      description: Flag members of ReviewFindingKinds, serialized as an array; None is the empty array.
+      enum: [Design, Pattern, Other]
+    RunLimits:
+      type: object
+      additionalProperties: false
+      required: [maxReviewCycles, maxTestCycles, maxStageExecutions, maxAttempts]
+      properties:
+        maxReviewCycles:
+          type: integer
+          minimum: 1
+        maxTestCycles:
+          type: integer
+          minimum: 1
+        maxStageExecutions:
+          type: integer
+          minimum: 1
+        maxAttempts:
+          type: integer
+          minimum: 1
+      examples:
+        - { maxReviewCycles: 3, maxTestCycles: 3, maxStageExecutions: 20, maxAttempts: 3 }
+    StageExecution:
+      type: object
+      additionalProperties: false
+      required: [stage, cycle, output, outcome, findings, tokenUsage, at]
+      properties:
+        stage:
+          $ref: '#/components/schemas/PipelineStage'
+        cycle:
+          type: integer
+          minimum: 1
+          description: 1-based iteration number of this stage kind.
+        output:
+          type: string
+        outcome:
+          $ref: '#/components/schemas/StageOutcome'
+        findings:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReviewFindingKind'
+        tokenUsage:
+          $ref: '../components/common.yaml#/components/schemas/TokenUsage'
+        at:
+          $ref: '../components/common.yaml#/components/schemas/Timestamp'
+      examples:
+        - stage: Reviewer
+          cycle: 1
+          output: Design needs a retry abstraction.
+          outcome: Bounce
+          findings: [Design]
+          tokenUsage: { input: 5000, output: 400, total: 5400 }
+          at: '2026-10-22T10:06:00Z'
+    AgentRun:
+      type: object
+      description: The agent run resource (AgentRun aggregate). Read-only; changes happen through commands.
+      additionalProperties: false
+      required:
+        - id
+        - taskId
+        - kind
+        - status
+        - queuedAt
+        - attempt
+        - tokenBudget
+        - tokenUsage
+        - limits
+        - reviewCycles
+        - testCycles
+        - totalStageExecutions
+        - stages
+        - hasProposal
+      properties:
+        id:
+          $ref: '../components/common.yaml#/components/schemas/Id'
+        taskId:
+          $ref: '../components/common.yaml#/components/schemas/Id'
+        kind:
+          $ref: '#/components/schemas/AgentRunKind'
+        status:
+          $ref: '#/components/schemas/AgentRunStatus'
+        queuedAt:
+          $ref: '../components/common.yaml#/components/schemas/Timestamp'
+        startedAt:
+          oneOf:
+            - $ref: '../components/common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+        finishedAt:
+          oneOf:
+            - $ref: '../components/common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+        reason:
+          type: [string, 'null']
+          maxLength: 2000
+          description: Reason of a Failed or Escalated run (R7; the domain field is `FailureReason`).
+        escalationKind:
+          oneOf:
+            - $ref: '#/components/schemas/EscalationKind'
+            - type: 'null'
+        attempt:
+          type: integer
+          minimum: 0
+          description: Times the run was started (crash recovery, ADR 0012).
+        tokenBudget:
+          type: integer
+          minimum: 1
+        tokenUsage:
+          $ref: '../components/common.yaml#/components/schemas/TokenUsage'
+        limits:
+          $ref: '#/components/schemas/RunLimits'
+        reviewCycles:
+          type: integer
+          minimum: 0
+        testCycles:
+          type: integer
+          minimum: 0
+        totalStageExecutions:
+          type: integer
+          minimum: 0
+        nextStage:
+          oneOf:
+            - $ref: '#/components/schemas/PipelineStage'
+            - type: 'null'
+          description: Null for Analyst runs and once every stage passed.
+        stages:
+          type: array
+          description: Stage executions in order; empty for Analyst runs.
+          items:
+            $ref: '#/components/schemas/StageExecution'
+        hasProposal:
+          type: boolean
+          description: True when `GET /agent-runs/{runId}/proposal` returns a proposal.
+      examples:
+        - id: 0e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3a4b
+          taskId: 3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10
+          kind: Analyst
+          status: Queued
+          queuedAt: '2026-10-22T09:30:00Z'
+          attempt: 0
+          tokenBudget: 100000
+          tokenUsage: { input: 0, output: 0, total: 0 }
+          limits: { maxReviewCycles: 3, maxTestCycles: 3, maxStageExecutions: 20, maxAttempts: 3 }
+          reviewCycles: 0
+          testCycles: 0
+          totalStageExecutions: 0
+          stages: []
+          hasProposal: false
+    AgentRunPage:
+      description: Cursor page of runs (R9).
+      allOf:
+        - $ref: '../components/common.yaml#/components/schemas/CursorPage'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/AgentRun'
+      examples:
+        - items: []
+          nextCursor: null
+    RefinementQuestion:
+      type: object
+      additionalProperties: false
+      required: [id, text, questionCommentId]
+      properties:
+        id:
+          $ref: '../components/common.yaml#/components/schemas/Id'
+        text:
+          type: string
+          maxLength: 2000
+          readOnly: true
+        questionCommentId:
+          $ref: '../components/common.yaml#/components/schemas/Id'
+        answerCommentId:
+          oneOf:
+            - $ref: '../components/common.yaml#/components/schemas/Id'
+            - type: 'null'
+        answeredAt:
+          oneOf:
+            - $ref: '../components/common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+      examples:
+        - id: 7c1d2e3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f
+          text: Which payment providers must be supported?
+          questionCommentId: 9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d
+    RefinementRound:
+      type: object
+      description: |
+        Refinement round with the analyst output (R11). `isReady` is true when the outcome is Ready.
+        The analyst `rationale` (R11) is not persisted on the round by the domain, so it is not exposed until the domain persists it (ADR 0045; request in the report).
+      additionalProperties: false
+      required: [id, taskId, roundNumber, proposedScore, outcome, isReady, createdAt, questions]
+      properties:
+        id:
+          $ref: '../components/common.yaml#/components/schemas/Id'
+        taskId:
+          $ref: '../components/common.yaml#/components/schemas/Id'
+        roundNumber:
+          type: integer
+          minimum: 1
+          maximum: 3
+        proposedScore:
+          $ref: '../components/common.yaml#/components/schemas/Score'
+        confirmedScore:
+          oneOf:
+            - $ref: '../components/common.yaml#/components/schemas/Score'
+            - type: 'null'
+        outcome:
+          type: string
+          enum: [Open, Ready, NeedsAnotherRound]
+        isReady:
+          type: boolean
+          readOnly: true
+        createdAt:
+          $ref: '../components/common.yaml#/components/schemas/Timestamp'
+        evaluatedAt:
+          oneOf:
+            - $ref: '../components/common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+        questions:
+          type: array
+          items:
+            $ref: '#/components/schemas/RefinementQuestion'
+      examples:
+        - id: 5b0f6a52-8a0e-4f77-9a8f-5d3b0c1a7e11
+          taskId: 3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10
+          roundNumber: 1
+          proposedScore: 5
+          outcome: Open
+          isReady: false
+          createdAt: '2026-10-22T09:30:00Z'
+          questions: []
+    RefinementRoundList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/RefinementRound'
+      examples:
+        - items: []
+    AnswerRefinementQuestionRequest:
+      type: object
+      additionalProperties: false
+      required: [body]
+      properties:
+        body:
+          type: string
+          minLength: 1
+          writeOnly: true
+          description: Text of the answer; stored as a human comment on the task.
+      examples:
+        - body: Stripe and PayPal, nothing else for the MVP.
+    ConfirmRefinementScoreRequest:
+      type: object
+      additionalProperties: false
+      required: [score]
+      properties:
+        score:
+          $ref: '../components/common.yaml#/components/schemas/Score'
+      examples:
+        - score: 8
+    ReviewerFinding:
+      type: object
+      description: Reviewer output of one cycle (ReviewerOutput).
+      additionalProperties: false
+      required: [cycle, outcome, kinds, rationale]
+      properties:
+        cycle:
+          type: integer
+          minimum: 1
+        outcome:
+          $ref: '#/components/schemas/StageOutcome'
+        kinds:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReviewFindingKind'
+        rationale:
+          type: string
+      examples:
+        - { cycle: 1, outcome: Pass, kinds: [], rationale: No issues found. }
+    ProposalApproval:
+      type: object
+      additionalProperties: false
+      required: [approvedBy, approvedAt]
+      properties:
+        approvedBy:
+          $ref: '../components/common.yaml#/components/schemas/Actor'
+        approvedAt:
+          $ref: '../components/common.yaml#/components/schemas/Timestamp'
+      examples:
+        - approvedBy: { kind: Human, userId: 3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10 }
+          approvedAt: '2026-10-22T11:00:00Z'
+    ChangeProposal:
+      type: object
+      description: Read-only pipeline proposal (R11), from ChangeProposal plus the Reviewer stage executions.
+      additionalProperties: false
+      required: [runId, plan, designNotes, patch, testSummary, reviewerFindings, createdAt]
+      properties:
+        runId:
+          $ref: '../components/common.yaml#/components/schemas/Id'
+        plan:
+          type: string
+        designNotes:
+          type: string
+        patch:
+          type: string
+          description: Unified diff text.
+        testSummary:
+          type: string
+        reviewerFindings:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReviewerFinding'
+        createdAt:
+          $ref: '../components/common.yaml#/components/schemas/Timestamp'
+        approval:
+          oneOf:
+            - $ref: '#/components/schemas/ProposalApproval'
+            - type: 'null'
+      examples:
+        - runId: 0e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3a4b
+          plan: Add a retry policy.
+          designNotes: ''
+          patch: "--- a/x\n+++ b/x\n"
+          testSummary: 12 tests passed.
+          reviewerFindings: []
+          createdAt: '2026-10-22T10:20:00Z'
+    CheckpointKind:
+      type: string
+      enum: [Decision, Progress, Blocker]
+    SummaryOutcome:
+      type: string
+      enum: [Completed, Partial, Failed]
+    Checkpoint:
+      type: object
+      additionalProperties: false
+      required: [id, kind, note, author, at]
+      properties:
+        id:
+          $ref: '../components/common.yaml#/components/schemas/Id'
+        kind:
+          $ref: '#/components/schemas/CheckpointKind'
+        note:
+          type: string
+          maxLength: 4000
+        author:
+          $ref: '../components/common.yaml#/components/schemas/Actor'
+        at:
+          $ref: '../components/common.yaml#/components/schemas/Timestamp'
+      examples:
+        - id: 2a3b4c5d-6e7f-4a8b-9c0d-1e2f3a4b5c6d
+          kind: Decision
+          note: Use the existing HTTP client abstraction.
+          author: { kind: Agent }
+          at: '2026-10-22T10:05:00Z'
+    CheckpointList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Checkpoint'
+      examples:
+        - items: []
+    AddCheckpointRequest:
+      type: object
+      additionalProperties: false
+      required: [kind, note]
+      properties:
+        kind:
+          $ref: '#/components/schemas/CheckpointKind'
+        note:
+          type: string
+          minLength: 1
+          maxLength: 4000
+      examples:
+        - { kind: Progress, note: Payment client refactor merged locally. }
+    TaskSummary:
+      type: object
+      additionalProperties: false
+      required: [id, author, body, outcome, at]
+      properties:
+        id:
+          $ref: '../components/common.yaml#/components/schemas/Id'
+        author:
+          $ref: '../components/common.yaml#/components/schemas/Actor'
+        body:
+          type: string
+        outcome:
+          $ref: '#/components/schemas/SummaryOutcome'
+        at:
+          $ref: '../components/common.yaml#/components/schemas/Timestamp'
+      examples:
+        - id: 4c5d6e7f-8a9b-4c0d-8e1f-2a3b4c5d6e7f
+          author: { kind: Agent }
+          body: Added retry to the payment client; tests pass.
+          outcome: Completed
+          at: '2026-10-22T10:30:00Z'
+    TaskSummaryList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/TaskSummary'
+      examples:
+        - items: []
+    AddTaskSummaryRequest:
+      type: object
+      additionalProperties: false
+      required: [body, outcome]
+      properties:
+        body:
+          type: string
+          minLength: 1
+        outcome:
+          $ref: '#/components/schemas/SummaryOutcome'
+      examples:
+        - { body: Delivered partially; refunds still missing., outcome: Partial }

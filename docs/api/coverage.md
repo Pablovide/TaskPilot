@@ -1,0 +1,118 @@
+# API coverage
+
+Generated from `docs/api/dist/openapi.bundled.yaml` plus the workstream reports in `docs/orchestration/api-contracts/`.
+Domain command to operationId matrix. Public domain commands with no operation are listed with the reason.
+
+## Operations by module and MoSCoW
+
+| Module | must | should | could | total |
+|---|---|---|---|---|
+| identity | 4 | 1 | 0 | 5 |
+| admin | 7 | 2 | 0 | 9 |
+| projects | 14 | 4 | 0 | 18 |
+| tasks | 7 | 8 | 3 | 18 |
+| agents | 9 | 4 | 1 | 14 |
+| **all** | 41 | 19 | 4 | 64 |
+
+## Exposed commands
+
+| Module | operationId | Method | Path | MoSCoW | Domain command | x-authz |
+|---|---|---|---|---|---|---|
+| identity | `Login` | POST | `/auth/login` | must | `User.IssueRefreshToken` | Anonymous |
+| identity | `RefreshSession` | POST | `/auth/refresh` | must | `User.RotateRefreshToken` | Anonymous |
+| identity | `Logout` | POST | `/auth/logout` | must | `User.RevokeAllRefreshTokens` | Anonymous |
+| identity | `GetMe` | GET | `/me` | must | `query` | Authenticated |
+| identity | `ChangeMyPassword` | PUT | `/me/password` | should | `User.ChangePassword` | Authenticated |
+| admin | `CreateUser` | POST | `/admin/users` | must | `User.Create` | Administrator |
+| admin | `ListUsers` | GET | `/admin/users` | must | `query` | Administrator |
+| admin | `GetUser` | GET | `/admin/users/{userId}` | must | `query` | Administrator |
+| admin | `ChangeUserRole` | PUT | `/admin/users/{userId}/role` | must | `User.ChangeRole` | Administrator |
+| admin | `DeactivateUser` | POST | `/admin/users/{userId}/deactivation` | must | `User.Deactivate` | Administrator |
+| admin | `ReactivateUser` | POST | `/admin/users/{userId}/reactivation` | should | `User.Reactivate` | Administrator |
+| admin | `GetAiProvider` | GET | `/admin/ai-provider` | must | `query` | Administrator |
+| admin | `ConfigureAiProvider` | PUT | `/admin/ai-provider` | must | `AiProviderConfig.Configure | AiProviderConfig.Update` | Administrator |
+| admin | `TestAiProvider` | POST | `/admin/ai-provider/test` | should | `query` | Administrator |
+| projects | `ListProjects` | GET | `/projects` | must | `query` | Authenticated |
+| projects | `CreateProject` | POST | `/projects` | must | `Project.Create` | Administrator |
+| projects | `GetProject` | GET | `/projects/{projectId}` | must | `query` | ProjectAccess |
+| projects | `ArchiveProject` | POST | `/projects/{projectId}/archival` | should | `Project.Archive` | Administrator |
+| projects | `UnarchiveProject` | DELETE | `/projects/{projectId}/archival` | should | `Project.Unarchive` | Administrator |
+| projects | `ListProjectAccess` | GET | `/projects/{projectId}/access` | must | `query` | ProjectAccess |
+| projects | `GrantProjectAccess` | POST | `/projects/{projectId}/access` | must | `Project.GrantAccess` | Administrator |
+| projects | `RevokeProjectAccess` | DELETE | `/projects/{projectId}/access/{teamId}` | must | `Project.RevokeAccess` | Administrator |
+| projects | `ListProjectMembers` | GET | `/projects/{projectId}/members` | must | `query` | ProjectAccess |
+| projects | `GetProjectRepository` | GET | `/projects/{projectId}/repository` | must | `query` | ProjectAccess |
+| projects | `LinkProjectRepository` | POST | `/projects/{projectId}/repository` | must | `Project.LinkRepository` | ProjectAccess |
+| projects | `UpdateProjectRepository` | PUT | `/projects/{projectId}/repository` | should | `Project.UpdateRepositoryLink` | ProjectAccess |
+| projects | `UnlinkProjectRepository` | DELETE | `/projects/{projectId}/repository` | should | `Project.UnlinkRepository` | ProjectAccess |
+| projects | `ListTeams` | GET | `/teams` | must | `query` | Authenticated |
+| projects | `CreateTeam` | POST | `/teams` | must | `Team.Create` | Administrator |
+| projects | `GetTeam` | GET | `/teams/{teamId}` | must | `query` | Authenticated |
+| projects | `AddTeamMember` | POST | `/teams/{teamId}/members` | must | `Team.AddMember` | Administrator |
+| projects | `RemoveTeamMember` | DELETE | `/teams/{teamId}/members/{userId}` | must | `Team.RemoveMember` | Administrator |
+| tasks | `GetBoard` | GET | `/projects/{projectId}/board` | must | `query` | ProjectAccess |
+| tasks | `CreateTask` | POST | `/projects/{projectId}/tasks` | must | `TaskItem.Create` | ProjectAccess |
+| tasks | `GetTask` | GET | `/tasks/{taskId}` | must | `query` | ProjectAccess |
+| tasks | `UpdateTask` | PATCH | `/tasks/{taskId}` | should | `TaskItem.Move` | ProjectAccess |
+| tasks | `MoveTask` | POST | `/tasks/{taskId}/moves` | must | `TaskTransitions.ForDrag` | ProjectAccess |
+| tasks | `PromoteTask` | POST | `/tasks/{taskId}/promotion` | must | `TaskItem.PromoteToToDo` | ProjectAccess |
+| tasks | `BlockTask` | POST | `/tasks/{taskId}/block` | should | `TaskItem.FlagBlocked` | ProjectAccess |
+| tasks | `UnblockTask` | POST | `/tasks/{taskId}/unblock` | should | `TaskItem.ClearBlock` | ProjectAccess |
+| tasks | `AssignTask` | PUT | `/tasks/{taskId}/assignee` | must | `TaskItem.Assign | TaskItem.Reassign` | ProjectAccess |
+| tasks | `ListComments` | GET | `/tasks/{taskId}/comments` | must | `query` | ProjectAccess |
+| tasks | `AddComment` | POST | `/tasks/{taskId}/comments` | should | `TaskItem.AddComment` | ProjectAccess |
+| tasks | `EditComment` | PATCH | `/tasks/{taskId}/comments/{commentId}` | could | `TaskItem.EditComment` | ProjectAccess |
+| tasks | `AddLink` | POST | `/tasks/{taskId}/links` | could | `TaskItem.AddLink` | ProjectAccess |
+| tasks | `RemoveLink` | DELETE | `/tasks/{taskId}/links/{linkId}` | could | `TaskItem.RemoveLink` | ProjectAccess |
+| tasks | `ListAttachments` | GET | `/tasks/{taskId}/attachments` | should | `query` | ProjectAccess |
+| tasks | `UploadAttachment` | POST | `/tasks/{taskId}/attachments` | should | `TaskItem.AddAttachment` | ProjectAccess |
+| tasks | `DownloadAttachment` | GET | `/tasks/{taskId}/attachments/{attachmentId}/content` | should | `query` | ProjectAccess |
+| tasks | `ListTaskActivity` | GET | `/tasks/{taskId}/activity` | should | `query` | ProjectAccess |
+| agents | `ListRefinementRounds` | GET | `/tasks/{taskId}/refinement-rounds` | must | `query` | ProjectAccess |
+| agents | `GetRefinementRound` | GET | `/refinement-rounds/{roundId}` | must | `query` | ProjectAccess |
+| agents | `AnswerRefinementQuestion` | POST | `/refinement-rounds/{roundId}/questions/{questionId}/answer` | must | `RefinementRound.AnswerQuestion` | ProjectAccess |
+| agents | `ConfirmRefinementScore` | PUT | `/refinement-rounds/{roundId}/confirmed-score` | must | `RefinementRound.ConfirmScore` | ProjectAccess |
+| agents | `QueueAnalystRun` | POST | `/tasks/{taskId}/analyst-runs` | must | `AgentRun.Queue` | ProjectAccess |
+| agents | `ListTaskAgentRuns` | GET | `/tasks/{taskId}/agent-runs` | must | `query` | ProjectAccess |
+| agents | `GetAgentRun` | GET | `/agent-runs/{runId}` | must | `query` | ProjectAccess |
+| agents | `CancelAgentRun` | POST | `/agent-runs/{runId}/cancellation` | must | `AgentRun.Cancel` | ProjectAccess |
+| agents | `GetAgentRunProposal` | GET | `/agent-runs/{runId}/proposal` | must | `query` | ProjectAccess |
+| agents | `ApproveAgentRunProposal` | POST | `/agent-runs/{runId}/proposal/approval` | could | `AgentRun.ApproveProposal (requested)` | ProjectAccess |
+| agents | `ListTaskCheckpoints` | GET | `/tasks/{taskId}/checkpoints` | should | `query` | ProjectAccess |
+| agents | `AddTaskCheckpoint` | POST | `/tasks/{taskId}/checkpoints` | should | `TaskItem.AddCheckpoint` | ProjectAccess |
+| agents | `ListTaskSummaries` | GET | `/tasks/{taskId}/summaries` | should | `query` | ProjectAccess |
+| agents | `AddTaskSummary` | POST | `/tasks/{taskId}/summaries` | should | `TaskItem.AddSummary` | ProjectAccess |
+
+`x-domain-command` may list alternatives (`A | B`); each alternative is a covered command. `MoveTask` is the `TaskTransitions.ForDrag` policy and runs `StartDoing`, `SendToReview`, `ReturnToDoing`, `Complete` or `ReturnToBacklog`.
+Requirements source: no document with MoSCoW priorities exists in the repository, so `x-moscow` was only checked for internal consistency.
+
+## Not exposed
+
+| Domain command | Reason |
+|---|---|
+| `User.CreateInitialAdmin` | Bootstrap by seeding; no administrator exists to call an API |
+| `RefreshToken.Revoke` | Internal; only `RevokeAllRefreshTokens` is reachable (logout) |
+| `Project.RecordSync`, `Project.ReserveTaskNumber` | Worker or task-creation internals, no actor |
+| `Project.HasAccess`, `Team.HasMember` | Queries used for authorization |
+| Project rename/description/key edit, team rename/delete | No domain method |
+| `TaskItem.StartDoing`, `SendToReview`, `ReturnToDoing`, `Complete`, `ReturnToBacklog` | Reached only through `MoveTask` (R5) |
+| `TaskItem.EscalateForMissingContext` | Agent-driven; a human drag never maps to it (ADR 0015) |
+| `TaskItem.PromoteToToDo` (automatic) | Also run by the handler `EvaluateRefinementOnAnalystSucceeded`; `PromoteTask` is the manual retry path after `Tasks.Blocked` |
+| `ActivityEntry.Create` | Written by in-process event handlers; API reads only |
+| Task title/description edit (`TaskItem.Edit`), comment/attachment/task delete, manual score change | No domain command (`UpdateTask` patches `position` only) |
+| `AgentRun.Start`, `Interrupt`, `AddUsage`, `RecordStage`, `Succeed`, `Fail`, `Escalate` | Driven by the Worker |
+| `RefinementRound.Create`, `Evaluate`, `ToReadyRefinement` | Worker/handler commands after an Analyst run |
+| `AgentRun.ApproveProposal` | Requested, not in the domain: `ApproveAgentRunProposal` (Could) is contract-only until it exists |
+
+## Domain changes requested by the workstreams
+
+Not edited in this task; see each `ws<N>-report.md` and `review1-coverage-notes.md`.
+
+- **Gap against R12 (blocking):** model name and cost on `ActivityEntry`; only token usage exists.
+- **Gap against R11:** the analyst `rationale` is not persisted on `RefinementRound`.
+- `ErrorType.Unauthenticated` (or confirm the Api owns 401), `IdentityErrors.InvalidCredentials`/`UserNotFound`, `AgentErrors.ProviderNotConfigured`, single-token revoke; revoke refresh tokens on password change.
+- `Project.UpdateRepositoryLink` option to keep the credential; project edit method.
+- `TaskItem.Edit(title, description, now)`; `TaskErrors.AttachmentNotFound`/`TaskNotFound`.
+- `AgentErrors.RunAlreadyActive`, `ProposalNotFound`, `ProposalAlreadyApproved`, `AgentRun.ApproveProposal`.
+- Domain rule for "task already promoted" (`Refinement.AlreadyPromoted`); a retry command or `SameAssignee` relaxation after a terminal pipeline run.
+- Task 2.7: after-commit publish hook and `AgentRunQueued` event so the `AssignTask` 202 carries a published run; gaps G4 and G7 of `task-status.md`.

@@ -50,3 +50,19 @@ Status is `Accepted` or `Proposed` (awaiting confirmation by Pablo). Architectur
 | [0027](0027-idempotent-consumer.md) | Idempotent agent run consumer | Accepted |
 | [0028](0028-domain-event-dispatcher.md) | Domain event dispatcher in the unit of work | Accepted |
 | [0029](0029-publish-after-commit.md) | Publish agent work after commit | Accepted |
+| [0030](0030-rest-style-and-url-versioning.md) | REST style and URL versioning | Accepted |
+| [0031](0031-problem-details-and-error-code-mapping.md) | Problem Details and error code mapping | Accepted |
+| [0032](0032-refresh-token-cookie-transport.md) | Refresh token transport: httpOnly cookie | Proposed |
+| [0033](0033-404-over-403-for-inaccessible-resources.md) | 404 over 403 for inaccessible resources | Accepted |
+| [0034](0034-contract-first-openapi.md) | Contract-first OpenAPI | Accepted |
+| [0035](0035-admin-only-project-and-team-administration.md) | Project creation, archival and team administration are Administrator-only at the API | Proposed |
+| [0036](0036-write-only-repository-credentials-with-full-replacement.md) | Repository link credentials are write-only and replaced on update | Accepted |
+| [0037](0037-project-archival-and-access-as-sub-resources.md) | Archival and access grants are sub-resources of the project | Accepted |
+| [0038](0038-commands-not-crud-single-move-endpoint.md) | Commands, not generic CRUD; one move endpoint | Accepted |
+| [0039](0039-optimistic-concurrency-etag-if-match.md) | Optimistic concurrency with ETag and If-Match | Proposed |
+| [0040](0040-assignee-resource-and-agent-handover.md) | Assignee as a resource; human to agent hand-over returns 202 | Accepted |
+| [0041](0041-board-projection-and-attachment-limits.md) | Board as one unpaginated projection; attachment limits | Accepted |
+| [0042](0042-async-agent-work-202-polling.md) | Agent work is asynchronous: 202 Accepted and polling | Accepted |
+| [0043](0043-refinement-answers-as-comments.md) | Refinement answers are posted as text and linked atomically | Accepted |
+| [0044](0044-run-cancellation-and-single-active-run.md) | Run cancellation as a sub-resource and one active run per task | Accepted |
+| [0045](0045-typed-read-only-agent-outputs.md) | Typed read-only agent outputs and explicit proposal approval | Proposed |

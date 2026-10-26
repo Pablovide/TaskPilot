@@ -1,0 +1,397 @@
+# Module: identity. Standalone OpenAPI 3.1 document (owned by its workstream); the lead wires its
+# path items into docs/api/openapi.yaml at integration. Shared components: ../components/common.yaml.
+openapi: 3.1.0
+info:
+  title: TaskPilot identity module
+  version: 1.0.0
+  description: >-
+    Authentication and the caller's own profile (R3). There is no self-registration: users are created by an
+    administrator (see the admin module). Access token: short-lived JWT in the response body, sent as
+    `Authorization: Bearer`. Refresh token: httpOnly, Secure, SameSite=Strict cookie `tp_refresh` scoped to
+    `Path=/api/v1/auth`, rotated on every refresh (ADR 0032, Proposed). Sequence diagrams: docs/api/flows/auth.md.
+  license:
+    name: Proprietary
+    identifier: LicenseRef-Proprietary
+servers:
+  - url: /api/v1
+security:
+  - bearerAuth: []
+tags:
+  - name: identity
+    description: Login, refresh-token rotation, logout and the caller's own profile and password.
+paths:
+  /auth/login:
+    post:
+      operationId: Login
+      tags: [identity]
+      summary: Sign in with email and password
+      description: >-
+        Verifies the credentials (application concern, the domain never hashes or verifies passwords), then calls
+        `User.IssueRefreshToken` and returns a JWT access token in the body. The refresh token travels only in the
+        `Set-Cookie` header (R3, ADR 0032). The lookup uses `IUserRepository.GetByEmailAsync` with the normalized
+        (trimmed, lowercase) email. Unknown email, wrong password and inactive user (`Identity.UserInactive`) all return the
+        same 401 `Identity.InvalidCredentials`, so the endpoint cannot be used to enumerate accounts or learn that an account
+        was deactivated. A malformed email fails with 400 `Identity.EmailInvalid`. Rate limited (429) per IP and per email.
+      security: []
+      x-authz: Anonymous # DECISION: R4 lists three authz values; unauthenticated endpoints use `Anonymous`.
+      x-moscow: must
+      x-domain-command: User.IssueRefreshToken
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+            examples:
+              admin:
+                value:
+                  email: admin@taskpilot.example
+                  password: correct-horse-battery
+      responses:
+        '200':
+          description: Authenticated. A new refresh token cookie is set.
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/SetRefreshCookie'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthSession'
+              examples:
+                admin:
+                  value:
+                    accessToken: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIzZjJiOGMxZSJ9.c2lnbmF0dXJl
+                    tokenType: Bearer
+                    expiresIn: 900
+                    user:
+                      id: 3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10
+                      email: admin@taskpilot.example
+                      displayName: Ada Admin
+                      role: Admin
+                      isActive: true
+                      createdAt: '2026-10-22T09:30:00Z'
+        '400':
+          $ref: '../components/common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/InvalidCredentials'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
+  /auth/refresh:
+    post:
+      operationId: RefreshSession
+      tags: [identity]
+      summary: Rotate the refresh token and get a new access token
+      description: >-
+        Reads the `tp_refresh` cookie, finds the owner with `IUserRepository.GetByRefreshTokenHashAsync` and calls
+        `User.RotateRefreshToken`: the presented token is revoked (`ReplacedBy` set) and a replacement is issued. If the
+        presented token was already revoked (reuse, `Identity.TokenRevoked`) the application calls
+        `User.RevokeAllRefreshTokens` for that user and persists it, so every token of the family is dead, then answers 401.
+        Missing cookie (`Auth.RefreshTokenMissing`), unknown hash (`Identity.TokenNotFound`), expired
+        (`Identity.TokenExpired`), revoked and inactive owner (`Identity.UserInactive`) all answer 401 with the code shown; a
+        clearing `Set-Cookie` is sent on every 401 so the browser drops the dead token. Send no `Authorization` header.
+        CSRF: SameSite=Strict plus `Path=/api/v1/auth`, plus the required marker header `X-Requested-With: TaskPilot`.
+      security:
+        - refreshCookie: []
+      x-authz: Anonymous # DECISION: authenticated by the refresh cookie, not by a bearer token.
+      x-moscow: must
+      x-domain-command: User.RotateRefreshToken
+      parameters:
+        - $ref: '#/components/parameters/XRequestedWith'
+      responses:
+        '200':
+          description: Rotated. A new refresh token cookie is set and the previous one is revoked.
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/SetRefreshCookie'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthSession'
+              examples:
+                rotated:
+                  value:
+                    accessToken: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIzZjJiOGMxZSJ9.bmV3c2ln
+                    tokenType: Bearer
+                    expiresIn: 900
+                    user:
+                      id: 3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10
+                      email: admin@taskpilot.example
+                      displayName: Ada Admin
+                      role: Admin
+                      isActive: true
+                      createdAt: '2026-10-22T09:30:00Z'
+        '400':
+          $ref: '../components/common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/RefreshRejected'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
+  /auth/logout:
+    post:
+      operationId: Logout
+      tags: [identity]
+      summary: End the session
+      description: >-
+        Revokes the refresh tokens of the user that owns the `tp_refresh` cookie and clears the cookie. The domain exposes only
+        `User.RevokeAllRefreshTokens` (single-token revocation is internal to the aggregate), so logout ends every session of
+        the user, not only this device. DECISION: logout needs only the cookie, not a valid access token, so it works after
+        the access token expired. Idempotent: no cookie, unknown or already revoked token still answers 204.
+      security:
+        - refreshCookie: []
+      x-authz: Anonymous # DECISION: authenticated by the refresh cookie when present.
+      x-moscow: must
+      x-domain-command: User.RevokeAllRefreshTokens
+      parameters:
+        - $ref: '#/components/parameters/XRequestedWith'
+      responses:
+        '204':
+          description: Logged out. The refresh cookie is cleared.
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/ClearRefreshCookie'
+        '400':
+          $ref: '../components/common.yaml#/components/responses/BadRequest'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
+  /me:
+    get:
+      operationId: GetMe
+      tags: [identity]
+      summary: Get the authenticated user's profile
+      description: >-
+        Query (no domain command). Returns the profile of the user in the access token. An expired or invalid access token
+        returns 401 (`Auth.AccessTokenExpired` or `Auth.Unauthenticated`); the client then calls `RefreshSession` and retries
+        once. A user deactivated after the token was issued gets 401 `Identity.UserInactive`.
+      x-authz: Authenticated
+      x-moscow: must
+      x-domain-command: query
+      responses:
+        '200':
+          description: The caller's profile.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Me'
+              examples:
+                member:
+                  value:
+                    id: 7c1d4e52-8b36-4f0a-a5c9-2e8d3b6f1a47
+                    email: grace@taskpilot.example
+                    displayName: Grace Member
+                    role: Member
+                    isActive: true
+                    createdAt: '2026-10-22T09:35:00Z'
+        '401':
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
+  /me/password:
+    put:
+      operationId: ChangeMyPassword
+      tags: [identity]
+      summary: Change the caller's password
+      description: >-
+        The application verifies `currentPassword` against the stored hash, hashes `newPassword` and calls
+        `User.ChangePassword`. An inactive caller never gets here: the bearer middleware already answered 401 `Identity.UserInactive`. A wrong current password gives 400
+        `Identity.CurrentPasswordIncorrect` with `errors.currentPassword`. A weak or short new password gives 400
+        `Identity.PasswordPolicy` with `errors.newPassword`. DECISION: the domain keeps existing refresh tokens valid after a
+        password change (see the DECISION in `User.ChangePassword`), so a stolen session survives the change; the contract does not
+        promise otherwise. A domain request (revoke the refresh tokens on password change) is recorded in
+        `docs/orchestration/api-contracts/review1-coverage-notes.md`.
+      x-authz: Authenticated
+      x-moscow: should
+      x-domain-command: User.ChangePassword
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangePasswordRequest'
+            examples:
+              change:
+                value:
+                  currentPassword: correct-horse-battery
+                  newPassword: a-much-longer-passphrase-2026
+      responses:
+        '204':
+          description: Password changed.
+        '400':
+          description: >-
+            Validation failed (`Validation.Failed`, `Identity.PasswordPolicy`) or the current password is wrong
+            (`Identity.CurrentPasswordIncorrect`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../components/common.yaml#/components/schemas/ValidationProblem'
+              examples:
+                wrongCurrent:
+                  value:
+                    type: about:blank
+                    title: Current password is incorrect
+                    status: 400
+                    code: Identity.CurrentPasswordIncorrect
+                    traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+                    errors:
+                      currentPassword: ['The current password is incorrect.']
+        '401':
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    refreshCookie:
+      type: apiKey
+      in: cookie
+      name: tp_refresh
+      description: >-
+        Opaque refresh token, httpOnly, Secure, SameSite=Strict, Path=/api/v1/auth. Only a hash is stored
+        (`RefreshToken.TokenHash`).
+  parameters:
+    XRequestedWith:
+      name: X-Requested-With
+      in: header
+      required: true
+      description: Anti-CSRF marker header; the value must be `TaskPilot`. Missing or different gives 400 `Validation.Failed`.
+      schema:
+        type: string
+        const: TaskPilot
+  headers:
+    SetRefreshCookie:
+      description: >-
+        `tp_refresh=<opaque>; HttpOnly; Secure; SameSite=Strict; Path=/api/v1/auth; Max-Age=<seconds until RefreshToken.ExpiresAt>`.
+      schema:
+        type: string
+      example: 'tp_refresh=Qm9v; HttpOnly; Secure; SameSite=Strict; Path=/api/v1/auth; Max-Age=1209600'
+    ClearRefreshCookie:
+      description: Expires the cookie.
+      schema:
+        type: string
+      example: 'tp_refresh=; HttpOnly; Secure; SameSite=Strict; Path=/api/v1/auth; Max-Age=0'
+  responses:
+    InvalidCredentials:
+      description: Wrong email or password, or inactive account. Code `Identity.InvalidCredentials` (application level, see report).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../components/common.yaml#/components/schemas/Problem'
+          examples:
+            invalid:
+              value:
+                type: about:blank
+                title: Invalid credentials
+                status: 401
+                code: Identity.InvalidCredentials
+                traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+    RefreshRejected:
+      description: >-
+        The refresh token cannot be used. Codes: `Identity.TokenNotFound`, `Identity.TokenExpired`, `Identity.TokenRevoked`
+        (reuse; the whole family is revoked), `Identity.UserInactive`, `Auth.RefreshTokenMissing`. The cookie is cleared.
+      headers:
+        Set-Cookie:
+          $ref: '#/components/headers/ClearRefreshCookie'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../components/common.yaml#/components/schemas/Problem'
+          examples:
+            reuse:
+              value:
+                type: about:blank
+                title: The refresh token has been revoked
+                status: 401
+                code: Identity.TokenRevoked
+                traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+  schemas:
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+          description: Normalized by the domain (trimmed, lowercase).
+        password:
+          type: string
+          writeOnly: true
+          minLength: 1
+          maxLength: 128
+          description: Never returned and never logged.
+      examples:
+        - email: admin@taskpilot.example
+          password: correct-horse-battery
+    ChangePasswordRequest:
+      type: object
+      additionalProperties: false
+      required: [currentPassword, newPassword]
+      properties:
+        currentPassword:
+          type: string
+          writeOnly: true
+          minLength: 1
+          maxLength: 128
+        newPassword:
+          type: string
+          writeOnly: true
+          # DECISION: the domain has no password policy (PasswordHash is opaque); the API enforces 12..128 characters
+          # before hashing. Listed as a request to the lead.
+          minLength: 12
+          maxLength: 128
+      examples:
+        - currentPassword: correct-horse-battery
+          newPassword: a-much-longer-passphrase-2026
+    Me:
+      type: object
+      description: The caller's profile. The password hash and refresh tokens are never exposed.
+      additionalProperties: false
+      required: [id, email, displayName, role, isActive, createdAt]
+      properties:
+        id:
+          $ref: '../components/common.yaml#/components/schemas/Id'
+        email:
+          type: string
+          format: email
+          maxLength: 254
+          readOnly: true
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 100
+          readOnly: true
+        role:
+          $ref: '../components/common.yaml#/components/schemas/Role'
+        isActive:
+          type: boolean
+        createdAt:
+          $ref: '../components/common.yaml#/components/schemas/Timestamp'
+      examples:
+        - id: 7c1d4e52-8b36-4f0a-a5c9-2e8d3b6f1a47
+          email: grace@taskpilot.example
+          displayName: Grace Member
+          role: Member
+          isActive: true
+          createdAt: '2026-10-22T09:35:00Z'
+    AuthSession:
+      type: object
+      description: Access token and the authenticated user. The refresh token is only in the cookie.
+      additionalProperties: false
+      required: [accessToken, tokenType, expiresIn, user]
+      properties:
+        accessToken:
+          type: string
+          description: JWT.
+        tokenType:
+          type: string
+          const: Bearer
+        expiresIn:
+          type: integer
+          # DECISION: access token lifetime 900 s (15 minutes); the exact value is configuration, the field is authoritative.
+          description: Seconds until the access token expires.
+          examples: [900]
+        user:
+          $ref: '#/components/schemas/Me'

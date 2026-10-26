@@ -1,0 +1,280 @@
+# Shared components (lead-owned). Modules reference these with
+# $ref: '../components/common.yaml#/components/<kind>/<Name>'.
+openapi: 3.1.0
+info:
+  title: TaskPilot shared components
+  version: 1.0.0
+paths: {}
+components:
+  schemas:
+    Id:
+      type: string
+      format: uuid
+      description: Opaque identifier matching a strongly-typed domain id.
+      examples: ['3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10']
+    Timestamp:
+      type: string
+      format: date-time
+      description: RFC 3339 instant in UTC.
+      examples: ['2026-10-22T09:30:00Z']
+    ActorKind:
+      type: string
+      enum: [Human, Agent]
+    Actor:
+      type: object
+      description: Who performs or owns something. `userId` is required for `Human` and forbidden for `Agent` (Common.ActorHumanRequiresUser, Common.ActorAgentForbidsUser).
+      additionalProperties: false
+      required: [kind]
+      properties:
+        kind:
+          $ref: '#/components/schemas/ActorKind'
+        userId:
+          $ref: '#/components/schemas/Id'
+      examples:
+        - kind: Human
+          userId: 3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10
+        - kind: Agent
+    TaskStatus:
+      type: string
+      enum: [Backlog, ToDo, Doing, Review, Done]
+    Role:
+      type: string
+      description: Global role (`Role` enum). `Admin` is the installation administrator (R4).
+      enum: [Member, Admin]
+    Score:
+      type: integer
+      description: Story-point score, one of the Fibonacci values the domain allows (`Common.ScoreInvalid` otherwise).
+      enum: [1, 2, 3, 5, 8, 13]
+    Problem:
+      type: object
+      description: RFC 9457 problem details (`application/problem+json`). Extension members are allowed by the RFC.
+      required: [type, title, status, code, traceId]
+      properties:
+        type:
+          type: string
+          format: uri-reference
+          description: Problem type URI; `about:blank` when no dedicated type exists.
+          examples: ['about:blank']
+        title:
+          type: string
+        status:
+          type: integer
+          minimum: 400
+          maximum: 599
+        detail:
+          type: string
+        instance:
+          type: string
+          format: uri-reference
+        code:
+          type: string
+          description: Stable `DomainError.Code`, for example `Tasks.InvalidTransition`.
+          examples: ['Tasks.InvalidTransition']
+        traceId:
+          type: string
+          description: Correlation id of the failed request.
+      examples:
+        - type: about:blank
+          title: Invalid transition
+          status: 409
+          detail: A task in Done cannot be moved.
+          code: Tasks.InvalidTransition
+          traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+    ValidationProblem:
+      description: Problem with per-field validation messages (400).
+      allOf:
+        - $ref: '#/components/schemas/Problem'
+        - type: object
+          required: [errors]
+          properties:
+            errors:
+              type: object
+              description: Field name (camelCase JSON path) to messages.
+              additionalProperties:
+                type: array
+                items:
+                  type: string
+      examples:
+        - type: about:blank
+          title: Validation failed
+          status: 400
+          code: Validation.Failed
+          traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+          errors:
+            instruction: ['An instruction is required when assigning to the agent.']
+    TokenUsage:
+      description: Token usage of an agent action. `total` is input plus output.
+      type: object
+      additionalProperties: false
+      required: [input, output, total]
+      properties:
+        input:
+          type: integer
+          format: int64
+          minimum: 0
+          readOnly: true
+        output:
+          type: integer
+          format: int64
+          minimum: 0
+          readOnly: true
+        total:
+          type: integer
+          format: int64
+          minimum: 0
+          readOnly: true
+      examples:
+        - { input: 4200, output: 800, total: 5000 }
+    CursorPage:
+      type: object
+      description: Envelope for cursor-paginated collections. Modules extend it with a typed `items` array via allOf.
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: {}
+        nextCursor:
+          type: [string, 'null']
+          description: Opaque cursor for the next page; null on the last page.
+  parameters:
+    Limit:
+      name: limit
+      in: query
+      description: Page size.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 200
+        default: 50
+    Cursor:
+      name: cursor
+      in: query
+      description: Opaque cursor from a previous response's `nextCursor`.
+      schema:
+        type: string
+    ProjectId:
+      name: projectId
+      in: path
+      required: true
+      description: Project id.
+      schema:
+        $ref: '#/components/schemas/Id'
+    TaskId:
+      name: taskId
+      in: path
+      required: true
+      description: Task id.
+      schema:
+        $ref: '#/components/schemas/Id'
+    UserId:
+      name: userId
+      in: path
+      required: true
+      description: User id.
+      schema:
+        $ref: '#/components/schemas/Id'
+    IfMatch:
+      name: If-Match
+      in: header
+      required: true
+      description: ETag of the representation being modified (R8). Missing gives 428, mismatch gives 412.
+      schema:
+        type: string
+      example: '"7"'
+  headers:
+    ETag:
+      description: Entity tag of the returned representation (R8).
+      schema:
+        type: string
+      example: '"7"'
+    Location:
+      description: URL of the created or queued resource.
+      schema:
+        type: string
+        format: uri-reference
+  responses:
+    BadRequest:
+      description: Validation failure (`ErrorType.Validation`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ValidationProblem'
+    Unauthenticated:
+      description: >-
+        Missing, malformed or expired access token, or a user deactivated after the token was issued. Codes:
+        `Auth.Unauthenticated`, `Auth.AccessTokenExpired`, `Identity.UserInactive`. Carries `WWW-Authenticate: Bearer`.
+      headers:
+        WWW-Authenticate:
+          description: Bearer challenge.
+          schema:
+            type: string
+          example: Bearer error="invalid_token", error_description="The token expired"
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            expired:
+              value:
+                type: about:blank
+                title: Access token expired
+                status: 401
+                code: Auth.AccessTokenExpired
+                traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+    Forbidden:
+      description: Authenticated but lacking a role on a resource the caller can see (`ErrorType.Forbidden`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    AdminRequired:
+      description: >-
+        The operation declares `x-authz: Administrator` and the caller is not an administrator. Always the API-layer code
+        `Auth.AdminRequired`, returned by the authorization gate before the domain is called.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            notAdmin:
+              value:
+                type: about:blank
+                title: Administrator role required
+                status: 403
+                code: Auth.AdminRequired
+                traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+    NotFound:
+      description: Resource does not exist, or the caller has no access to it (R4, no enumeration).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Conflict:
+      description: State or rule conflict (`ErrorType.Conflict`), for example an invalid transition.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    PreconditionFailed:
+      description: 'The `If-Match` header does not match the current ETag.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    PreconditionRequired:
+      description: 'The `If-Match` header is missing.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    TooManyRequests:
+      description: Rate limit exceeded.
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+          description: Seconds to wait.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
