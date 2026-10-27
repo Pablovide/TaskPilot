@@ -19,11 +19,11 @@ every open point is a DECISION line below.
 | # | Phase | State |
 |---|---|---|
 | 1 | Ground (baseline, branch, packages, Figma PNGs, status, 6 briefs + contract) | done |
-| 2 | Dispatch WS1, WS2, WS3, WS5 in parallel (run_635319c0d3e7); WS4 after WS3 merged; WS6 last | WS1/2/3/5 dispatched |
-| 3 | Integrate WS1, WS2, WS3, WS5, WS4, WS6 | pending |
-| 4 | Lead changes (migration if any, ADR + architecture README indexes, overview request flow) | pending |
-| 5 | Cross-review | pending |
-| 6 | Verification | pending |
+| 2 | Dispatch WS1, WS2, WS3, WS5 in parallel (run_635319c0d3e7); WS4 after WS3 merged; WS6 last | done |
+| 3 | Integrate WS1, WS2, WS3, WS5, WS4, WS6 | done (order in L-notes), build clean after each |
+| 4 | Lead changes | done: no migration needed (L2), ADR index 0046-0065, architecture README, overview same-origin flow, Worker `/health`, Api.Tests project |
+| 5 | Cross-review | cycle 1 done (18 findings, resolved below); WS6b/WS6c re-ran the e2e on the real stack; no cycle 2 needed (fixes verified by WS6c and unit tests) |
+| 6 | Verification | see Final summary |
 
 ## Dispatch
 
@@ -88,3 +88,40 @@ every open point is a DECISION line below.
 | 16 low | fixed: env vars (`Seed__DemoPassword`); RateLimiting__* stay optional config keys documented in auth.md |
 | 17 low | accepted: image HEALTHCHECK in Api Dockerfile is weaker than compose; compose is the source of truth |
 | 18 low | accepted: Login does not require X-Requested-With (cookie is set, not read); contract wording "cookie endpoints" |
+
+- DECISION L15: WS6c (e2e on the final tree) found `Content-Type: application/json` on a 404 problem (MVC negotiation overrides `ObjectResult.ContentTypes`). Fixed in the shared helper with `ProblemObjectResult` (always `application/problem+json`) plus a unit test.
+
+## Final summary
+
+**Verification on `feat/walking-skeleton` (final tree)**
+
+| Check | Result |
+|---|---|
+| `dotnet build TaskPilot.slnx -c Release` | 0 warnings, 0 errors |
+| `dotnet format --verify-no-changes` | clean |
+| `dotnet test -c Release` | 879 Domain.Tests + 37 Api.Tests pass (baseline 854) |
+| web `lint` / `typecheck` / `build` | pass (Next 16.4.3) |
+| `docker compose config` with `.env` copied from `.env.example` | valid |
+| `ci.yml` | YAML parses; actionlint not installed |
+| Playwright smoke + screenshots (4 specs) | PASS against the REAL Api (SQL Server LocalDB scratch DB) + `next start`, no patches (WS6b, WS6c) |
+| `docker compose up --build`, healthchecks, Playwright against the container stack, `down -v` | **NOT RUN**: Docker daemon not running on this machine. The CI `e2e` job is the first run; review finding 1 (rewrite destination frozen at build) was fixed blind via a build arg and must be confirmed there |
+
+**What was done:** login, app shell, projects page and read-only board on the existing `/api/v1` contract; JWT + rotating refresh cookie auth
+with reuse revocation, rate limiting, policies, bootstrap admin and idempotent demo seed; projects and board read API with a single
+visibility rule; design tokens and the Figma component library in code with a `/dev/components` gallery; RabbitMQ dispatcher/topology and a
+Worker consumer (load, log, ack) with `/health`; compose, Dockerfiles, e2e CI job; Playwright specs and three screenshots in
+`docs/orchestration/walking-skeleton/screens/`.
+
+**One-command run:** `cp .env.example .env && docker compose up --build`, open http://localhost:3000, sign in with `Admin__Email` /
+`Admin__Password` from `.env` (defaults `admin@taskpilot.local` / `ChangeMe_Admin!Passw0rd`). Demo members `ada@taskpilot.example` and
+`grace@taskpilot.example` use `Seed__DemoPassword`. Details: `docs/dev/running-locally.md`. Stop and wipe: `docker compose down -v`.
+
+**DECISION lines:** L1-L15 above; per-workstream DECISION items are in `ws1-report.md` ... `ws6c-report.md`.
+
+**ADRs left Proposed** (0046-0058, 0063-0065; 0059-0062 Accepted). Pablo to confirm: 0032 (refresh cookie, from the api-contracts task) is now implemented as written; 0046-0050 auth, 0051-0053 read model, 0054-0058 web, 0063-0065 e2e.
+
+**Deviations from the wireframes:** no "Create account" link and no "JWT + refresh token" caption (D2); no team switcher, repo URL, "with AI" count or avatar stack on project cards, no "Add task" or drag hint, no pipeline tags under cards (data not in the domain or out of scope); "+ New project" and other not-built actions rendered Disabled with "Available in a later iteration"; the hi-fi indigo brand replaces the low-fi greys on 01/02 (D7); task key now mono as in Figma.
+
+**Deviations from the contract in the prompt:** base path `/api/v1` and header `X-Requested-With: TaskPilot` (L1); no edge cookie redirect, client-side route guard (L13); Worker became a Web-SDK host (L12); WS3 transcribed tokens from the PNGs because the Figma MCP reported "nothing selected" for node reads (docs/ui-design-system.md).
+
+**Known follow-ups (accepted):** concurrent refresh from two tabs can fork the token family and force a logout (review #5, needs a migration or grace window); security headers/CSP; reject placeholder JWT key outside Development; DTO fields optional vs required; names query loads all users (L14); Next rewrite destination is build-time, so changing `API_INTERNAL_URL` needs an image rebuild; port 8080/1433/5672 are published on 127.0.0.1 for development only.
