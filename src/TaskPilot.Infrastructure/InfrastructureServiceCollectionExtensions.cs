@@ -9,6 +9,7 @@ using TaskPilot.Infrastructure.Persistence.Repositories.Agents;
 using TaskPilot.Infrastructure.Persistence.Repositories.Identity;
 using TaskPilot.Infrastructure.Persistence.Repositories.Projects;
 using TaskPilot.Infrastructure.Persistence.Repositories.Tasks;
+using TaskPilot.Infrastructure.Messaging;
 
 namespace TaskPilot.Infrastructure;
 
@@ -29,6 +30,7 @@ public static class InfrastructureServiceCollectionExtensions
             .AddIdentityRepositories()
             .AddProjectsRepositories()
             .AddTasksRepositories()
-            .AddAgentsRepositories();
+            .AddAgentsRepositories()
+            .AddTaskPilotMessaging(configuration);
     }
 }

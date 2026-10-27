@@ -6,7 +6,7 @@ var builder = Host.CreateApplicationBuilder(args);
 
 builder.Services.AddDomain();
 builder.Services.AddInfrastructure(builder.Configuration);
-builder.Services.AddHostedService<Worker>();
+builder.Services.AddHostedService<AgentRunConsumer>();
 
 var host = builder.Build();
 host.Run();
