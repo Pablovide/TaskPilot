@@ -18,4 +18,5 @@ public sealed record TaskCard(
     DateTimeOffset UpdatedAt,
     long Version,
     int CommentCount,
-    int AttachmentCount);
+    int AttachmentCount,
+    string? AssigneeDisplayName = null);
