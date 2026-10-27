@@ -1,30 +1,4 @@
 services:
-  api:
-    build:
-      context: src
-      dockerfile: TaskPilot.Api/Dockerfile
-    ports:
-      - "5297:8080"
-
-  worker:
-    build:
-      context: src
-      dockerfile: TaskPilot.Worker/Dockerfile
-    depends_on:
-      rabbitmq:
-        condition: service_healthy
-    environment:
-      Messaging__RabbitMq__Host: rabbitmq
-      Messaging__RabbitMq__Port: 5672
-      Messaging__RabbitMq__User: ${RABBITMQ_DEFAULT_USER}
-      Messaging__RabbitMq__Password: ${RABBITMQ_DEFAULT_PASS}
-
-  web:
-    build:
-      context: web
-    ports:
-      - "3000:3000"
-
   sqlserver:
     image: mcr.microsoft.com/mssql/server:2022-latest
     environment:
@@ -69,7 +43,6 @@ services:
     volumes:
       - ./db/init:/scripts:ro
     entrypoint: ["/bin/bash", "-ec"]
-    # One-element list: a plain string would be word-split by older compose versions.
     command:
       - |
         for script in /scripts/*.sql; do
@@ -83,6 +56,93 @@ services:
         done
     restart: "no"
 
+  api:
+    build:
+      context: src
+      dockerfile: TaskPilot.Api/Dockerfile
+    ports:
+      - "8080:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT}
+      ASPNETCORE_URLS: http://+:8080
+      ConnectionStrings__TaskPilot: Server=sqlserver,1433;Database=TaskPilot;User Id=sa;Password=${MSSQL_SA_PASSWORD};TrustServerCertificate=True
+      Jwt__Issuer: ${Jwt__Issuer}
+      Jwt__Audience: ${Jwt__Audience}
+      Jwt__SigningKey: ${Jwt__SigningKey}
+      Admin__Email: ${Admin__Email}
+      Admin__Password: ${Admin__Password}
+      Seed__DemoData: ${Seed__DemoData}
+      Messaging__RabbitMq__Host: rabbitmq
+      Messaging__RabbitMq__Port: 5672
+      Messaging__RabbitMq__User: ${RABBITMQ_DEFAULT_USER}
+      Messaging__RabbitMq__Password: ${RABBITMQ_DEFAULT_PASS}
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+      db-init:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "bash", "-c", "</dev/tcp/localhost/8080"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  worker:
+    build:
+      context: src
+      dockerfile: TaskPilot.Worker/Dockerfile
+    environment:
+      ConnectionStrings__TaskPilot: Server=sqlserver,1433;Database=TaskPilot;User Id=sa;Password=${MSSQL_SA_PASSWORD};TrustServerCertificate=True
+      Messaging__RabbitMq__Host: rabbitmq
+      Messaging__RabbitMq__Port: 5672
+      Messaging__RabbitMq__User: ${RABBITMQ_DEFAULT_USER}
+      Messaging__RabbitMq__Password: ${RABBITMQ_DEFAULT_PASS}
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      db-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "test -f /tmp/taskpilot-worker-ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  web:
+    build:
+      context: web
+    ports:
+      - "3000:3000"
+    environment:
+      API_INTERNAL_URL: http://api:8080
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["ai"]
+    ports:
+      - "11434:11434"
+    volumes:
+      - taskpilot-ollama-data:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "--version"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
 volumes:
   taskpilot-sql-data:
   taskpilot-rabbitmq-data:
+  taskpilot-ollama-data:

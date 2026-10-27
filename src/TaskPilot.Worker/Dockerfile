@@ -13,8 +13,9 @@ COPY TaskPilot.Infrastructure/ TaskPilot.Infrastructure/
 COPY TaskPilot.Worker/ TaskPilot.Worker/
 RUN dotnet publish TaskPilot.Worker/TaskPilot.Worker.csproj -c Release --no-restore -o /app
 
-FROM mcr.microsoft.com/dotnet/runtime:10.0 AS final
+FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
 WORKDIR /app
 COPY --from=build /app .
 USER $APP_UID
+HEALTHCHECK --interval=10s --timeout=5s --retries=10 --start-period=20s CMD test -f /tmp/taskpilot-worker-ready
 ENTRYPOINT ["dotnet", "TaskPilot.Worker.dll"]

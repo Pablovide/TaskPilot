@@ -3,3 +3,8 @@ node_modules
 npm-debug.log*
 Dockerfile
 .dockerignore
+out
+coverage
+playwright-report
+test-results
+.git

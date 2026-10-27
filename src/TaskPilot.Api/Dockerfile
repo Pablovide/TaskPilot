@@ -19,4 +19,5 @@ COPY --from=build /app .
 USER $APP_UID
 ENV ASPNETCORE_URLS=http://+:8080
 EXPOSE 8080
+HEALTHCHECK --interval=10s --timeout=5s --retries=10 --start-period=20s CMD ["bash", "-c", "</dev/tcp/localhost/8080"]
 ENTRYPOINT ["dotnet", "TaskPilot.Api.dll"]

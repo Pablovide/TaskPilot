@@ -2,6 +2,7 @@ using System.Text.Json.Serialization;
 using Microsoft.OpenApi;
 using TaskPilot.Domain;
 using TaskPilot.Infrastructure;
+using TaskPilot.Api.Health;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -27,10 +28,9 @@ builder.Services.AddOpenApi(options =>
 
         return Task.CompletedTask;
     }));
-builder.Services.AddHealthChecks();
-
 builder.Services.AddDomain();
 builder.Services.AddInfrastructure(builder.Configuration);
+builder.Services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database");
 
 var app = builder.Build();
 
