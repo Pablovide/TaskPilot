@@ -8,9 +8,7 @@ ADR 0032 defines the `tp_refresh` HttpOnly cookie and the JWT access token. The 
 
 ## Decision
 The access token lives in a module variable (`web/src/lib/api/token.ts`) only: never localStorage, sessionStorage or a
-JS-readable cookie. On every page load `AuthProvider` calls RefreshSession to obtain a token and the user. Next `proxy.ts`
-(Next 16 name for middleware) redirects to `/login` when the `tp_refresh` cookie is absent, and `/login` to `/projects` when
-present; it only checks presence, the client handles expiry.
+JS-readable cookie. On every page load `AuthProvider` calls RefreshSession to obtain a token and the user. Route protection is client-side: the `(app)` layout redirects to `/login` when RefreshSession fails. An edge check (Next `proxy.ts`, D6) was dropped because the cookie is `Path=/api/v1/auth` (ADR 0032), so page requests never carry it and the check looped login; widening the path would send the refresh token on every request.
 
 ## Options considered
 - localStorage token: rejected, readable by any script (XSS).

@@ -10,7 +10,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
   const router = useRouter();
 
   useEffect(() => {
-    // The cookie exists (proxy let us in) but RefreshSession failed: the session is gone.
+    // RefreshSession failed (no or expired tp_refresh cookie): the session is gone. The cookie is Path=/api/v1/auth (ADR 0032), so the edge cannot see it and this client guard is the route protection.
     if (status === "unauthenticated") router.replace("/login");
   }, [status, router]);
 
