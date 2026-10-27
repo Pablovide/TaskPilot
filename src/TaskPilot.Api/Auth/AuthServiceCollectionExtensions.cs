@@ -143,7 +143,8 @@ public static class AuthServiceCollectionExtensions
                 QueueLimit = 0,
             });
 
+    // The header binder reports the header name; the contract uses the camelCase parameter name (xRequestedWith).
     private static string ToCamelPath(string key) =>
-        string.Join('.', key.Split('.').Select(segment =>
+        key == RequestedWithHeader.Name ? "xRequestedWith" : string.Join('.', key.Split('.').Select(segment =>
             segment.Length == 0 || segment == "$" ? segment : char.ToLowerInvariant(segment[0]) + segment[1..]));
 }
