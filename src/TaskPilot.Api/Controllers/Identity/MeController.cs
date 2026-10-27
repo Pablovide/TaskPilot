@@ -1,11 +1,13 @@
 using Microsoft.AspNetCore.Mvc;
 using TaskPilot.Api.Contracts.Common;
 using TaskPilot.Api.Contracts.Identity;
+using TaskPilot.Api.Http;
+using TaskPilot.Domain.Identity.Auth;
 
 namespace TaskPilot.Api.Controllers.Identity;
 
 [Produces("application/json")]
-public sealed class MeController : ApiControllerBase
+public sealed class MeController(AuthService auth, ICurrentUser currentUser) : ApiControllerBase
 {
     /// <summary>Get the authenticated user's profile</summary>
     /// <remarks>moscow: must; command: query; authz: Authenticated.</remarks>
@@ -14,9 +16,10 @@ public sealed class MeController : ApiControllerBase
     [ProblemResponse(StatusCodes.Status401Unauthorized)]
     [ProblemResponse(StatusCodes.Status429TooManyRequests)]
     [ProblemResponse(StatusCodes.Status501NotImplemented)]
-    public ActionResult<MeDto> GetMe()
+    public async Task<IActionResult> GetMe(CancellationToken cancellationToken)
     {
-        return NotImplementedYet();
+        var result = await auth.GetMeAsync(currentUser.UserId, cancellationToken);
+        return result.ToActionResult(HttpContext, user => Ok(user.ToMeDto()));
     }
 
     /// <summary>Change the caller's password</summary>

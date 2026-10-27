@@ -39,7 +39,7 @@ var app = builder.Build();
 // OpenAPI document at /openapi/v1.json and Swagger UI at /swagger. Development by default; set OpenApi:Expose=true elsewhere.
 if (app.Environment.IsDevelopment() || app.Configuration.GetValue<bool>("OpenApi:Expose"))
 {
-    app.MapOpenApi();
+    app.MapOpenApi().AllowAnonymous();
     app.UseSwaggerUI(options =>
     {
         options.SwaggerEndpoint("/openapi/v1.json", "TaskPilot API v1");
@@ -49,9 +49,11 @@ if (app.Environment.IsDevelopment() || app.Configuration.GetValue<bool>("OpenApi
 
 app.UseHttpsRedirection();
 
+app.UseTaskPilotAuth();
+
 app.UseAuthorization();
 
 app.MapControllers();
-app.MapHealthChecks("/health");
+app.MapHealthChecks("/health").AllowAnonymous();
 
 app.Run();
