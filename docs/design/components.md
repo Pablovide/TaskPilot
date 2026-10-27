@@ -1,0 +1,20 @@
+# UI components
+
+Code: `web/src/components/ui/`. Figma Components page `8:292` (per-component node ids were not readable, MCP node reads
+failed; the page id is given). Tokens: `docs/ui-design-system.md`. Live gallery (development only): `/dev/components`.
+
+| Component | Props | Variants | Figma | A11y notes |
+| --- | --- | --- | --- | --- |
+| `Button` | `variant`, `state`, native button props | Primary / Secondary / Ghost / Danger x Default / Hover / Focus / Disabled; 36px high, Body/MD Medium | 8:292 Button | native `disabled`; pass `aria-describedby` to a "Available in a later iteration" hint; focus ring |
+| `Input` | `label`, `hint`, `error`, native input props | Default / Focus / Error / Disabled; 40px high, 320px wide | 8:292 Input | `<label for>`; hint/error linked by `aria-describedby`; `aria-invalid` on error |
+| `Badge` | `tone` | neutral / brand / agent / success / warning / danger | 8:292 Badge | text only, contrast per tokens |
+| `Avatar` | `kind`, `size`, `initials`, `label` | Human / Agent / Unassigned x Sm 24 / Md 32; agent = violet + sparkle | 8:292 Avatar | `role="img"` + `aria-label` (name, "AI Agent", "Unassigned") |
+| `NavItem` | `active`, `state`, `icon`, anchor props | Default / Hover / Active; 16px icon | 8:292 NavItem | `<a>`, `aria-current="page"` when active |
+| `Tab` | `selected`, button props | Default / Selected (underline) | 8:292 Tab | `role="tab"`, `aria-selected`; parent supplies `role="tablist"` |
+| `Toggle` | `checked`, `defaultChecked`, `onCheckedChange`, `disabled` | On / Off / Disabled; 36x20 | 8:292 Toggle | `role="switch"`, `aria-checked`; caller supplies the accessible name |
+| `ColumnHeader` | `title`, `count` | - | 8:292 ColumnHeader | `<h2>`; count read as "N tasks" |
+| `TaskCard` | `taskKey`, `title`, `score`, `assigneeKind`, `assigneeName`, `assigneeInitials`, `variant`, `status`, `statusTone` | Default / Agent / Blocked / Dragging; 248px wide | 8:292 TaskCard | `<article>` + `<h3>`; blocked and agent state also carried by text tag, not colour alone |
+| `PipelineStage` | `name`, `status`, `detail` | done / running / pending / blocked | 8:292 PipelineStage | status stated in text; never an assignee |
+| `Comment` | `author`, `authorKind`, `initials`, `meta`, `tag`, children | Human / Agent | 8:292 Comment | `<article>`; agent marked with "AI" badge and sparkle |
+
+Helpers: `cx()` class joiner, inline SVG icons (`SparkleIcon`, `BoardIcon`, `CheckIcon`). No new packages (ADR 0054).
