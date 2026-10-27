@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using Microsoft.OpenApi;
+using TaskPilot.Api.Auth;
 using TaskPilot.Domain;
 using TaskPilot.Infrastructure;
 
@@ -31,6 +32,7 @@ builder.Services.AddHealthChecks();
 
 builder.Services.AddDomain();
 builder.Services.AddInfrastructure(builder.Configuration);
+builder.Services.AddTaskPilotAuth(builder.Configuration);
 
 var app = builder.Build();
 
