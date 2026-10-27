@@ -11,13 +11,13 @@ public sealed class AuthService(
     IPasswordHasher passwordHasher,
     IAccessTokenIssuer accessTokens,
     IRefreshTokenGenerator refreshTokens,
-    AuthOptions options,
-    TimeProvider clock)
+    AuthOptions options)
 {
     // Verified against when the email is unknown, so both failures cost one hash verification.
     private readonly string _dummyHash = passwordHasher.Hash(Guid.NewGuid().ToString("N"));
 
-    public async Task<Result<AuthSessionResult>> LoginAsync(string? email, string? password, CancellationToken cancellationToken = default)
+    public async Task<Result<AuthSessionResult>> LoginAsync(
+        string? email, string? password, DateTimeOffset now, CancellationToken cancellationToken = default)
     {
         var parsed = Email.Create(email);
         if (parsed.IsFailure)
@@ -34,7 +34,6 @@ public sealed class AuthService(
             return Result.Failure<AuthSessionResult>(AuthErrors.InvalidCredentials);
         }
 
-        var now = clock.GetUtcNow();
         var token = refreshTokens.Generate();
         var expiresAt = now + options.RefreshTokenLifetime;
         var issued = user.IssueRefreshToken(refreshTokens.Hash(token), expiresAt, now);
@@ -49,7 +48,8 @@ public sealed class AuthService(
         return Result.Success(new AuthSessionResult(user, accessTokens.Issue(user, now), token, expiresAt));
     }
 
-    public async Task<Result<AuthSessionResult>> RefreshAsync(string? refreshToken, CancellationToken cancellationToken = default)
+    public async Task<Result<AuthSessionResult>> RefreshAsync(
+        string? refreshToken, DateTimeOffset now, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(refreshToken))
         {
@@ -64,7 +64,6 @@ public sealed class AuthService(
             return Result.Failure<AuthSessionResult>(IdentityErrors.TokenNotFound);
         }
 
-        var now = clock.GetUtcNow();
         var newToken = refreshTokens.Generate();
         var expiresAt = now + options.RefreshTokenLifetime;
         var rotated = user.RotateRefreshToken(current.Id, refreshTokens.Hash(newToken), expiresAt, now);
@@ -89,7 +88,7 @@ public sealed class AuthService(
 
     // Idempotent: no token, an unknown token or an already revoked one all succeed.
     // DECISION: the domain only exposes RevokeAllRefreshTokens, so logout ends every session of the user.
-    public async Task<Result> LogoutAsync(string? refreshToken, CancellationToken cancellationToken = default)
+    public async Task<Result> LogoutAsync(string? refreshToken, DateTimeOffset now, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(refreshToken))
         {
@@ -102,7 +101,7 @@ public sealed class AuthService(
             return Result.Success();
         }
 
-        user.RevokeAllRefreshTokens(clock.GetUtcNow());
+        user.RevokeAllRefreshTokens(now);
         await users.UpdateAsync(user, cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return Result.Success();

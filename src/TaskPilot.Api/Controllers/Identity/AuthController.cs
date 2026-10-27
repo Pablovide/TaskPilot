@@ -29,7 +29,7 @@ public sealed class AuthController(AuthService auth, TimeProvider clock, IWebHos
     [EnableRateLimiting(AuthPolicies.LoginRateLimit)]
     public async Task<IActionResult> Login([FromBody] LoginRequest request, CancellationToken cancellationToken)
     {
-        var result = await auth.LoginAsync(request.Email, request.Password, cancellationToken);
+        var result = await auth.LoginAsync(request.Email, request.Password, clock.GetUtcNow(), cancellationToken);
         return result.ToActionResult(HttpContext, WriteSession, field: "email");
     }
 
@@ -54,7 +54,7 @@ public sealed class AuthController(AuthService auth, TimeProvider clock, IWebHos
             return rejected;
         }
 
-        var result = await auth.RefreshAsync(Request.Cookies[RefreshCookie.Name], cancellationToken);
+        var result = await auth.RefreshAsync(Request.Cookies[RefreshCookie.Name], clock.GetUtcNow(), cancellationToken);
         if (result.IsFailure)
         {
             // A dead token must not stay in the browser (identity.yaml, RefreshSession).
@@ -84,7 +84,7 @@ public sealed class AuthController(AuthService auth, TimeProvider clock, IWebHos
             return rejected;
         }
 
-        var result = await auth.LogoutAsync(Request.Cookies[RefreshCookie.Name], cancellationToken);
+        var result = await auth.LogoutAsync(Request.Cookies[RefreshCookie.Name], clock.GetUtcNow(), cancellationToken);
         RefreshCookie.Clear(Response, SecureCookie);
         return result.ToActionResult(HttpContext, NoContent);
     }

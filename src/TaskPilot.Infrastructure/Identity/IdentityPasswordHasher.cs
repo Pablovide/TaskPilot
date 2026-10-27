@@ -5,7 +5,7 @@ using TaskPilot.Domain.Identity.Users;
 namespace TaskPilot.Infrastructure.Identity;
 
 /// <summary><see cref="IPasswordHasher"/> over ASP.NET Core Identity's <see cref="PasswordHasher{TUser}"/> (PBKDF2, versioned format).</summary>
-internal sealed class IdentityPasswordHasher : IPasswordHasher
+public sealed class IdentityPasswordHasher : IPasswordHasher
 {
     private readonly PasswordHasher<User> _hasher = new();
 

@@ -9,21 +9,14 @@ using TaskPilot.Domain.Projects.Projects;
 using TaskPilot.Domain.Tasks.TaskItems;
 using TaskStatus = TaskPilot.Domain.Tasks.TaskItems.TaskStatus;
 
-namespace TaskPilot.Domain.Identity.Seeding;
-
-public enum DemoSeedOutcome
-{
-    Seeded = 0,
-    AlreadySeeded = 1,
-    AdminMissing = 2,
-}
+namespace TaskPilot.Infrastructure.Seeding;
 
 /// <summary>
 /// Writes the demo team, members, projects and tasks through the domain factories, in one unit of work.
 /// Idempotent by natural key: when the demo team already exists nothing is written.
 /// </summary>
-// DECISION: lives in the Domain (not Infrastructure/Seeding) so the idempotency and the invariants are unit tested with
-// in-memory fakes (A7); it only talks to repository ports.
+// DECISION: lives in Infrastructure/Seeding: it spans the Identity, Projects, Tasks and Agents modules, which the Domain
+// convention tests forbid for a Domain type; it only talks to Domain ports and factories, so it needs no EF types.
 // DECISION: the idempotency gate is the team name because ITeamRepository has no lookup by name; everything is saved in
 // one SaveChanges, so a crash leaves either the whole demo set or none of it.
 public sealed class DemoDataSeeder(

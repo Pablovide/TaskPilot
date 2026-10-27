@@ -1,5 +1,5 @@
 using TaskPilot.Domain.Identity.Auth;
-using TaskPilot.Domain.Identity.Seeding;
+using TaskPilot.Infrastructure.Seeding;
 
 namespace TaskPilot.Api.Auth;
 
@@ -10,6 +10,7 @@ namespace TaskPilot.Api.Auth;
 public sealed partial class BootstrapHostedService(
     IServiceScopeFactory scopeFactory,
     IConfiguration configuration,
+    TimeProvider clock,
     ILogger<BootstrapHostedService> logger) : BackgroundService
 {
     public const int MaxAttempts = 12;
@@ -62,7 +63,7 @@ public sealed partial class BootstrapHostedService(
 
         await using var scope = scopeFactory.CreateAsyncScope();
         var admins = scope.ServiceProvider.GetRequiredService<BootstrapAdminService>();
-        var result = await admins.EnsureAdminAsync(email, password, cancellationToken);
+        var result = await admins.EnsureAdminAsync(email, password, clock.GetUtcNow(), cancellationToken);
         if (result.IsFailure)
         {
             // A configuration problem, not a transient one: retrying cannot help, so do not throw.

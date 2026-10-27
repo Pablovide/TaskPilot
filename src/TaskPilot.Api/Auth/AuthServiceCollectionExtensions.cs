@@ -27,7 +27,6 @@ public static class AuthServiceCollectionExtensions
         services.AddSingleton(jwt);
         services.AddSingleton<IAccessTokenIssuer, JwtAccessTokenIssuer>();
         services.AddScoped<ICurrentUser, CurrentUser>();
-        services.AddScoped<IProjectAccessService, ProjectAccessService>();
         services.AddSingleton<IAuthorizationMiddlewareResultHandler, ProblemAuthorizationResultHandler>();
         services.AddHostedService<BootstrapHostedService>();
 

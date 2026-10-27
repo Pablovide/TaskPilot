@@ -6,5 +6,3 @@ public interface IAccessTokenIssuer
 {
     AccessToken Issue(User user, DateTimeOffset now);
 }
-
-public sealed record AccessToken(string Value, int ExpiresInSeconds);

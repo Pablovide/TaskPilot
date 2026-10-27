@@ -4,7 +4,7 @@ using TaskPilot.Domain.Identity.Auth;
 
 namespace TaskPilot.Infrastructure.Identity;
 
-internal sealed class Sha256RefreshTokenGenerator : IRefreshTokenGenerator
+public sealed class Sha256RefreshTokenGenerator : IRefreshTokenGenerator
 {
     private const int TokenBytes = 32;
 
