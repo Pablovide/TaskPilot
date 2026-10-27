@@ -17,5 +17,6 @@ FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
 WORKDIR /app
 COPY --from=build /app .
 USER $APP_UID
-HEALTHCHECK --interval=10s --timeout=5s --retries=10 --start-period=20s CMD test -f /tmp/taskpilot-worker-ready
+ENV ASPNETCORE_URLS=http://+:8081
+EXPOSE 8081
 ENTRYPOINT ["dotnet", "TaskPilot.Worker.dll"]

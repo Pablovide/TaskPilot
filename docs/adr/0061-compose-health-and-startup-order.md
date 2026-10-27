@@ -9,7 +9,7 @@ The app depends on SQL Server, schema initialization, RabbitMQ, and the web-to-A
 
 ## Decision
 
-Compose waits for healthy SQL Server before `db-init`; API and Worker wait for schema initialization, and API additionally waits for healthy RabbitMQ. Web waits for healthy API. Every long-running service has a health check. API health queries SQL Server. The Worker uses a readiness marker written only after broker topology and consumer startup succeed, because its current host project has no ASP.NET health endpoint.
+Compose waits for healthy SQL Server before `db-init`; API and Worker wait for schema initialization, and API additionally waits for healthy RabbitMQ. Web waits for healthy API. Every long-running service has a health check. API /health queries SQL Server. The Worker is a web-SDK host (lead change after WS5) that serves `/health` on port 8081 with custom `IHealthCheck` classes for SQL Server and RabbitMQ; the compose healthcheck issues an HTTP GET with bash `/dev/tcp` because the images have no curl.
 
 ## Options considered
 

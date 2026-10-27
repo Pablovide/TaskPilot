@@ -28,7 +28,6 @@ public sealed partial class AgentRunConsumer(
                 var consumer = new AsyncEventingBasicConsumer(channel);
                 consumer.ReceivedAsync += HandleDeliveryAsync;
                 await channel.BasicConsumeAsync(AgentMessaging.Queue, autoAck: false, consumer, stoppingToken);
-                File.WriteAllText("/tmp/taskpilot-worker-ready", "ready");
                 await Task.Delay(Timeout.Infinite, stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
