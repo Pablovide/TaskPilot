@@ -32,7 +32,7 @@ every open point is a DECISION line below.
 | 1 | Claude Code | task_a1dba38aa004 | ctx_a5a599236915 | `~/orca/workspaces/TaskPilot/feat-walking-skeleton-ws1` |
 | 2 | Codex | task_381681a3f491 | ctx_4b9e6480a436 | `~/orca/workspaces/TaskPilot/feat-walking-skeleton-ws2` |
 | 3 | Claude Code | task_557eb5a00b82 | ctx_ddc5f03754a5 | `~/orca/workspaces/TaskPilot/feat-walking-skeleton-ws3` |
-| 4 | Claude Code | | | |
+| 4 | Claude Code | task_cbacbff4ca2f | ctx_a56249631921 | `~/orca/workspaces/TaskPilot/feat-walking-skeleton-ws4` |
 | 5 | Codex | task_e93248fc8235 | ctx_dbaa23e56ce4 | `~/orca/workspaces/TaskPilot/feat-walking-skeleton-ws5` |
 | 6 | Claude Code | | | |
 
