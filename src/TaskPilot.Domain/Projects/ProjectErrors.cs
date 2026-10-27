@@ -4,6 +4,8 @@ namespace TaskPilot.Domain.Projects;
 
 public static class ProjectErrors
 {
+    public static readonly DomainError NotFound = DomainError.NotFound(
+        "Projects.NotFound", "The project does not exist or is not accessible.");
     public static readonly DomainError NameInvalid = DomainError.Validation(
         "Projects.NameInvalid", "Project name is required and must be at most 100 characters.");
 

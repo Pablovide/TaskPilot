@@ -1,20 +1,50 @@
 using Microsoft.AspNetCore.Mvc;
 using TaskPilot.Api.Contracts.Common;
 using TaskPilot.Api.Contracts.Projects;
+using TaskPilot.Domain.Identity;
+using TaskPilot.Domain.Projects.Queries;
 
 namespace TaskPilot.Api.Controllers.Projects;
 
 public sealed class ProjectsController : ApiControllerBase
 {
+    private readonly ProjectQueries _queries;
+    private readonly ICurrentUser _currentUser;
+
+    public ProjectsController(ProjectQueries queries, ICurrentUser currentUser)
+    {
+        _queries = queries;
+        _currentUser = currentUser;
+    }
     /// <summary>List the projects visible to the caller.</summary>
     /// <remarks>moscow: must; command: query; authz: Authenticated</remarks>
     [HttpGet("projects", Name = "ListProjects")]
     [ProducesResponseType<ProjectList>(StatusCodes.Status200OK)]
     [ProblemResponse(StatusCodes.Status401Unauthorized)]
     [ProblemResponse(StatusCodes.Status429TooManyRequests)]
-    [ProblemResponse(StatusCodes.Status501NotImplemented)]
-    public ActionResult<ProjectList> ListProjects([FromQuery] bool includeArchived = false) =>
-        NotImplementedYet();
+    public async Task<ActionResult<ProjectList>> ListProjects([FromQuery] bool includeArchived = false,
+        CancellationToken cancellationToken = default)
+    {
+        var projects = await _queries.ListAsync(_currentUser.UserId, _currentUser.Role, includeArchived, cancellationToken);
+        return Ok(new ProjectList
+        {
+            Items = projects.Select(p => new ProjectDto
+            {
+                Id = p.Id,
+                Name = p.Name,
+                Key = p.Key,
+                Description = p.Description,
+                CreatedAt = p.CreatedAt,
+                Archived = p.Archived,
+                HasRepository = p.HasRepository,
+                Role = p.Role,
+                MemberCount = p.MemberCount,
+                OpenTaskCount = p.OpenTaskCount,
+                TotalTaskCount = p.TotalTaskCount,
+                LastActivityAt = p.LastActivityAt,
+            }).ToList()
+        });
+    }
 
     /// <summary>Create a project. Response header: Location.</summary>
     /// <remarks>moscow: must; command: Project.Create; authz: Administrator</remarks>

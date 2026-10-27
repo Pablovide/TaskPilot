@@ -955,7 +955,7 @@ components:
       type: object
       description: Summary projection of a task for the board (R9).
       additionalProperties: false
-      required: [id, key, number, title, status, position, reporter, assignee, score, blocked, updatedAt, version, commentCount, attachmentCount]
+      required: [id, key, number, title, status, position, reporter, assignee, score, blocked, updatedAt, version, commentCount, attachmentCount, assigneeDisplayName]
       properties:
         id:
           $ref: '../components/common.yaml#/components/schemas/Id'
@@ -999,6 +999,9 @@ components:
         attachmentCount:
           type: integer
           minimum: 0
+        assigneeDisplayName:
+          type: [string, 'null']
+          description: Resolved display name for the assignee, including the AI Agent label.
     BoardColumn:
       type: object
       additionalProperties: false
@@ -1014,10 +1017,14 @@ components:
       type: object
       description: The five fixed columns of a project, in board order (Backlog, ToDo, Doing, Review, Done).
       additionalProperties: false
-      required: [projectId, columns]
+      required: [projectId, projectName, projectKey, columns]
       properties:
         projectId:
           $ref: '../components/common.yaml#/components/schemas/Id'
+        projectName:
+          type: string
+        projectKey:
+          type: string
         columns:
           type: array
           minItems: 5
