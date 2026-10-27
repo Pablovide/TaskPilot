@@ -103,4 +103,18 @@ public class ResultMappingTests
         Assert.Contains("max-age=0", header, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("; secure", header, StringComparison.OrdinalIgnoreCase);
     }
+
+    [Fact]
+    public async Task ProblemIsWrittenAsProblemJsonEvenWhenTheClientAcceptsOnlyJson()
+    {
+        var context = Http();
+        context.Request.Headers.Accept = "application/json";
+        context.Response.Body = new MemoryStream();
+
+        var result = IdentityErrors.TokenRevoked.ToProblem(context);
+        await result.ExecuteResultAsync(new Microsoft.AspNetCore.Mvc.ActionContext { HttpContext = context });
+
+        Assert.StartsWith("application/problem+json", context.Response.ContentType, StringComparison.Ordinal);
+        Assert.Equal(StatusCodes.Status401Unauthorized, context.Response.StatusCode);
+    }
 }

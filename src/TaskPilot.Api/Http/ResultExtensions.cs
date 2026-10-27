@@ -52,7 +52,7 @@ public static class ResultExtensions
             problem = ProblemResponses.Create(http, status, error.Code, error.Description, errors);
         }
 
-        return new ObjectResult(problem) { StatusCode = status, ContentTypes = { ProblemContentType.Value } };
+        return new ProblemObjectResult(problem);
     }
 
     public static IActionResult ToActionResult<T>(
