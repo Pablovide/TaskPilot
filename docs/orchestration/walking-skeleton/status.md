@@ -19,7 +19,7 @@ every open point is a DECISION line below.
 | # | Phase | State |
 |---|---|---|
 | 1 | Ground (baseline, branch, packages, Figma PNGs, status, 6 briefs + contract) | done |
-| 2 | Dispatch WS1, WS2, WS3, WS5 in parallel; WS4 after WS3 merged; WS6 last | pending |
+| 2 | Dispatch WS1, WS2, WS3, WS5 in parallel (run_635319c0d3e7); WS4 after WS3 merged; WS6 last | WS1/2/3/5 dispatched |
 | 3 | Integrate WS1, WS2, WS3, WS5, WS4, WS6 | pending |
 | 4 | Lead changes (migration if any, ADR + architecture README indexes, overview request flow) | pending |
 | 5 | Cross-review | pending |
@@ -29,11 +29,11 @@ every open point is a DECISION line below.
 
 | WS | Agent | Task | Dispatch | Worktree |
 |---|---|---|---|---|
-| 1 | Claude Code | | | |
-| 2 | Codex | | | |
-| 3 | Claude Code | | | |
+| 1 | Claude Code | task_a1dba38aa004 | ctx_a5a599236915 | `~/orca/workspaces/TaskPilot/feat-walking-skeleton-ws1` |
+| 2 | Codex | task_381681a3f491 | ctx_4b9e6480a436 | `~/orca/workspaces/TaskPilot/feat-walking-skeleton-ws2` |
+| 3 | Claude Code | task_557eb5a00b82 | ctx_ddc5f03754a5 | `~/orca/workspaces/TaskPilot/feat-walking-skeleton-ws3` |
 | 4 | Claude Code | | | |
-| 5 | Codex | | | |
+| 5 | Codex | task_e93248fc8235 | ctx_dbaa23e56ce4 | `~/orca/workspaces/TaskPilot/feat-walking-skeleton-ws5` |
 | 6 | Claude Code | | | |
 
 ## DECISION lines (lead)
@@ -53,3 +53,5 @@ every open point is a DECISION line below.
   branch from this commit so the file is in their worktree).
 - DECISION L7: Docker unavailable (daemon down). Starting Docker Desktop is out of scope for an unattended run; compose `up`, image
   builds, and the Playwright run against the stack are NOT RUN. WS6 still writes the specs and CI runs them.
+
+- DECISION L8: Orca `worker-start` has no per-dispatch permission flag; workers run with the user's own agent-launch setting (structured mode, `user_default`). Briefs forbid prompting; any approval stall is handled as a checkpoint.
