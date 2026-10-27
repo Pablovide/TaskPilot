@@ -32,6 +32,7 @@ export interface Project {
   memberCount?: number;
   openTaskCount?: number;
   totalTaskCount?: number;
+  lastActivityAt?: string | null;
 }
 
 export interface ProjectList {

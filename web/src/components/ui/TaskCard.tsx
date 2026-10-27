@@ -61,7 +61,7 @@ export function TaskCard({
       {...props}
     >
       <div className="flex items-center justify-between">
-        <span className="text-mono-sm text-text-muted">{taskKey}</span>
+        <span className="font-mono text-mono-sm text-text-muted">{taskKey}</span>
         <Badge>{score === null ? "Score —" : `Score ${score}`}</Badge>
       </div>
       <h3 className="text-body-md-medium text-text-primary">{title}</h3>

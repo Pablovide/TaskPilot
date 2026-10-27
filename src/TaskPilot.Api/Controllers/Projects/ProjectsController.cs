@@ -6,16 +6,8 @@ using TaskPilot.Domain.Projects.Queries;
 
 namespace TaskPilot.Api.Controllers.Projects;
 
-public sealed class ProjectsController : ApiControllerBase
+public sealed class ProjectsController(ProjectQueries queries, ICurrentUser currentUser) : ApiControllerBase
 {
-    private readonly ProjectQueries _queries;
-    private readonly ICurrentUser _currentUser;
-
-    public ProjectsController(ProjectQueries queries, ICurrentUser currentUser)
-    {
-        _queries = queries;
-        _currentUser = currentUser;
-    }
     /// <summary>List the projects visible to the caller.</summary>
     /// <remarks>moscow: must; command: query; authz: Authenticated</remarks>
     [HttpGet("projects", Name = "ListProjects")]
@@ -25,25 +17,8 @@ public sealed class ProjectsController : ApiControllerBase
     public async Task<ActionResult<ProjectList>> ListProjects([FromQuery] bool includeArchived = false,
         CancellationToken cancellationToken = default)
     {
-        var projects = await _queries.ListAsync(_currentUser.UserId.Value, _currentUser.Role, includeArchived, cancellationToken);
-        return Ok(new ProjectList
-        {
-            Items = projects.Select(p => new ProjectDto
-            {
-                Id = p.Id,
-                Name = p.Name,
-                Key = p.Key,
-                Description = p.Description,
-                CreatedAt = p.CreatedAt,
-                Archived = p.Archived,
-                HasRepository = p.HasRepository,
-                Role = p.Role,
-                MemberCount = p.MemberCount,
-                OpenTaskCount = p.OpenTaskCount,
-                TotalTaskCount = p.TotalTaskCount,
-                LastActivityAt = p.LastActivityAt,
-            }).ToList()
-        });
+        var projects = await queries.ListAsync(currentUser.UserId.Value, currentUser.Role, includeArchived, cancellationToken);
+        return Ok(new ProjectList { Items = projects.Select(p => p.ToProjectDto()).ToList() });
     }
 
     /// <summary>Create a project. Response header: Location.</summary>

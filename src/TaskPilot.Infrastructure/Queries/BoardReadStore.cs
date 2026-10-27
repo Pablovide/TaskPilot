@@ -16,8 +16,8 @@ internal sealed class BoardReadStore(TaskPilotDbContext db) : IBoardReadStore
     {
         var pid = new TaskPilot.Domain.Common.Ids.ProjectId(projectId);
         var project = await db.Set<Project>().AsNoTracking()
-            .Where(p => p.Id == pid && (isAdmin || p.Accesses.Any(a =>
-                db.Set<Team>().Any(t => t.Id == a.Id && t.Members.Any(m => m.Id.Value == userId)))))
+            .VisibleTo(db, userId, isAdmin)
+            .Where(p => p.Id == pid)
             .Select(p => new { Id = p.Id.Value, Name = p.Name.Value, Key = p.Key.Value })
             .SingleOrDefaultAsync(cancellationToken);
         if (project is null) return null;
@@ -56,7 +56,7 @@ internal sealed class BoardReadStore(TaskPilotDbContext db) : IBoardReadStore
                 .Select(row => new TaskCardReadModel(row.Id.Value, $"{project.Key}-{row.Number}", row.Number, row.Title, row.Score,
                     row.AssigneeKind, row.AssigneeUserId?.Value, row.AssigneeKind == ActorKind.Agent ? "AI Agent" : row.AssigneeUserId is null ? null : names.GetValueOrDefault(row.AssigneeUserId.Value.Value), row.ReporterKind, row.ReporterUserId?.Value, row.Status,
                     row.IsBlocked, row.BlockedReason, row.BlockedAt, row.UpdatedAt, row.Position,
-                    BitConverter.ToInt64(row.VersionBytes), row.CommentCount, row.AttachmentCount)).ToList()))
+                    System.Buffers.Binary.BinaryPrimitives.ReadInt64BigEndian(row.VersionBytes), row.CommentCount, row.AttachmentCount)).ToList()))
             .ToList();
         return new BoardReadModel(project.Id, project.Name, project.Key, columns);
     }

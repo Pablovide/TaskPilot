@@ -16,8 +16,7 @@ internal sealed class ProjectReadStore(TaskPilotDbContext db) : IProjectReadStor
     public async Task<IReadOnlyList<ProjectReadModel>> ListForUserAsync(Guid userId, Role role, bool includeArchived,
         CancellationToken cancellationToken)
     {
-        var projects = db.Set<Project>().AsNoTracking().Where(p => role == Role.Admin ||
-            p.Accesses.Any(a => db.Set<Team>().Any(t => t.Id == a.Id && t.Members.Any(m => m.Id.Value == userId))));
+        var projects = db.Set<Project>().AsNoTracking().VisibleTo(db, userId, role == Role.Admin);
         if (!includeArchived) projects = projects.Where(p => !p.Archived);
 
         return await projects.OrderBy(p => p.Name.Value).Select(p => new ProjectReadModel(p.Id.Value, p.Name.Value,

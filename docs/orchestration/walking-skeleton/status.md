@@ -65,3 +65,26 @@ every open point is a DECISION line below.
 - DECISION L14: applied WS6's `BoardReadStore` fix (EF could not translate the nested value-object joins/ordering; the board returned 500): assignee names are resolved in a second query and rows are ordered in memory. Known cost: the names query reads all users' display names, acceptable at skeleton scale; recorded for a later optimisation.
 - Phase 3 integration order actually run: WS3, WS5, (Next bump), WS1 (+Api.Tests project), WS4, WS2, WS6. Each merge built clean; final tree: 0 warnings, format clean, 879 Domain + 36 Api tests, web lint/typecheck/build pass.
 - Phase 5 dispatch: reviewer task_4a8b6191c751 / ctx_1c23f587d916 (worktree feat-walking-skeleton-review1); WS6b e2e re-run task_ddb7b8f53a72 / ctx_6463b7c37d40 (worktree feat-walking-skeleton-ws6b).
+
+## Cross-review cycle 1 (docs/orchestration/walking-skeleton/review1.md, 18 findings: 1 high, 5 med, 12 low)
+
+| # | Resolution |
+|---|---|
+| 1 high | fixed: `web/Dockerfile` build arg/ENV `API_INTERNAL_URL=http://api:8080` (default), compose `build.args`; docs updated. Runtime confirmation needs Docker: NOT RUN here, the CI `e2e` job is the check |
+| 2 med | fixed: `UseForwardedHeaders` (XForwardedFor, one hop, private networks only) before rate limiting |
+| 3 med | fixed: Board/Projects controllers use `ToActionResult`/`ToProblem` and `BoardMappings`/`ProjectMappings` (404 is now problem+json) |
+| 4 med | fixed: one `ProjectVisibility.VisibleTo` rule for both read stores; `IProjectAccessService` kept as the guard for future per-task endpoints, auth.md corrected |
+| 5 med | accepted: concurrent-refresh fork needs a concurrency token (migration, lead-only) or grace window; tracked as follow-up, single-flight already limits it to multi-tab races; documented in review1 |
+| 6 med | fixed: published ports bound to 127.0.0.1; SQL `sa` for apps and Development env accepted for the dev stack (documented) |
+| 7 low | accepted: placeholder-key rejection in non-Development deferred to production hardening |
+| 8 low | fixed: `Seed__DemoPassword` in `.env.example` and compose, distinct from the admin password |
+| 9 low | accepted: security headers/CSP deferred (no external content yet; revisit with TLS deployment) |
+| 10 low | accepted: DTO `required` + per-project role wait for per-project roles in the domain; global role documented |
+| 11 low | partly fixed: `lastActivityAt` added to web types; other optional fields kept so the client degrades, generated types are a later task |
+| 12 low | (a) fixed: big-endian rowversion; (b)-(d) accepted (L14) |
+| 13 low | accepted: three small health-check classes, hosts need IHealthCheck, Infrastructure has no framework reference |
+| 14 low | fixed: task key in `font-mono` |
+| 15 low | fixed: overview deployment text and diagram |
+| 16 low | fixed: env vars (`Seed__DemoPassword`); RateLimiting__* stay optional config keys documented in auth.md |
+| 17 low | accepted: image HEALTHCHECK in Api Dockerfile is weaker than compose; compose is the source of truth |
+| 18 low | accepted: Login does not require X-Requested-With (cookie is set, not read); contract wording "cookie endpoints" |

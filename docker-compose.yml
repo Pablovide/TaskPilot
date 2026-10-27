@@ -6,7 +6,7 @@ services:
       MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD}
       SQLCMDPASSWORD: ${MSSQL_SA_PASSWORD}
     ports:
-      - "1433:1433"
+      - "127.0.0.1:1433:1433"
     volumes:
       - taskpilot-sql-data:/var/opt/mssql
     healthcheck:
@@ -22,8 +22,8 @@ services:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS}
     ports:
-      - "5672:5672"
-      - "15672:15672"
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"
     volumes:
       - taskpilot-rabbitmq-data:/var/lib/rabbitmq
     healthcheck:
@@ -61,7 +61,7 @@ services:
       context: src
       dockerfile: TaskPilot.Api/Dockerfile
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     environment:
       ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT}
       ASPNETCORE_URLS: http://+:8080
@@ -72,6 +72,7 @@ services:
       Admin__Email: ${Admin__Email}
       Admin__Password: ${Admin__Password}
       Seed__DemoData: ${Seed__DemoData}
+      Seed__DemoPassword: ${Seed__DemoPassword:-}
       Messaging__RabbitMq__Host: rabbitmq
       Messaging__RabbitMq__Port: 5672
       Messaging__RabbitMq__User: ${RABBITMQ_DEFAULT_USER}
@@ -116,8 +117,10 @@ services:
   web:
     build:
       context: web
+      args:
+        API_INTERNAL_URL: http://api:8080
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     environment:
       API_INTERNAL_URL: http://api:8080
     depends_on:

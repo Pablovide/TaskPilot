@@ -35,17 +35,18 @@ flowchart LR
   Worker --> Git[Git remote]
 ```
 
-The concrete LLM, RabbitMQ, Git, and secret-protection adapters are built in later tasks (2.7, 3.5); only their Domain ports exist today. LibGit2Sharp, Microsoft.Extensions.AI, and provider SDK types remain outside Domain. Commercial vendor selection is proposed; see ADR 0021.
+The RabbitMQ adapter (dispatcher, topology, Worker consumer) exists since task 2.7; the concrete LLM, Git, and secret-protection adapters are built in later tasks (3.5); only their Domain ports exist today. LibGit2Sharp, Microsoft.Extensions.AI, and provider SDK types remain outside Domain. Commercial vendor selection is proposed; see ADR 0021.
 
 ## Deployment
 
-The current `docker-compose.yml` defines web, api, worker, sqlserver, rabbitmq (management image, health-checked, `taskpilot-rabbitmq-data` volume) and one-shot db-init services. The Worker waits for RabbitMQ to be healthy; the RabbitMQ client adapters are not built yet.
+The current `docker-compose.yml` defines web, api, worker, sqlserver, rabbitmq (management image, health-checked, `taskpilot-rabbitmq-data` volume) and one-shot db-init services. Every long-running service has a health check and `depends_on` waits for `service_healthy`. The Worker waits for RabbitMQ and db-init and serves `/health` (database and RabbitMQ checks) on 8081. Published ports are bound to `127.0.0.1` (development only).
 
 ```mermaid
 flowchart TB
-  Web[web :3000] --> Api[api :5297 / container 8080]
+  Browser --> Web[web :3000]
+  Web -->|rewrite /api/*, destination fixed at image build| Api[api :8080]
   Api --> SQL[(sqlserver :1433)]
-  Worker[worker] --> SQL
+  Worker[worker, health :8081] --> SQL
   DbInit[db-init one-shot] --> SQL
   Worker --> MQ[(rabbitmq :5672 / UI :15672)]
 ```

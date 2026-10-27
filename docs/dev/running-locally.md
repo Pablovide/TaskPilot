@@ -38,7 +38,7 @@ dotnet run --project TaskPilot.Worker
 ```bash
 cd web
 npm ci
-$env:API_INTERNAL_URL = "http://localhost:8080" # PowerShell; use export on bash
+$env:API_INTERNAL_URL = "http://localhost:8080" # PowerShell; use export on bash. Read at `next build`/`next dev` start: the rewrite destination is frozen into the build, so the web image takes it as build arg `API_INTERNAL_URL` (compose sets http://api:8080)
 npm run dev
 ```
 

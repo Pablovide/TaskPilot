@@ -70,7 +70,7 @@ sequenceDiagram
 | Every endpoint needs an authenticated user | fallback policy `RequireAuthenticatedUser` | 401 `Auth.Unauthenticated`, or `Auth.AccessTokenExpired` when the token only expired |
 | Anonymous endpoints | `[AllowAnonymous]` on Login, RefreshSession, Logout; `.AllowAnonymous()` on `/health` and `/openapi` | none |
 | Administrator only | policy `AdminOnly` (claim `role = Admin`) | 403 `Auth.AdminRequired` |
-| Project and everything below it | `IProjectAccessService.CanAccessAsync(projectId)`: Admin reaches every existing project, a Member needs a team with `ProjectAccess` | same 404 `Common.NotFound` as a missing project (ADR 0033) |
+| Project and everything below it | Read endpoints filter through the single `ProjectVisibility.VisibleTo` query rule (Infrastructure/Queries, ADR 0053), which mirrors `IProjectAccessService.CanAccessAsync`, reserved as the guard for future per-task endpoints: Admin reaches every existing project, a Member needs a team with `ProjectAccess` | same 404 `Common.NotFound` as a missing project (ADR 0033) |
 | Login and refresh abuse | fixed window per IP: login 10 per minute, refresh/logout 60 per minute | 429 `Http.TooManyRequests` with `Retry-After` |
 
 `ICurrentUser { UserId, Role }` is read from the validated token's claims (`CurrentUser` in the Api); it throws outside an authenticated request.
