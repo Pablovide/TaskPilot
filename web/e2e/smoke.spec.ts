@@ -11,6 +11,12 @@ test.describe("walking skeleton smoke", () => {
     await expect(page).toHaveURL(/\/login$/);
   });
 
+  test("visiting /projects without a session ends on /login", async ({ page }) => {
+    await page.goto("/projects");
+    await expect(page).toHaveURL(/\/login$/);
+    await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  });
+
   test("sign in, browse projects and board, filter, log out", async ({ page, context }) => {
     await signIn(page);
 
