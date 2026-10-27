@@ -55,3 +55,5 @@ every open point is a DECISION line below.
   builds, and the Playwright run against the stack are NOT RUN. WS6 still writes the specs and CI runs them.
 
 - DECISION L8: Orca `worker-start` has no per-dispatch permission flag; workers run with the user's own agent-launch setting (structured mode, `user_default`). Briefs forbid prompting; any approval stall is handled as a checkpoint.
+- DECISION L9: WS3 merged first (6899616), ahead of WS1/WS2, because WS4 depends on it; merge order among WS1/WS2/WS5 unchanged.
+- RISK R1: `next build` printed a SecurityFatalError once (Next 16.4.0 advisory check) and passed on an immediate re-run; the check queries the npm advisory service. If it recurs in Docker/CI, bump `next` to the fixed patch release (same package, not a new dependency).
