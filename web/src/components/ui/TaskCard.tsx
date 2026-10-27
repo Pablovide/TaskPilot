@@ -1,0 +1,80 @@
+import type { HTMLAttributes, ReactNode } from "react";
+import { Avatar, type AvatarKind } from "./Avatar";
+import { Badge, type BadgeTone } from "./Badge";
+import { cx } from "./cx";
+
+export type TaskCardVariant = "default" | "agent" | "blocked" | "dragging";
+
+export interface TaskCardProps extends HTMLAttributes<HTMLElement> {
+  /** Task key, e.g. "TP-12". */
+  taskKey: string;
+  title: string;
+  /** Story score; null renders "Score —". */
+  score: number | null;
+  assigneeKind: AvatarKind;
+  /** Display name ("Ana R.", "AI Agent", "Unassigned"). */
+  assigneeName: string;
+  /** Initials shown in the human avatar. */
+  assigneeInitials?: string;
+  variant?: TaskCardVariant;
+  /** Status tag, e.g. "Reviewer · 2/3", "Done". */
+  status?: string;
+  statusTone?: BadgeTone;
+  /** Extra footer content. */
+  children?: ReactNode;
+}
+
+const variants: Record<TaskCardVariant, string> = {
+  default: "border-border-default shadow-sm",
+  agent: "border-border-default shadow-sm",
+  blocked: "border-bg-danger shadow-sm",
+  dragging: "border-border-focus shadow-md",
+};
+
+function defaultTone(variant: TaskCardVariant, agent: boolean): BadgeTone {
+  if (variant === "blocked") return "danger";
+  return agent ? "agent" : "neutral";
+}
+
+export function TaskCard({
+  taskKey,
+  title,
+  score,
+  assigneeKind,
+  assigneeName,
+  assigneeInitials,
+  variant = "default",
+  status,
+  statusTone,
+  className,
+  children,
+  ...props
+}: TaskCardProps) {
+  const agent = assigneeKind === "agent";
+  return (
+    <article
+      className={cx(
+        "flex w-62 max-w-full flex-col gap-2 rounded-lg border bg-bg-surface p-3",
+        variants[variant],
+        className,
+      )}
+      {...props}
+    >
+      <div className="flex items-center justify-between">
+        <span className="text-mono-sm text-text-muted">{taskKey}</span>
+        <Badge>{score === null ? "Score —" : `Score ${score}`}</Badge>
+      </div>
+      <h3 className="text-body-md-medium text-text-primary">{title}</h3>
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <Avatar kind={assigneeKind} initials={assigneeInitials} label={assigneeName} />
+          <span className={cx("truncate text-body-sm", agent ? "text-text-agent" : "text-text-secondary")}>
+            {assigneeName}
+          </span>
+        </div>
+        {status ? <Badge tone={statusTone ?? defaultTone(variant, agent)}>{status}</Badge> : null}
+      </div>
+      {children}
+    </article>
+  );
+}
