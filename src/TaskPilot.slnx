@@ -1,5 +1,6 @@
 <Solution>
   <Project Path="TaskPilot.Api/TaskPilot.Api.csproj" />
+  <Project Path="TaskPilot.Api.Tests/TaskPilot.Api.Tests.csproj" />
   <Project Path="TaskPilot.Domain/TaskPilot.Domain.csproj" />
   <Project Path="TaskPilot.Domain.Tests/TaskPilot.Domain.Tests.csproj" />
   <Project Path="TaskPilot.Infrastructure/TaskPilot.Infrastructure.csproj" />

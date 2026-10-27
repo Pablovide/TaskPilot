@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using TaskPilot.Domain.Identity.Auth;
 
 namespace TaskPilot.Domain.Tests;
 
@@ -15,12 +16,14 @@ public class DomainServiceCollectionExtensionsTests
     }
 
     [Fact]
-    public void AddDomainRegistersNothingBecauseTheDomainHasNoImplementations()
+    public void AddDomainRegistersTheApplicationServicesAndNoInfrastructureAdapters()
     {
         var services = new ServiceCollection();
 
         services.AddDomain();
 
-        Assert.Empty(services);
+        Assert.Contains(services, d => d.ServiceType == typeof(AuthService));
+        Assert.Contains(services, d => d.ServiceType == typeof(BootstrapAdminService));
+        Assert.DoesNotContain(services, d => d.ServiceType == typeof(IPasswordHasher));
     }
 }

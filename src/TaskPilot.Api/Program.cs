@@ -1,8 +1,9 @@
 using System.Text.Json.Serialization;
 using Microsoft.OpenApi;
+using TaskPilot.Api.Auth;
+using TaskPilot.Api.Health;
 using TaskPilot.Domain;
 using TaskPilot.Infrastructure;
-using TaskPilot.Api.Health;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -30,6 +31,7 @@ builder.Services.AddOpenApi(options =>
     }));
 builder.Services.AddDomain();
 builder.Services.AddInfrastructure(builder.Configuration);
+builder.Services.AddTaskPilotAuth(builder.Configuration);
 builder.Services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database");
 
 var app = builder.Build();
@@ -37,7 +39,7 @@ var app = builder.Build();
 // OpenAPI document at /openapi/v1.json and Swagger UI at /swagger. Development by default; set OpenApi:Expose=true elsewhere.
 if (app.Environment.IsDevelopment() || app.Configuration.GetValue<bool>("OpenApi:Expose"))
 {
-    app.MapOpenApi();
+    app.MapOpenApi().AllowAnonymous();
     app.UseSwaggerUI(options =>
     {
         options.SwaggerEndpoint("/openapi/v1.json", "TaskPilot API v1");
@@ -47,9 +49,11 @@ if (app.Environment.IsDevelopment() || app.Configuration.GetValue<bool>("OpenApi
 
 app.UseHttpsRedirection();
 
+app.UseTaskPilotAuth();
+
 app.UseAuthorization();
 
 app.MapControllers();
-app.MapHealthChecks("/health");
+app.MapHealthChecks("/health").AllowAnonymous();
 
 app.Run();

@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using TaskPilot.Domain.Common.Messaging;
 using TaskPilot.Domain.Common.Primitives;
+using TaskPilot.Infrastructure.Identity;
 using TaskPilot.Infrastructure.Persistence;
 using TaskPilot.Infrastructure.Persistence.Repositories.Agents;
 using TaskPilot.Infrastructure.Persistence.Repositories.Identity;
@@ -27,6 +28,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.TryAddScoped<IDomainEventDispatcher, NoOpDomainEventDispatcher>();
 
         return services
+            .AddIdentityAdapters()
             .AddIdentityRepositories()
             .AddProjectsRepositories()
             .AddTasksRepositories()

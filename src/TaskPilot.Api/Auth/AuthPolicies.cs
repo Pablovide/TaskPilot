@@ -1,0 +1,10 @@
+namespace TaskPilot.Api.Auth;
+
+public static class AuthPolicies
+{
+    public const string AdminOnly = "AdminOnly";
+
+    public const string LoginRateLimit = "auth-login";
+
+    public const string RefreshRateLimit = "auth-refresh";
+}
