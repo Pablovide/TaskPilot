@@ -54,6 +54,31 @@ SQL Server uses a persistent `taskpilot-sql-data` volume. db-init waits for SQL 
 
 ## Request flows
 
+### Sign-in and authenticated request (same origin)
+
+The browser only talks to the web origin. Next.js rewrites `/api/:path*` to `${API_INTERNAL_URL}/api/:path*` (server-side env, no CORS in the Api), so the
+`tp_refresh` cookie (HttpOnly, SameSite=Strict, `Path=/api/v1/auth`) is first-party. The access token lives in browser memory only. Details: [auth.md](auth.md),
+ADRs 0046-0050 and 0056-0057.
+
+```mermaid
+sequenceDiagram
+  actor U as User
+  participant B as Browser (in-memory token)
+  participant N as Next.js (rewrite /api/*)
+  participant A as Api
+  participant DB as SQL Server
+  U->>B: Open app
+  B->>N: POST /api/v1/auth/refresh (cookie tp_refresh, X-Requested-With)
+  N->>A: Proxied request
+  A->>DB: Find hash, rotate token
+  A-->>B: 200 AuthSession + new Set-Cookie (or 401, then /login)
+  B->>N: GET /api/v1/projects (Authorization: Bearer)
+  N->>A: Proxied request
+  A->>A: Validate JWT, apply policy and membership
+  A->>DB: Read model query
+  A-->>B: 200 JSON (401 -> refresh once, retry once)
+```
+
 ### Synchronous command
 
 ```mermaid
