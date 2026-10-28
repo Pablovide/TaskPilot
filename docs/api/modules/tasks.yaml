@@ -1091,6 +1091,10 @@ components:
         - resolvedAt
         - links
         - reassignments
+        - projectName
+        - projectKey
+        - reporterDisplayName
+        - assigneeDisplayName
       properties:
         id:
           $ref: '../components/common.yaml#/components/schemas/Id'
@@ -1141,6 +1145,18 @@ components:
           description: Hand-over history, oldest first.
           items:
             $ref: '#/components/schemas/Reassignment'
+        projectName:
+          type: string
+          description: Name of the project the task belongs to.
+        projectKey:
+          type: string
+          description: Key of the project, the prefix of `key`.
+        reporterDisplayName:
+          type: string
+          description: Resolved display name of the reporter, "AI Agent" for the agent.
+        assigneeDisplayName:
+          type: [string, 'null']
+          description: Resolved display name of the assignee, "AI Agent" for the agent; null when unassigned.
     CreateTaskRequest:
       type: object
       additionalProperties: false
@@ -1246,7 +1262,7 @@ components:
     Comment:
       type: object
       additionalProperties: false
-      required: [id, taskId, author, body, createdAt, editedAt, replyTo]
+      required: [id, taskId, author, body, createdAt, editedAt, replyTo, authorDisplayName]
       properties:
         id:
           $ref: '../components/common.yaml#/components/schemas/Id'
@@ -1266,6 +1282,9 @@ components:
           oneOf:
             - $ref: '../components/common.yaml#/components/schemas/Id'
             - type: 'null'
+        authorDisplayName:
+          type: string
+          description: Resolved display name of the author, "AI Agent" for the agent.
     CommentPage:
       allOf:
         - $ref: '../components/common.yaml#/components/schemas/CursorPage'
@@ -1313,7 +1332,7 @@ components:
     ActivityEntry:
       type: object
       additionalProperties: false
-      required: [id, taskId, actor, type, data, tokenUsage, occurredAt]
+      required: [id, taskId, actor, type, data, tokenUsage, occurredAt, actorDisplayName]
       properties:
         id:
           $ref: '../components/common.yaml#/components/schemas/Id'
@@ -1332,6 +1351,9 @@ components:
             - type: 'null'
         occurredAt:
           $ref: '../components/common.yaml#/components/schemas/Timestamp'
+        actorDisplayName:
+          type: string
+          description: Resolved display name of the actor, "AI Agent" for the agent.
     ActivityPage:
       allOf:
         - $ref: '../components/common.yaml#/components/schemas/CursorPage'
@@ -1409,6 +1431,10 @@ components:
         resolvedAt: null
         links: []
         reassignments: []
+        projectName: TaskPilot
+        projectKey: TP
+        reporterDisplayName: Priya Nair
+        assigneeDisplayName: null
     TaskDoing:
       value:
         id: 5b8e0d13-6c24-4a9f-b7d0-1e3a9c4f8a22
@@ -1440,6 +1466,10 @@ components:
             branch: fix/login-redirect
             by: {kind: Human, userId: 3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10}
             at: '2026-10-22T10:00:00Z'
+        projectName: TaskPilot
+        projectKey: TP
+        reporterDisplayName: Priya Nair
+        assigneeDisplayName: AI Agent
     TaskBlocked:
       value:
         id: 5b8e0d13-6c24-4a9f-b7d0-1e3a9c4f8a22
@@ -1460,6 +1490,10 @@ components:
         resolvedAt: null
         links: []
         reassignments: []
+        projectName: TaskPilot
+        projectKey: TP
+        reporterDisplayName: Priya Nair
+        assigneeDisplayName: AI Agent
     UpdateTaskRequest:
       value:
         position: 2.5
@@ -1494,6 +1528,7 @@ components:
         createdAt: '2026-10-22T10:10:00Z'
         editedAt: null
         replyTo: null
+        authorDisplayName: Priya Nair
     CommentPage:
       value:
         items:
@@ -1504,6 +1539,7 @@ components:
             createdAt: '2026-10-22T10:10:00Z'
             editedAt: null
             replyTo: null
+            authorDisplayName: Priya Nair
         nextCursor: null
     AddLinkRequest:
       value:
@@ -1543,6 +1579,7 @@ components:
             data: Pipeline run succeeded, patch proposed.
             tokenUsage: {input: 18250, output: 4120, total: 22370}
             occurredAt: '2026-10-22T10:40:00Z'
+            actorDisplayName: AI Agent
           - id: 9e1b3d57-2c84-4a06-8f7d-b5a0c2e4d611
             taskId: 5b8e0d13-6c24-4a9f-b7d0-1e3a9c4f8a22
             actor: {kind: Human, userId: 3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10}
@@ -1550,4 +1587,5 @@ components:
             data: Handed to the agent on branch fix/login-redirect.
             tokenUsage: null
             occurredAt: '2026-10-22T10:00:00Z'
+            actorDisplayName: Priya Nair
         nextCursor: null

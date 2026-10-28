@@ -14,6 +14,7 @@ public static class DomainServiceCollectionExtensions
         services.AddScoped<BootstrapAdminService>();
         services.AddScoped<ProjectQueries>();
         services.AddScoped<BoardQueries>();
+        services.AddScoped<TaskQueries>();
         return services;
     }
 }

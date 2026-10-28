@@ -2,10 +2,14 @@ using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Mvc;
 using TaskPilot.Api.Contracts.Common;
 using TaskPilot.Api.Contracts.Tasks;
+using TaskPilot.Api.Http;
+using TaskPilot.Domain.Common.ValueObjects;
+using TaskPilot.Domain.Identity.Auth;
+using TaskPilot.Domain.Tasks.Queries;
 
 namespace TaskPilot.Api.Controllers.Tasks;
 
-public sealed class ActivityController : ApiControllerBase
+public sealed class ActivityController(TaskQueries queries, ICurrentUser currentUser) : ApiControllerBase
 {
     /// <summary>List the activity history of a task</summary>
     /// <remarks>moscow: should; command: query; authz: ProjectAccess</remarks>
@@ -16,12 +20,15 @@ public sealed class ActivityController : ApiControllerBase
     [ProblemResponse(StatusCodes.Status401Unauthorized)]
     [ProblemResponse(StatusCodes.Status404NotFound)]
     [ProblemResponse(StatusCodes.Status429TooManyRequests)]
-    [ProblemResponse(StatusCodes.Status501NotImplemented)]
-    public ActionResult<CursorPage<ActivityEntryDto>> ListTaskActivity(
+    public async Task<IActionResult> ListTaskActivity(
         [FromRoute] Guid taskId,
         [FromQuery, Range(1, 200)] int limit = 50,
-        [FromQuery] string? cursor = null)
+        [FromQuery] string? cursor = null,
+        CancellationToken cancellationToken = default)
     {
-        return NotImplementedYet();
+        var result = await queries.ListActivityAsync(taskId, currentUser.UserId.Value, currentUser.Role == Role.Admin, limit, cursor,
+            cancellationToken);
+        return result.ToActionResult(HttpContext, page =>
+            Ok(new CursorPage<ActivityEntryDto>(page.Items.Select(entry => entry.ToActivityEntryDto()).ToList(), page.NextCursor)));
     }
 }
