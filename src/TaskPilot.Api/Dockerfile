@@ -3,13 +3,17 @@ FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 
 COPY global.json Directory.Build.props Directory.Packages.props ./
-COPY TaskPilot.Domain/*.csproj TaskPilot.Domain/packages.lock.json TaskPilot.Domain/
-COPY TaskPilot.Infrastructure/*.csproj TaskPilot.Infrastructure/packages.lock.json TaskPilot.Infrastructure/
+COPY TaskPilot.Domain.Contracts/*.csproj TaskPilot.Domain.Contracts/packages.lock.json TaskPilot.Domain.Contracts/
+COPY TaskPilot.Domain.Impl/*.csproj TaskPilot.Domain.Impl/packages.lock.json TaskPilot.Domain.Impl/
+COPY TaskPilot.Infrastructure.Contracts/*.csproj TaskPilot.Infrastructure.Contracts/packages.lock.json TaskPilot.Infrastructure.Contracts/
+COPY TaskPilot.Infrastructure.Impl/*.csproj TaskPilot.Infrastructure.Impl/packages.lock.json TaskPilot.Infrastructure.Impl/
 COPY TaskPilot.Api/*.csproj TaskPilot.Api/packages.lock.json TaskPilot.Api/
 RUN dotnet restore TaskPilot.Api/TaskPilot.Api.csproj --locked-mode
 
-COPY TaskPilot.Domain/ TaskPilot.Domain/
-COPY TaskPilot.Infrastructure/ TaskPilot.Infrastructure/
+COPY TaskPilot.Domain.Contracts/ TaskPilot.Domain.Contracts/
+COPY TaskPilot.Domain.Impl/ TaskPilot.Domain.Impl/
+COPY TaskPilot.Infrastructure.Contracts/ TaskPilot.Infrastructure.Contracts/
+COPY TaskPilot.Infrastructure.Impl/ TaskPilot.Infrastructure.Impl/
 COPY TaskPilot.Api/ TaskPilot.Api/
 RUN dotnet publish TaskPilot.Api/TaskPilot.Api.csproj -c Release --no-restore -o /app
 

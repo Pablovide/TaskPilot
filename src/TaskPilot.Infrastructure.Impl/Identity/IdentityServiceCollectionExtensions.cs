@@ -12,7 +12,7 @@ public static class IdentityServiceCollectionExtensions
         services.AddSingleton<IPasswordHasher, IdentityPasswordHasher>();
         services.AddSingleton<IRefreshTokenGenerator, Sha256RefreshTokenGenerator>();
         services.AddScoped<IProjectAccessService, ProjectAccessService>();
-        services.AddScoped<DemoDataSeeder>();
+        services.AddScoped<IDemoDataSeeder, DemoDataSeeder>();
         services.TryAddSingleton(TimeProvider.System);
         return services;
     }

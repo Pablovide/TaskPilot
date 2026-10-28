@@ -99,10 +99,14 @@
           "xunit.extensibility.core": "[2.9.3]"
         }
       },
-      "taskpilot.domain": {
+      "taskpilot.domain.contracts": {
+        "type": "Project"
+      },
+      "taskpilot.domain.impl": {
         "type": "Project",
         "dependencies": {
-          "Microsoft.Extensions.DependencyInjection.Abstractions": "[10.0.13, )"
+          "Microsoft.Extensions.DependencyInjection.Abstractions": "[10.0.13, )",
+          "TaskPilot.Domain.Contracts": "[1.0.0, )"
         }
       },
       "Microsoft.Extensions.DependencyInjection.Abstractions": {

@@ -8,7 +8,5 @@ public static class QueriesServiceCollectionExtensions
 {
     public static IServiceCollection AddReadQueries(this IServiceCollection services) => services
         .AddScoped<IProjectReadStore, ProjectReadStore>()
-        .AddScoped<IBoardReadStore, BoardReadStore>()
-        .AddScoped<ProjectQueries>()
-        .AddScoped<BoardQueries>();
+        .AddScoped<IBoardReadStore, BoardReadStore>();
 }

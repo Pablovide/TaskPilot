@@ -1,7 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
+  <PropertyGroup>
+    <RootNamespace>TaskPilot.Infrastructure</RootNamespace>
+  </PropertyGroup>
+
   <ItemGroup>
-    <ProjectReference Include="..\TaskPilot.Domain\TaskPilot.Domain.csproj" />
+    <ProjectReference Include="..\TaskPilot.Domain.Contracts\TaskPilot.Domain.Contracts.csproj" />
+    <ProjectReference Include="..\TaskPilot.Infrastructure.Contracts\TaskPilot.Infrastructure.Contracts.csproj" />
   </ItemGroup>
 
   <ItemGroup>

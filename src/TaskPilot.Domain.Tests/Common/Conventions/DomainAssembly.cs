@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using TaskPilot.Domain.Common.Primitives;
+using TaskPilot.Domain.Identity.Auth;
 
 namespace TaskPilot.Domain.Tests.Common.Conventions;
 
@@ -8,9 +9,15 @@ internal static class DomainAssembly
 {
     public const string RootNamespace = "TaskPilot.Domain";
 
+    /// <summary>TaskPilot.Domain.Contracts: model, value objects, ports.</summary>
     public static Assembly Assembly { get; } = typeof(IDomainEvent).Assembly;
 
-    public static IReadOnlyList<Type> AllTypes { get; } = Assembly.GetTypes();
+    /// <summary>TaskPilot.Domain.Impl: application services.</summary>
+    public static Assembly ImplAssembly { get; } = typeof(AuthService).Assembly;
+
+    public static IReadOnlyList<Assembly> Assemblies { get; } = [Assembly, ImplAssembly];
+
+    public static IReadOnlyList<Type> AllTypes { get; } = Assemblies.SelectMany(a => a.GetTypes()).ToList();
 
     public static IReadOnlyList<Type> TopLevelTypes { get; } = AllTypes
         .Where(t => !t.IsNested && t.GetCustomAttribute<CompilerGeneratedAttribute>() is null)

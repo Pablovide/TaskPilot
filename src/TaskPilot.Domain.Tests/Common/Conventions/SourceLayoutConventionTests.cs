@@ -13,30 +13,36 @@ public partial class SourceLayoutConventionTests
     [GeneratedRegex(@"^\s*namespace\s+[\w.]+\s*\{", RegexOptions.Multiline)]
     private static partial Regex BlockNamespace();
 
-    private static string DomainDirectory()
+    private static readonly string[] ProjectNames = ["TaskPilot.Domain.Contracts", "TaskPilot.Domain.Impl"];
+
+    private static List<string> DomainDirectories() => ProjectNames.Select(DomainDirectory).ToList();
+
+    private static string DomainDirectory(string project)
     {
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
         {
-            var candidate = Path.Combine(dir.FullName, "TaskPilot.Domain");
-            if (File.Exists(Path.Combine(candidate, "TaskPilot.Domain.csproj")))
+            var candidate = Path.Combine(dir.FullName, project);
+            if (File.Exists(Path.Combine(candidate, project + ".csproj")))
             {
                 return candidate;
             }
         }
 
-        throw new DirectoryNotFoundException("TaskPilot.Domain source folder not found above the test output.");
+        throw new DirectoryNotFoundException($"{project} source folder not found above the test output.");
     }
 
-    private static List<string> SourceFiles()
+    private static List<(string Root, string File)> SourceFilesByRoot()
     {
-        var root = DomainDirectory();
         var separator = Path.DirectorySeparatorChar;
 
-        return Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories)
-            .Where(f => !f.Contains($"{separator}obj{separator}", StringComparison.Ordinal)
-                && !f.Contains($"{separator}bin{separator}", StringComparison.Ordinal))
+        return DomainDirectories()
+            .SelectMany(root => Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories).Select(f => (Root: root, File: f)))
+            .Where(x => !x.File.Contains($"{separator}obj{separator}", StringComparison.Ordinal)
+                && !x.File.Contains($"{separator}bin{separator}", StringComparison.Ordinal))
             .ToList();
     }
+
+    private static List<string> SourceFiles() => SourceFilesByRoot().Select(x => x.File).ToList();
 
     [Fact]
     public void SourceFilesAreFound()
@@ -68,10 +74,9 @@ public partial class SourceLayoutConventionTests
     [Fact]
     public void NamespaceMatchesFolder()
     {
-        var root = DomainDirectory();
         var mismatches = new List<string>();
 
-        foreach (var file in SourceFiles())
+        foreach (var (root, file) in SourceFilesByRoot())
         {
             var match = FileScopedNamespace().Match(File.ReadAllText(file));
             if (!match.Success)
@@ -96,9 +101,10 @@ public partial class SourceLayoutConventionTests
     [Fact]
     public void ModulesAreTheSpecifiedFolders()
     {
-        var modules = Directory.EnumerateDirectories(DomainDirectory())
+        var modules = DomainDirectories().SelectMany(Directory.EnumerateDirectories)
             .Select(Path.GetFileName)
             .Where(name => name is not ("obj" or "bin"))
+            .Distinct()
             .Order();
 
         Assert.Equal(["Agents", "Common", "Identity", "Projects", "Tasks"], modules);

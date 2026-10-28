@@ -18,8 +18,10 @@
 
   <ItemGroup>
     <ProjectReference Include="..\TaskPilot.Api\TaskPilot.Api.csproj" />
-    <ProjectReference Include="..\TaskPilot.Domain\TaskPilot.Domain.csproj" />
-    <ProjectReference Include="..\TaskPilot.Infrastructure\TaskPilot.Infrastructure.csproj" />
+    <ProjectReference Include="..\TaskPilot.Domain.Contracts\TaskPilot.Domain.Contracts.csproj" />
+    <ProjectReference Include="..\TaskPilot.Domain.Impl\TaskPilot.Domain.Impl.csproj" />
+    <ProjectReference Include="..\TaskPilot.Infrastructure.Contracts\TaskPilot.Infrastructure.Contracts.csproj" />
+    <ProjectReference Include="..\TaskPilot.Infrastructure.Impl\TaskPilot.Infrastructure.Impl.csproj" />
   </ItemGroup>
 
   <!-- Reuses the in-memory fakes of the Domain tests instead of duplicating them. -->

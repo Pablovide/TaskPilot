@@ -4,18 +4,21 @@
 
 Hosts compose Domain services and Infrastructure adapters. Domain owns aggregates, application logic, and provider-neutral ports; Infrastructure implements persistence and external adapters. API handles synchronous HTTP requests. Worker is a separate host for queued long-running agent work.
 
-`TaskPilot.Domain` has no project references and one package reference, Microsoft.Extensions.DependencyInjection.Abstractions. `TaskPilot.Infrastructure` references Domain plus the EF Core SQL Server provider, EF Core design-time tooling and Configuration abstractions. `TaskPilot.Api` references Domain and Infrastructure. `TaskPilot.Worker` references Domain and Infrastructure. These are the current project references and package dependencies in the respective csproj files; the Domain has no reference to EF Core, Microsoft.Extensions.AI, RabbitMQ.Client, or LibGit2Sharp.
+Since ADR 0066 each layer is two projects. `TaskPilot.Domain.Contracts` (model, value objects, events, `Result`, ports, read models) has no project or package references. `TaskPilot.Domain.Impl` (application services, `AddDomain()`) references it plus Microsoft.Extensions.DependencyInjection.Abstractions. `TaskPilot.Infrastructure.Contracts` (options, outcomes, `IDemoDataSeeder`, `IDependencyProbe`) references Domain.Contracts. `TaskPilot.Infrastructure.Impl` (EF Core, repositories, migrations, RabbitMQ and identity adapters) references both contracts projects plus the EF Core SQL Server provider, EF Core design-time tooling, Identity.Core and RabbitMQ.Client. `TaskPilot.Api` and `TaskPilot.Worker` reference all four. The Domain projects have no reference to EF Core, Microsoft.Extensions.AI, RabbitMQ.Client, or LibGit2Sharp. Source namespaces stay `TaskPilot.Domain.*` and `TaskPilot.Infrastructure.*`.
 
-`TaskPilot.Domain` targets net10.0 with nullable and implicit usings enabled, warnings as errors, and latest-recommended analysis. Package versions are centrally managed in `src/Directory.Packages.props`.
+All projects target net10.0 with nullable and implicit usings enabled, warnings as errors, and latest-recommended analysis. Package versions are centrally managed in `src/Directory.Packages.props`.
 
 ```mermaid
 flowchart LR
-  Api[TaskPilot.Api host] -->|Domain abstractions| Domain[TaskPilot.Domain]
-  Api -->|composition| Infra[TaskPilot.Infrastructure]
-  Worker[TaskPilot.Worker host] -->|Domain abstractions| Domain
-  Worker -->|composition| Infra
-  Infra -->|implements ports| Domain
-  Infra --> SQL[(SQL Server / EF Core)]
+  Api[TaskPilot.Api host] --> DImpl[Domain.Impl services]
+  Api -->|composition| IImpl[Infrastructure.Impl]
+  Worker[TaskPilot.Worker host] --> DImpl
+  Worker -->|composition| IImpl
+  DImpl --> DC[Domain.Contracts]
+  IImpl -->|implements ports| DC
+  IImpl --> IC[Infrastructure.Contracts]
+  IC --> DC
+  IImpl --> SQL[(SQL Server / EF Core)]
 ```
 
 ## Components

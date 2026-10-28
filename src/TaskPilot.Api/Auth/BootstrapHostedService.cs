@@ -81,7 +81,7 @@ public sealed partial class BootstrapHostedService(
             return;
         }
 
-        var seeder = scope.ServiceProvider.GetRequiredService<DemoDataSeeder>();
+        var seeder = scope.ServiceProvider.GetRequiredService<IDemoDataSeeder>();
         // DECISION: demo members share the demo password (Seed:DemoPassword, default the administrator password).
         var outcome = await seeder.SeedAsync(email, configuration["Seed:DemoPassword"] ?? password, cancellationToken);
         DemoSeeded(outcome);

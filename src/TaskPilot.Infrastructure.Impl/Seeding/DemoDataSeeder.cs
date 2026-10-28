@@ -27,7 +27,7 @@ public sealed class DemoDataSeeder(
     IRefinementRoundRepository rounds,
     IUnitOfWork unitOfWork,
     IPasswordHasher passwordHasher,
-    TimeProvider clock)
+    TimeProvider clock) : IDemoDataSeeder
 {
     public const string TeamNameValue = "Demo Team";
 

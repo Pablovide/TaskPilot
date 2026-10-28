@@ -229,15 +229,28 @@
         "resolved": "9.0.11",
         "contentHash": "s8yUYuYYu+PAwvBdhLG1KyrGrk9gkYeuPxfAsXsTqqWyepwSyEw8hAaflW4nO98NG52YpYI1am2+9o+79h2RtQ=="
       },
-      "taskpilot.domain": {
+      "taskpilot.domain.contracts": {
         "type": "Project"
       },
-      "taskpilot.infrastructure": {
+      "taskpilot.domain.impl": {
+        "type": "Project",
+        "dependencies": {
+          "TaskPilot.Domain.Contracts": "[1.0.0, )"
+        }
+      },
+      "taskpilot.infrastructure.contracts": {
+        "type": "Project",
+        "dependencies": {
+          "TaskPilot.Domain.Contracts": "[1.0.0, )"
+        }
+      },
+      "taskpilot.infrastructure.impl": {
         "type": "Project",
         "dependencies": {
           "Microsoft.EntityFrameworkCore.SqlServer": "[10.0.13, )",
           "RabbitMQ.Client": "[7.2.2, )",
-          "TaskPilot.Domain": "[1.0.0, )"
+          "TaskPilot.Domain.Contracts": "[1.0.0, )",
+          "TaskPilot.Infrastructure.Contracts": "[1.0.0, )"
         }
       },
       "Microsoft.EntityFrameworkCore.SqlServer": {

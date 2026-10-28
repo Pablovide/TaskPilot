@@ -5,6 +5,7 @@ namespace TaskPilot.Domain.Tests.Common.Conventions;
 public class DependencyConventionTests
 {
     private const string AllowedPackage = "Microsoft.Extensions.DependencyInjection.Abstractions";
+    private const string ContractsAssembly = "TaskPilot.Domain.Contracts";
 
     private const BindingFlags AllMembers =
         BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
@@ -12,9 +13,9 @@ public class DependencyConventionTests
     [Fact]
     public void DomainReferencesOnlyTheBclAndDependencyInjectionAbstractions()
     {
-        var references = DomainAssembly.Assembly.GetReferencedAssemblies()
+        var references = DomainAssembly.Assemblies.SelectMany(a => a.GetReferencedAssemblies())
             .Select(a => a.Name!)
-            .Where(name => name != AllowedPackage && name != "netstandard" && name != "mscorlib"
+            .Where(name => name != AllowedPackage && name != ContractsAssembly && name != "netstandard" && name != "mscorlib"
                 && !name.StartsWith("System", StringComparison.Ordinal));
 
         Assert.Empty(references);

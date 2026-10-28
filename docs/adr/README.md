@@ -86,3 +86,4 @@ Status is `Accepted` or `Proposed` (awaiting confirmation by Pablo). Architectur
 | [0063](0063-e2e-smoke-against-running-stack.md) | E2E smoke runs against an externally started stack | **Proposed** |
 | [0064](0064-screenshots-as-review-artifacts.md) | Screenshots as review artifacts | **Proposed** |
 | [0065](0065-e2e-test-data-via-demo-seed.md) | E2E test data comes from the demo seed | **Proposed** |
+| [0066](0066-contracts-and-impl-project-split.md) | Split Domain and Infrastructure into Contracts and Impl projects | **Proposed** |
