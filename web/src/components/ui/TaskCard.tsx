@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { HTMLAttributes, ReactNode } from "react";
 import { Avatar, type AvatarKind } from "./Avatar";
 import { Badge, type BadgeTone } from "./Badge";
@@ -20,6 +21,8 @@ export interface TaskCardProps extends HTMLAttributes<HTMLElement> {
   /** Status tag, e.g. "Reviewer · 2/3", "Done". */
   status?: string;
   statusTone?: BadgeTone;
+  /** When set, the title is a link and the whole card is its click target (one interactive element). */
+  href?: string;
   /** Extra footer content. */
   children?: ReactNode;
 }
@@ -46,6 +49,7 @@ export function TaskCard({
   variant = "default",
   status,
   statusTone,
+  href,
   className,
   children,
   ...props
@@ -55,6 +59,7 @@ export function TaskCard({
     <article
       className={cx(
         "flex w-62 max-w-full flex-col gap-2 rounded-lg border bg-bg-surface p-3",
+        href && "relative tp-hover:bg-bg-subtle has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-border-focus",
         variants[variant],
         className,
       )}
@@ -64,7 +69,15 @@ export function TaskCard({
         <span className="font-mono text-mono-sm text-text-muted">{taskKey}</span>
         <Badge>{score === null ? "Score —" : `Score ${score}`}</Badge>
       </div>
-      <h3 className="text-body-md-medium text-text-primary">{title}</h3>
+      <h3 className="text-body-md-medium text-text-primary">
+        {href ? (
+          <Link href={href} className="outline-none after:absolute after:inset-0 after:rounded-lg">
+            {title}
+          </Link>
+        ) : (
+          title
+        )}
+      </h3>
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
           <Avatar kind={assigneeKind} initials={assigneeInitials} label={assigneeName} />

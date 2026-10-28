@@ -31,7 +31,7 @@ function matches(task: TaskCardDto, filter: Filter, query: string) {
   return !q || task.title.toLowerCase().includes(q) || task.key.toLowerCase().includes(q);
 }
 
-function Card({ task }: { task: TaskCardDto }) {
+function Card({ task, projectId }: { task: TaskCardDto; projectId: string }) {
   const kind = task.assignee ? (task.assignee.kind === "Agent" ? "agent" : "human") : "unassigned";
   const name =
     task.assigneeDisplayName ?? (kind === "agent" ? "AI Agent" : kind === "human" ? "Assigned" : "Unassigned");
@@ -39,6 +39,7 @@ function Card({ task }: { task: TaskCardDto }) {
   const done = task.status === "Done";
   return (
     <TaskCard
+      href={`/projects/${encodeURIComponent(projectId)}/tasks/${encodeURIComponent(task.id)}`}
       taskKey={task.key}
       title={task.title}
       score={task.score}
@@ -165,7 +166,7 @@ export default function BoardPage() {
                 <ul className="flex flex-col gap-3">
                   {c.tasks.map((t) => (
                     <li key={t.id}>
-                      <Card task={t} />
+                      <Card task={t} projectId={projectId} />
                     </li>
                   ))}
                 </ul>
