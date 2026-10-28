@@ -1,0 +1,146 @@
+using Microsoft.EntityFrameworkCore;
+using TaskPilot.Domain.Common.Ids;
+using TaskPilot.Domain.Common.ValueObjects;
+using TaskPilot.Domain.Identity.Users;
+using TaskPilot.Domain.Projects.Projects;
+using TaskPilot.Domain.Tasks.Activity;
+using TaskPilot.Domain.Tasks.Queries;
+using TaskPilot.Domain.Tasks.TaskItems;
+using TaskPilot.Infrastructure.Persistence;
+
+namespace TaskPilot.Infrastructure.Queries;
+
+internal sealed class TaskReadStore(TaskPilotDbContext db) : ITaskReadStore
+{
+    private const string AgentName = "AI Agent";
+    private const string UnknownName = "Unknown user";
+
+    public async Task<TaskDetailReadModel?> GetAsync(Guid taskId, Guid userId, bool isAdmin, CancellationToken cancellationToken)
+    {
+        var id = new TaskItemId(taskId);
+        var row = await (from task in VisibleTasks(userId, isAdmin)
+                         where task.Id == id
+                         join project in db.Set<Project>().AsNoTracking() on task.ProjectId equals project.Id
+                         select new
+                         {
+                             TaskId = task.Id,
+                             ProjectId = project.Id,
+                             ProjectName = project.Name.Value,
+                             ProjectKey = project.Key.Value,
+                             Number = task.Number.Value,
+                             task.Title,
+                             task.Description,
+                             task.Status,
+                             task.Position,
+                             VersionBytes = EF.Property<byte[]>(task, "Version"),
+                             ReporterKind = task.Reporter.Kind,
+                             ReporterUserId = task.Reporter.UserId,
+                             AssigneeKind = (ActorKind?)task.Assignee!.Kind,
+                             AssigneeUserId = task.Assignee!.UserId,
+                             Score = task.Score == null ? null : (int?)task.Score.Value.Value,
+                             WorkingBranch = task.WorkingBranch == null ? null : task.WorkingBranch.Value,
+                             IsBlocked = task.Blocked != null,
+                             BlockedReason = task.Blocked!.Text,
+                             BlockedAt = (DateTimeOffset?)task.Blocked!.At,
+                             task.ReportedAt,
+                             task.UpdatedAt,
+                             task.ResolvedAt,
+                         }).SingleOrDefaultAsync(cancellationToken);
+        if (row is null) return null;
+
+        var links = await db.Set<TaskLink>().AsNoTracking()
+            .Where(l => EF.Property<TaskItemId>(l, "SourceTaskId") == id)
+            .Select(l => new TaskLinkReadModel(l.Id.Value, l.TargetTaskId.Value, l.LinkType)).ToListAsync(cancellationToken);
+        var reassignments = await db.Set<Reassignment>().AsNoTracking()
+            .Where(r => EF.Property<TaskItemId>(r, "TaskItemId") == id)
+            .OrderBy(r => r.At)
+            .Select(r => new
+            {
+                r.Id,
+                FromKind = r.From.Kind,
+                FromUserId = r.From.UserId,
+                ToKind = r.To.Kind,
+                ToUserId = r.To.UserId,
+                r.ContextNote,
+                r.Instruction,
+                Branch = r.Branch.Value,
+                ByKind = r.By.Kind,
+                ByUserId = r.By.UserId,
+                r.At,
+            }).ToListAsync(cancellationToken);
+
+        var names = await NamesAsync([row.ReporterUserId, row.AssigneeUserId], cancellationToken);
+        return new TaskDetailReadModel(row.TaskId.Value, row.ProjectId.Value, row.ProjectName, row.ProjectKey,
+            $"{row.ProjectKey}-{row.Number}", row.Number, row.Title, row.Description, row.Status, row.Position,
+            // DECISION: expose the schema's shadow rowversion as the numeric contract version, as the board does.
+            System.Buffers.Binary.BinaryPrimitives.ReadInt64BigEndian(row.VersionBytes),
+            row.ReporterKind, row.ReporterUserId?.Value, DisplayName(row.ReporterKind, row.ReporterUserId, names),
+            row.AssigneeKind, row.AssigneeUserId?.Value,
+            row.AssigneeKind is null ? null : DisplayName(row.AssigneeKind.Value, row.AssigneeUserId, names),
+            row.Score, row.WorkingBranch, row.IsBlocked, row.BlockedReason, row.BlockedAt, row.ReportedAt, row.UpdatedAt,
+            row.ResolvedAt, links,
+            reassignments.Select(r => new ReassignmentReadModel(r.Id.Value, r.FromKind, r.FromUserId?.Value, r.ToKind,
+                r.ToUserId?.Value, r.ContextNote, r.Instruction, r.Branch, r.ByKind, r.ByUserId?.Value, r.At)).ToList());
+    }
+
+    public async Task<IReadOnlyList<CommentReadModel>?> ListCommentsAsync(Guid taskId, Guid userId, bool isAdmin, int skip, int take,
+        CancellationToken cancellationToken)
+    {
+        var id = new TaskItemId(taskId);
+        if (!await VisibleTasks(userId, isAdmin).AnyAsync(t => t.Id == id, cancellationToken)) return null;
+
+        var rows = await db.Set<Comment>().AsNoTracking()
+            .Where(c => EF.Property<TaskItemId>(c, "TaskItemId") == id)
+            .OrderBy(c => c.CreatedAt).ThenBy(c => c.Id)
+            .Skip(skip).Take(take)
+            .Select(c => new { c.Id, c.Author.Kind, c.Author.UserId, c.Body, c.CreatedAt, c.EditedAt, c.ReplyTo })
+            .ToListAsync(cancellationToken);
+        var names = await NamesAsync(rows.Select(r => r.UserId), cancellationToken);
+        return rows.Select(r => new CommentReadModel(r.Id.Value, taskId, r.Kind, r.UserId?.Value,
+            DisplayName(r.Kind, r.UserId, names), r.Body, r.CreatedAt, r.EditedAt, r.ReplyTo?.Value)).ToList();
+    }
+
+    public async Task<IReadOnlyList<ActivityEntryReadModel>?> ListActivityAsync(Guid taskId, Guid userId, bool isAdmin, int skip,
+        int take, CancellationToken cancellationToken)
+    {
+        var id = new TaskItemId(taskId);
+        if (!await VisibleTasks(userId, isAdmin).AnyAsync(t => t.Id == id, cancellationToken)) return null;
+
+        var rows = await db.Set<ActivityEntry>().AsNoTracking()
+            .Where(a => a.TaskItemId == id)
+            .OrderByDescending(a => a.OccurredAt).ThenByDescending(a => a.Id)
+            .Skip(skip).Take(take)
+            .Select(a => new
+            {
+                a.Id,
+                a.Actor.Kind,
+                a.Actor.UserId,
+                a.Type,
+                a.Data,
+                TokensIn = a.TokenUsage == null ? null : (long?)a.TokenUsage.Input,
+                TokensOut = a.TokenUsage == null ? null : (long?)a.TokenUsage.Output,
+                a.OccurredAt,
+            }).ToListAsync(cancellationToken);
+        var names = await NamesAsync(rows.Select(r => r.UserId), cancellationToken);
+        return rows.Select(r => new ActivityEntryReadModel(r.Id.Value, taskId, r.Kind, r.UserId?.Value,
+            DisplayName(r.Kind, r.UserId, names), r.Type, r.Data, r.TokensIn, r.TokensOut, r.OccurredAt)).ToList();
+    }
+
+    private IQueryable<TaskItem> VisibleTasks(Guid userId, bool isAdmin)
+    {
+        var visibleProjects = db.Set<Project>().AsNoTracking().VisibleTo(db, userId, isAdmin);
+        return db.Set<TaskItem>().AsNoTracking().Where(t => visibleProjects.Any(p => p.Id == t.ProjectId));
+    }
+
+    // EF cannot translate a join through the nested value-object id, so names are resolved here as BoardReadStore does.
+    private async Task<Dictionary<Guid, string>> NamesAsync(IEnumerable<UserId?> ids, CancellationToken cancellationToken)
+    {
+        var wanted = ids.Where(i => i is not null).Select(i => i!.Value.Value).ToHashSet();
+        if (wanted.Count == 0) return [];
+        return (await db.Set<User>().AsNoTracking().Select(u => new { Id = u.Id.Value, Name = u.DisplayName.Value })
+            .ToListAsync(cancellationToken)).Where(u => wanted.Contains(u.Id)).ToDictionary(u => u.Id, u => u.Name);
+    }
+
+    private static string DisplayName(ActorKind kind, UserId? userId, Dictionary<Guid, string> names) =>
+        kind == ActorKind.Agent ? AgentName : userId is not null && names.TryGetValue(userId.Value.Value, out var name) ? name : UnknownName;
+}

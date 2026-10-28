@@ -9,4 +9,5 @@ public sealed record CommentDto(
     string Body,
     DateTimeOffset CreatedAt,
     DateTimeOffset? EditedAt,
-    Guid? ReplyTo);
+    Guid? ReplyTo,
+    string AuthorDisplayName);

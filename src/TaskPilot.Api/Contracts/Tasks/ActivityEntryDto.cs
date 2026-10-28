@@ -10,4 +10,5 @@ public sealed record ActivityEntryDto(
     ActivityType Type,
     string Data,
     TokenUsageDto? TokenUsage,
-    DateTimeOffset OccurredAt);
+    DateTimeOffset OccurredAt,
+    string ActorDisplayName);
