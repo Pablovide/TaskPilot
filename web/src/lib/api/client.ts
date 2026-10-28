@@ -1,4 +1,4 @@
-import type { AuthSession, Board, ProjectList } from "./types";
+import type { ActivityEntry, AuthSession, Board, Comment, CursorPage, ProjectList, Task } from "./types";
 import { getAccessToken, setAccessToken } from "./token";
 
 export const API_BASE = "/api/v1";
@@ -102,3 +102,22 @@ export async function logout(): Promise<void> {
 
 export const listProjects = () => request<ProjectList>("/projects");
 export const getBoard = (projectId: string) => request<Board>(`/projects/${encodeURIComponent(projectId)}/board`);
+
+const taskPath = (taskId: string) => `/tasks/${encodeURIComponent(taskId)}`;
+export const getTask = (taskId: string) => request<Task>(taskPath(taskId));
+
+// Follows nextCursor so the detail page shows the whole history (limit 200 is the contract maximum).
+async function allPages<T>(path: string): Promise<T[]> {
+  const items: T[] = [];
+  let cursor: string | null = null;
+  do {
+    const page: CursorPage<T> = await request(`${path}?limit=200${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
+    items.push(...page.items);
+    cursor = page.nextCursor;
+  } while (cursor);
+  return items;
+}
+
+export const listComments = (taskId: string) => allPages<Comment>(`${taskPath(taskId)}/comments`);
+export const listTaskActivity = (taskId: string) =>
+  allPages<ActivityEntry>(`${taskPath(taskId)}/activity`);

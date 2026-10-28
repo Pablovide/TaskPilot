@@ -78,3 +78,90 @@ export interface Board {
   projectName?: string;
   projectKey?: string;
 }
+
+export type LinkType = "RelatesTo" | "Blocks" | "DependsOn";
+
+export interface TaskLink {
+  id: string;
+  targetTaskId: string;
+  linkType: LinkType;
+}
+
+export interface Reassignment {
+  id: string;
+  from: Actor;
+  to: Actor;
+  contextNote: string;
+  instruction: string | null;
+  branch: string;
+  by: Actor;
+  at: string;
+}
+
+export interface Task {
+  id: string;
+  projectId: string;
+  key: string;
+  number: number;
+  title: string;
+  description: string;
+  status: TaskStatus;
+  position: number;
+  reporter: Actor;
+  assignee: Actor | null;
+  score: number | null;
+  workingBranch: string | null;
+  blocked: BlockInfo | null;
+  reportedAt: string;
+  updatedAt: string;
+  resolvedAt: string | null;
+  links: TaskLink[];
+  reassignments: Reassignment[];
+  projectName: string;
+  projectKey: string;
+  reporterDisplayName: string;
+  /** Null when unassigned, "AI Agent" for the agent. */
+  assigneeDisplayName: string | null;
+}
+
+export interface CursorPage<T> {
+  items: T[];
+  nextCursor: string | null;
+}
+
+export interface Comment {
+  id: string;
+  taskId: string;
+  author: Actor;
+  body: string;
+  createdAt: string;
+  editedAt: string | null;
+  replyTo: string | null;
+  authorDisplayName: string;
+}
+
+export type ActivityType =
+  | "TaskCreated"
+  | "StatusChanged"
+  | "Assigned"
+  | "Reassigned"
+  | "Blocked"
+  | "Unblocked"
+  | "CommentAdded"
+  | "RefinementEvaluated"
+  | "AgentRunStarted"
+  | "AgentRunFinished";
+
+export interface ActivityEntry {
+  id: string;
+  taskId: string;
+  actor: Actor;
+  type: ActivityType;
+  data: string;
+  tokenUsage: unknown;
+  occurredAt: string;
+  actorDisplayName: string;
+}
+
+export type CommentPage = CursorPage<Comment>;
+export type ActivityPage = CursorPage<ActivityEntry>;

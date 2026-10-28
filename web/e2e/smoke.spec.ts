@@ -67,4 +67,22 @@ test.describe("walking skeleton smoke", () => {
     await page.goto("/projects");
     await expect(page).toHaveURL(/\/login$/);
   });
+
+  test("open a task from the board, see its detail and go back", async ({ page }) => {
+    await signIn(page);
+    await openBoard(page);
+    const title = "Implement rate limiting on public endpoints";
+    await page.getByRole("link", { name: title }).click();
+    await expect(page).toHaveURL(/\/projects\/[^/]+\/tasks\/[^/]+$/);
+    await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
+    await expect(page.getByText(/^[A-Z]+-\d+$/).first()).toBeVisible();
+    await expect(page.getByRole("heading", { level: 2, name: "Description" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 2, name: /^Comments/ })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 2, name: "Activity" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Reassign" })).toBeDisabled();
+
+    await page.getByRole("link", { name: "Back to board" }).click();
+    await expect(page).toHaveURL(/\/projects\/[^/]+$/);
+    await expect(page.getByRole("region", { name: "Backlog" })).toBeVisible();
+  });
 });
