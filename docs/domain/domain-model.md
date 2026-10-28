@@ -17,7 +17,7 @@ Dependencies point to `Common` only. Modules never reference each other's folder
 > If the coordinator rejects this, rename the folders back and expect CS0118 / CS0234 at every consumer.
 
 ```text
-src/TaskPilot.Domain/
+src/TaskPilot.Domain.Contracts/   (model and ports; services live in src/TaskPilot.Domain.Impl/, ADR 0066)
 ├── DomainServiceCollectionExtensions.cs        (exists: AddDomain, no registrations yet)
 ├── Common/
 │   ├── Results/            TaskPilot.Domain.Common.Results

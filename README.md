@@ -8,7 +8,7 @@ background worker, and a Next.js frontend.
 ```
 .github/workflows/ci.yml   CI pipeline (build/test backend, lint/build web, build images)
 docker-compose.yml          Runs api, worker and web containers
-src/                        .NET backend (solution, Domain, Infrastructure, Api, Worker, tests)
+src/                        .NET backend (solution, Domain.Contracts/Impl, Infrastructure.Contracts/Impl, Api, Worker, tests)
 web/                         Next.js frontend
 docs/adr/                   Architecture decision records
 ```

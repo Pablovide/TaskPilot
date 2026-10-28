@@ -109,6 +109,12 @@
           "TaskPilot.Domain.Contracts": "[1.0.0, )"
         }
       },
+      "taskpilot.infrastructure.contracts": {
+        "type": "Project",
+        "dependencies": {
+          "TaskPilot.Domain.Contracts": "[1.0.0, )"
+        }
+      },
       "Microsoft.Extensions.DependencyInjection.Abstractions": {
         "type": "CentralTransitive",
         "requested": "[10.0.13, )",

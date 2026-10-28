@@ -1,6 +1,6 @@
 # TaskItem status machine
 
-Source: `TaskPilot.Domain/Tasks/TaskItems/TaskItem.cs`, `TaskTransitions.cs`. Closes domain-model A-6 (Done), A-11.6, A-11.7, A-11.8 as
+Source: `TaskPilot.Domain.Contracts/Tasks/TaskItems/TaskItem.cs`, `TaskTransitions.cs`. Closes domain-model A-6 (Done), A-11.6, A-11.7, A-11.8 as
 implemented (decision D4); no rule changed.
 
 ## States

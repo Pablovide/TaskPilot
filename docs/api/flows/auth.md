@@ -1,7 +1,7 @@
 # Auth flows
 
 Operations: `Login`, `RefreshSession`, `Logout`, `GetMe` ([`../modules/identity.yaml`](../modules/identity.yaml)). Rules: R3, ADR 0032.
-Domain: `User.IssueRefreshToken`, `User.RotateRefreshToken`, `User.RevokeAllRefreshTokens` (`src/TaskPilot.Domain/Identity/Users`).
+Domain: `User.IssueRefreshToken`, `User.RotateRefreshToken`, `User.RevokeAllRefreshTokens` (`src/TaskPilot.Domain.Contracts/Identity/Users`).
 Only a hash of the refresh token is stored (`RefreshToken.TokenHash`); the raw value exists only in the cookie.
 
 ## Login
