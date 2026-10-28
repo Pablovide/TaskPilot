@@ -88,3 +88,4 @@ Status is `Accepted` or `Proposed` (awaiting confirmation by Pablo). Architectur
 | [0065](0065-e2e-test-data-via-demo-seed.md) | E2E test data comes from the demo seed | **Proposed** |
 | [0066](0066-contracts-and-impl-project-split.md) | Split Domain and Infrastructure into Contracts and Impl projects | **Proposed** |
 | [0068](0068-task-detail-page.md) | Read-only task detail page | **Proposed** |
+| [0067](0067-task-detail-read-model.md) | Task detail read model and cursor paging | **Proposed** |

@@ -4,6 +4,12 @@ namespace TaskPilot.Domain.Tasks;
 
 public static class TaskErrors
 {
+    public static readonly DomainError NotFound = DomainError.NotFound(
+        "Tasks.NotFound", "The task does not exist or is not accessible.");
+
+    public static readonly DomainError CursorInvalid = DomainError.Validation(
+        "Tasks.CursorInvalid", "The cursor is not valid.");
+
     public static readonly DomainError InvalidTransition = DomainError.Conflict(
         "Tasks.InvalidTransition", "The task cannot move to that status from its current status.");
 

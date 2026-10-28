@@ -22,4 +22,8 @@ public sealed record TaskDto(
     DateTimeOffset UpdatedAt,
     DateTimeOffset? ResolvedAt,
     IReadOnlyList<TaskLinkDto> Links,
-    IReadOnlyList<ReassignmentDto> Reassignments);
+    IReadOnlyList<ReassignmentDto> Reassignments,
+    string ProjectName,
+    string ProjectKey,
+    string ReporterDisplayName,
+    string? AssigneeDisplayName);

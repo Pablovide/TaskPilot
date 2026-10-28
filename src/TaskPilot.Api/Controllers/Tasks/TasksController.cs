@@ -2,10 +2,14 @@ using Microsoft.AspNetCore.Mvc;
 using TaskPilot.Api.Contracts.Agents;
 using TaskPilot.Api.Contracts.Common;
 using TaskPilot.Api.Contracts.Tasks;
+using TaskPilot.Api.Http;
+using TaskPilot.Domain.Common.ValueObjects;
+using TaskPilot.Domain.Identity.Auth;
+using TaskPilot.Domain.Tasks.Queries;
 
 namespace TaskPilot.Api.Controllers.Tasks;
 
-public sealed class TasksController : ApiControllerBase
+public sealed class TasksController(TaskQueries queries, ICurrentUser currentUser) : ApiControllerBase
 {
     /// <summary>Create a task</summary>
     /// <remarks>
@@ -37,10 +41,14 @@ public sealed class TasksController : ApiControllerBase
     [ProblemResponse(StatusCodes.Status401Unauthorized)]
     [ProblemResponse(StatusCodes.Status404NotFound)]
     [ProblemResponse(StatusCodes.Status429TooManyRequests)]
-    [ProblemResponse(StatusCodes.Status501NotImplemented)]
-    public ActionResult<TaskDto> GetTask([FromRoute] Guid taskId)
+    public async Task<IActionResult> GetTask([FromRoute] Guid taskId, CancellationToken cancellationToken = default)
     {
-        return NotImplementedYet();
+        var result = await queries.GetAsync(taskId, currentUser.UserId.Value, currentUser.Role == Role.Admin, cancellationToken);
+        return result.ToActionResult(HttpContext, task =>
+        {
+            Response.Headers.ETag = $"\"{task.Version}\"";
+            return Ok(task.ToTaskDto());
+        });
     }
 
     /// <summary>Edit the editable fields of a task (merge patch)</summary>
