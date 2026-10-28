@@ -761,7 +761,7 @@ components:
       type: object
       description: A project. Its key is immutable.
       additionalProperties: false
-      required: [id, name, key, description, createdAt, archived, hasRepository]
+      required: [id, name, key, description, createdAt, archived, hasRepository, role, memberCount, openTaskCount, totalTaskCount, lastActivityAt]
       properties:
         id:
           $ref: '../components/common.yaml#/components/schemas/Id'
@@ -783,6 +783,21 @@ components:
         hasRepository:
           type: boolean
           description: True when a repository is linked.
+        role:
+          $ref: '../components/common.yaml#/components/schemas/Role'
+        memberCount:
+          type: integer
+          minimum: 0
+        openTaskCount:
+          type: integer
+          minimum: 0
+        totalTaskCount:
+          type: integer
+          minimum: 0
+        lastActivityAt:
+          oneOf:
+            - $ref: '../components/common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
       readOnly: true
       examples:
         - id: 6d0c5b0a-2f0e-4b5a-9c55-1c3f6d7a8e01
@@ -792,6 +807,11 @@ components:
           createdAt: '2026-10-01T08:00:00Z'
           archived: false
           hasRepository: true
+          role: Member
+          memberCount: 4
+          openTaskCount: 12
+          totalTaskCount: 18
+          lastActivityAt: '2026-10-22T09:30:00Z'
     ProjectList:
       type: object
       additionalProperties: false

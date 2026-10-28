@@ -1,12 +1,19 @@
 using TaskPilot.Domain;
 using TaskPilot.Infrastructure;
 using TaskPilot.Worker;
+using TaskPilot.Worker.Health;
 
-var builder = Host.CreateApplicationBuilder(args);
+var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddDomain();
 builder.Services.AddInfrastructure(builder.Configuration);
-builder.Services.AddHostedService<Worker>();
+builder.Services.AddHostedService<AgentRunConsumer>();
+builder.Services.AddHealthChecks()
+    .AddCheck<DatabaseHealthCheck>("database")
+    .AddCheck<RabbitMqHealthCheck>("rabbitmq");
 
-var host = builder.Build();
-host.Run();
+var app = builder.Build();
+
+app.MapHealthChecks("/health");
+
+app.Run();

@@ -9,6 +9,7 @@ Design of the TaskPilot backend (task 2.4). Decisions are recorded as [ADRs](../
 | [state-machines/task-status.md](state-machines/task-status.md) | `TaskStatus` machine, board-drag policy `TaskTransitions`, cross-aggregate choreography |
 | [state-machines/refinement-round.md](state-machines/refinement-round.md) | `RefinementRound` lifecycle and the Analyst sequence |
 | [ai-layer.md](ai-layer.md) | `ILlmClient` port, output contracts, adapter plan, invalid-JSON retry |
+| [auth.md](auth.md) | Login, refresh rotation and reuse revocation, authorization policies, token and cookie table |
 | [messaging.md](messaging.md) | RabbitMQ topology, dispatch after commit, idempotent consumer, sweep, event dispatch |
 
 Related: [domain model](../domain/domain-model.md), [database schema](../db/schema.md).

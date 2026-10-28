@@ -1,10 +1,12 @@
 using Microsoft.AspNetCore.Mvc;
 using TaskPilot.Api.Contracts.Common;
 using TaskPilot.Api.Contracts.Projects;
+using TaskPilot.Domain.Identity.Auth;
+using TaskPilot.Domain.Projects.Queries;
 
 namespace TaskPilot.Api.Controllers.Projects;
 
-public sealed class ProjectsController : ApiControllerBase
+public sealed class ProjectsController(ProjectQueries queries, ICurrentUser currentUser) : ApiControllerBase
 {
     /// <summary>List the projects visible to the caller.</summary>
     /// <remarks>moscow: must; command: query; authz: Authenticated</remarks>
@@ -12,9 +14,12 @@ public sealed class ProjectsController : ApiControllerBase
     [ProducesResponseType<ProjectList>(StatusCodes.Status200OK)]
     [ProblemResponse(StatusCodes.Status401Unauthorized)]
     [ProblemResponse(StatusCodes.Status429TooManyRequests)]
-    [ProblemResponse(StatusCodes.Status501NotImplemented)]
-    public ActionResult<ProjectList> ListProjects([FromQuery] bool includeArchived = false) =>
-        NotImplementedYet();
+    public async Task<ActionResult<ProjectList>> ListProjects([FromQuery] bool includeArchived = false,
+        CancellationToken cancellationToken = default)
+    {
+        var projects = await queries.ListAsync(currentUser.UserId.Value, currentUser.Role, includeArchived, cancellationToken);
+        return Ok(new ProjectList { Items = projects.Select(p => p.ToProjectDto()).ToList() });
+    }
 
     /// <summary>Create a project. Response header: Location.</summary>
     /// <remarks>moscow: must; command: Project.Create; authz: Administrator</remarks>

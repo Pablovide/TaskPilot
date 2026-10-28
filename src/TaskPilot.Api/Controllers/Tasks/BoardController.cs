@@ -1,10 +1,14 @@
 using Microsoft.AspNetCore.Mvc;
 using TaskPilot.Api.Contracts.Common;
 using TaskPilot.Api.Contracts.Tasks;
+using TaskPilot.Api.Http;
+using TaskPilot.Domain.Common.ValueObjects;
+using TaskPilot.Domain.Identity.Auth;
+using TaskPilot.Domain.Tasks.Queries;
 
 namespace TaskPilot.Api.Controllers.Tasks;
 
-public sealed class BoardController : ApiControllerBase
+public sealed class BoardController(BoardQueries queries, ICurrentUser currentUser) : ApiControllerBase
 {
     /// <summary>Get the board of a project</summary>
     /// <remarks>moscow: must; command: query; authz: ProjectAccess</remarks>
@@ -14,9 +18,9 @@ public sealed class BoardController : ApiControllerBase
     [ProblemResponse(StatusCodes.Status401Unauthorized)]
     [ProblemResponse(StatusCodes.Status404NotFound)]
     [ProblemResponse(StatusCodes.Status429TooManyRequests)]
-    [ProblemResponse(StatusCodes.Status501NotImplemented)]
-    public ActionResult<Board> GetBoard([FromRoute] Guid projectId)
+    public async Task<IActionResult> GetBoard([FromRoute] Guid projectId, CancellationToken cancellationToken = default)
     {
-        return NotImplementedYet();
+        var result = await queries.GetAsync(projectId, currentUser.UserId.Value, currentUser.Role == Role.Admin, cancellationToken);
+        return result.ToActionResult(HttpContext, board => Ok(board.ToBoard()));
     }
 }

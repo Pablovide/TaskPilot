@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- Source namespaces stay TaskPilot.Domain.* (ADR 0066): the split moves files between assemblies, not namespaces. -->
+    <RootNamespace>TaskPilot.Domain</RootNamespace>
+  </PropertyGroup>
+
+</Project>

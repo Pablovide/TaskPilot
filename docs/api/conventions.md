@@ -63,7 +63,7 @@ Content-Type: application/problem+json
   `ErrorType.Failure` returned by the domain (for example `Common.NullValue`): the domain code is logged with the `traceId`, never
   published.
 
-### 2.1 Mapping table (written against `ErrorType` and `DomainError` in `src/TaskPilot.Domain/Common/Results`)
+### 2.1 Mapping table (written against `ErrorType` and `DomainError` in `src/TaskPilot.Domain.Contracts/Common/Results`)
 
 `ErrorType` today has exactly five members: `Failure`, `Validation`, `NotFound`, `Conflict`, `Forbidden`. `DomainError(Code, Description,
 Type)` carries the kind, so the Api maps by `Type` and publishes `Code`.

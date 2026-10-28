@@ -5,19 +5,35 @@ namespace TaskPilot.Domain.Tests.Common.Conventions;
 public class DependencyConventionTests
 {
     private const string AllowedPackage = "Microsoft.Extensions.DependencyInjection.Abstractions";
+    private const string ContractsAssembly = "TaskPilot.Domain.Contracts";
 
     private const BindingFlags AllMembers =
         BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
 
-    [Fact]
-    public void DomainReferencesOnlyTheBclAndDependencyInjectionAbstractions()
-    {
-        var references = DomainAssembly.Assembly.GetReferencedAssemblies()
+    private static IEnumerable<string> Foreign(System.Reflection.Assembly assembly, params string[] allowed) =>
+        assembly.GetReferencedAssemblies()
             .Select(a => a.Name!)
-            .Where(name => name != AllowedPackage && name != "netstandard" && name != "mscorlib"
+            .Where(name => !allowed.Contains(name) && name != "netstandard" && name != "mscorlib"
                 && !name.StartsWith("System", StringComparison.Ordinal));
 
-        Assert.Empty(references);
+    [Fact]
+    public void DomainContractsReferenceOnlyTheBcl()
+    {
+        Assert.Empty(Foreign(DomainAssembly.Assembly));
+    }
+
+    [Fact]
+    public void DomainImplReferencesOnlyContractsAndDependencyInjectionAbstractions()
+    {
+        Assert.Empty(Foreign(DomainAssembly.ImplAssembly, AllowedPackage, ContractsAssembly));
+    }
+
+    [Fact]
+    public void InfrastructureContractsReferenceOnlyTheBclAndDomainContracts()
+    {
+        var infrastructureContracts = typeof(TaskPilot.Infrastructure.Health.IDependencyProbe).Assembly;
+
+        Assert.Empty(Foreign(infrastructureContracts, ContractsAssembly));
     }
 
     [Fact]

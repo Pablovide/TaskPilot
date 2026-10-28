@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\TaskPilot.Api\TaskPilot.Api.csproj" />
+    <ProjectReference Include="..\TaskPilot.Domain.Contracts\TaskPilot.Domain.Contracts.csproj" />
+    <ProjectReference Include="..\TaskPilot.Domain.Impl\TaskPilot.Domain.Impl.csproj" />
+    <ProjectReference Include="..\TaskPilot.Infrastructure.Contracts\TaskPilot.Infrastructure.Contracts.csproj" />
+    <ProjectReference Include="..\TaskPilot.Infrastructure.Impl\TaskPilot.Infrastructure.Impl.csproj" />
+  </ItemGroup>
+
+  <!-- Reuses the in-memory fakes of the Domain tests instead of duplicating them. -->
+  <ItemGroup>
+    <Compile Include="..\TaskPilot.Domain.Tests\Identity\Auth\AuthFakes.cs" Link="Shared\AuthFakes.cs" />
+    <Compile Include="..\TaskPilot.Domain.Tests\Identity\IdentityTestData.cs" Link="Shared\IdentityTestData.cs" />
+  </ItemGroup>
+
+</Project>

@@ -19,3 +19,5 @@ Use Domain for model, rules, application services, and ports; Infrastructure imp
 ## Consequences
 
 The report's layer table (Domain, Application, Infrastructure, API) deviates from the code and must be corrected there. `TaskPilot.Domain` must stay free of infrastructure packages (only `Microsoft.Extensions.DependencyInjection.Abstractions`), enforced by `DependencyConventionTests`. If the application logic grows, extracting an Application project later is a mechanical move.
+
+Addendum (ADR 0066): Domain and Infrastructure are each split into a `.Contracts` and an `.Impl` project; the rule above applies to `TaskPilot.Domain.Contracts` and `TaskPilot.Domain.Impl`.

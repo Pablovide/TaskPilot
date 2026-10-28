@@ -1,7 +1,7 @@
 # TaskPilot database schema
 
 Derived from `src/TaskPilot.Domain`. Source of truth is the EF Core Fluent API in
-`src/TaskPilot.Infrastructure/Persistence`; the SQL in `db/init/010-schema.sql` is generated from it
+`src/TaskPilot.Infrastructure.Impl/Persistence`; the SQL in `db/init/010-schema.sql` is generated from it
 (`dotnet ef migrations script --idempotent`). **This document is the contract the mapping workstreams build to.**
 
 ## 1. Conventions (implemented in `Persistence/Conventions`)

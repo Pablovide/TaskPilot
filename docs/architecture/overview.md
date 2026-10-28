@@ -4,18 +4,21 @@
 
 Hosts compose Domain services and Infrastructure adapters. Domain owns aggregates, application logic, and provider-neutral ports; Infrastructure implements persistence and external adapters. API handles synchronous HTTP requests. Worker is a separate host for queued long-running agent work.
 
-`TaskPilot.Domain` has no project references and one package reference, Microsoft.Extensions.DependencyInjection.Abstractions. `TaskPilot.Infrastructure` references Domain plus the EF Core SQL Server provider, EF Core design-time tooling and Configuration abstractions. `TaskPilot.Api` references Domain and Infrastructure. `TaskPilot.Worker` references Domain and Infrastructure. These are the current project references and package dependencies in the respective csproj files; the Domain has no reference to EF Core, Microsoft.Extensions.AI, RabbitMQ.Client, or LibGit2Sharp.
+Since ADR 0066 each layer is two projects. `TaskPilot.Domain.Contracts` (model, value objects, events, `Result`, ports, read models) has no project or package references. `TaskPilot.Domain.Impl` (application services, `AddDomain()`) references it plus Microsoft.Extensions.DependencyInjection.Abstractions. `TaskPilot.Infrastructure.Contracts` (options, outcomes, `IDemoDataSeeder`, `IDependencyProbe`) references Domain.Contracts. `TaskPilot.Infrastructure.Impl` (EF Core, repositories, migrations, RabbitMQ and identity adapters) references both contracts projects plus the EF Core SQL Server provider, EF Core design-time tooling, Identity.Core and RabbitMQ.Client. `TaskPilot.Api` and `TaskPilot.Worker` reference all four. The Domain projects have no reference to EF Core, Microsoft.Extensions.AI, RabbitMQ.Client, or LibGit2Sharp. Source namespaces stay `TaskPilot.Domain.*` and `TaskPilot.Infrastructure.*`.
 
-`TaskPilot.Domain` targets net10.0 with nullable and implicit usings enabled, warnings as errors, and latest-recommended analysis. Package versions are centrally managed in `src/Directory.Packages.props`.
+All projects target net10.0 with nullable and implicit usings enabled, warnings as errors, and latest-recommended analysis. Package versions are centrally managed in `src/Directory.Packages.props`.
 
 ```mermaid
 flowchart LR
-  Api[TaskPilot.Api host] -->|Domain abstractions| Domain[TaskPilot.Domain]
-  Api -->|composition| Infra[TaskPilot.Infrastructure]
-  Worker[TaskPilot.Worker host] -->|Domain abstractions| Domain
-  Worker -->|composition| Infra
-  Infra -->|implements ports| Domain
-  Infra --> SQL[(SQL Server / EF Core)]
+  Api[TaskPilot.Api host] --> DImpl[Domain.Impl services]
+  Api -->|composition| IImpl[Infrastructure.Impl]
+  Worker[TaskPilot.Worker host] --> DImpl
+  Worker -->|composition| IImpl
+  DImpl --> DC[Domain.Contracts]
+  IImpl -->|implements ports| DC
+  IImpl --> IC[Infrastructure.Contracts]
+  IC --> DC
+  IImpl --> SQL[(SQL Server / EF Core)]
 ```
 
 ## Components
@@ -35,17 +38,18 @@ flowchart LR
   Worker --> Git[Git remote]
 ```
 
-The concrete LLM, RabbitMQ, Git, and secret-protection adapters are built in later tasks (2.7, 3.5); only their Domain ports exist today. LibGit2Sharp, Microsoft.Extensions.AI, and provider SDK types remain outside Domain. Commercial vendor selection is proposed; see ADR 0021.
+The RabbitMQ adapter (dispatcher, topology, Worker consumer) exists since task 2.7; the concrete LLM, Git, and secret-protection adapters are built in later tasks (3.5); only their Domain ports exist today. LibGit2Sharp, Microsoft.Extensions.AI, and provider SDK types remain outside Domain. Commercial vendor selection is proposed; see ADR 0021.
 
 ## Deployment
 
-The current `docker-compose.yml` defines web, api, worker, sqlserver, rabbitmq (management image, health-checked, `taskpilot-rabbitmq-data` volume) and one-shot db-init services. The Worker waits for RabbitMQ to be healthy; the RabbitMQ client adapters are not built yet.
+The current `docker-compose.yml` defines web, api, worker, sqlserver, rabbitmq (management image, health-checked, `taskpilot-rabbitmq-data` volume) and one-shot db-init services. Every long-running service has a health check and `depends_on` waits for `service_healthy`. The Worker waits for RabbitMQ and db-init and serves `/health` (database and RabbitMQ checks) on 8081. Published ports are bound to `127.0.0.1` (development only).
 
 ```mermaid
 flowchart TB
-  Web[web :3000] --> Api[api :5297 / container 8080]
+  Browser --> Web[web :3000]
+  Web -->|rewrite /api/*, destination fixed at image build| Api[api :8080]
   Api --> SQL[(sqlserver :1433)]
-  Worker[worker] --> SQL
+  Worker[worker, health :8081] --> SQL
   DbInit[db-init one-shot] --> SQL
   Worker --> MQ[(rabbitmq :5672 / UI :15672)]
 ```
@@ -53,6 +57,31 @@ flowchart TB
 SQL Server uses a persistent `taskpilot-sql-data` volume. db-init waits for SQL Server health and applies scripts from `db/init`.
 
 ## Request flows
+
+### Sign-in and authenticated request (same origin)
+
+The browser only talks to the web origin. Next.js rewrites `/api/:path*` to `${API_INTERNAL_URL}/api/:path*` (server-side env, no CORS in the Api), so the
+`tp_refresh` cookie (HttpOnly, SameSite=Strict, `Path=/api/v1/auth`) is first-party. The access token lives in browser memory only. Details: [auth.md](auth.md),
+ADRs 0046-0050 and 0056-0057.
+
+```mermaid
+sequenceDiagram
+  actor U as User
+  participant B as Browser (in-memory token)
+  participant N as Next.js (rewrite /api/*)
+  participant A as Api
+  participant DB as SQL Server
+  U->>B: Open app
+  B->>N: POST /api/v1/auth/refresh (cookie tp_refresh, X-Requested-With)
+  N->>A: Proxied request
+  A->>DB: Find hash, rotate token
+  A-->>B: 200 AuthSession + new Set-Cookie (or 401, then /login)
+  B->>N: GET /api/v1/projects (Authorization: Bearer)
+  N->>A: Proxied request
+  A->>A: Validate JWT, apply policy and membership
+  A->>DB: Read model query
+  A-->>B: 200 JSON (401 -> refresh once, retry once)
+```
 
 ### Synchronous command
 

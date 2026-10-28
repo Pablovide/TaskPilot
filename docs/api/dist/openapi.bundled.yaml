@@ -3297,6 +3297,11 @@ components:
         - createdAt
         - archived
         - hasRepository
+        - role
+        - memberCount
+        - openTaskCount
+        - totalTaskCount
+        - lastActivityAt
       properties:
         id:
           $ref: '#/components/schemas/Id'
@@ -3318,6 +3323,21 @@ components:
         hasRepository:
           type: boolean
           description: True when a repository is linked.
+        role:
+          $ref: '#/components/schemas/Role'
+        memberCount:
+          type: integer
+          minimum: 0
+        openTaskCount:
+          type: integer
+          minimum: 0
+        totalTaskCount:
+          type: integer
+          minimum: 0
+        lastActivityAt:
+          oneOf:
+            - $ref: '#/components/schemas/Timestamp'
+            - type: 'null'
       readOnly: true
       examples:
         - id: 6d0c5b0a-2f0e-4b5a-9c55-1c3f6d7a8e01
@@ -3327,6 +3347,11 @@ components:
           createdAt: '2026-10-01T08:00:00Z'
           archived: false
           hasRepository: true
+          role: Member
+          memberCount: 4
+          openTaskCount: 12
+          totalTaskCount: 18
+          lastActivityAt: '2026-10-22T09:30:00Z'
     ProjectList:
       type: object
       additionalProperties: false
@@ -3658,6 +3683,7 @@ components:
         - version
         - commentCount
         - attachmentCount
+        - assigneeDisplayName
       properties:
         id:
           $ref: '#/components/schemas/Id'
@@ -3700,6 +3726,11 @@ components:
         attachmentCount:
           type: integer
           minimum: 0
+        assigneeDisplayName:
+          type:
+            - string
+            - 'null'
+          description: Resolved display name for the assignee, including the AI Agent label.
     BoardColumn:
       type: object
       additionalProperties: false
@@ -3719,10 +3750,16 @@ components:
       additionalProperties: false
       required:
         - projectId
+        - projectName
+        - projectKey
         - columns
       properties:
         projectId:
           $ref: '#/components/schemas/Id'
+        projectName:
+          type: string
+        projectKey:
+          type: string
         columns:
           type: array
           minItems: 5

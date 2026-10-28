@@ -16,7 +16,9 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\TaskPilot.Domain\TaskPilot.Domain.csproj" />
+    <ProjectReference Include="..\TaskPilot.Domain.Contracts\TaskPilot.Domain.Contracts.csproj" />
+    <ProjectReference Include="..\TaskPilot.Domain.Impl\TaskPilot.Domain.Impl.csproj" />
+    <ProjectReference Include="..\TaskPilot.Infrastructure.Contracts\TaskPilot.Infrastructure.Contracts.csproj" />
   </ItemGroup>
 
 </Project>

@@ -22,7 +22,7 @@ the database creation and generated migration script are idempotent.
 `src/`:
 
 ```sh
-dotnet ef migrations script --idempotent --project TaskPilot.Infrastructure -o ../db/init/010-schema.sql
+dotnet ef migrations script --idempotent --project TaskPilot.Infrastructure.Impl -o ../db/init/010-schema.sql
 sed -i '1s/^\xEF\xBB\xBF//; s/\r$//' ../db/init/010-schema.sql   # strip BOM and CRLF the tool writes
 ```
 

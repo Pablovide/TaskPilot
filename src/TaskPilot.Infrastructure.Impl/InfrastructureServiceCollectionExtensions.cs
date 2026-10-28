@@ -1,0 +1,40 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using TaskPilot.Domain.Common.Messaging;
+using TaskPilot.Domain.Common.Primitives;
+using TaskPilot.Infrastructure.Identity;
+using TaskPilot.Infrastructure.Messaging;
+using TaskPilot.Infrastructure.Persistence;
+using TaskPilot.Infrastructure.Persistence.Repositories.Agents;
+using TaskPilot.Infrastructure.Persistence.Repositories.Identity;
+using TaskPilot.Infrastructure.Persistence.Repositories.Projects;
+using TaskPilot.Infrastructure.Persistence.Repositories.Tasks;
+using TaskPilot.Infrastructure.Queries;
+
+namespace TaskPilot.Infrastructure;
+
+public static class InfrastructureServiceCollectionExtensions
+{
+    public const string ConnectionStringName = "TaskPilot";
+
+    public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration)
+    {
+        var connectionString = configuration.GetConnectionString(ConnectionStringName)
+            ?? throw new InvalidOperationException($"Connection string '{ConnectionStringName}' is not configured.");
+
+        services.AddDbContext<TaskPilotDbContext>(options => options.UseSqlServer(connectionString));
+        services.AddScoped<IUnitOfWork, EfUnitOfWork>();
+        services.TryAddScoped<IDomainEventDispatcher, NoOpDomainEventDispatcher>();
+
+        return services
+            .AddIdentityAdapters()
+            .AddIdentityRepositories()
+            .AddProjectsRepositories()
+            .AddTasksRepositories()
+            .AddAgentsRepositories()
+            .AddTaskPilotMessaging(configuration)
+            .AddReadQueries();
+    }
+}

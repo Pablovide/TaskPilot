@@ -1,6 +1,6 @@
 # RefinementRound state machine
 
-Source: `TaskPilot.Domain/Agents/Refinement/RefinementRound.cs`, `RefinementOutcome.cs`.
+Source: `TaskPilot.Domain.Contracts/Agents/Refinement/RefinementRound.cs`, `RefinementOutcome.cs`.
 
 ## States
 
