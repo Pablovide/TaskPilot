@@ -18,6 +18,7 @@ public static class DomainServiceCollectionExtensions
         services.AddScoped<TaskQueries>();
         services.AddScoped<TaskWriteGuard>();
         services.AddScoped<TaskCommands>();
+        services.AddScoped<CommentCommands>();
         return services;
     }
 }
