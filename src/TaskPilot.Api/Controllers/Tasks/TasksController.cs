@@ -108,7 +108,7 @@ public sealed class TasksController(TaskQueries queries, TaskCommands commands, 
 
         if (!request.HasAnyField)
         {
-            return TaskCommandErrors.EmptyPatch.ToProblem(HttpContext);
+            return TaskCommandErrors.EmptyPatch.ToProblem(HttpContext, TaskErrorFields.For(TaskCommandErrors.EmptyPatch));
         }
 
         if (request.HasTitle && request.Title is null)
