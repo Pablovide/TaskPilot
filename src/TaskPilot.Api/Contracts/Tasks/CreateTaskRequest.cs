@@ -5,9 +5,8 @@ namespace TaskPilot.Api.Contracts.Tasks;
 
 public sealed record CreateTaskRequest
 {
-    [StringLength(TaskItem.TitleMaxLength, MinimumLength = 1)]
+    [MinLength(1)] // the maximum (TaskItem.TitleMaxLength) is the domain's Tasks.TitleTooLong (review 1 #4)
     public required string Title { get; init; }
 
-    [StringLength(TaskItem.DescriptionMaxLength)]
     public string? Description { get; init; }
 }

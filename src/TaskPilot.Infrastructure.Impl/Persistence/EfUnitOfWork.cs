@@ -107,7 +107,18 @@ public sealed class EfUnitOfWork(TaskPilotDbContext dbContext, IDomainEventDispa
         {
             return Result.Failure(ConcurrencyErrors.PreconditionFailed);
         }
+        catch (DbUpdateException ex) when (IsUniqueViolation(ex))
+        {
+            // DECISION (review 1 #1): two parallel CreateTask calls can reserve the same number; when SQL Server runs the INSERT
+            // before the conditional Project UPDATE, the loser fails on the (ProjectId, Number) unique index instead of the
+            // token. It is the same race, so it is reported the same way and the append-only retry (then 409) handles it.
+            return Result.Failure(ConcurrencyErrors.PreconditionFailed);
+        }
     }
+
+    // 2601: duplicate key in a unique index; 2627: unique constraint violation.
+    private static bool IsUniqueViolation(DbUpdateException ex) =>
+        ex.InnerException is Microsoft.Data.SqlClient.SqlException { Number: 2601 or 2627 };
 
     public void DiscardChanges() => dbContext.ChangeTracker.Clear();
 

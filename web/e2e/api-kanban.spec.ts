@@ -193,6 +193,24 @@ test.describe("Kanban write API", () => {
     expect(afterEtag).toBe(etagOf(ok));
   });
 
+  test("parallel creates never answer 500 and never share a number", async ({ request }) => {
+    // Review 1 #1: concurrent CreateTask calls race on Project.NextTaskNumber; the loser retries, then 409 Concurrency.Conflict.
+    const results = await Promise.all(
+      Array.from({ length: 6 }, (_, i) =>
+        request.post(`${API}/projects/${projectId}/tasks`, { headers: as(admin), data: { title: uniq(`parallel-${i}`) } }),
+      ),
+    );
+    const created: Json[] = [];
+    for (const res of results) {
+      expect([201, 409], await res.text()).toContain(res.status());
+      if (res.status() === 201) created.push(await res.json());
+      else await expectProblem(res, 409, "Concurrency.Conflict");
+    }
+    expect(created.length).toBeGreaterThan(0);
+    const numbers = created.map((t) => t.number);
+    expect(new Set(numbers).size).toBe(numbers.length);
+  });
+
   test("validation errors carry code and errors", async ({ request }) => {
     const { task, etag } = await createTask(request);
     await expectProblem(await request.post(`${API}/projects/${projectId}/tasks`, { headers: as(admin), data: { title: "" } }), 400, "Validation.Failed", true);

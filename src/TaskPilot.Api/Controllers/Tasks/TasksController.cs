@@ -106,16 +106,8 @@ public sealed class TasksController(TaskQueries queries, TaskCommands commands, 
             return problem;
         }
 
-        if (!request.HasAnyField)
-        {
-            return TaskCommandErrors.EmptyPatch.ToProblem(HttpContext, TaskErrorFields.For(TaskCommandErrors.EmptyPatch));
-        }
-
-        if (request.HasTitle && request.Title is null)
-        {
-            return TaskErrors.TitleRequired.ToProblem(HttpContext, "title");
-        }
-
+        // DECISION (review 1 #3): the empty patch and `title: null` are decided by the service after the guard (A3 order);
+        // only the malformed position (a binding concern, like a malformed If-Match) is rejected here.
         var position = PositionValue.Parse(request.Position);
         if (position.IsFailure)
         {

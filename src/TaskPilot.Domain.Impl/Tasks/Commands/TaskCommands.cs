@@ -134,17 +134,20 @@ public sealed class TaskCommands(
                 return Result.Failure(TaskErrors.ScoreNotAllowed);
             }
 
-            // K5: explicit position, or the end of the target column. Computed before the move so the task is not counted.
-            var position = input.Position
-                ?? ((await tasks.GetMaxPositionAsync(task.ProjectId, input.To, ct)) ?? 0m) + 1m;
-
-            // DECISION: the position is applied BEFORE the column command. Move refuses Done tasks, so applying it after
-            // Review -> Done would always fail; before the command the task is still editable and, because nothing is
-            // saved when the command fails, the order is not observable.
-            var moved = task.Move(position, now);
-            if (moved.IsFailure)
+            // DECISION (review 1 #2): a move to Done ignores `position` and keeps the card's position, as tasks.yaml documents.
+            if (input.To != TaskStatus.Done)
             {
-                return moved;
+                // K5: explicit position, or the end of the target column. Computed before the move so the task is not counted.
+                var position = input.Position
+                    ?? ((await tasks.GetMaxPositionAsync(task.ProjectId, input.To, ct)) ?? 0m) + 1m;
+
+                // DECISION: the position is applied BEFORE the column command; nothing is saved when the command fails, so
+                // the order is not observable.
+                var moved = task.Move(position, now);
+                if (moved.IsFailure)
+                {
+                    return moved;
+                }
             }
 
             return drag.Value switch

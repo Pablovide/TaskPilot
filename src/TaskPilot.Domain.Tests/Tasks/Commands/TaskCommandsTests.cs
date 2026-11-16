@@ -543,9 +543,12 @@ public class TaskCommandsTests
         var task = AddTask(TaskStatus.Doing);
 
         Assert.True((await _commands.MoveAsync(task.Id, 1, new MoveTaskInput(TaskStatus.Review, null, null), _user, Now)).IsSuccess);
-        Assert.True((await _commands.MoveAsync(task.Id, 2, new MoveTaskInput(TaskStatus.Done, 4m, null), _user, Now)).IsSuccess);
+        var before = task.Position;
+
+        // tasks.yaml: a move to Done ignores `position` and keeps the card where it is (review 1 #2).
+        Assert.True((await _commands.MoveAsync(task.Id, 2, new MoveTaskInput(TaskStatus.Done, before + 4m, null), _user, Now)).IsSuccess);
         Assert.Equal(TaskStatus.Done, task.Status);
-        Assert.Equal(4m, task.Position);
+        Assert.Equal(before, task.Position);
     }
 
     [Fact]

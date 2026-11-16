@@ -22,7 +22,7 @@ open point is a DECISION line below. Contract: `contract.md` (K1-K13 verbatim + 
 | 3 | Dispatch WS1 + WS2 in parallel; integrate WS1 then WS2 | done: WS1 merged, WS2 merged a12af71 (AddDomain conflict: kept both lines); 0 warnings, format clean, 1061 Domain + 84 Api |
 | 4 | Lead changes (ADR index, overview write path, known gaps, seed fixture A11, coverage.md, parity check) | done; parity check 64/64 no differences after L15 |
 | 5 | Dispatch WS3 against the compose stack; integrate | done: WS3 merged b50b1bd (first run 4/7: two real API bugs, L16/L17); after the lead fixes the whole suite passes 12/12 |
-| 6 | Cross-review (max 2 cycles) | pending |
+| 6 | Cross-review (max 2 cycles) | cycle 1 dispatched |
 | 7 | Verification + final summary | pending |
 
 ## Dispatch
@@ -33,6 +33,7 @@ open point is a DECISION line below. Contract: `contract.md` (K1-K13 verbatim + 
 | 1 | Claude Code | task_a2511e32f779 | ctx_461e605cb0a4 | `~/orca/workspaces/TaskPilot/feat-kanban-backend-ws1` |
 | 2 | Claude Code | task_ec67f14deff2 | ctx_971f1e66457b | `~/orca/workspaces/TaskPilot/feat-kanban-backend-ws2` |
 | 3 | Claude Code | task_1aa05b2ddc43 | ctx_1269b45b3f57 | `~/orca/workspaces/TaskPilot/feat-kanban-backend-ws3` |
+| review1 | Claude Code (read-only) | task_dc878e7ac5a1 | ctx_265abddb4ac2 | `~/orca/workspaces/TaskPilot/feat-kanban-backend-review1` |
 
 ## DECISION lines (lead)
 
