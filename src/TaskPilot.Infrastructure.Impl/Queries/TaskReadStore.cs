@@ -100,6 +100,24 @@ internal sealed class TaskReadStore(TaskPilotDbContext db) : ITaskReadStore
             DisplayName(r.Kind, r.UserId, names), r.Body, r.CreatedAt, r.EditedAt, r.ReplyTo?.Value)).ToList();
     }
 
+    public async Task<CommentReadModel?> GetCommentAsync(Guid taskId, Guid commentId, Guid userId, bool isAdmin,
+        CancellationToken cancellationToken)
+    {
+        var id = new TaskItemId(taskId);
+        var wanted = new CommentId(commentId);
+        if (!await VisibleTasks(userId, isAdmin).AnyAsync(t => t.Id == id, cancellationToken)) return null;
+
+        var row = await db.Set<Comment>().AsNoTracking()
+            .Where(c => EF.Property<TaskItemId>(c, "TaskItemId") == id && c.Id == wanted)
+            .Select(c => new { c.Id, c.Author.Kind, c.Author.UserId, c.Body, c.CreatedAt, c.EditedAt, c.ReplyTo })
+            .SingleOrDefaultAsync(cancellationToken);
+        if (row is null) return null;
+
+        var names = await NamesAsync([row.UserId], cancellationToken);
+        return new CommentReadModel(row.Id.Value, taskId, row.Kind, row.UserId?.Value,
+            DisplayName(row.Kind, row.UserId, names), row.Body, row.CreatedAt, row.EditedAt, row.ReplyTo?.Value);
+    }
+
     public async Task<IReadOnlyList<ActivityEntryReadModel>?> ListActivityAsync(Guid taskId, Guid userId, bool isAdmin, int skip,
         int take, CancellationToken cancellationToken)
     {

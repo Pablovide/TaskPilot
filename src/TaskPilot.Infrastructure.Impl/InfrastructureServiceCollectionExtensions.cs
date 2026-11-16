@@ -25,7 +25,9 @@ public static class InfrastructureServiceCollectionExtensions
             ?? throw new InvalidOperationException($"Connection string '{ConnectionStringName}' is not configured.");
 
         services.AddDbContext<TaskPilotDbContext>(options => options.UseSqlServer(connectionString));
-        services.AddScoped<IUnitOfWork, EfUnitOfWork>();
+        services.AddScoped<EfUnitOfWork>();
+        services.AddScoped<IUnitOfWork>(sp => sp.GetRequiredService<EfUnitOfWork>());
+        services.AddScoped<IOptimisticUnitOfWork>(sp => sp.GetRequiredService<EfUnitOfWork>());
         services.TryAddScoped<IDomainEventDispatcher, NoOpDomainEventDispatcher>();
 
         return services

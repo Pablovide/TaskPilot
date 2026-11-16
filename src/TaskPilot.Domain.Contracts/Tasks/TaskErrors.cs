@@ -16,6 +16,24 @@ public static class TaskErrors
     public static readonly DomainError TitleRequired = DomainError.Validation(
         "Tasks.TitleRequired", "A task needs a title.");
 
+    public static readonly DomainError TitleTooLong = DomainError.Validation(
+        "Tasks.TitleTooLong", "A task title can have at most 200 characters.");
+
+    public static readonly DomainError DescriptionTooLong = DomainError.Validation(
+        "Tasks.DescriptionTooLong", "A task description can have at most 20000 characters.");
+
+    public static readonly DomainError ManualPromotionRequiresHuman = DomainError.Forbidden(
+        "Tasks.ManualPromotionRequiresHuman", "Only a human can promote a task from Backlog to ToDo by hand.");
+
+    public static readonly DomainError ScoreRequired = DomainError.Validation(
+        "Tasks.ScoreRequired", "Moving a task from Backlog to ToDo needs a score.");
+
+    public static readonly DomainError ScoreNotAllowed = DomainError.Validation(
+        "Tasks.ScoreNotAllowed", "A score can only be given when moving a task from Backlog to ToDo.");
+
+    public static readonly DomainError AssigneeNotAccessible = DomainError.Validation(
+        "Tasks.AssigneeNotAccessible", "The assignee does not exist, is inactive or has no access to the project.");
+
     public static readonly DomainError AssigneeRequired = DomainError.Validation(
         "Tasks.AssigneeRequired", "The task needs an assignee for this operation.");
 

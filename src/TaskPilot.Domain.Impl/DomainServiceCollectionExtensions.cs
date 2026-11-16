@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using TaskPilot.Domain.Identity.Auth;
 using TaskPilot.Domain.Projects.Queries;
+using TaskPilot.Domain.Tasks.Commands;
 using TaskPilot.Domain.Tasks.Queries;
 
 namespace TaskPilot.Domain;
@@ -15,6 +16,7 @@ public static class DomainServiceCollectionExtensions
         services.AddScoped<ProjectQueries>();
         services.AddScoped<BoardQueries>();
         services.AddScoped<TaskQueries>();
+        services.AddScoped<TaskWriteGuard>();
         return services;
     }
 }

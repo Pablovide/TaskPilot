@@ -7,6 +7,14 @@ namespace TaskPilot.Domain.Tasks.TaskItems;
 
 public sealed class TaskItem : AggregateRoot<TaskItemId>
 {
+    public const int TitleMaxLength = 200;
+
+    // DECISION: the Description column is nvarchar(max); the domain caps it at 20000 characters so one write cannot
+    // store an unbounded blob. Comment bodies use CommentBodyMaxLength at the API edge for the same reason.
+    public const int DescriptionMaxLength = 20000;
+
+    public const int CommentBodyMaxLength = 10000;
+
     private readonly List<Comment> _comments = [];
     private readonly List<Attachment> _attachments = [];
     private readonly List<TaskLink> _links = [];
@@ -118,6 +126,65 @@ public sealed class TaskItem : AggregateRoot<TaskItemId>
         UpdatedAt = now;
 
         return Result.Success();
+    }
+
+    // DECISION: no event is raised: domain-model.md plans none for detail edits (the activity timeline is task 3.4).
+    // DECISION: title null/blank -> TitleRequired; over-long text is rejected, never truncated. The task is left
+    // untouched when any check fails (both fields are validated before either is applied).
+    public Result EditDetails(string? title, string? description, DateTimeOffset now)
+    {
+        if (Status == TaskStatus.Done)
+        {
+            return Result.Failure(TaskErrors.TaskClosed);
+        }
+
+        if (string.IsNullOrWhiteSpace(title))
+        {
+            return Result.Failure(TaskErrors.TitleRequired);
+        }
+
+        var newTitle = title.Trim();
+        if (newTitle.Length > TitleMaxLength)
+        {
+            return Result.Failure(TaskErrors.TitleTooLong);
+        }
+
+        var newDescription = description?.Trim() ?? string.Empty;
+        if (newDescription.Length > DescriptionMaxLength)
+        {
+            return Result.Failure(TaskErrors.DescriptionTooLong);
+        }
+
+        Title = newTitle;
+        Description = newDescription;
+        UpdatedAt = now;
+
+        return Result.Success();
+    }
+
+    // DECISION: guards in the K6 order (status, actor, block). The score is already a valid Score value object.
+    public Result PromoteManually(Score score, Actor by, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(by);
+
+        if (Status != TaskStatus.Backlog)
+        {
+            return Result.Failure(TaskErrors.InvalidTransition);
+        }
+
+        if (by.IsAgent)
+        {
+            return Result.Failure(TaskErrors.ManualPromotionRequiresHuman);
+        }
+
+        if (Blocked is not null)
+        {
+            return Result.Failure(TaskErrors.Blocked);
+        }
+
+        Score = score;
+
+        return MoveTo(TaskStatus.ToDo, by, now);
     }
 
     public Result PromoteToToDo(ReadyRefinement ready, Actor by, DateTimeOffset now)

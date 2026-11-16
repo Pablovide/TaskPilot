@@ -170,6 +170,9 @@ public sealed class TaskQueriesTests
             return Task.FromResult<IReadOnlyList<CommentReadModel>?>(all.Skip(skip).Take(take).ToList());
         }
 
+        public Task<CommentReadModel?> GetCommentAsync(Guid taskId, Guid commentId, Guid userId, bool isAdmin,
+            CancellationToken cancellationToken) => Task.FromResult<CommentReadModel?>(null);
+
         public Task<IReadOnlyList<ActivityEntryReadModel>?> ListActivityAsync(Guid taskId, Guid userId, bool isAdmin, int skip,
             int take, CancellationToken cancellationToken)
         {
