@@ -21,7 +21,7 @@ open point is a DECISION line below. Contract: `contract.md` (K1-K13 verbatim + 
 | 2 | Dispatch WS0; integrate; build + test | done: merged dccc9eb, 0 warnings, format clean, 946 Domain + 84 Api tests; no migration (L10) |
 | 3 | Dispatch WS1 + WS2 in parallel; integrate WS1 then WS2 | done: WS1 merged, WS2 merged a12af71 (AddDomain conflict: kept both lines); 0 warnings, format clean, 1061 Domain + 84 Api |
 | 4 | Lead changes (ADR index, overview write path, known gaps, seed fixture A11, coverage.md, parity check) | done; parity check 64/64 no differences after L15 |
-| 5 | Dispatch WS3 against the compose stack; integrate | stack up from clean state (`down -v`, `up --build -d --wait`, 5 services healthy); WS3 dispatched |
+| 5 | Dispatch WS3 against the compose stack; integrate | done: WS3 merged b50b1bd (first run 4/7: two real API bugs, L16/L17); after the lead fixes the whole suite passes 12/12 |
 | 6 | Cross-review (max 2 cycles) | pending |
 | 7 | Verification + final summary | pending |
 
@@ -76,3 +76,17 @@ open point is a DECISION line below. Contract: `contract.md` (K1-K13 verbatim + 
   valid, re-bundled: 64 contract ops, 64 runtime ops, no differences. 51 operations still declare 501, including the pre-3.1
   `Login`/`RefreshSession`/`Logout`/`GetMe` that answer for real (left as is: outside K11, which covers the 3.1 operations).
 - Phase 5 lead smoke (stack): admin and outsider log in (200); CreateTask through the web proxy -> 201, `ETag`, `Location`.
+- DECISION L16 (WS3 finding 2, pre-existing since 2.7): `ProjectVisibility.VisibleTo` compared `m.Id.Value == userId`, which EF cannot
+  translate, so EVERY member (non-admin) read answered 500: board, project list, task detail, comments and the re-read after writes.
+  Earlier e2e only signed in as admin, which short-circuits on `isAdmin`. Fixed by comparing typed ids (`m.Id == new UserId(userId)`),
+  9eb72e1. No unit test can reach EF translation without a provider (integration tests are task 3.8); the api-kanban spec is the guard.
+- DECISION L17 (WS3 finding 1): `AddTaskPilotAuth` (2.7) registered a second `InvalidModelStateResponseFactory` after Program's and won,
+  answering `application/json`. Removed it so `ValidationProblemFactory` is the one factory (K11); moved its `X-Requested-With` ->
+  `xRequestedWith` field mapping into `ValidationProblemFactory.FieldName`; `RequestedWithHeader` now returns `ProblemObjectResult`.
+  Tests: field-name case and problem result type (Api.Tests 85).
+- DECISION L18: an empty UpdateTask patch answered `Validation.Failed` without `errors`; it now reports `errors["body"]` (same key as the
+  factory uses for body-level errors), in `TaskErrorFields` and the controller short-circuit.
+- RISK R1: the login limiter (10 per 60 s per IP, all e2e traffic comes from one address) is close to the budget of a full Playwright run
+  (about 8 logins when green; a failing test restarts the worker and logs in again, then 429 fails unrelated specs). Not changed: it is a
+  security default (ADR 0050). Follow-up: an e2e-only `RateLimiting__Login__PermitLimit` in the compose CI job, or a shared login in a
+  Playwright global setup.
