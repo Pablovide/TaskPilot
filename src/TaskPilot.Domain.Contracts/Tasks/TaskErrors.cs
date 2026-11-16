@@ -16,6 +16,9 @@ public static class TaskErrors
     public static readonly DomainError TitleRequired = DomainError.Validation(
         "Tasks.TitleRequired", "A task needs a title.");
 
+    public static readonly DomainError CommentBodyTooLong = DomainError.Validation(
+        "Tasks.CommentBodyTooLong", "A comment body can have at most 10000 characters.");
+
     public static readonly DomainError TitleTooLong = DomainError.Validation(
         "Tasks.TitleTooLong", "A task title can have at most 200 characters.");
 

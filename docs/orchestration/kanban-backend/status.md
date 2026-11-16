@@ -19,8 +19,8 @@ open point is a DECISION line below. Contract: `contract.md` (K1-K13 verbatim + 
 |---|---|---|
 | 1 | Ground (baseline, branch, status, contract, 4 briefs) | done |
 | 2 | Dispatch WS0; integrate; build + test | done: merged dccc9eb, 0 warnings, format clean, 946 Domain + 84 Api tests; no migration (L10) |
-| 3 | Dispatch WS1 + WS2 in parallel; integrate WS1 then WS2 | WS1, WS2 dispatched |
-| 4 | Lead changes (ADR index, overview write path, known gaps, seed fixture A11, coverage.md, parity check) | pending |
+| 3 | Dispatch WS1 + WS2 in parallel; integrate WS1 then WS2 | done: WS1 merged, WS2 merged a12af71 (AddDomain conflict: kept both lines); 0 warnings, format clean, 1061 Domain + 84 Api |
+| 4 | Lead changes (ADR index, overview write path, known gaps, seed fixture A11, coverage.md, parity check) | done except the parity check, run in phase 5 against the stack (L14) |
 | 5 | Dispatch WS3 against the compose stack; integrate | pending |
 | 6 | Cross-review (max 2 cycles) | pending |
 | 7 | Verification + final summary | pending |
@@ -60,3 +60,12 @@ open point is a DECISION line below. Contract: `contract.md` (K1-K13 verbatim + 
   list (EfUnitOfWork registered as `IUnitOfWork` + `IOptimisticUnitOfWork` in Infrastructure DI, two test fakes gaining the new port
   members, and the `Tasks.Commands` namespace exempted from the module-dependency convention test, ADR 0070): each is the minimum needed
   to compile or to let the write guard span Tasks/Projects/Identity. Accepted WS0 fixing 29 pre-existing redocly example warnings.
+- DECISION L11: accepted WS1/WS2 DECISION "now is a method parameter, the controller reads `TimeProvider`". Why: the existing
+  convention test `DomainNeverReadsTheSystemClock` forbids clock reads in Domain assemblies and outranks the K2/A9 wording; the
+  behaviour (testable `now`) is the same. Rejected: relaxing the convention test.
+- DECISION L12: moved `Tasks.CommentBodyTooLong` from `CommentCommands` into `TaskErrors` (+ `TaskErrorsTests` row + conventions error
+  table row), so every new domain code lives in the error catalogue (K11). WS1's `TaskCommandErrors` reuse existing codes
+  (`Common.NotImplemented`, `Validation.Failed`) and stay in Domain.Impl.
+- DECISION L13: accepted WS2 "no ETag on comment responses" (the contract declares none on AddComment/EditComment; clients re-read the
+  task, the board card version is enough). Accepted WS1 "unknown refinement round answers `Tasks.RoundMismatch`" (does not reveal rounds).
+- DECISION L14: `docs/api/coverage.md` gained an "Implementation status" section derived from the controllers (18/64 implemented).

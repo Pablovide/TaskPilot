@@ -44,6 +44,7 @@ public class TaskErrorsTests
 
     [Theory]
     [InlineData("Tasks.TitleTooLong", ErrorType.Validation)]
+    [InlineData("Tasks.CommentBodyTooLong", ErrorType.Validation)]
     [InlineData("Tasks.DescriptionTooLong", ErrorType.Validation)]
     [InlineData("Tasks.ManualPromotionRequiresHuman", ErrorType.Forbidden)]
     [InlineData("Tasks.ScoreRequired", ErrorType.Validation)]

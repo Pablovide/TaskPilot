@@ -123,6 +123,7 @@ Every code below is produced by the Api layer (middleware, authorization gate or
 | `Tasks.ScoreRequired` | 400 | Domain (kind Validation) | `MoveTask` Backlog to ToDo without `score` (ADR 0069) |
 | `Tasks.ScoreNotAllowed` | 400 | Domain (kind Validation) | `MoveTask` with `score` on any move other than Backlog to ToDo |
 | `Tasks.ManualPromotionRequiresHuman` | 403 | Domain (kind Forbidden) | Manual Backlog to ToDo by an agent actor; unreachable through the API (actor is always the caller) |
+| `Tasks.CommentBodyTooLong` | 400 | Domain (kind Validation) | Comment body over 10000 characters after trimming (`AddComment`, `EditComment`) |
 | `Tasks.TitleTooLong` | 400 | Domain (kind Validation) | Title over 200 characters after trimming (`CreateTask`, `UpdateTask`) |
 | `Tasks.DescriptionTooLong` | 400 | Domain (kind Validation) | Description over 20000 characters after trimming |
 | `Tasks.AssigneeNotAccessible` | 400 | Domain (kind Validation) | `AssignTask`: unknown, inactive or project-less user, one answer for all three (`errors.assignee`) |

@@ -16,8 +16,7 @@ public sealed class CommentCommands(TaskWriteGuard guard, ITaskReadStore readSto
     // DECISION: the limit (TaskItem.CommentBodyMaxLength, 10000) is enforced here as well as by the request DTO, so the
     // service is correct for any caller; the same check serves AddComment and EditComment. It is applied to the trimmed
     // body, like the stored value. An empty body is left to the domain (Tasks.CommentBodyRequired).
-    public static readonly DomainError BodyTooLong = DomainError.Validation(
-        "Tasks.CommentBodyTooLong", $"A comment body can have at most {TaskItem.CommentBodyMaxLength} characters.");
+    public static readonly DomainError BodyTooLong = TaskErrors.CommentBodyTooLong;
 
     public Task<Result<CommentReadModel>> AddAsync(CommandUser user, AddCommentInput input, DateTimeOffset now, CancellationToken cancellationToken = default)
     {
