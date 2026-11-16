@@ -1,7 +1,7 @@
 # TaskItem status machine
 
 Source: `TaskPilot.Domain.Contracts/Tasks/TaskItems/TaskItem.cs`, `TaskTransitions.cs`. Closes domain-model A-6 (Done), A-11.6, A-11.7, A-11.8 as
-implemented (decision D4); no rule changed.
+implemented. Task 3.1 added the manual Backlog -> ToDo promotion (`PromoteManually`, ADR 0069, which supersedes decision D4 / ADR 0015).
 
 ## States
 
@@ -9,6 +9,7 @@ implemented (decision D4); no rule changed.
 stateDiagram-v2
     [*] --> Backlog : Create
     Backlog --> ToDo : PromoteToToDo(ReadyRefinement)
+    Backlog --> ToDo : PromoteManually(Score)
     ToDo --> Doing : StartDoing
     Doing --> Review : SendToReview
     Review --> Doing : ReturnToDoing
@@ -29,6 +30,7 @@ nothing. Errors are `TaskErrors` values.
 | From -> To | Command | Guards (in order) | Side effects |
 |---|---|---|---|
 | Backlog -> ToDo | `PromoteToToDo(ready, by, now)` | status is Backlog (`InvalidTransition`); `ready.TaskItemId == Id` (`RoundMismatch`); not blocked (`Blocked`) | `Score = ready.ConfirmedScore` |
+| Backlog -> ToDo | `PromoteManually(score, by, now)` (board drag, ADR 0069) | status is Backlog (`InvalidTransition`); actor is human (`ManualPromotionRequiresHuman`); not blocked (`Blocked`) | `Score = score` (a valid `Score`, chosen by the human) |
 | ToDo -> Doing | `StartDoing(by, now)` | status ToDo (`InvalidTransition`); `Assignee` set (`AssigneeRequired`); not blocked (`Blocked`) | - |
 | Doing -> Review | `SendToReview(by, now)` | status Doing; not blocked | - |
 | Review -> Doing | `ReturnToDoing(by, now)` | status Review | allowed while blocked (rework is backwards) |
@@ -46,23 +48,30 @@ Other rules:
 - **Escalation (A-11.7):** only from ToDo/Doing/Review; Backlog or Done gives `InvalidTransition`.
 - `Assign` (first assignment, no event) and `Reassign` (raises `TaskReassigned`) do not change status; both are refused in Done.
 - `Move(position)` changes only the fractional `Position` (A-11.5); refused in Done.
+- `EditDetails(title, description, now)` (task 3.1, ADR 0071) changes only `Title`/`Description` and `UpdatedAt`; refused in Done
+  (`TaskClosed`); title required and trimmed (`TitleRequired`), at most 200 characters (`TitleTooLong`); description trimmed, `null` becomes
+  empty, at most 20000 characters (`DescriptionTooLong`). Raises no event.
 
 ## Board drag policy: `TaskTransitions.ForDrag(from, to)`
 
 Pure and static; returns `Result<BoardDragCommand>` or `TaskErrors.InvalidTransition`. The API calls it once per drop and then invokes the
-named command on the aggregate (the aggregate still enforces its own guards, e.g. blocked, assignee).
+named command on the aggregate (the aggregate still enforces its own guards, e.g. blocked, assignee). `MoveTask` adds the score rule
+on top (the API, not the policy): `score` is required for Backlog -> ToDo (`Tasks.ScoreRequired`) and rejected on every other move
+(`Tasks.ScoreNotAllowed`).
 
 | from \ to | Backlog | ToDo | Doing | Review | Done |
 |---|---|---|---|---|---|
-| **Backlog** | invalid | **invalid** (D4) | invalid | invalid | invalid |
+| **Backlog** | invalid | **`PromoteManually`** (ADR 0069) | invalid | invalid | invalid |
 | **ToDo** | `ReturnToBacklog` | invalid | `StartDoing` | invalid | invalid |
 | **Doing** | `ReturnToBacklog` | invalid | invalid | `SendToReview` | invalid |
 | **Review** | `ReturnToBacklog` | invalid | `ReturnToDoing` | invalid | `Complete` |
 | **Done** | invalid | invalid | invalid | invalid | invalid |
 
-DECISIONs: (1) input is `(from, to)` only; no actor, since who may drag is authorization (API). (2) A human drag Backlog -> ToDo is **not**
-allowed (ADR 0015, Proposed): Backlog -> ToDo only via `PromoteToToDo`. (3) A drag never maps to `EscalateForMissingContext` or
-`PromoteToToDo`. (4) A drop inside the same column is a `Move` (position only), not a transition.
+DECISIONs: (1) input is `(from, to)` only; no actor, since who may drag is authorization (API); `PromoteManually` itself refuses an
+agent actor. (2) A human drag Backlog -> ToDo is **allowed** since ADR 0069 (it supersedes ADR 0015): the analyst agent is an aid, not a
+mandatory gate; the score is chosen by the human. `PromoteToToDo` stays the refinement-based path (`PromoteTask`, not a drag). (3) A drag
+never maps to `EscalateForMissingContext` or `PromoteToToDo`. (4) A drop inside the same column (`to` equal to the current status) is not
+a transition (`InvalidTransition`, A7); reordering there is `Move` (position only) through `UpdateTask`.
 
 ## Cross-aggregate choreography (D5)
 

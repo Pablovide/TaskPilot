@@ -6,6 +6,7 @@ public class DependencyConventionTests
 {
     private const string AllowedPackage = "Microsoft.Extensions.DependencyInjection.Abstractions";
     private const string ContractsAssembly = "TaskPilot.Domain.Contracts";
+    private const string TaskCommandsNamespace = "TaskPilot.Domain.Tasks.Commands";
 
     private const BindingFlags AllMembers =
         BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
@@ -41,7 +42,10 @@ public class DependencyConventionTests
     {
         var violations = new List<string>();
 
-        foreach (var type in DomainAssembly.AllTypes)
+        // DECISION (ADR 0070): the task command services are application services that orchestrate the Tasks, Projects and
+        // Identity ports in one use case (load task, check project access and archived state, reserve a task number), so
+        // they are the one place allowed to span modules. The model and ports in Domain.Contracts stay checked.
+        foreach (var type in DomainAssembly.AllTypes.Where(t => t.Namespace != TaskCommandsNamespace))
         {
             var module = DomainAssembly.ModuleOf(type);
             foreach (var used in SignatureTypes(type))

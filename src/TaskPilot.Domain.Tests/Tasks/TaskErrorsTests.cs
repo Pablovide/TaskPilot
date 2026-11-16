@@ -41,4 +41,18 @@ public class TaskErrorsTests
     {
         Assert.Equal("Tasks.InvalidTransition", TaskErrors.InvalidTransition.Code);
     }
+
+    [Theory]
+    [InlineData("Tasks.TitleTooLong", ErrorType.Validation)]
+    [InlineData("Tasks.DescriptionTooLong", ErrorType.Validation)]
+    [InlineData("Tasks.ManualPromotionRequiresHuman", ErrorType.Forbidden)]
+    [InlineData("Tasks.ScoreRequired", ErrorType.Validation)]
+    [InlineData("Tasks.ScoreNotAllowed", ErrorType.Validation)]
+    [InlineData("Tasks.AssigneeNotAccessible", ErrorType.Validation)]
+    public void NewErrorsHaveStableCodesAndKinds(string code, ErrorType type)
+    {
+        var error = Assert.Single(All(), e => e.Code == code);
+
+        Assert.Equal(type, error.Type);
+    }
 }

@@ -60,6 +60,11 @@ paths:
                         createdAt: '2026-10-01T08:00:00Z'
                         archived: false
                         hasRepository: true
+                        role: Member
+                        memberCount: 4
+                        openTaskCount: 12
+                        totalTaskCount: 18
+                        lastActivityAt: '2026-10-22T09:30:00Z'
         '401':
           $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '429':
@@ -111,6 +116,11 @@ paths:
                     createdAt: '2026-10-01T08:00:00Z'
                     archived: false
                     hasRepository: false
+                    role: Member
+                    memberCount: 4
+                    openTaskCount: 12
+                    totalTaskCount: 18
+                    lastActivityAt: '2026-10-22T09:30:00Z'
         '400':
           $ref: '#/components/responses/CreateProjectBadRequest'
         '401':
@@ -152,6 +162,11 @@ paths:
                     createdAt: '2026-10-01T08:00:00Z'
                     archived: false
                     hasRepository: true
+                    role: Member
+                    memberCount: 4
+                    openTaskCount: 12
+                    totalTaskCount: 18
+                    lastActivityAt: '2026-10-22T09:30:00Z'
         '401':
           $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '404':
@@ -190,6 +205,11 @@ paths:
                     createdAt: '2026-10-01T08:00:00Z'
                     archived: true
                     hasRepository: true
+                    role: Member
+                    memberCount: 4
+                    openTaskCount: 12
+                    totalTaskCount: 18
+                    lastActivityAt: '2026-10-22T09:30:00Z'
         '401':
           $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '403':
@@ -228,6 +248,11 @@ paths:
                     createdAt: '2026-10-01T08:00:00Z'
                     archived: false
                     hasRepository: true
+                    role: Member
+                    memberCount: 4
+                    openTaskCount: 12
+                    totalTaskCount: 18
+                    lastActivityAt: '2026-10-22T09:30:00Z'
         '401':
           $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '403':

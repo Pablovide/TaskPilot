@@ -164,6 +164,9 @@ internal sealed class InMemoryTaskRepository : ITaskItemRepository
         Task.FromResult<IReadOnlyList<TaskItem>>(
             Items.Where(t => t.ProjectId == projectId && (status is null || t.Status == status)).ToList());
 
+    public Task<decimal?> GetMaxPositionAsync(ProjectId projectId, TaskStatus status, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Items.Where(t => t.ProjectId == projectId && t.Status == status).Select(t => (decimal?)t.Position).Max());
+
     public Task<TaskItem?> GetByNumberAsync(ProjectId projectId, TaskNumber number, CancellationToken cancellationToken = default) =>
         Task.FromResult(Items.FirstOrDefault(t => t.ProjectId == projectId && t.Number == number));
 }
