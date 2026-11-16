@@ -3,12 +3,14 @@ using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.OpenApi;
 using TaskPilot.Api.Auth;
 using TaskPilot.Api.Health;
+using TaskPilot.Api.Http;
 using TaskPilot.Domain;
 using TaskPilot.Infrastructure;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddControllers()
+    .ConfigureApiBehaviorOptions(options => options.InvalidModelStateResponseFactory = ValidationProblemFactory.Create)
     .AddJsonOptions(options => options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddOpenApi(options =>
     options.AddDocumentTransformer((document, _, _) =>
