@@ -24,6 +24,7 @@ public class DomainServiceCollectionExtensionsTests
 
         Assert.Contains(services, d => d.ServiceType == typeof(AuthService));
         Assert.Contains(services, d => d.ServiceType == typeof(BootstrapAdminService));
+        Assert.Contains(services, d => d.ServiceType == typeof(TaskPilot.Domain.Tasks.Commands.TaskCommands));
         Assert.DoesNotContain(services, d => d.ServiceType == typeof(IPasswordHasher));
     }
 }
