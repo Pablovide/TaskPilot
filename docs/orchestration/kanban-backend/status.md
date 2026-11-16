@@ -1,0 +1,54 @@
+# Kanban backend orchestration status (task 3.1)
+
+Lead: Claude Code on `feat/kanban-backend`. Resume with `/orchestration <phase>`. Pablo is not available: no question is asked, every
+open point is a DECISION line below. Contract: `contract.md` (K1-K13 verbatim + lead amendments A1-A12).
+
+## Environment
+
+| Item | State |
+|---|---|
+| Baseline | `dotnet build -c Release` 0 warnings; format clean; `dotnet test -c Release` 897 Domain + 37 Api = 934 passed; web `lint` / `typecheck` / `build` pass |
+| Orca CLI | 1.4.261, runtime reachable |
+| Docker | CLI 20.10.22, Compose v2.15.1; daemon was stopped, started by the lead (L4), server 20.10.22 reachable |
+| Toolchain | .NET SDK 10.0.301, Node v26.0.0 |
+| Base | `feat/kanban-backend` from `main` @ 3192f52 (`feat/walking-skeleton` @ 7526dc6 is merged into main, L1) |
+
+## Phases
+
+| # | Phase | State |
+|---|---|---|
+| 1 | Ground (baseline, branch, status, contract, 4 briefs) | done |
+| 2 | Dispatch WS0; integrate; build + test | pending |
+| 3 | Dispatch WS1 + WS2 in parallel; integrate WS1 then WS2 | pending |
+| 4 | Lead changes (ADR index, overview write path, known gaps, seed fixture A11, coverage.md, parity check) | pending |
+| 5 | Dispatch WS3 against the compose stack; integrate | pending |
+| 6 | Cross-review (max 2 cycles) | pending |
+| 7 | Verification + final summary | pending |
+
+## Dispatch
+
+| WS | Agent | Task | Dispatch | Worktree |
+|---|---|---|---|---|
+
+## DECISION lines (lead)
+
+- DECISION L1: base is `main` @ 3192f52, not `feat/walking-skeleton`. Why: the prompt's own rule (walking-skeleton is merged into main;
+  main adds only a zod bump). Rejected: branching from the older feat/walking-skeleton head (would miss the dependabot merge).
+- DECISION L2 (A1): error codes follow the published contract `docs/api/conventions.md` (`Concurrency.PreconditionRequired` 428,
+  `Concurrency.PreconditionFailed` 412) instead of the `Common.*` names in K4, and the retry exhaustion is `Concurrency.Conflict` 409.
+  Why: contract-first; clients already read those codes in the contract; one family for concurrency. Rejected: renaming the published
+  codes (contract churn for no gain).
+- DECISION L3 (A3-A5): WS0 also owns the shared write guard, the current-user record, the extra ports (max position, access for another
+  user, single comment read) and the test fakes. Why: WS1 and WS2 run in parallel and own neither Domain.Contracts nor Infrastructure;
+  one guard keeps the access rule in one place for task 3.2. Rejected: each of WS1/WS2 writing its own guard/fakes (duplication and
+  merge conflicts).
+- DECISION L4: the lead started Docker Desktop (installed, daemon stopped). Why: the prompt allows NOT RUN only when Docker is absent;
+  starting the local daemon touches no foreign resource. Rejected: marking every container step NOT RUN as in task 2.7.
+- DECISION L5 (A6): `Tasks.AssigneeNotAccessible` is a 400 validation error, identical for unknown/inactive/no-access users. Why: K7 asks
+  for a "404-style validation error"; read as "indistinguishable", which is the point of ADR 0033; a 404 on an existing task would be
+  misleading. Rejected: 404.
+- DECISION L6 (A11): add a seeded member without a team for the K12 404 case (lead-only seed). Rejected: an ungranted demo project
+  (visible on every admin screen and screenshot).
+- DECISION L7: Orca `worker-start` has no permission flag (same as task 2.7 L8); workers run with the user's agent-launch setting and
+  briefs forbid prompting and `ask`.
+- DECISION L8: ADR ranges unchanged (0068 last taken): 0069-0071 WS0, 0072-0073 WS1, 0074 WS2, 0075 WS3.
