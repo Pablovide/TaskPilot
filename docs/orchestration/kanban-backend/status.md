@@ -20,8 +20,8 @@ open point is a DECISION line below. Contract: `contract.md` (K1-K13 verbatim + 
 | 1 | Ground (baseline, branch, status, contract, 4 briefs) | done |
 | 2 | Dispatch WS0; integrate; build + test | done: merged dccc9eb, 0 warnings, format clean, 946 Domain + 84 Api tests; no migration (L10) |
 | 3 | Dispatch WS1 + WS2 in parallel; integrate WS1 then WS2 | done: WS1 merged, WS2 merged a12af71 (AddDomain conflict: kept both lines); 0 warnings, format clean, 1061 Domain + 84 Api |
-| 4 | Lead changes (ADR index, overview write path, known gaps, seed fixture A11, coverage.md, parity check) | done except the parity check, run in phase 5 against the stack (L14) |
-| 5 | Dispatch WS3 against the compose stack; integrate | pending |
+| 4 | Lead changes (ADR index, overview write path, known gaps, seed fixture A11, coverage.md, parity check) | done; parity check 64/64 no differences after L15 |
+| 5 | Dispatch WS3 against the compose stack; integrate | stack up from clean state (`down -v`, `up --build -d --wait`, 5 services healthy); WS3 dispatched |
 | 6 | Cross-review (max 2 cycles) | pending |
 | 7 | Verification + final summary | pending |
 
@@ -69,3 +69,9 @@ open point is a DECISION line below. Contract: `contract.md` (K1-K13 verbatim + 
 - DECISION L13: accepted WS2 "no ETag on comment responses" (the contract declares none on AddComment/EditComment; clients re-read the
   task, the board card version is enough). Accepted WS1 "unknown refinement round answers `Tasks.RoundMismatch`" (does not reveal rounds).
 - DECISION L14: `docs/api/coverage.md` gained an "Implementation status" section derived from the controllers (18/64 implemented).
+- DECISION L15: parity check (runtime `/openapi/v1.json` of the compose Api vs `docs/api/dist/openapi.bundled.yaml`: operationIds, method +
+  path, status codes ignoring 501, header/query/path parameters with `required`, request-body presence) found one difference:
+  EditComment declares 409 at runtime (`Projects.Archived`, A3) but not in the contract. Fixed the contract (runtime is right), lint
+  valid, re-bundled: 64 contract ops, 64 runtime ops, no differences. 51 operations still declare 501, including the pre-3.1
+  `Login`/`RefreshSession`/`Logout`/`GetMe` that answer for real (left as is: outside K11, which covers the 3.1 operations).
+- Phase 5 lead smoke (stack): admin and outsider log in (200); CreateTask through the web proxy -> 201, `ETag`, `Location`.
