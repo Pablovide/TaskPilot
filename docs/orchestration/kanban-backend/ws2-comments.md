@@ -77,3 +77,12 @@ agent comment 403, unknown comment 404 - against WS0's fakes (if a knob is missi
 - Report: your final message AND `docs/orchestration/kanban-backend/ws<N>-report.md` (committed) with the sections Summary - Files -
   Decisions implemented (K-ids / A-ids) - Tests added (with counts) - Verification (each command, result) - DECISION items -
   Requests for changes outside owned files. Then report completion to Orca (`worker_done`) as your dispatch preamble describes.
+
+## Lead note after WS0 (integrated at dccc9eb)
+
+- WS0's exact API ("Exact API for the WS1/WS2 briefs" in `ws0-report.md`) is binding: inject `TaskWriteGuard` and
+  `IOptimisticUnitOfWork`, take `CommandUser`, use `RunAppendOnlyAsync` for the append-only retries, `ITaskReadStore` for re-reads.
+- Controllers: switch every `[FromHeader(Name = "If-Match")] string ifMatch` to `string? ifMatch` and call
+  `IfMatchHeader.TryParse(...)` first; set the ETag with `IfMatchHeader.Format(version)`; positions through `PositionValue.Parse`.
+- Limits are domain constants: `TaskItem.TitleMaxLength` 200, `DescriptionMaxLength` 20000, `CommentBodyMaxLength` 10000.
+- The fakes live in `TaskPilot.Domain.Tests.Tasks.Commands.Fakes`; the clock fake is `TaskPilot.Domain.Tests.Identity.Auth.FakeClock`.

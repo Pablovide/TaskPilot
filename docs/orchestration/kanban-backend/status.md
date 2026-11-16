@@ -18,7 +18,7 @@ open point is a DECISION line below. Contract: `contract.md` (K1-K13 verbatim + 
 | # | Phase | State |
 |---|---|---|
 | 1 | Ground (baseline, branch, status, contract, 4 briefs) | done |
-| 2 | Dispatch WS0; integrate; build + test | WS0 dispatched |
+| 2 | Dispatch WS0; integrate; build + test | done: merged dccc9eb, 0 warnings, format clean, 946 Domain + 84 Api tests; no migration (L10) |
 | 3 | Dispatch WS1 + WS2 in parallel; integrate WS1 then WS2 | pending |
 | 4 | Lead changes (ADR index, overview write path, known gaps, seed fixture A11, coverage.md, parity check) | pending |
 | 5 | Dispatch WS3 against the compose stack; integrate | pending |
@@ -53,3 +53,8 @@ open point is a DECISION line below. Contract: `contract.md` (K1-K13 verbatim + 
 - DECISION L7: Orca `worker-start` has no permission flag (same as task 2.7 L8); workers run with the user's agent-launch setting and
   briefs forbid prompting and `ask`.
 - DECISION L8: ADR ranges unchanged (0068 last taken): 0069-0071 WS0, 0072-0073 WS1, 0074 WS2, 0075 WS3.
+- DECISION L9: seed fixture A11 added by the lead before WS1/WS2 (cff0812); ADR 0049 text updated.
+- DECISION L10: WS0 integrated (dccc9eb). No migration: `Version` rowversion already exists. Accepted WS0's four edits outside its owned
+  list (EfUnitOfWork registered as `IUnitOfWork` + `IOptimisticUnitOfWork` in Infrastructure DI, two test fakes gaining the new port
+  members, and the `Tasks.Commands` namespace exempted from the module-dependency convention test, ADR 0070): each is the minimum needed
+  to compile or to let the write guard span Tasks/Projects/Identity. Accepted WS0 fixing 29 pre-existing redocly example warnings.
