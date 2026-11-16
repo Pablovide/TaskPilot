@@ -32,6 +32,7 @@ open point is a DECISION line below. Contract: `contract.md` (K1-K13 verbatim + 
 | 0 | Claude Code | task_beb4f9b9ea26 | ctx_45d6fb49bacc | `~/orca/workspaces/TaskPilot/feat-kanban-backend-ws0` (run_abd04012c1e4) |
 | 1 | Claude Code | task_a2511e32f779 | ctx_461e605cb0a4 | `~/orca/workspaces/TaskPilot/feat-kanban-backend-ws1` |
 | 2 | Claude Code | task_ec67f14deff2 | ctx_971f1e66457b | `~/orca/workspaces/TaskPilot/feat-kanban-backend-ws2` |
+| 3 | Claude Code | task_1aa05b2ddc43 | ctx_1269b45b3f57 | `~/orca/workspaces/TaskPilot/feat-kanban-backend-ws3` |
 
 ## DECISION lines (lead)
 

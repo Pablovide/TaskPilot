@@ -165,6 +165,7 @@ public class ConcurrencyHttpTests
     [Theory]
     [InlineData("Title", "title")]
     [InlineData("$.title", "title")]
+    [InlineData("X-Requested-With", "xRequestedWith")]
     [InlineData("$.Items[0].Name", "items[0].name")]
     [InlineData("$", "body")]
     [InlineData("", "body")]

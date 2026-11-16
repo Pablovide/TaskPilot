@@ -73,6 +73,8 @@ public class ResultMappingTests
         Assert.Null(RequestedWithHeader.Reject(Http(), "TaskPilot"));
         Assert.Equal(400, RequestedWithHeader.Reject(Http(), null)!.StatusCode);
         Assert.Equal(400, RequestedWithHeader.Reject(Http(), "taskpilot")!.StatusCode);
+        // Always problem+json, whatever the client's Accept or the action's [Produces] say (task 3.1 e2e finding 1).
+        Assert.IsType<ProblemObjectResult>(RequestedWithHeader.Reject(Http(), null));
     }
 
     [Fact]

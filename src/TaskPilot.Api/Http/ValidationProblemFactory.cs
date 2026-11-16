@@ -49,6 +49,12 @@ public static class ValidationProblemFactory
     /// <summary>"Title" and "$.title" become "title"; "Items[0].Name" becomes "items[0].name"; the root key becomes "body".</summary>
     public static string FieldName(string key)
     {
+        // The header binder reports the header name; the contract uses the camelCase parameter name (xRequestedWith).
+        if (key == RequestedWithHeader.Name)
+        {
+            return "xRequestedWith";
+        }
+
         var path = key.StartsWith("$.", StringComparison.Ordinal) ? key[2..] : key == "$" ? string.Empty : key;
         if (path.Length == 0)
         {
