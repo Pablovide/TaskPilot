@@ -16,6 +16,8 @@ internal static class TaskErrorFields
         "Tasks.ContextNoteRequired" => "contextNote",
         "Tasks.BlockReasonRequired" => "reason",
         "Tasks.RoundMismatch" => "refinementRoundId",
+        // An empty merge patch is about the whole body (the same key ValidationProblemFactory uses), so the 400 still has errors.
+        "Validation.Failed" => "body",
         _ => null,
     };
 }
