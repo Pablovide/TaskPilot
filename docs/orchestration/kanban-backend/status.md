@@ -18,7 +18,7 @@ open point is a DECISION line below. Contract: `contract.md` (K1-K13 verbatim + 
 | # | Phase | State |
 |---|---|---|
 | 1 | Ground (baseline, branch, status, contract, 4 briefs) | done |
-| 2 | Dispatch WS0; integrate; build + test | pending |
+| 2 | Dispatch WS0; integrate; build + test | WS0 dispatched |
 | 3 | Dispatch WS1 + WS2 in parallel; integrate WS1 then WS2 | pending |
 | 4 | Lead changes (ADR index, overview write path, known gaps, seed fixture A11, coverage.md, parity check) | pending |
 | 5 | Dispatch WS3 against the compose stack; integrate | pending |
@@ -29,6 +29,7 @@ open point is a DECISION line below. Contract: `contract.md` (K1-K13 verbatim + 
 
 | WS | Agent | Task | Dispatch | Worktree |
 |---|---|---|---|---|
+| 0 | Claude Code | task_beb4f9b9ea26 | ctx_45d6fb49bacc | `~/orca/workspaces/TaskPilot/feat-kanban-backend-ws0` (run_abd04012c1e4) |
 
 ## DECISION lines (lead)
 
