@@ -19,7 +19,7 @@ open point is a DECISION line below. Contract: `contract.md` (K1-K13 verbatim + 
 |---|---|---|
 | 1 | Ground (baseline, branch, status, contract, 4 briefs) | done |
 | 2 | Dispatch WS0; integrate; build + test | done: merged dccc9eb, 0 warnings, format clean, 946 Domain + 84 Api tests; no migration (L10) |
-| 3 | Dispatch WS1 + WS2 in parallel; integrate WS1 then WS2 | pending |
+| 3 | Dispatch WS1 + WS2 in parallel; integrate WS1 then WS2 | WS1, WS2 dispatched |
 | 4 | Lead changes (ADR index, overview write path, known gaps, seed fixture A11, coverage.md, parity check) | pending |
 | 5 | Dispatch WS3 against the compose stack; integrate | pending |
 | 6 | Cross-review (max 2 cycles) | pending |
@@ -30,6 +30,8 @@ open point is a DECISION line below. Contract: `contract.md` (K1-K13 verbatim + 
 | WS | Agent | Task | Dispatch | Worktree |
 |---|---|---|---|---|
 | 0 | Claude Code | task_beb4f9b9ea26 | ctx_45d6fb49bacc | `~/orca/workspaces/TaskPilot/feat-kanban-backend-ws0` (run_abd04012c1e4) |
+| 1 | Claude Code | task_a2511e32f779 | ctx_461e605cb0a4 | `~/orca/workspaces/TaskPilot/feat-kanban-backend-ws1` |
+| 2 | Claude Code | task_ec67f14deff2 | ctx_971f1e66457b | `~/orca/workspaces/TaskPilot/feat-kanban-backend-ws2` |
 
 ## DECISION lines (lead)
 

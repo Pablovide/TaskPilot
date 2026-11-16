@@ -1,6 +1,6 @@
 # ADR 0039 - Optimistic concurrency with ETag and If-Match
 
-- Status: Proposed
+- Status: Accepted (task 3.1; implemented by [ADR 0070](0070-atomic-optimistic-concurrency-port.md))
 - Date: 2026-10-22
 
 ## Context

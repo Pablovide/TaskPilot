@@ -44,8 +44,8 @@ Orca restarted itself for an update while the workers ran; the four agents resum
 ## Known gaps (out of scope: no logic)
 
 - Every action answers 501 (`Common.NotImplemented` problem). No authentication or authorization is wired, `x-authz` is documentation only.
-- Framework model-binding errors return the default ASP.NET problem body (no `code`, `errors` shape per contract) until a global problem
-  factory exists. Missing `If-Match` does not become 428 yet.
+- Fixed in task 3.1 (`docs/orchestration/kanban-backend/`): framework model-binding errors now use the contract validation problem
+  (`ValidationProblemFactory`) and a missing `If-Match` answers 428 (`IfMatchHeader`).
 - Schema names differ from the contract where a Dto suffix was needed (`TaskDto`, `ProjectDto`, ...); `*Page` schemas are generic
   `CursorPage<T>`. Scores are `int` with `[Range(1, 13)]`, not the exact set {1,2,3,5,8,13}.
 - The attachment size limit (10 MiB, 413) is not enforced yet.
