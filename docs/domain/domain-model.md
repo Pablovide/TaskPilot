@@ -581,6 +581,8 @@ classDiagram
         +IReadOnlyList~TaskSummary~ Summaries
         +Create(ProjectId, TaskNumber, title, description, Actor reporter, decimal position, now) Result~TaskItem~$
         +PromoteToToDo(ReadyRefinement, now) Result
+        +PromoteManually(Score, Actor, now) Result
+        +EditDetails(title, description, now) Result
         +StartDoing(now) Result
         +SendToReview(now) Result
         +ReturnToDoing(now) Result

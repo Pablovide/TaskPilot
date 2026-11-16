@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-11-16
-- Supersedes: [0015](0015-board-drag-maps-to-commands-through-task-transitions.md) (only the rule "Backlog -> ToDo is not a drag")
+- Supersedes: [0015](0015-board-drag-policy-task-transitions.md) (only the rule "Backlog -> ToDo is not a drag")
 
 ## Context
 

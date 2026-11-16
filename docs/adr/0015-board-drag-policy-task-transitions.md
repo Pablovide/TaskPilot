@@ -2,6 +2,7 @@
 
 - Status: Proposed
 - Date: 2026-10-20
+- Note: the rule "Backlog -> ToDo is not a drag" is superseded by [ADR 0069](0069-manual-backlog-to-todo-promotion.md).
 
 ## Context
 
