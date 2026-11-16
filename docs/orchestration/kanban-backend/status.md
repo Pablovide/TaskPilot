@@ -22,7 +22,7 @@ open point is a DECISION line below. Contract: `contract.md` (K1-K13 verbatim + 
 | 3 | Dispatch WS1 + WS2 in parallel; integrate WS1 then WS2 | done: WS1 merged, WS2 merged a12af71 (AddDomain conflict: kept both lines); 0 warnings, format clean, 1061 Domain + 84 Api |
 | 4 | Lead changes (ADR index, overview write path, known gaps, seed fixture A11, coverage.md, parity check) | done; parity check 64/64 no differences after L15 |
 | 5 | Dispatch WS3 against the compose stack; integrate | done: WS3 merged b50b1bd (first run 4/7: two real API bugs, L16/L17); after the lead fixes the whole suite passes 12/12 |
-| 6 | Cross-review (max 2 cycles) | cycle 1 dispatched |
+| 6 | Cross-review (max 2 cycles) | cycle 1 done (5 findings: 1 high, 1 med, 3 low; 4 fixed in 504c296, 1 accepted); no cycle 2 (L19) |
 | 7 | Verification + final summary | pending |
 
 ## Dispatch
@@ -91,3 +91,17 @@ open point is a DECISION line below. Contract: `contract.md` (K1-K13 verbatim + 
   (about 8 logins when green; a failing test restarts the worker and logs in again, then 429 fails unrelated specs). Not changed: it is a
   security default (ADR 0050). Follow-up: an e2e-only `RateLimiting__Login__PermitLimit` in the compose CI job, or a shared login in a
   Playwright global setup.
+
+## Cross-review cycle 1 (`review1.md`, 5 findings)
+
+| # | Resolution |
+|---|---|
+| 1 high | fixed: `EfUnitOfWork.SaveCheckedAsync` also maps a unique-index `DbUpdateException` (SQL 2601/2627) to `PreconditionFailed`, so a parallel CreateTask that loses on the `(ProjectId, Number)` index retries and ends 201 or 409, never 500. New e2e "parallel creates never answer 500 and never share a number" (6 concurrent POSTs) passes against SQL Server |
+| 2 med | fixed: MoveTask to Done ignores `position` and keeps the card's position (as tasks.yaml says); unit test updated |
+| 3 low | fixed: empty patch and `title: null` are answered by the service after the guard (A3 order: 404/409/412 first); the malformed-position check stays in the controller as a binding concern, like a malformed If-Match |
+| 4 low | fixed: request DTOs keep only `MinLength(1)`; over-long title/description/comment body now answer the catalogued `Tasks.TitleTooLong` / `Tasks.DescriptionTooLong` / `Tasks.CommentBodyTooLong` on every operation (contract schema `maxLength` unchanged for clients) |
+| 5 low | accepted: the namespace-wide exemption in `DependencyConventionTests` is documented in ADR 0070, the assembly reference tests still hold and the Contracts model is still checked; an allow-list per module is a follow-up |
+
+- DECISION L19: no review cycle 2. Why: the four fixes are small and local, each is covered by a unit test or the e2e run against the real
+  stack (13/13), and cycle 1 found the If-Match atomic path, the access order and archived handling correct. Rejected: a second
+  reviewer pass for four localized changes (same reasoning as task 2.7).
