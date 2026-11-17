@@ -19,9 +19,9 @@ point is a DECISION line below. Contract: `contract.md` (U1-U12 verbatim + lead 
 |---|---|---|
 | 1 | Ground (baseline, branch, Next bump, JSON fixture, status, contract, 5 briefs) | done |
 | 2 | Dispatch WS0; integrate; build + test | done: merged e7c8f43, 0 warnings, format clean, 1092 Domain + 101 Api; no migration |
-| 3 | Dispatch WS1 + WS2 + WS3 in parallel; integrate WS1, WS2, WS3 (rebased) | WS1, WS2, WS3 dispatched |
-| 4 | Lead changes (ADR index, coverage.md, runtime parity, authz parity 64/64) | pending |
-| 5 | Dispatch WS4 against the compose stack; integrate | pending |
+| 3 | Dispatch WS1 + WS2 + WS3 in parallel; integrate WS1, WS2, WS3 (rebased) | done: WS1 dc19a71, WS2 9f59e99, M12 d3b17d2, WS3 6c29e84 (M14) |
+| 4 | Lead changes (ADR index, coverage.md, runtime parity, authz parity 64/64) | done (M15) |
+| 5 | Dispatch WS4 against the compose stack; integrate | stack up from clean state; WS4 dispatched |
 | 6 | Cross-review (max 2 cycles) | pending |
 | 7 | Verification + final summary | pending |
 
@@ -77,3 +77,10 @@ point is a DECISION line below. Contract: `contract.md` (U1-U12 verbatim + lead 
   also refuse non-admins in the service, defence in depth behind the policy), D3 (team existence for grants read through the project
   read store to respect the module-dependency convention). Added the conventions row for `Projects.CursorInvalid` (WS2 request).
 - After WS1 + WS2 + M12: 0 warnings, format clean, 1219 Domain + 146 Api tests.
+- DECISION M14: WS3 integrated by merge (6c29e84), not by rebasing the worker branch (same tree, no history rewrite); no conflicts
+  (web only). Web `npm ci`/lint/typecheck/build pass; no raw colours or arbitrary Tailwind values in the admin/shell files. Accepted
+  WS3 D1-D8 (teams column from ListTeams, local sign-out after a password change, members see an in-page not-found on /admin).
+- DECISION M15 (phase 4): implemented operations are 38/64, not the 39 the prompt expected: U1 announces 21 operations but lists 20
+  (1 identity + 6 admin + 8 projects + 5 teams); all 20 are implemented. `coverage.md` updated (3.2 row, 3.5 row, Won't list, closed
+  requests); ADR index rows 0075, 0076, 0078; WS4's 0079 pending. Runtime parity on the rebuilt stack: 64 contract ops, 64 runtime ops,
+  no differences. `AuthorizationParityTests` covers 64/64. Existing Playwright suite 13/13 on the integrated tree.
