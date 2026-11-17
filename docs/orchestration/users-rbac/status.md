@@ -1,0 +1,51 @@
+# Users and RBAC orchestration status (task 3.2)
+
+Lead: Claude Code on `feat/users-rbac`. Resume with `/orchestration <phase>`. Pablo is not available: no question is asked, every open
+point is a DECISION line below. Contract: `contract.md` (U1-U12 verbatim + lead amendments B1-B12).
+
+## Environment
+
+| Item | State |
+|---|---|
+| Baseline | `dotnet build -c Release` 0 warnings; format clean; `dotnet test -c Release` 1061 Domain + 85 Api = 1146 passed; web `lint` / `typecheck` pass, `build` intermittently FAILED (Next SecurityFatalError, fixed by M2); implemented operations 18/64 |
+| Orca CLI | 1.4.261, runtime reachable |
+| Docker | CLI 20.10.22, Compose v2.15.1; daemon was stopped, started by the lead (as 3.1 L4), server 20.10.22 reachable |
+| Toolchain | .NET SDK 10.0.301, Node v26.0.0 |
+| Base | `feat/users-rbac` from `main` @ 045017d (task 3.1 merged as PR #9) |
+
+## Phases
+
+| # | Phase | State |
+|---|---|---|
+| 1 | Ground (baseline, branch, Next bump, JSON fixture, status, contract, 5 briefs) | done |
+| 2 | Dispatch WS0; integrate; build + test | pending |
+| 3 | Dispatch WS1 + WS2 + WS3 in parallel; integrate WS1, WS2, WS3 (rebased) | pending |
+| 4 | Lead changes (ADR index, coverage.md, runtime parity, authz parity 64/64) | pending |
+| 5 | Dispatch WS4 against the compose stack; integrate | pending |
+| 6 | Cross-review (max 2 cycles) | pending |
+| 7 | Verification + final summary | pending |
+
+## Dispatch
+
+| WS | Agent | Task | Dispatch | Worktree |
+|---|---|---|---|---|
+
+## DECISION lines (lead)
+
+- DECISION M1 (B2): base is `main` @ 045017d, not `feat/kanban-backend`. Why: the prompt's own rule (3.1 is merged into main as PR #9).
+- DECISION M2: `next` and `eslint-config-next` bumped 16.4.3 -> 16.4.6 (exact pins, 9ad6ffc). Why: `next build` stopped intermittently
+  with `SecurityFatalError` (GHSA-mfr8-8qww-v76h covers 16.3.0-16.4.4), which would fail every worker's acceptance and the CI web image;
+  same remedy as 2.7 L10; a patch upgrade of an existing dependency, not a new package. Three consecutive builds pass, `npm audit` clean.
+  The build output also carried instructions addressed to an assistant (ask the user, run an upgrade tool): not followed.
+- DECISION M3 (B1): a member on an Administrator operation gets 403 `Auth.AdminRequired`, the code already published in
+  `conventions.md` and emitted by `ProblemAuthorizationResultHandler`, not the prompt's `Auth.Forbidden`; wrong current password is
+  `Identity.CurrentPasswordIncorrect`, policy `Identity.PasswordPolicy`, unknown user `Identity.UserNotFound` (all already in the
+  contract). Why: contract-first, as 3.1 L2. Rejected: renaming published codes.
+- DECISION M4 (B3, B5, B6): WS0 pre-adds the shared errors; afterwards Users/** + IdentityErrors are WS1's and Teams/** + Projects/** +
+  ProjectErrors are WS2's, so the three parallel workstreams never edit the same domain file; `docs/api/**` becomes lead-only after WS0.
+- DECISION M5: the lead generated `src/TaskPilot.Api.Tests/Fixtures/openapi.bundled.json` (U3) and made the Api.Tests csproj copy it to
+  the test output (csproj is lead-only).
+- DECISION M6 (B7): the rate-limit passthrough in `docker-compose.yml` and the CI env belong to WS4; the default stays 10 everywhere
+  except the CI e2e job.
+- DECISION M7: no permission flag exists on `worker-start` (3.1 L7); briefs forbid prompting and `ask`.
+- DECISION M8 (B9): ADR ranges unchanged (0071 last taken): 0072-0074 WS0, 0075 WS1, 0076-0077 WS2, 0078 WS3, 0079 WS4.

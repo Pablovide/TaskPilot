@@ -24,6 +24,12 @@
     <ProjectReference Include="..\TaskPilot.Infrastructure.Impl\TaskPilot.Infrastructure.Impl.csproj" />
   </ItemGroup>
 
+  <!-- JSON copy of the contract for the authorization parity test (task 3.2 U3); regenerate with
+       npx @redocly/cli@latest bundle docs/api/openapi.yaml --ext json -o src/TaskPilot.Api.Tests/Fixtures/openapi.bundled.json -->
+  <ItemGroup>
+    <None Include="Fixtures\openapi.bundled.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <!-- Reuses the in-memory fakes of the Domain tests instead of duplicating them. -->
   <ItemGroup>
     <Compile Include="..\TaskPilot.Domain.Tests\Identity\Auth\AuthFakes.cs" Link="Shared\AuthFakes.cs" />
