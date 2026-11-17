@@ -61,3 +61,9 @@ point is a DECISION line below. Contract: `contract.md` (U1-U12 verbatim + lead 
 - DECISION M10: `ApiControllerBase.NotImplementedYet` returned a plain `ObjectResult`, so the 501 stub was negotiated to
   `application/json`; it now returns `ProblemObjectResult` (always `application/problem+json`, as 2.7 L15 / 3.1 L17) with a unit test.
   Base class owned by no worker, so the lead changed it while WS1-WS3 run (no overlap with their files).
+- DECISION M11: WS1 integrated (dc19a71; 1140 Domain + 118 Api). Accepted: ListUsers ordered by `createdAt`, id as the published
+  contract states (U5's "display name" loses to the contract, contract-first as M3); password `StringLength` attributes removed from the
+  request DTOs so the catalogued `Identity.PasswordPolicy` is reachable (same reasoning as 3.1 review #4). NOT accepted as final:
+  "GetUser returns no teams" - U5 fixes that GetUser returns the user's teams and U8 says a missing field means a contract change, so
+  the lead adds `teams` to the user schema after WS2 (team read side) is integrated (M12).
+- WS3 finished first; merge held until WS1 and WS2 are in (merge order WS1, WS2, WS3).
