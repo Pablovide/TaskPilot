@@ -28,9 +28,6 @@ public class AuthorizationParityTests
     /// </summary>
     private static readonly Dictionary<string, string> PendingProjectAccess = new(StringComparer.Ordinal)
     {
-        ["GetProject"] = "task 3.2 WS2",
-        ["ListProjectAccess"] = "task 3.2 WS2",
-        ["ListProjectMembers"] = "task 3.2 WS2",
         ["GetProjectRepository"] = "task 3.5",
         ["LinkProjectRepository"] = "task 3.5",
         ["UpdateProjectRepository"] = "task 3.5",

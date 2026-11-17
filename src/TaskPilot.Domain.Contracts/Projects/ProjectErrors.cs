@@ -44,4 +44,7 @@ public static class ProjectErrors
 
     public static readonly DomainError NotArchived = DomainError.Conflict(
         "Projects.NotArchived", "The project is not archived.");
+
+    public static readonly DomainError CursorInvalid = DomainError.Validation(
+        "Projects.CursorInvalid", "The cursor is not valid.");
 }
