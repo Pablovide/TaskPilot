@@ -2,10 +2,13 @@
 
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
+import { useState } from "react";
+import { CreateProjectDialog } from "@/components/admin/CreateProjectDialog";
 import { Badge, Button } from "@/components/ui";
-import { LaterNote, PageHeader } from "@/components/shell/PageHeader";
+import { PageHeader } from "@/components/shell/PageHeader";
 import { listProjects } from "@/lib/api/client";
 import type { Project } from "@/lib/api/types";
+import { useAuth } from "@/lib/auth/AuthProvider";
 
 function ProjectCard({ project }: { project: Project }) {
   const stats = [
@@ -32,21 +35,19 @@ function ProjectCard({ project }: { project: Project }) {
 
 export default function ProjectsPage() {
   const { data, isPending, isError, refetch } = useQuery({ queryKey: ["projects"], queryFn: listProjects });
+  const { user } = useAuth();
+  const isAdmin = user?.role === "Admin";
+  const [creating, setCreating] = useState(false);
 
   return (
     <>
       <PageHeader
         crumb="TaskPilot / Projects"
         title="Projects"
-        actions={
-          <>
-            <Button disabled aria-describedby="new-project-later">
-              + New project
-            </Button>
-            <LaterNote id="new-project-later" />
-          </>
-        }
+        // U10: only administrators get the button (members never see it); it opens the same form as Admin > Projects.
+        actions={isAdmin ? <Button onClick={() => setCreating(true)}>+ New project</Button> : undefined}
       />
+      <CreateProjectDialog open={creating} onClose={() => setCreating(false)} />
       <div className="mt-4">
         {isPending ? (
           <p role="status" className="text-body-md text-text-muted">

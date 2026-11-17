@@ -1,7 +1,7 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useRef, useState, type FormEvent } from "react";
 import { Button, Input } from "@/components/ui";
 import { ApiError } from "@/lib/api/client";
 import { useAuth } from "@/lib/auth/AuthProvider";
@@ -12,6 +12,17 @@ function messageFor(error: unknown) {
     if (error.status === 429) return "Too many attempts. Try again in a moment.";
   }
   return "Could not sign in. Try again.";
+}
+
+/** U4: after ChangeMyPassword the web lands here with ?notice=password-changed. */
+function PasswordChangedNotice() {
+  const notice = useSearchParams().get("notice");
+  if (notice !== "password-changed") return null;
+  return (
+    <p role="status" className="rounded-md bg-bg-success-subtle px-3 py-2 text-body-md text-text-success">
+      Password changed, sign in again.
+    </p>
+  );
 }
 
 export default function LoginPage() {
@@ -67,6 +78,9 @@ export default function LoginPage() {
           <h1 className="text-heading-lg text-text-primary">Sign in</h1>
           <p className="text-body-md text-text-muted">AI-first Kanban for small teams</p>
         </div>
+        <Suspense fallback={null}>
+          <PasswordChangedNotice />
+        </Suspense>
         <Input
           ref={emailRef}
           label="Email"

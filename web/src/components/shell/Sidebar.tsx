@@ -41,7 +41,7 @@ export function Sidebar() {
         </ShellNavItem>
         {user?.role === "Admin" ? (
           <ShellNavItem href="/admin" active={pathname === "/admin"}>
-            Admin · AI provider
+            Admin
           </ShellNavItem>
         ) : null}
       </nav>
