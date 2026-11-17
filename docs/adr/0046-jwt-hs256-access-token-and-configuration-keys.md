@@ -1,6 +1,6 @@
 # ADR 0046 - JWT HS256 access token and configuration keys
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-10-27
 
 ## Context

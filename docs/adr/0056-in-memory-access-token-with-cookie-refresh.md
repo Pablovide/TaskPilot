@@ -1,6 +1,6 @@
 # ADR 0056 - In-memory access token with cookie refresh
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-10-27
 
 ## Context
