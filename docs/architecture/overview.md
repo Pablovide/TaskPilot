@@ -113,6 +113,14 @@ sequenceDiagram
   W-->>U: Result
 ```
 
+### Authorization on every request (task 3.2)
+
+The fallback policy requires an authenticated user; `[AllowAnonymous]` opens only login, refresh and logout; Administrator operations
+carry the `AdminOnly` policy (a member gets 403 `Auth.AdminRequired`). ProjectAccess operations are checked inside the application
+service by `ProjectAccessGuard` (Domain.Impl): admin always, member only through a team granted on the project, and a missing or
+inaccessible project, task or team answers the same 404 (ADR 0033). List reads apply the same rule as an SQL filter
+(`ProjectVisibility`). `AuthorizationParityTests` pins every action's level to the contract's `x-authz` (ADRs 0072, 0074).
+
 ### Task write with optimistic concurrency (task 3.1)
 
 Board and task writes (`TasksController`, `CommentsController`) follow the synchronous command flow with three additions
