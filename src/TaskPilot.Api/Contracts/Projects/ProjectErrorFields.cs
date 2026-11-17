@@ -5,7 +5,7 @@ using TaskPilot.Domain.Common.Results;
 namespace TaskPilot.Api.Contracts.Projects;
 
 /// <summary>The request field a team or project validation error belongs to, so a 400 carries <c>errors[field]</c> (conventions 2.1).</summary>
-internal static class ProjectErrorFields
+public static class ProjectErrorFields
 {
     public static string? For(DomainError error) => error.Code switch
     {
