@@ -72,3 +72,14 @@ Tailwind values in your files; backend untouched. The report lists the API calls
 - Report: your final message AND `docs/orchestration/users-rbac/ws<N>-report.md` (committed) with the sections Summary - Files -
   Decisions implemented (U-ids / B-ids) - Tests added (with counts) - Verification (each command, result) - DECISION items -
   Requests for changes outside owned files. Then report completion to Orca (`worker_done`) as your dispatch preamble describes.
+
+## Lead note after WS0 (integrated at e7c8f43)
+
+- WS0's "Guard API for WS1 / WS2" in `ws0-report.md` is binding: `TaskPilot.Domain.Projects.Access.ProjectAccessGuard`
+  (`GetProjectAsync`, `GetTaskAsync`, `CanAccessAsync`, `CanUserAccessAsync`), `ProjectAccessCoverage.Operations`, and the
+  `PendingProjectAccess` list in `Api.Tests/Auth/AuthorizationParityTests.cs` (WS2 may edit those two lists for its own operations).
+- Administrator actions already carry `[Authorize(Policy = AuthPolicies.AdminOnly)]`: replace only the `NotImplementedYet()` bodies and
+  keep the attributes (the parity test checks). `ListTeams`/`GetTeam` are Authenticated: team visibility is WS2's own rule.
+- Codes: `IdentityErrors.UserNotFound`, `PasswordPolicy`, `CurrentPasswordIncorrect`; team not found is `AuthErrors.TeamNotFound`
+  (code `Common.NotFound`, as projects.yaml says). `User.ChangeRole(newRole, activeAdminCount, now)` and
+  `User.ChangePassword(newHash, now)` take `now` and revoke refresh tokens.

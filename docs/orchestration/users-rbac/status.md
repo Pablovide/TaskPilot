@@ -18,7 +18,7 @@ point is a DECISION line below. Contract: `contract.md` (U1-U12 verbatim + lead 
 | # | Phase | State |
 |---|---|---|
 | 1 | Ground (baseline, branch, Next bump, JSON fixture, status, contract, 5 briefs) | done |
-| 2 | Dispatch WS0; integrate; build + test | WS0 dispatched |
+| 2 | Dispatch WS0; integrate; build + test | done: merged e7c8f43, 0 warnings, format clean, 1092 Domain + 101 Api; no migration |
 | 3 | Dispatch WS1 + WS2 + WS3 in parallel; integrate WS1, WS2, WS3 (rebased) | pending |
 | 4 | Lead changes (ADR index, coverage.md, runtime parity, authz parity 64/64) | pending |
 | 5 | Dispatch WS4 against the compose stack; integrate | pending |
@@ -50,3 +50,6 @@ point is a DECISION line below. Contract: `contract.md` (U1-U12 verbatim + lead 
   except the CI e2e job.
 - DECISION M7: no permission flag exists on `worker-start` (3.1 L7); briefs forbid prompting and `ask`.
 - DECISION M8 (B9): ADR ranges unchanged (0071 last taken): 0072-0074 WS0, 0075 WS1, 0076-0077 WS2, 0078 WS3, 0079 WS4.
+- DECISION M9: WS0 integrated (e7c8f43). Accepted its D1 (list reads keep the SQL `ProjectVisibility` filter, recorded as
+  `VisibilityFilter` in `ProjectAccessCoverage`), D4 (team not found = `Common.NotFound`, as projects.yaml publishes, held in
+  `AuthErrors`), D7 (`Projects.Access` exempt from the module-dependency convention test, like 3.1's `Tasks.Commands`, ADR 0074).
