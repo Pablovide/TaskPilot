@@ -22,7 +22,7 @@ point is a DECISION line below. Contract: `contract.md` (U1-U12 verbatim + lead 
 | 3 | Dispatch WS1 + WS2 + WS3 in parallel; integrate WS1, WS2, WS3 (rebased) | done: WS1 dc19a71, WS2 9f59e99, M12 d3b17d2, WS3 6c29e84 (M14) |
 | 4 | Lead changes (ADR index, coverage.md, runtime parity, authz parity 64/64) | done (M15) |
 | 5 | Dispatch WS4 against the compose stack; integrate | done: WS4 merged 0a43a2e; 31 Playwright tests, twice in a row at the e2e limit and at the default limit (M16) |
-| 6 | Cross-review (max 2 cycles) | pending |
+| 6 | Cross-review (max 2 cycles) | cycle 1 dispatched |
 | 7 | Verification + final summary | pending |
 
 ## Dispatch
@@ -34,6 +34,7 @@ point is a DECISION line below. Contract: `contract.md` (U1-U12 verbatim + lead 
 | 2 | Claude Code | task_80d4f39510a5 | ctx_8a388f47d6bc | `~/orca/workspaces/TaskPilot/feat-users-rbac-ws2` |
 | 3 | Claude Code | task_f45d5a9b6a2f | ctx_b94b75e21cd7 | `~/orca/workspaces/TaskPilot/feat-users-rbac-ws3` |
 | 4 | Claude Code | task_5bdd8f124507 | ctx_f94720404cc3 | `~/orca/workspaces/TaskPilot/feat-users-rbac-ws4` |
+| review1 | Claude Code (read-only) | task_9a1d9315ce8e | ctx_fe8ee7030150 | `~/orca/workspaces/TaskPilot/feat-users-rbac-review1` |
 
 ## DECISION lines (lead)
 
