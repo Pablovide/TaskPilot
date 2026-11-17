@@ -7,6 +7,7 @@ public class DependencyConventionTests
     private const string AllowedPackage = "Microsoft.Extensions.DependencyInjection.Abstractions";
     private const string ContractsAssembly = "TaskPilot.Domain.Contracts";
     private const string TaskCommandsNamespace = "TaskPilot.Domain.Tasks.Commands";
+    private const string ProjectAccessNamespace = "TaskPilot.Domain.Projects.Access";
 
     private const BindingFlags AllMembers =
         BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
@@ -45,7 +46,9 @@ public class DependencyConventionTests
         // DECISION (ADR 0070): the task command services are application services that orchestrate the Tasks, Projects and
         // Identity ports in one use case (load task, check project access and archived state, reserve a task number), so
         // they are the one place allowed to span modules. The model and ports in Domain.Contracts stay checked.
-        foreach (var type in DomainAssembly.AllTypes.Where(t => t.Namespace != TaskCommandsNamespace))
+        // DECISION (ADR 0074, task 3.2): the project access guard is the same kind of orchestrator: it joins the Projects and
+        // Identity ports (access check) with the Tasks ports (task -> project), so it is the second allowed namespace.
+        foreach (var type in DomainAssembly.AllTypes.Where(t => t.Namespace != TaskCommandsNamespace && t.Namespace != ProjectAccessNamespace))
         {
             var module = DomainAssembly.ModuleOf(type);
             foreach (var used in SignatureTypes(type))

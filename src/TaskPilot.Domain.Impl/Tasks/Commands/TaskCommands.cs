@@ -32,12 +32,13 @@ public sealed class TaskCommands(
     {
         var created = await guard.RunAppendOnlyAsync(async token =>
         {
-            var project = await projects.GetByIdAsync(projectId, token);
-            if (project is null || !await access.CanAccessAsync(projectId, token))
+            var accessible = await guard.Access.GetProjectAsync(projectId, token);
+            if (accessible.IsFailure)
             {
-                return Result.Failure<TaskItemId>(ProjectErrors.NotFound);
+                return Result.Failure<TaskItemId>(accessible.Error);
             }
 
+            var project = accessible.Value;
             var number = project.ReserveTaskNumber();
             if (number.IsFailure)
             {
