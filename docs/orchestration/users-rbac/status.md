@@ -33,6 +33,7 @@ point is a DECISION line below. Contract: `contract.md` (U1-U12 verbatim + lead 
 | 1 | Claude Code | task_60dbe8e45b99 | ctx_2b54d287d370 | `~/orca/workspaces/TaskPilot/feat-users-rbac-ws1` |
 | 2 | Claude Code | task_80d4f39510a5 | ctx_8a388f47d6bc | `~/orca/workspaces/TaskPilot/feat-users-rbac-ws2` |
 | 3 | Claude Code | task_f45d5a9b6a2f | ctx_b94b75e21cd7 | `~/orca/workspaces/TaskPilot/feat-users-rbac-ws3` |
+| 4 | Claude Code | task_5bdd8f124507 | ctx_f94720404cc3 | `~/orca/workspaces/TaskPilot/feat-users-rbac-ws4` |
 
 ## DECISION lines (lead)
 
