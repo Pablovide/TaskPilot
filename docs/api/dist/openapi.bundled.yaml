@@ -689,6 +689,11 @@ paths:
                         createdAt: '2026-10-01T08:00:00Z'
                         archived: false
                         hasRepository: true
+                        role: Member
+                        memberCount: 4
+                        openTaskCount: 12
+                        totalTaskCount: 18
+                        lastActivityAt: '2026-10-22T09:30:00Z'
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '429':
@@ -738,6 +743,11 @@ paths:
                     createdAt: '2026-10-01T08:00:00Z'
                     archived: false
                     hasRepository: false
+                    role: Member
+                    memberCount: 4
+                    openTaskCount: 12
+                    totalTaskCount: 18
+                    lastActivityAt: '2026-10-22T09:30:00Z'
         '400':
           $ref: '#/components/responses/CreateProjectBadRequest'
         '401':
@@ -779,6 +789,11 @@ paths:
                     createdAt: '2026-10-01T08:00:00Z'
                     archived: false
                     hasRepository: true
+                    role: Member
+                    memberCount: 4
+                    openTaskCount: 12
+                    totalTaskCount: 18
+                    lastActivityAt: '2026-10-22T09:30:00Z'
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '404':
@@ -816,6 +831,11 @@ paths:
                     createdAt: '2026-10-01T08:00:00Z'
                     archived: true
                     hasRepository: true
+                    role: Member
+                    memberCount: 4
+                    openTaskCount: 12
+                    totalTaskCount: 18
+                    lastActivityAt: '2026-10-22T09:30:00Z'
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
@@ -854,6 +874,11 @@ paths:
                     createdAt: '2026-10-01T08:00:00Z'
                     archived: false
                     hasRepository: true
+                    role: Member
+                    memberCount: 4
+                    openTaskCount: 12
+                    totalTaskCount: 18
+                    lastActivityAt: '2026-10-22T09:30:00Z'
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
@@ -1418,8 +1443,12 @@ paths:
         the end of the Backlog column (`TaskItem.Create` takes a caller-supplied fractional index, A-11.5).
         Raises `TaskCreated`.
 
-        Errors: 400 (`Tasks.TitleRequired`, `errors.title` over 200 characters), 401, 404, 409 (`Projects.Archived`: no tasks in an
-        archived project), 429.
+        The number reservation and the insert share one unit of work. When a parallel create wins the race for the same number the
+        whole create is retried up to 3 times on fresh state; if it still loses the answer is 409 `Concurrency.Conflict` (retry later).
+        `description` is trimmed and limited to 20000 characters.
+
+        Errors: 400 (`Tasks.TitleRequired`, `Tasks.TitleTooLong`, `Tasks.DescriptionTooLong`; `errors.title`), 401, 404
+        (`Projects.NotFound`), 409 (`Projects.Archived`: no tasks in an archived project; `Concurrency.Conflict` after 3 attempts), 429.
       x-moscow: must
       x-domain-command: TaskItem.Create
       x-authz: ProjectAccess
@@ -1500,16 +1529,25 @@ paths:
         - tasks
       summary: Edit the editable fields of a task (merge patch)
       description: |
-        JSON merge patch (RFC 7396) of the task's editable fields (R5). Domain command `TaskItem.Move(position)` (T-30): reorders the
-        card inside its column without changing its status. Refused for a task in Done.
+        JSON merge patch (RFC 7396) over `title`, `description` and `position` (K8, ADR 0071). An absent field is left unchanged;
+        `title: null` is a 400 (`Tasks.TitleRequired`); `description: null` clears the description (empty string); `position: null`
+        is treated as absent. At least one field is required (an empty patch is a 400 `Validation.Failed`).
 
-        # DECISION: the domain has NO command to edit `title` or `description` (only `Create` sets them), so they are NOT patchable
-        # here; a request for `TaskItem.Edit(title, description)` is listed in the report. When it exists they are added to
-        # `UpdateTaskRequest` without breaking clients (the schema is additive).
+        - `title` / `description` run `TaskItem.EditDetails(title, description, now)`: both are trimmed, the title is required and
+          limited to 200 characters, the description to 20000. It raises no event (the activity timeline is task 3.4).
+        - `position` runs `TaskItem.Move(position)` and reorders the card inside its current column without changing its status.
+          NaN, Infinity or a value outside the decimal range is a 400 with `errors.position`.
+        - Both commands are refused for a task in Done (`Tasks.TaskClosed`). When the patch holds both kinds of field they are applied
+          in one unit of work: either everything is stored or nothing.
 
-        Errors: 400 (`Validation.Failed`: invalid `position`, empty patch), 401, 404, 409 (`Tasks.TaskClosed`), 412, 415, 428, 429.
+        Order of checks (all task writes): the task is loaded (404), the project must be reachable (404) and not archived (409
+        `Projects.Archived`), then `If-Match` is compared with the loaded version (412, before any domain rule), then the domain
+        rules. The UPDATE is conditional on the version, so a concurrent change between the read and the write is a 412 too.
+
+        Errors: 400 (`Validation.Failed`: empty patch, invalid `position`, malformed `If-Match`; `Tasks.TitleRequired`,
+        `Tasks.TitleTooLong`, `Tasks.DescriptionTooLong`), 401, 404, 409 (`Tasks.TaskClosed`, `Projects.Archived`), 412, 415, 428, 429.
       x-moscow: should
-      x-domain-command: TaskItem.Move
+      x-domain-command: TaskItem.EditDetails | TaskItem.Move
       x-authz: ProjectAccess
       parameters:
         - $ref: '#/components/parameters/TaskId'
@@ -1523,6 +1561,8 @@ paths:
             examples:
               reorder:
                 $ref: '#/components/examples/UpdateTaskRequest'
+              editDetails:
+                $ref: '#/components/examples/UpdateTaskDetailsRequest'
       responses:
         '200':
           description: Task updated.
@@ -1559,20 +1599,31 @@ paths:
         - tasks
       summary: Move a task to another column
       description: |
-        The single status-change endpoint (R5, ADR 0038). `TaskTransitions.ForDrag(from, to)` is a policy, not a command: it resolves which of the five board commands runs
-        (T-34, ADR 0015), then the API invokes that command on the aggregate:
-        `ToDo->Doing` `TaskItem.StartDoing`, `Doing->Review` `TaskItem.SendToReview`, `Review->Doing` `TaskItem.ReturnToDoing`,
-        `Review->Done` `TaskItem.Complete`, `ToDo|Doing|Review->Backlog` `TaskItem.ReturnToBacklog`. Every change raises
-        `TaskStatusChanged`. Rules: T-04..T-10, T-11 (a blocked task cannot move forward but may go back, ADR 0017), Done is terminal
-        (ADR 0016). `Backlog->ToDo` is NOT a move: use `PromoteTask`. `EscalateForMissingContext` is agent-driven and not exposed.
+        The single status-change endpoint (R5, ADR 0038). `TaskTransitions.ForDrag(from, to)` is a policy, not a command: it resolves which of the six board commands runs
+        (T-34, ADR 0015 as superseded by ADR 0069), then the API invokes that command on the aggregate:
+        `Backlog->ToDo` `TaskItem.PromoteManually`, `ToDo->Doing` `TaskItem.StartDoing`, `Doing->Review` `TaskItem.SendToReview`,
+        `Review->Doing` `TaskItem.ReturnToDoing`, `Review->Done` `TaskItem.Complete`, `ToDo|Doing|Review->Backlog`
+        `TaskItem.ReturnToBacklog`. Any other pair, including `to` equal to the current status, is 409 `Tasks.InvalidTransition`
+        (reordering inside a column is `UpdateTask` `position`). Every change raises `TaskStatusChanged`. Rules: T-04..T-10, T-11 (a blocked task
+        cannot move forward but may go back, ADR 0017), Done is terminal (ADR 0016). `EscalateForMissingContext` is agent-driven and not exposed.
+
+        `Backlog->ToDo` by a human (ADR 0069): `score` is REQUIRED (`Tasks.ScoreRequired`, 400) and must be one of 1, 2, 3, 5, 8, 13
+        (`Common.ScoreInvalid`, 400); it becomes the task's score. The refinement-based `PromoteTask` stays available as the other path
+        to ToDo. On every other move `score` is rejected (`Tasks.ScoreNotAllowed`, 400) so a client never believes it was stored.
+        Guards of `PromoteManually` in order: status Backlog (`Tasks.InvalidTransition`), human actor (`Tasks.ManualPromotionRequiresHuman`,
+        unreachable through the API where the actor is always the caller), not blocked (`Tasks.Blocked`).
 
         `position` (optional) is applied with `TaskItem.Move` BEFORE the status command, in the same unit of work (a task in Done refuses
         `Move` with `Tasks.TaskClosed`, so applying it after `Complete` would always fail). When `to` is `Done`, `position` is ignored
         and the card keeps its current `position`. When `position` is omitted the server appends the card to the end of the target
-        column (the domain does not recompute `position` on status change, A-11.5).
+        column (the domain does not recompute `position` on status change, A-11.5). NaN, Infinity or an out-of-range `position` is a 400.
 
-        Errors: 400 (`Tasks.AssigneeRequired`: `StartDoing` needs an assignee; invalid `to`), 401, 404, 409 (`Tasks.InvalidTransition`,
-        `Tasks.Blocked`, `Tasks.TaskClosed`), 412, 428, 429.
+        Order of checks and concurrency as in `UpdateTask`: 404, 409 `Projects.Archived`, 412 (stale `If-Match`, before domain rules),
+        then the rules; the write is conditional on the version.
+
+        Errors: 400 (`Tasks.ScoreRequired`, `Tasks.ScoreNotAllowed`, `Common.ScoreInvalid`, `Tasks.AssigneeRequired`: `StartDoing` needs an
+        assignee; invalid `to`/`position`), 401, 404, 409 (`Tasks.InvalidTransition`, `Tasks.Blocked`, `Tasks.TaskClosed`,
+        `Projects.Archived`), 412, 428, 429.
       x-moscow: must
       x-domain-command: TaskTransitions.ForDrag
       x-authz: ProjectAccess
@@ -1588,6 +1639,8 @@ paths:
             examples:
               toReview:
                 $ref: '#/components/examples/MoveTaskRequest'
+              promoteWithScore:
+                $ref: '#/components/examples/MoveTaskPromoteRequest'
       responses:
         '200':
           description: Task moved; the body is the updated task.
@@ -1622,7 +1675,8 @@ paths:
         - tasks
       summary: Promote a task from Backlog to ToDo
       description: |
-        Domain command `TaskItem.PromoteToToDo(ReadyRefinement)` (T-03, T-11, ADR 0019). The only Backlog->ToDo path: the caller names a
+        Domain command `TaskItem.PromoteToToDo(ReadyRefinement)` (T-03, T-11, ADR 0019). The refinement-based Backlog->ToDo path (a human can also
+        promote by hand with `MoveTask` and a score, ADR 0069): the caller names a
         refinement round of this task that finished Ready; the API obtains the proof with `RefinementRound.ToReadyRefinement()` and the
         task takes the round's confirmed score. Raises `TaskStatusChanged`. Rounds themselves belong to the agents module.
 
@@ -1889,9 +1943,12 @@ paths:
       summary: Add a comment to a task
       description: |
         Domain command `TaskItem.AddComment` (T-20). Author is the caller. `replyTo` must be a comment of the same task. Raises
-        `CommentAdded`. Allowed in every status, including Done.
+        `CommentAdded`. Allowed in every status, including Done. `body` is limited to 10000 characters. No `If-Match` (append-only),
+        but the task version still changes. When a concurrent write to the same task wins, the command is retried up to 3 times on
+        fresh state, then 409 `Concurrency.Conflict`.
 
-        Errors: 400 (`Tasks.CommentBodyRequired`), 401, 404 (task, or `Tasks.CommentNotFound` for `replyTo`), 429.
+        Errors: 400 (`Tasks.CommentBodyRequired`), 401, 404 (task, or `Tasks.CommentNotFound` for `replyTo`), 409 (`Projects.Archived`,
+        `Concurrency.Conflict`), 429.
       x-moscow: should
       x-domain-command: TaskItem.AddComment
       x-authz: ProjectAccess
@@ -1925,6 +1982,8 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '429':
           $ref: '#/components/responses/TooManyRequests'
   /tasks/{taskId}/comments/{commentId}:
@@ -1939,7 +1998,7 @@ paths:
         can overwrite a concurrent edit (R8, ADR 0039).
 
         Errors: 400 (`Tasks.CommentBodyRequired`), 401, 403 (`Tasks.NotCommentAuthor`, `Tasks.AgentCommentImmutable`),
-        404 (task or `Tasks.CommentNotFound`), 412, 415, 428, 429.
+        404 (task or `Tasks.CommentNotFound`), 409 (`Projects.Archived`), 412, 415, 428, 429.
       x-moscow: could
       x-domain-command: TaskItem.EditComment
       x-authz: ProjectAccess
@@ -1974,6 +2033,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '412':
           $ref: '#/components/responses/PreconditionFailed'
         '415':
@@ -3778,6 +3839,7 @@ components:
           maxLength: 200
         description:
           type: string
+          maxLength: 20000
           description: Defaults to an empty string.
     LinkType:
       type: string
@@ -3931,13 +3993,30 @@ components:
           description: Resolved display name of the assignee, "AI Agent" for the agent; null when unassigned.
     UpdateTaskRequest:
       type: object
-      description: Merge patch. Only `position` is editable today (see the DECISION on `UpdateTask`).
+      description: |
+        JSON merge patch (RFC 7396). An absent field is unchanged. `title: null` is rejected, `description: null` clears the
+        description. At least one field is required.
       additionalProperties: false
       minProperties: 1
       properties:
+        title:
+          type:
+            - string
+            - 'null'
+          minLength: 1
+          maxLength: 200
+          description: New title (trimmed). `null` is rejected with 400 `Tasks.TitleRequired`.
+        description:
+          type:
+            - string
+            - 'null'
+          maxLength: 20000
+          description: New description (trimmed, at most 20000 characters). `null` clears it.
         position:
-          type: number
-          description: New fractional position inside the current column.
+          type:
+            - number
+            - 'null'
+          description: New fractional position inside the current column. Must be finite and within the decimal range.
     MoveTaskRequest:
       type: object
       additionalProperties: false
@@ -3949,6 +4028,18 @@ components:
         position:
           type: number
           description: Position in the target column; defaults to the end of the column.
+        score:
+          type: integer
+          enum:
+            - 1
+            - 2
+            - 3
+            - 5
+            - 8
+            - 13
+          description: |
+            Story points. Required when moving Backlog to ToDo (`Tasks.ScoreRequired`); rejected on every other move
+            (`Tasks.ScoreNotAllowed`).
     PromoteTaskRequest:
       type: object
       additionalProperties: false
@@ -4285,6 +4376,7 @@ components:
         body:
           type: string
           minLength: 1
+          maxLength: 10000
         replyTo:
           $ref: '#/components/schemas/Id'
     EditCommentRequest:
@@ -4296,6 +4388,7 @@ components:
         body:
           type: string
           minLength: 1
+          maxLength: 10000
     AddLinkRequest:
       type: object
       additionalProperties: false
@@ -5359,6 +5452,8 @@ components:
     Board:
       value:
         projectId: 9a1d6c52-3f0e-4b7a-8c11-5e2d7f4a0b33
+        projectName: TaskPilot
+        projectKey: TP
         columns:
           - status: Backlog
             tasks:
@@ -5372,6 +5467,7 @@ components:
                   kind: Human
                   userId: 3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10
                 assignee: null
+                assigneeDisplayName: null
                 score: null
                 blocked: null
                 updatedAt: '2026-10-22T09:30:00Z'
@@ -5393,6 +5489,7 @@ components:
                   userId: 3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10
                 assignee:
                   kind: Agent
+                assigneeDisplayName: AI Agent
                 score: 5
                 blocked: null
                 updatedAt: '2026-10-22T10:05:00Z'
@@ -5479,10 +5576,20 @@ components:
     UpdateTaskRequest:
       value:
         position: 2.5
+    UpdateTaskDetailsRequest:
+      summary: Rename and clear the description
+      value:
+        title: Add OAuth login
+        description: null
     MoveTaskRequest:
       value:
         to: Review
         position: 1
+    MoveTaskPromoteRequest:
+      summary: Backlog to ToDo by hand needs a score
+      value:
+        to: ToDo
+        score: 5
     PromoteTaskRequest:
       value:
         refinementRoundId: 2f6b9d04-1a73-4c8e-b5f2-7e0d3a9c1b55

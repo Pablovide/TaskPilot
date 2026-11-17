@@ -1,7 +1,7 @@
 # Architecture decision records
 
 One decision per ADR, Nygard format with options (Title, Status, Date, Context, Decision, Options considered, Consequences).
-Status is `Accepted` or `Proposed` (awaiting confirmation by Pablo). Architecture documents: [`../architecture/`](../architecture/README.md).
+Status is `Accepted`, `Proposed` (awaiting confirmation by Pablo) or `Superseded by NNNN`. Architecture documents: [`../architecture/`](../architecture/README.md).
 
 ## Template
 
@@ -35,7 +35,7 @@ Status is `Accepted` or `Proposed` (awaiting confirmation by Pablo). Architectur
 | [0012](0012-crash-recovery-attempt.md) | Crash recovery: Attempt and Interrupt | Accepted |
 | [0013](0013-cooperative-cancel.md) | Cancel while Running is cooperative | Accepted |
 | [0014](0014-agent-run-final-state-machine.md) | Final AgentRun state machine | Accepted |
-| [0015](0015-board-drag-policy-task-transitions.md) | Board drag maps to commands through TaskTransitions (no human Backlog -> ToDo) | **Proposed** |
+| [0015](0015-board-drag-policy-task-transitions.md) | Board drag maps to commands through TaskTransitions (no human Backlog -> ToDo) | Superseded by [0069](0069-manual-backlog-to-todo-promotion.md) |
 | [0016](0016-done-is-terminal.md) | Done is a terminal task status | Accepted |
 | [0017](0017-blocked-tasks-go-back-only.md) | A blocked task may move backwards but not forwards | Accepted |
 | [0018](0018-domain-events-then-in-process-handlers.md) | Domain events then in-process handlers | Accepted |
@@ -59,7 +59,7 @@ Status is `Accepted` or `Proposed` (awaiting confirmation by Pablo). Architectur
 | [0036](0036-write-only-repository-credentials-with-full-replacement.md) | Repository link credentials are write-only and replaced on update | Accepted |
 | [0037](0037-project-archival-and-access-as-sub-resources.md) | Archival and access grants are sub-resources of the project | Accepted |
 | [0038](0038-commands-not-crud-single-move-endpoint.md) | Commands, not generic CRUD; one move endpoint | Accepted |
-| [0039](0039-optimistic-concurrency-etag-if-match.md) | Optimistic concurrency with ETag and If-Match | Proposed |
+| [0039](0039-optimistic-concurrency-etag-if-match.md) | Optimistic concurrency with ETag and If-Match | Accepted (implemented by 0070) |
 | [0040](0040-assignee-resource-and-agent-handover.md) | Assignee as a resource; human to agent hand-over returns 202 | Accepted |
 | [0041](0041-board-projection-and-attachment-limits.md) | Board as one unpaginated projection; attachment limits | Accepted |
 | [0042](0042-async-agent-work-202-polling.md) | Agent work is asynchronous: 202 Accepted and polling | Accepted |
@@ -89,3 +89,6 @@ Status is `Accepted` or `Proposed` (awaiting confirmation by Pablo). Architectur
 | [0066](0066-contracts-and-impl-project-split.md) | Split Domain and Infrastructure into Contracts and Impl projects | **Proposed** |
 | [0067](0067-task-detail-read-model.md) | Task detail read model and cursor paging | **Proposed** |
 | [0068](0068-task-detail-page.md) | Read-only task detail page | **Proposed** |
+| [0069](0069-manual-backlog-to-todo-promotion.md) | Manual Backlog to ToDo promotion | Accepted |
+| [0070](0070-atomic-optimistic-concurrency-port.md) | Atomic optimistic concurrency port | Accepted |
+| [0071](0071-task-details-merge-patch-and-validation-problem.md) | Task details editing as merge patch and one validation problem factory | Accepted |

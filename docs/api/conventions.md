@@ -82,8 +82,9 @@ The `Forbidden` kind is reached through the API only for rules the authorization
 
 Statuses with no domain error kind (raised by the Api layer, with application-level `code`s) are listed in 2.3.
 
-DECISION: the domain has no `Unauthenticated`, `Concurrency`, `UnsupportedMedia` or `RateLimited` kinds, so these are produced by
-Api middleware, not mapped from `DomainError`. Request to the lead: add `ErrorType.Unauthenticated` (or confirm the Api owns 401).
+DECISION: the domain has no `Unauthenticated`, `UnsupportedMedia` or `RateLimited` kinds, so these are produced by
+Api middleware, not mapped from `DomainError`. Concurrency is the exception since task 3.1: `ErrorType.PreconditionFailed` (412) and
+`ErrorType.PreconditionRequired` (428) exist so the domain port can report a stale version as a value. Request to the lead: add `ErrorType.Unauthenticated` (or confirm the Api owns 401).
 
 ### 2.2 Per-code exceptions to the kind mapping
 
@@ -101,7 +102,7 @@ Every code below is produced by the Api layer (middleware, authorization gate or
 
 | Code | HTTP | Owner | Meaning |
 |---|---|---|---|
-| `Validation.Failed` | 400 | Api validation | Malformed body or query, with `errors`; also an inactive user in `AddTeamMember` (`errors.userId`) and a missing `X-Requested-With` |
+| `Validation.Failed` | 400 | Api validation | Malformed body or query, with `errors` (framework binding and validation failures included, one shape); also an inactive user in `AddTeamMember` (`errors.userId`), a missing `X-Requested-With`, a malformed `If-Match` (`errors["If-Match"]`) and an invalid `position` (`errors.position`: NaN, Infinity or outside the decimal range) |
 | `Identity.CurrentPasswordIncorrect` | 400 | Identity application | Wrong current password (`errors.currentPassword`) |
 | `Identity.PasswordPolicy` | 400 | Identity application | New password outside 12..128 characters (`errors.newPassword`) |
 | `Auth.Unauthenticated` | 401 | Authentication middleware | Missing or malformed access token |
@@ -116,8 +117,16 @@ Every code below is produced by the Api layer (middleware, authorization gate or
 | `Agents.ProposalAlreadyApproved` | 409 | Application | The proposal was already approved (request) |
 | `Agents.RunAlreadyActive` | 409 | Application | A Queued or Running run exists for the task (request) |
 | `Refinement.AlreadyPromoted` | 409 | Application | `ConfirmRefinementScore` after the task left Backlog |
-| `Concurrency.PreconditionFailed` | 412 | Api middleware | `If-Match` does not match the current ETag (R8) |
-| `Concurrency.PreconditionRequired` | 428 | Api middleware | `If-Match` missing on an operation that requires it (R8) |
+| `Concurrency.PreconditionFailed` | 412 | Domain (`ErrorType.PreconditionFailed`) | `If-Match` does not match the current version, checked before any domain rule and again atomically by the conditional UPDATE (R8, ADR 0070) |
+| `Concurrency.PreconditionRequired` | 428 | Domain (`ErrorType.PreconditionRequired`) | `If-Match` missing on an operation that requires it (R8) |
+| `Concurrency.Conflict` | 409 | Domain (kind Conflict) | `CreateTask` or `AddComment` still lost the race after 3 attempts; retry later (ADR 0070) |
+| `Tasks.ScoreRequired` | 400 | Domain (kind Validation) | `MoveTask` Backlog to ToDo without `score` (ADR 0069) |
+| `Tasks.ScoreNotAllowed` | 400 | Domain (kind Validation) | `MoveTask` with `score` on any move other than Backlog to ToDo |
+| `Tasks.ManualPromotionRequiresHuman` | 403 | Domain (kind Forbidden) | Manual Backlog to ToDo by an agent actor; unreachable through the API (actor is always the caller) |
+| `Tasks.CommentBodyTooLong` | 400 | Domain (kind Validation) | Comment body over 10000 characters after trimming (`AddComment`, `EditComment`) |
+| `Tasks.TitleTooLong` | 400 | Domain (kind Validation) | Title over 200 characters after trimming (`CreateTask`, `UpdateTask`) |
+| `Tasks.DescriptionTooLong` | 400 | Domain (kind Validation) | Description over 20000 characters after trimming |
+| `Tasks.AssigneeNotAccessible` | 400 | Domain (kind Validation) | `AssignTask`: unknown, inactive or project-less user, one answer for all three (`errors.assignee`) |
 | `Tasks.AttachmentTooLarge` | 413 | Api middleware | Upload larger than 10 MiB (R13); a domain code (kind Validation) mapped to 413 |
 | `Http.UnsupportedMediaType` | 415 | Api middleware | Unsupported `Content-Type` |
 | `Http.TooManyRequests` | 429 | Rate limiter | With `Retry-After`; any operation can return it |
@@ -165,7 +174,12 @@ Location: /api/v1/agent-runs/9b0f6c2e-...
 Task responses carry `ETag` (derived from the aggregate rowversion, `"<version>"`); every board card carries the same `version`. Task
 operations that change the task's own fields (`UpdateTask`, `MoveTask`, `PromoteTask`, `BlockTask`, `UnblockTask`, `AssignTask`)
 and the destructive child edits `EditComment` and `RemoveLink` require `If-Match`; mismatch gives 412
-`Concurrency.PreconditionFailed`, absence gives 428.
+`Concurrency.PreconditionFailed`, absence gives 428. `If-Match` is exactly one strong entity tag with the version, `"<version>"`,
+the same text `ETag` carries; a weak tag (`W/`), a list, `*` or anything that is not a decimal `long` in quotes is 400
+`Validation.Failed` with `errors["If-Match"]`. The version is compared before any domain rule (a stale client must reload, not get a
+misleading 409) and handed to persistence as the original value of the concurrency token, so a write that races another one is
+also a 412 (ADR 0070). `CreateTask` and `AddComment` take no `If-Match`: on a lost race they retry up to 3 times, then answer 409
+`Concurrency.Conflict`.
 
 Operations that mutate the `TaskItem` aggregate WITHOUT `If-Match`, and why: `AddComment`, `AddLink`, `UploadAttachment`,
 `AddTaskCheckpoint`, `AddTaskSummary` and `AnswerRefinementQuestion` are append-only, so a new entry cannot overwrite another and a

@@ -113,6 +113,33 @@ sequenceDiagram
   W-->>U: Result
 ```
 
+### Task write with optimistic concurrency (task 3.1)
+
+Board and task writes (`TasksController`, `CommentsController`) follow the synchronous command flow with three additions
+(ADRs 0039, 0070): the Api parses `If-Match` (`IfMatchHeader`: missing 428, malformed 400) before calling the Domain.Impl command
+service; the service goes through `TaskWriteGuard` (load task, project access 404, archived 409, expected version 412 before any
+domain rule), runs the `TaskItem` command and saves through `IOptimisticUnitOfWork` with the expected version as the original
+`Version` token, so the UPDATE is conditional and a race also answers 412 (append-only writes retry up to 3 times, then 409
+`Concurrency.Conflict`); after the commit the service re-reads the task through `ITaskReadStore`, so the response body and `ETag`
+are exactly what `GetTask` and the board return.
+
+```mermaid
+sequenceDiagram
+  participant A as Api controller
+  participant S as Command service
+  participant G as TaskWriteGuard
+  participant U as IOptimisticUnitOfWork
+  participant Q as ITaskReadStore
+  A->>A: IfMatchHeader.TryParse (428 / 400)
+  A->>S: command(taskId, expectedVersion, CommandUser)
+  S->>G: LoadAsync (404 / 409 archived / 412)
+  S->>S: TaskItem command (Result)
+  S->>G: SaveAsync (conditional UPDATE, 412 on race)
+  S->>Q: re-read task / comment
+  S-->>A: Result<read model>
+  A-->>A: ToActionResult + ETag
+```
+
 ### Agent run (target flow)
 
 ```mermaid

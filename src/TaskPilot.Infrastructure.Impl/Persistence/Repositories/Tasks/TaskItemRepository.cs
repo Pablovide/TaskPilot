@@ -47,6 +47,16 @@ internal sealed class TaskItemRepository(TaskPilotDbContext context) : ITaskItem
         return await query.OrderBy(t => t.Position).ThenBy(t => t.Number).ToListAsync(cancellationToken);
     }
 
+    // DECISION: a scalar MAX over the Position column; null for an empty column (the caller picks the first position).
+    public async Task<decimal?> GetMaxPositionAsync(
+        ProjectId projectId,
+        TaskStatus status,
+        CancellationToken cancellationToken = default) =>
+        await context.Set<TaskItem>().AsNoTracking()
+            .Where(t => t.ProjectId == projectId && t.Status == status)
+            .Select(t => (decimal?)t.Position)
+            .MaxAsync(cancellationToken);
+
     public Task<TaskItem?> GetByNumberAsync(
         ProjectId projectId,
         TaskNumber number,

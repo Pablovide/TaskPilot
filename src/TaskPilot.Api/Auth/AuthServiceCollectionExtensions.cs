@@ -89,26 +89,7 @@ public static class AuthServiceCollectionExtensions
             };
         });
 
-        // DECISION: model-binding failures (missing header, malformed body) use the contract shape: Validation.Failed + errors.
-        services.Configure<ApiBehaviorOptions>(options =>
-            options.InvalidModelStateResponseFactory = context =>
-            {
-                var errors = context.ModelState
-                    .Where(entry => entry.Value is { Errors.Count: > 0 })
-                    .ToDictionary(
-                        entry => ToCamelPath(entry.Key),
-                        entry => entry.Value!.Errors
-                            .Select(e => string.IsNullOrEmpty(e.ErrorMessage) ? "The value is invalid." : e.ErrorMessage)
-                            .ToArray());
-                var problem = ProblemResponses.Create(
-                    context.HttpContext, StatusCodes.Status400BadRequest, ProblemResponses.ValidationCode, "Validation failed", errors);
-                return new ObjectResult(problem)
-                {
-                    StatusCode = StatusCodes.Status400BadRequest,
-                    ContentTypes = { Contracts.Common.ProblemContentType.Value },
-                };
-            });
-
+        // The model-binding problem factory lives in Http/ValidationProblemFactory (one place, K11 of task 3.1).
         return services;
     }
 
@@ -142,9 +123,4 @@ public static class AuthServiceCollectionExtensions
                 Window = TimeSpan.FromSeconds(configuration.GetValue($"RateLimiting:{name}:WindowSeconds", 60)),
                 QueueLimit = 0,
             });
-
-    // The header binder reports the header name; the contract uses the camelCase parameter name (xRequestedWith).
-    private static string ToCamelPath(string key) =>
-        key == RequestedWithHeader.Name ? "xRequestedWith" : string.Join('.', key.Split('.').Select(segment =>
-            segment.Length == 0 || segment == "$" ? segment : char.ToLowerInvariant(segment[0]) + segment[1..]));
 }

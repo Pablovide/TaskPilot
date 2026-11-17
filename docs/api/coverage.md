@@ -53,7 +53,7 @@ Domain command to operationId matrix. Public domain commands with no operation a
 | tasks | `GetBoard` | GET | `/projects/{projectId}/board` | must | `query` | ProjectAccess |
 | tasks | `CreateTask` | POST | `/projects/{projectId}/tasks` | must | `TaskItem.Create` | ProjectAccess |
 | tasks | `GetTask` | GET | `/tasks/{taskId}` | must | `query` | ProjectAccess |
-| tasks | `UpdateTask` | PATCH | `/tasks/{taskId}` | should | `TaskItem.Move` | ProjectAccess |
+| tasks | `UpdateTask` | PATCH | `/tasks/{taskId}` | should | `TaskItem.EditDetails | TaskItem.Move` | ProjectAccess |
 | tasks | `MoveTask` | POST | `/tasks/{taskId}/moves` | must | `TaskTransitions.ForDrag` | ProjectAccess |
 | tasks | `PromoteTask` | POST | `/tasks/{taskId}/promotion` | must | `TaskItem.PromoteToToDo` | ProjectAccess |
 | tasks | `BlockTask` | POST | `/tasks/{taskId}/block` | should | `TaskItem.FlagBlocked` | ProjectAccess |
@@ -85,6 +85,22 @@ Domain command to operationId matrix. Public domain commands with no operation a
 
 `x-domain-command` may list alternatives (`A | B`); each alternative is a covered command. `MoveTask` is the `TaskTransitions.ForDrag` policy and runs `StartDoing`, `SendToReview`, `ReturnToDoing`, `Complete` or `ReturnToBacklog`.
 Requirements source: no document with MoSCoW priorities exists in the repository, so `x-moscow` was only checked for internal consistency.
+
+## Implementation status (runtime, after task 3.1)
+
+Derived from the controllers: an operation is implemented when its action no longer returns `NotImplementedYet()` (501
+`Common.NotImplemented`). 18 of 64 operations are implemented.
+
+| Status | Operations |
+|---|---|
+| Implemented in 2.7 (walking skeleton) | `Login`, `RefreshSession`, `Logout`, `GetMe`, `ListProjects`, `GetBoard` |
+| Implemented in task detail (2.7 extension) | `GetTask`, `ListComments`, `ListTaskActivity` |
+| Implemented in 3.1 (Kanban backend) | `CreateTask`, `UpdateTask` (title, description, position), `MoveTask` (incl. manual Backlog -> ToDo with `score`, ADR 0069), `PromoteTask` (needs Ready rounds, reachable with 3.6), `BlockTask`, `UnblockTask`, `AssignTask` (human assignee only), `AddComment`, `EditComment` |
+| Partly 501 | `AssignTask` with an agent assignee or an agent current assignee: 501 "Agent hand-over arrives with task 3.7" |
+| Still 501, task 3.4 | `AddLink`, `RemoveLink`, `ListAttachments`, `UploadAttachment`, `DownloadAttachment` |
+| Still 501, tasks 3.6 / 3.7 (agents) | `ListRefinementRounds`, `GetRefinementRound`, `QueueAnalystRun`, `AnswerRefinementQuestion`, `ConfirmRefinementScore` (3.6); `ListTaskAgentRuns`, `GetAgentRun`, `CancelAgentRun`, `GetAgentRunProposal`, `ApproveAgentRunProposal`, `ListTaskCheckpoints`, `AddTaskCheckpoint`, `ListTaskSummaries`, `AddTaskSummary` (3.7) |
+| Still 501, later tasks (admin, projects, teams; not owned by 3.1) | `ChangeMyPassword`, `CreateUser`, `ListUsers`, `GetUser`, `ChangeUserRole`, `DeactivateUser`, `ReactivateUser`, `GetAiProvider`, `ConfigureAiProvider`, `TestAiProvider`, `CreateProject`, `GetProject`, `ArchiveProject`, `UnarchiveProject`, `ListProjectAccess`, `GrantProjectAccess`, `RevokeProjectAccess`, `ListProjectMembers`, `GetProjectRepository`, `LinkProjectRepository`, `UpdateProjectRepository`, `UnlinkProjectRepository`, `ListTeams`, `CreateTeam`, `GetTeam`, `AddTeamMember`, `RemoveTeamMember` |
+| Not built (Won't for the MVP) | task deletion, comment deletion: neither the domain nor the contract has them |
 
 ## Not exposed
 

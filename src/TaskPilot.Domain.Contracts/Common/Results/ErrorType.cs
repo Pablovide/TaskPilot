@@ -7,4 +7,6 @@ public enum ErrorType
     NotFound = 2,
     Conflict = 3,
     Forbidden = 4,
+    PreconditionFailed = 5,
+    PreconditionRequired = 6,
 }

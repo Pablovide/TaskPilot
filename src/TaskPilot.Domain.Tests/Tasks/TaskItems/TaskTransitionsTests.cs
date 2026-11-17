@@ -8,6 +8,7 @@ public class TaskTransitionsTests
 {
     private static readonly Dictionary<(TaskStatus, TaskStatus), BoardDragCommand> Allowed = new()
     {
+        [(TaskStatus.Backlog, TaskStatus.ToDo)] = BoardDragCommand.PromoteManually,
         [(TaskStatus.ToDo, TaskStatus.Doing)] = BoardDragCommand.StartDoing,
         [(TaskStatus.Doing, TaskStatus.Review)] = BoardDragCommand.SendToReview,
         [(TaskStatus.Review, TaskStatus.Doing)] = BoardDragCommand.ReturnToDoing,
@@ -49,11 +50,21 @@ public class TaskTransitionsTests
     }
 
     [Fact]
-    public void HumanDragFromBacklogToToDoIsNotAllowed()
+    public void DragFromBacklogToToDoIsAManualPromotion()
     {
         var result = TaskTransitions.ForDrag(TaskStatus.Backlog, TaskStatus.ToDo);
 
-        Assert.Equal(TaskErrors.InvalidTransition, result.Error);
+        Assert.True(result.IsSuccess);
+        Assert.Equal(BoardDragCommand.PromoteManually, result.Value);
+    }
+
+    [Fact]
+    public void BacklogCanOnlyGoToToDoByDrag()
+    {
+        foreach (var to in new[] { TaskStatus.Backlog, TaskStatus.Doing, TaskStatus.Review, TaskStatus.Done })
+        {
+            Assert.Equal(TaskErrors.InvalidTransition, TaskTransitions.ForDrag(TaskStatus.Backlog, to).Error);
+        }
     }
 
     [Theory]

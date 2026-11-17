@@ -34,6 +34,9 @@ public sealed class DemoDataSeeder(
     private const string AdaEmail = "ada@taskpilot.example";
     private const string GraceEmail = "grace@taskpilot.example";
 
+    // DECISION: a member in no team, so end-to-end tests have a user who cannot see any project (404 over 403, ADR 0033).
+    private const string OutsiderEmail = "outsider@taskpilot.example";
+
     public async Task<DemoSeedOutcome> SeedAsync(string adminEmail, string memberPassword, CancellationToken cancellationToken = default)
     {
         var teamName = Must(TeamName.Create(TeamNameValue));
@@ -51,6 +54,7 @@ public sealed class DemoDataSeeder(
         var now = clock.GetUtcNow();
         var ada = await EnsureMemberAsync(admin, AdaEmail, "Ada Lovelace", memberPassword, now, cancellationToken);
         var grace = await EnsureMemberAsync(admin, GraceEmail, "Grace Hopper", memberPassword, now, cancellationToken);
+        await EnsureMemberAsync(admin, OutsiderEmail, "Olive Outsider", memberPassword, now, cancellationToken);
 
         var team = Must(Team.Create(teamName, nameTaken: false, now));
         foreach (var member in new[] { admin, ada, grace })

@@ -1,7 +1,8 @@
 # ADR 0015 - Board drag maps to commands through TaskTransitions
 
-- Status: Proposed
+- Status: Superseded by [ADR 0069](0069-manual-backlog-to-todo-promotion.md) (Backlog -> ToDo rule only; the rest of the drag policy stands)
 - Date: 2026-10-20
+- Note: the rule "Backlog -> ToDo is not a drag" is superseded by [ADR 0069](0069-manual-backlog-to-todo-promotion.md).
 
 ## Context
 

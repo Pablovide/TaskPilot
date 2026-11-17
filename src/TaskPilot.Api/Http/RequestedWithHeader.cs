@@ -24,6 +24,6 @@ public static class RequestedWithHeader
             ProblemResponses.ValidationCode,
             "Validation failed",
             new Dictionary<string, string[]> { ["xRequestedWith"] = [$"The {Name} header must be {Value}."] });
-        return new ObjectResult(problem) { StatusCode = StatusCodes.Status400BadRequest, ContentTypes = { ProblemContentType.Value } };
+        return new ProblemObjectResult(problem);
     }
 }

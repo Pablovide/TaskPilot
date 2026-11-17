@@ -1,0 +1,267 @@
+using TaskPilot.Domain.Agents.Refinement;
+using TaskPilot.Domain.Common.Ids;
+using TaskPilot.Domain.Common.Primitives;
+using TaskPilot.Domain.Common.Results;
+using TaskPilot.Domain.Common.ValueObjects;
+using TaskPilot.Domain.Identity.Auth;
+using TaskPilot.Domain.Projects;
+using TaskPilot.Domain.Projects.Projects;
+using TaskPilot.Domain.Tasks.Queries;
+using TaskPilot.Domain.Tasks.TaskItems;
+using TaskStatus = TaskPilot.Domain.Tasks.TaskItems.TaskStatus;
+
+namespace TaskPilot.Domain.Tasks.Commands;
+
+/// <summary>
+/// The task write operations (K1-K9). Every method follows A3 through <see cref="TaskWriteGuard"/> and answers the task
+/// re-read through <see cref="ITaskReadStore"/> so the write response equals what GetTask returns (K2).
+/// DECISION: <c>now</c> is a parameter (the Api reads TimeProvider): the convention test DomainNeverReadsTheSystemClock forbids
+/// reading a clock inside the Domain assemblies, which overrides the TimeProvider-in-constructor wording of K2/A9.
+/// </summary>
+public sealed class TaskCommands(
+    TaskWriteGuard guard,
+    ITaskItemRepository tasks,
+    IProjectRepository projects,
+    IRefinementRoundRepository rounds,
+    IProjectAccessService access,
+    IOptimisticUnitOfWork unitOfWork,
+    ITaskReadStore readStore)
+{
+    public async Task<Result<TaskDetailReadModel>> CreateAsync(
+        ProjectId projectId, string? title, string? description, CommandUser user, DateTimeOffset now, CancellationToken ct = default)
+    {
+        var created = await guard.RunAppendOnlyAsync(async token =>
+        {
+            var project = await projects.GetByIdAsync(projectId, token);
+            if (project is null || !await access.CanAccessAsync(projectId, token))
+            {
+                return Result.Failure<TaskItemId>(ProjectErrors.NotFound);
+            }
+
+            var number = project.ReserveTaskNumber();
+            if (number.IsFailure)
+            {
+                return Result.Failure<TaskItemId>(number.Error);
+            }
+
+            if (title?.Trim().Length > TaskItem.TitleMaxLength)
+            {
+                return Result.Failure<TaskItemId>(TaskErrors.TitleTooLong);
+            }
+
+            if (description?.Trim().Length > TaskItem.DescriptionMaxLength)
+            {
+                return Result.Failure<TaskItemId>(TaskErrors.DescriptionTooLong);
+            }
+
+            // K5: end of Backlog.
+            var position = ((await tasks.GetMaxPositionAsync(projectId, TaskStatus.Backlog, token)) ?? 0m) + 1m;
+            var task = TaskItem.Create(projectId, number.Value, title, description, user.Actor, position, now);
+            if (task.IsFailure)
+            {
+                return Result.Failure<TaskItemId>(task.Error);
+            }
+
+            await tasks.AddAsync(task.Value, token);
+            await projects.UpdateAsync(project, token);
+
+            var saved = await unitOfWork.SaveCheckedAsync(token);
+            return saved.IsFailure ? Result.Failure<TaskItemId>(saved.Error) : Result.Success(task.Value.Id);
+        }, ct);
+
+        return created.IsFailure ? Result.Failure<TaskDetailReadModel>(created.Error) : await ReadAsync(created.Value, user, ct);
+    }
+
+    public Task<Result<TaskDetailReadModel>> UpdateAsync(
+        TaskItemId taskId, long expectedVersion, UpdateTaskInput input, CommandUser user, DateTimeOffset now, CancellationToken ct = default) =>
+        RunAsync(taskId, expectedVersion, user, g =>
+        {
+            if (!input.HasTitle && !input.HasDescription && input.Position is null)
+            {
+                return Result.Failure(TaskCommandErrors.EmptyPatch);
+            }
+
+            var task = g.Task;
+
+            // DECISION: both edits run before the single save; EditDetails first (it validates everything and also refuses Done),
+            // then Move. A failure of either leaves nothing saved, so a patch is all or nothing.
+            if (input.HasTitle || input.HasDescription)
+            {
+                // EditDetails needs both texts: an absent field keeps its current value (K8).
+                var edited = task.EditDetails(
+                    input.HasTitle ? input.Title : task.Title,
+                    input.HasDescription ? input.Description : task.Description,
+                    now);
+                if (edited.IsFailure)
+                {
+                    return edited;
+                }
+            }
+
+            return input.Position is { } position ? task.Move(position, now) : Result.Success();
+        }, ct);
+
+    public Task<Result<TaskDetailReadModel>> MoveAsync(
+        TaskItemId taskId, long expectedVersion, MoveTaskInput input, CommandUser user, DateTimeOffset now, CancellationToken ct = default) =>
+        RunAsync(taskId, expectedVersion, user, async g =>
+        {
+            var task = g.Task;
+
+            var drag = TaskTransitions.ForDrag(task.Status, input.To);
+            if (drag.IsFailure)
+            {
+                return Result.Failure(drag.Error);
+            }
+
+            Score? score = null;
+            if (drag.Value == BoardDragCommand.PromoteManually)
+            {
+                if (input.Score is not { } raw)
+                {
+                    return Result.Failure(TaskErrors.ScoreRequired);
+                }
+
+                var parsed = Score.Create(raw);
+                if (parsed.IsFailure)
+                {
+                    return Result.Failure(parsed.Error);
+                }
+
+                score = parsed.Value;
+            }
+            else if (input.Score is not null)
+            {
+                return Result.Failure(TaskErrors.ScoreNotAllowed);
+            }
+
+            // DECISION (review 1 #2): a move to Done ignores `position` and keeps the card's position, as tasks.yaml documents.
+            if (input.To != TaskStatus.Done)
+            {
+                // K5: explicit position, or the end of the target column. Computed before the move so the task is not counted.
+                var position = input.Position
+                    ?? ((await tasks.GetMaxPositionAsync(task.ProjectId, input.To, ct)) ?? 0m) + 1m;
+
+                // DECISION: the position is applied BEFORE the column command; nothing is saved when the command fails, so
+                // the order is not observable.
+                var moved = task.Move(position, now);
+                if (moved.IsFailure)
+                {
+                    return moved;
+                }
+            }
+
+            return drag.Value switch
+            {
+                BoardDragCommand.PromoteManually => task.PromoteManually(score!.Value, user.Actor, now),
+                BoardDragCommand.StartDoing => task.StartDoing(user.Actor, now),
+                BoardDragCommand.SendToReview => task.SendToReview(user.Actor, now),
+                BoardDragCommand.ReturnToDoing => task.ReturnToDoing(user.Actor, now),
+                BoardDragCommand.Complete => task.Complete(user.Actor, now),
+                BoardDragCommand.ReturnToBacklog => task.ReturnToBacklog(user.Actor, now),
+                _ => Result.Failure(TaskErrors.InvalidTransition),
+            };
+        }, ct);
+
+    public Task<Result<TaskDetailReadModel>> PromoteAsync(
+        TaskItemId taskId, long expectedVersion, RefinementRoundId roundId, CommandUser user, DateTimeOffset now, CancellationToken ct = default) =>
+        RunAsync(taskId, expectedVersion, user, async g =>
+        {
+            // DECISION: a round that does not exist and a round of another task both answer Tasks.RoundMismatch (400), so the
+            // endpoint does not reveal rounds of tasks the caller cannot see.
+            var round = await rounds.GetByIdAsync(roundId, ct);
+            if (round is null || round.TaskItemId != g.Task.Id)
+            {
+                return Result.Failure(TaskErrors.RoundMismatch);
+            }
+
+            var ready = round.ToReadyRefinement();
+            return ready.IsFailure
+                ? Result.Failure(ready.Error)
+                : g.Task.PromoteToToDo(ready.Value, user.Actor, now);
+        }, ct);
+
+    public Task<Result<TaskDetailReadModel>> BlockAsync(
+        TaskItemId taskId, long expectedVersion, string? reason, CommandUser user, DateTimeOffset now, CancellationToken ct = default) =>
+        RunAsync(taskId, expectedVersion, user, g => g.Task.FlagBlocked(reason, user.Actor, now), ct);
+
+    public Task<Result<TaskDetailReadModel>> UnblockAsync(
+        TaskItemId taskId, long expectedVersion, CommandUser user, DateTimeOffset now, CancellationToken ct = default) =>
+        RunAsync(taskId, expectedVersion, user, g => g.Task.ClearBlock(user.Actor, now), ct);
+
+    public Task<Result<TaskDetailReadModel>> AssignAsync(
+        TaskItemId taskId, long expectedVersion, AssignTaskInput input, CommandUser user, DateTimeOffset now, CancellationToken ct = default) =>
+        RunAsync(taskId, expectedVersion, user, async g =>
+        {
+            var task = g.Task;
+
+            // DECISION (K7): the service answers the 501 for both an agent assignee and an agent current assignee, after the
+            // guard (so 404 / 409 / 412 keep their precedence); the controller does not look at the request kind.
+            if (input.Assignee.IsAgent || task.Assignee is { IsAgent: true })
+            {
+                return Result.Failure(TaskCommandErrors.AgentHandOverNotImplemented);
+            }
+
+            // A6: unknown, inactive and project-less users are indistinguishable.
+            if (input.Assignee.UserId is not { } assigneeId || !await access.CanUserAccessAsync(task.ProjectId, assigneeId, ct))
+            {
+                return Result.Failure(TaskErrors.AssigneeNotAccessible);
+            }
+
+            if (task.Assignee is null)
+            {
+                // DECISION: a first assignment has nothing to carry a branch or a note (TaskItem.Assign takes only the
+                // assignee), so workingBranch / contextNote are ignored there.
+                return task.Assign(input.Assignee, now);
+            }
+
+            if (task.Assignee == input.Assignee)
+            {
+                return Result.Failure(TaskErrors.SameAssignee);
+            }
+
+            BranchName? branch = null;
+            if (input.WorkingBranch is not null)
+            {
+                var parsed = BranchName.Create(input.WorkingBranch);
+                if (parsed.IsFailure)
+                {
+                    return Result.Failure(parsed.Error);
+                }
+
+                branch = parsed.Value;
+            }
+
+            return task.Reassign(input.Assignee, user.Actor, input.ContextNote, instruction: null, branch, now);
+        }, ct);
+
+    private Task<Result<TaskDetailReadModel>> RunAsync(
+        TaskItemId taskId, long expectedVersion, CommandUser user, Func<GuardedTask, Result> command, CancellationToken ct) =>
+        RunAsync(taskId, expectedVersion, user, g => Task.FromResult(command(g)), ct);
+
+    private async Task<Result<TaskDetailReadModel>> RunAsync(
+        TaskItemId taskId, long expectedVersion, CommandUser user, Func<GuardedTask, Task<Result>> command, CancellationToken ct)
+    {
+        var loaded = await guard.LoadAsync(taskId, expectedVersion, ct);
+        if (loaded.IsFailure)
+        {
+            return Result.Failure<TaskDetailReadModel>(loaded.Error);
+        }
+
+        var applied = await command(loaded.Value);
+        if (applied.IsFailure)
+        {
+            return Result.Failure<TaskDetailReadModel>(applied.Error);
+        }
+
+        await tasks.UpdateAsync(loaded.Value.Task, ct);
+
+        var saved = await guard.SaveAsync(loaded.Value, expectedVersion, ct);
+        return saved.IsFailure ? Result.Failure<TaskDetailReadModel>(saved.Error) : await ReadAsync(taskId, user, ct);
+    }
+
+    private async Task<Result<TaskDetailReadModel>> ReadAsync(TaskItemId taskId, CommandUser user, CancellationToken ct)
+    {
+        var model = await readStore.GetAsync(taskId.Value, user.UserId.Value, user.IsAdmin, ct);
+        return model is null ? Result.Failure<TaskDetailReadModel>(TaskErrors.NotFound) : Result.Success(model);
+    }
+}
