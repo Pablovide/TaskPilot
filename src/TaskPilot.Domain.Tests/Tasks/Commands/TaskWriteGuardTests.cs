@@ -2,6 +2,7 @@ using TaskPilot.Domain.Common;
 using TaskPilot.Domain.Common.Results;
 using TaskPilot.Domain.Common.ValueObjects;
 using TaskPilot.Domain.Projects;
+using TaskPilot.Domain.Projects.Access;
 using TaskPilot.Domain.Projects.Projects;
 using TaskPilot.Domain.Tasks;
 using TaskPilot.Domain.Tasks.Commands;
@@ -28,7 +29,7 @@ public class TaskWriteGuardTests
         _task = TaskItem.Create(
             _project.Id, TaskNumber.Create(1).Value, "Fix login", "Details", TaskTestData.Human(), 1m, TaskTestData.Now).Value;
         _tasks.Items.Add(_task);
-        _guard = new TaskWriteGuard(_tasks, _projects, _access, _unitOfWork);
+        _guard = new TaskWriteGuard(new ProjectAccessGuard(_projects, _tasks, _access), _unitOfWork);
     }
 
     private static Result<int> Ok() => Result.Success(1);

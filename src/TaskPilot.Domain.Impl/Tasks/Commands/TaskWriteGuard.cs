@@ -2,50 +2,41 @@ using TaskPilot.Domain.Common;
 using TaskPilot.Domain.Common.Ids;
 using TaskPilot.Domain.Common.Primitives;
 using TaskPilot.Domain.Common.Results;
-using TaskPilot.Domain.Identity.Auth;
 using TaskPilot.Domain.Projects;
+using TaskPilot.Domain.Projects.Access;
 using TaskPilot.Domain.Projects.Projects;
 using TaskPilot.Domain.Tasks.TaskItems;
 
 namespace TaskPilot.Domain.Tasks.Commands;
 
 /// <summary>
-/// The single place every task write goes through (A3, ADR 0070). Task 3.2 extends <see cref="LoadAsync"/> with role checks;
-/// no command service repeats these steps.
+/// The single place every task write goes through (A3, ADR 0070). Access is decided by <see cref="ProjectAccessGuard"/> (task 3.2,
+/// ADR 0074); no command service repeats these steps.
 /// </summary>
-public sealed class TaskWriteGuard(
-    ITaskItemRepository tasks,
-    IProjectRepository projects,
-    IProjectAccessService access,
-    IOptimisticUnitOfWork unitOfWork)
+public sealed class TaskWriteGuard(ProjectAccessGuard access, IOptimisticUnitOfWork unitOfWork)
 {
+    /// <summary>The shared project access guard (U3, B4) every task write starts from.</summary>
+    public ProjectAccessGuard Access { get; } = access;
+
     /// <summary>Attempts of an append-only command before it answers <see cref="ConcurrencyErrors.Conflict"/> (K4).</summary>
     public const int MaxAppendOnlyAttempts = 3;
 
-    // DECISION: the access check uses IProjectAccessService, which reads the current user itself, so the guard does not
-    // need the CommandUser; task 3.2 will pass it in when role rules need it.
     /// <summary>
-    /// Steps 1 to 4 of A3: load the whole task (404 <see cref="TaskErrors.NotFound"/>), check project access (404, never 403),
-    /// refuse an archived project (409 <see cref="ProjectErrors.Archived"/>), then compare <paramref name="expectedVersion"/>
-    /// with the loaded version (412 <see cref="ConcurrencyErrors.PreconditionFailed"/>) before any domain rule runs.
-    /// Pass <c>null</c> for append-only operations.
+    /// Steps 1 to 4 of A3: load the whole task and check project access through <see cref="ProjectAccessGuard"/> (404
+    /// <see cref="TaskErrors.NotFound"/>, never 403), refuse an archived project (409 <see cref="ProjectErrors.Archived"/>), then compare
+    /// <paramref name="expectedVersion"/> with the loaded version (412 <see cref="ConcurrencyErrors.PreconditionFailed"/>) before
+    /// any domain rule runs. Pass <c>null</c> for append-only operations.
     /// </summary>
     public async Task<Result<GuardedTask>> LoadAsync(
         TaskItemId taskId, long? expectedVersion, CancellationToken cancellationToken = default)
     {
-        var task = await tasks.GetByIdAsync(taskId, cancellationToken);
-        if (task is null || !await access.CanAccessAsync(task.ProjectId, cancellationToken))
+        var accessible = await Access.GetTaskAsync(taskId, cancellationToken);
+        if (accessible.IsFailure)
         {
-            return Result.Failure<GuardedTask>(TaskErrors.NotFound);
+            return Result.Failure<GuardedTask>(accessible.Error);
         }
 
-        // DECISION: a task whose project row is missing cannot be reached by anyone; answer like a missing task.
-        var project = await projects.GetByIdAsync(task.ProjectId, cancellationToken);
-        if (project is null)
-        {
-            return Result.Failure<GuardedTask>(TaskErrors.NotFound);
-        }
-
+        var (task, project) = accessible.Value;
         if (project.Archived)
         {
             return Result.Failure<GuardedTask>(ProjectErrors.Archived);

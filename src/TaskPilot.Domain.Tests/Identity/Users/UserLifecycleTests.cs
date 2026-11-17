@@ -123,7 +123,7 @@ public class UserLifecycleTests
     {
         var (_, member) = AdminAndMember();
 
-        var result = member.ChangeRole(Role.Admin, activeAdminCount: 1);
+        var result = member.ChangeRole(Role.Admin, activeAdminCount: 1, Now);
 
         Assert.True(result.IsSuccess);
         Assert.Equal(Role.Admin, member.Role);
@@ -134,7 +134,7 @@ public class UserLifecycleTests
     {
         var (admin, _) = AdminAndMember();
 
-        var result = admin.ChangeRole(Role.Member, activeAdminCount: 2);
+        var result = admin.ChangeRole(Role.Member, activeAdminCount: 2, Now);
 
         Assert.True(result.IsSuccess);
         Assert.Equal(Role.Member, admin.Role);
@@ -145,7 +145,7 @@ public class UserLifecycleTests
     {
         var (admin, _) = AdminAndMember();
 
-        var result = admin.ChangeRole(Role.Member, activeAdminCount: 1);
+        var result = admin.ChangeRole(Role.Member, activeAdminCount: 1, Now);
 
         Assert.True(result.IsFailure);
         Assert.Equal(IdentityErrors.LastAdmin, result.Error);
@@ -157,7 +157,7 @@ public class UserLifecycleTests
     {
         var (admin, _) = AdminAndMember();
 
-        var result = admin.ChangeRole(Role.Admin, activeAdminCount: 1);
+        var result = admin.ChangeRole(Role.Admin, activeAdminCount: 1, Now);
 
         Assert.True(result.IsSuccess);
         Assert.Equal(Role.Admin, admin.Role);
@@ -170,7 +170,7 @@ public class UserLifecycleTests
         var second = IdentityTestData.UserCreatedBy(admin, Role.Admin, "second@example.com");
         second.Deactivate(Now, activeAdminCount: 2);
 
-        var result = second.ChangeRole(Role.Member, activeAdminCount: 1);
+        var result = second.ChangeRole(Role.Member, activeAdminCount: 1, Now);
 
         Assert.True(result.IsSuccess);
         Assert.Equal(Role.Member, second.Role);
@@ -181,7 +181,7 @@ public class UserLifecycleTests
     {
         var (_, member) = AdminAndMember();
 
-        var result = member.ChangePassword(IdentityTestData.ValidPasswordHash("new-hash"));
+        var result = member.ChangePassword(IdentityTestData.ValidPasswordHash("new-hash"), Now);
 
         Assert.True(result.IsSuccess);
         Assert.Equal("new-hash", member.PasswordHash.Value);
@@ -193,7 +193,7 @@ public class UserLifecycleTests
         var (_, member) = AdminAndMember();
         member.Deactivate(Now, activeAdminCount: 1);
 
-        var result = member.ChangePassword(IdentityTestData.ValidPasswordHash("new-hash"));
+        var result = member.ChangePassword(IdentityTestData.ValidPasswordHash("new-hash"), Now);
 
         Assert.True(result.IsFailure);
         Assert.Equal(IdentityErrors.UserInactive, result.Error);
@@ -205,7 +205,7 @@ public class UserLifecycleTests
     {
         var (_, member) = AdminAndMember();
 
-        Assert.Throws<ArgumentNullException>(() => member.ChangePassword(null!));
+        Assert.Throws<ArgumentNullException>(() => member.ChangePassword(null!, Now));
     }
 
     [Fact]
@@ -213,7 +213,7 @@ public class UserLifecycleTests
     {
         var (_, member) = AdminAndMember();
 
-        Assert.Throws<ArgumentOutOfRangeException>(() => member.ChangeRole((Role)99, activeAdminCount: 2));
+        Assert.Throws<ArgumentOutOfRangeException>(() => member.ChangeRole((Role)99, activeAdminCount: 2, Now));
         Assert.Equal(Role.Member, member.Role);
     }
 }

@@ -1,4 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Authorization;
+using TaskPilot.Api.Auth;
 using TaskPilot.Api.Contracts.Common;
 using TaskPilot.Api.Contracts.Projects;
 
@@ -18,6 +20,7 @@ public sealed class TeamsController : ApiControllerBase
 
     /// <summary>Create a team. Response header: Location.</summary>
     /// <remarks>moscow: must; command: Team.Create; authz: Administrator</remarks>
+    [Authorize(Policy = AuthPolicies.AdminOnly)]
     [HttpPost("teams", Name = "CreateTeam")]
     [ProducesResponseType<TeamDto>(StatusCodes.Status201Created)]
     [ValidationProblemResponse]

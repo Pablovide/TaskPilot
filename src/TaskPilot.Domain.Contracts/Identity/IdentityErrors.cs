@@ -57,4 +57,15 @@ public static class IdentityErrors
 
     public static readonly DomainError MemberNotInTeam = DomainError.NotFound(
         "Identity.MemberNotInTeam", "The user is not a member of the team.");
+
+    // B3 (task 3.2): shared errors pre-added by WS0 so the parallel workstreams never edit this file.
+    public static readonly DomainError UserNotFound = DomainError.NotFound(
+        "Identity.UserNotFound", "The user does not exist.");
+
+    // Same code as AuthErrors.PasswordPolicy (BootstrapAdminService keeps using that alias); one condition, one code.
+    public static readonly DomainError PasswordPolicy = DomainError.Validation(
+        "Identity.PasswordPolicy", "The password must be between 12 and 128 characters.");
+
+    public static readonly DomainError CurrentPasswordIncorrect = DomainError.Validation(
+        "Identity.CurrentPasswordIncorrect", "The current password is incorrect.");
 }

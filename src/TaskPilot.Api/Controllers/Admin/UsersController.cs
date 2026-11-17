@@ -1,4 +1,6 @@
 using System.ComponentModel.DataAnnotations;
+using Microsoft.AspNetCore.Authorization;
+using TaskPilot.Api.Auth;
 using Microsoft.AspNetCore.Mvc;
 using TaskPilot.Api.Contracts.Admin;
 using TaskPilot.Api.Contracts.Common;
@@ -14,6 +16,7 @@ public sealed class UsersController : ApiControllerBase
     /// moscow: must; command: User.Create; authz: Administrator.
     /// Response header on 201: Location.
     /// </remarks>
+    [Authorize(Policy = AuthPolicies.AdminOnly)]
     [HttpPost("admin/users", Name = "CreateUser")]
     [ProducesResponseType<UserDto>(StatusCodes.Status201Created)]
     [ValidationProblemResponse]
@@ -29,6 +32,7 @@ public sealed class UsersController : ApiControllerBase
 
     /// <summary>List users</summary>
     /// <remarks>moscow: must; command: query; authz: Administrator.</remarks>
+    [Authorize(Policy = AuthPolicies.AdminOnly)]
     [HttpGet("admin/users", Name = "ListUsers")]
     [ProducesResponseType<UserPage>(StatusCodes.Status200OK)]
     [ValidationProblemResponse]
@@ -47,6 +51,7 @@ public sealed class UsersController : ApiControllerBase
 
     /// <summary>Get a user</summary>
     /// <remarks>moscow: must; command: query; authz: Administrator.</remarks>
+    [Authorize(Policy = AuthPolicies.AdminOnly)]
     [HttpGet("admin/users/{userId:guid}", Name = "GetUser")]
     [ProducesResponseType<UserDto>(StatusCodes.Status200OK)]
     [ProblemResponse(StatusCodes.Status401Unauthorized)]
@@ -61,6 +66,7 @@ public sealed class UsersController : ApiControllerBase
 
     /// <summary>Set a user's global role</summary>
     /// <remarks>moscow: must; command: User.ChangeRole; authz: Administrator.</remarks>
+    [Authorize(Policy = AuthPolicies.AdminOnly)]
     [HttpPut("admin/users/{userId:guid}/role", Name = "ChangeUserRole")]
     [ProducesResponseType<UserDto>(StatusCodes.Status200OK)]
     [ValidationProblemResponse]
@@ -77,6 +83,7 @@ public sealed class UsersController : ApiControllerBase
 
     /// <summary>Deactivate a user</summary>
     /// <remarks>moscow: must; command: User.Deactivate; authz: Administrator.</remarks>
+    [Authorize(Policy = AuthPolicies.AdminOnly)]
     [HttpPost("admin/users/{userId:guid}/deactivation", Name = "DeactivateUser")]
     [ProducesResponseType<UserDto>(StatusCodes.Status200OK)]
     [ProblemResponse(StatusCodes.Status401Unauthorized)]
@@ -92,6 +99,7 @@ public sealed class UsersController : ApiControllerBase
 
     /// <summary>Reactivate a user</summary>
     /// <remarks>moscow: should; command: User.Reactivate; authz: Administrator.</remarks>
+    [Authorize(Policy = AuthPolicies.AdminOnly)]
     [HttpPost("admin/users/{userId:guid}/reactivation", Name = "ReactivateUser")]
     [ProducesResponseType<UserDto>(StatusCodes.Status200OK)]
     [ProblemResponse(StatusCodes.Status401Unauthorized)]

@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using TaskPilot.Domain.Identity.Auth;
+using TaskPilot.Domain.Projects.Access;
 using TaskPilot.Domain.Projects.Queries;
 using TaskPilot.Domain.Tasks.Commands;
 using TaskPilot.Domain.Tasks.Queries;
@@ -16,6 +17,7 @@ public static class DomainServiceCollectionExtensions
         services.AddScoped<ProjectQueries>();
         services.AddScoped<BoardQueries>();
         services.AddScoped<TaskQueries>();
+        services.AddScoped<ProjectAccessGuard>();
         services.AddScoped<TaskWriteGuard>();
         services.AddScoped<TaskCommands>();
         services.AddScoped<CommentCommands>();

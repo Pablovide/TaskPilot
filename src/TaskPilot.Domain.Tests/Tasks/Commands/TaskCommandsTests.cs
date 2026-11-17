@@ -6,6 +6,7 @@ using TaskPilot.Domain.Common.Results;
 using TaskPilot.Domain.Common.ValueObjects;
 using TaskPilot.Domain.Identity.Auth;
 using TaskPilot.Domain.Projects;
+using TaskPilot.Domain.Projects.Access;
 using TaskPilot.Domain.Projects.Projects;
 using TaskPilot.Domain.Tasks;
 using TaskPilot.Domain.Tasks.Commands;
@@ -90,8 +91,8 @@ public class TaskCommandsTests
     {
         _projects.Items.Add(_project);
         _readStore = new RepositoryBackedReadStore(_tasks, _unitOfWork);
-        var guard = new TaskWriteGuard(_tasks, _projects, _access, _unitOfWork);
         _assigneeAccess = new AssigneeAccessGate(_access);
+        var guard = new TaskWriteGuard(new ProjectAccessGuard(_projects, _tasks, _assigneeAccess), _unitOfWork);
         _commands = new TaskCommands(guard, _tasks, _projects, _rounds, _assigneeAccess, _unitOfWork, _readStore);
     }
 

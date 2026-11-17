@@ -1,4 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Authorization;
+using TaskPilot.Api.Auth;
 using TaskPilot.Api.Contracts.Common;
 using TaskPilot.Api.Contracts.Projects;
 
@@ -8,6 +10,7 @@ public sealed class TeamMembersController : ApiControllerBase
 {
     /// <summary>Add a user to a team. Response header: Location.</summary>
     /// <remarks>moscow: must; command: Team.AddMember; authz: Administrator</remarks>
+    [Authorize(Policy = AuthPolicies.AdminOnly)]
     [HttpPost("teams/{teamId:guid}/members", Name = "AddTeamMember")]
     [ProducesResponseType<TeamMemberDto>(StatusCodes.Status201Created)]
     [ValidationProblemResponse]
@@ -22,6 +25,7 @@ public sealed class TeamMembersController : ApiControllerBase
 
     /// <summary>Remove a user from a team.</summary>
     /// <remarks>moscow: must; command: Team.RemoveMember; authz: Administrator</remarks>
+    [Authorize(Policy = AuthPolicies.AdminOnly)]
     [HttpDelete("teams/{teamId:guid}/members/{userId:guid}", Name = "RemoveTeamMember")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProblemResponse(StatusCodes.Status401Unauthorized)]

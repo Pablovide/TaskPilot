@@ -1,4 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Authorization;
+using TaskPilot.Api.Auth;
 using TaskPilot.Api.Contracts.Common;
 using TaskPilot.Api.Contracts.Projects;
 
@@ -19,6 +21,7 @@ public sealed class ProjectAccessController : ApiControllerBase
 
     /// <summary>Grant a team access to a project. Response header: Location.</summary>
     /// <remarks>moscow: must; command: Project.GrantAccess; authz: Administrator</remarks>
+    [Authorize(Policy = AuthPolicies.AdminOnly)]
     [HttpPost("projects/{projectId:guid}/access", Name = "GrantProjectAccess")]
     [ProducesResponseType<ProjectAccessDto>(StatusCodes.Status201Created)]
     [ValidationProblemResponse]
@@ -33,6 +36,7 @@ public sealed class ProjectAccessController : ApiControllerBase
 
     /// <summary>Revoke a team's access to a project.</summary>
     /// <remarks>moscow: must; command: Project.RevokeAccess; authz: Administrator</remarks>
+    [Authorize(Policy = AuthPolicies.AdminOnly)]
     [HttpDelete("projects/{projectId:guid}/access/{teamId:guid}", Name = "RevokeProjectAccess")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProblemResponse(StatusCodes.Status401Unauthorized)]
