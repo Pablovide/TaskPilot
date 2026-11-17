@@ -1,4 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Authorization;
+using TaskPilot.Api.Auth;
 using TaskPilot.Api.Contracts.Admin;
 using TaskPilot.Api.Contracts.Common;
 
@@ -9,6 +11,7 @@ public sealed class AiProviderController : ApiControllerBase
 {
     /// <summary>Get the AI provider configuration</summary>
     /// <remarks>moscow: must; command: query; authz: Administrator.</remarks>
+    [Authorize(Policy = AuthPolicies.AdminOnly)]
     [HttpGet("admin/ai-provider", Name = "GetAiProvider")]
     [ProducesResponseType<AiProvider>(StatusCodes.Status200OK)]
     [ProblemResponse(StatusCodes.Status401Unauthorized)]
@@ -26,6 +29,7 @@ public sealed class AiProviderController : ApiControllerBase
     /// moscow: must; command: AiProviderConfig.Configure | AiProviderConfig.Update; authz: Administrator.
     /// Response header on 201: Location.
     /// </remarks>
+    [Authorize(Policy = AuthPolicies.AdminOnly)]
     [HttpPut("admin/ai-provider", Name = "ConfigureAiProvider")]
     [ProducesResponseType<AiProvider>(StatusCodes.Status200OK)]
     [ProducesResponseType<AiProvider>(StatusCodes.Status201Created)]
@@ -41,6 +45,7 @@ public sealed class AiProviderController : ApiControllerBase
 
     /// <summary>Check connectivity to the configured AI provider</summary>
     /// <remarks>moscow: should; command: query; authz: Administrator.</remarks>
+    [Authorize(Policy = AuthPolicies.AdminOnly)]
     [HttpPost("admin/ai-provider/test", Name = "TestAiProvider")]
     [ProducesResponseType<AiProviderTestResult>(StatusCodes.Status200OK)]
     [ProblemResponse(StatusCodes.Status401Unauthorized)]

@@ -1,4 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Authorization;
+using TaskPilot.Api.Auth;
 using TaskPilot.Api.Contracts.Common;
 using TaskPilot.Api.Contracts.Projects;
 using TaskPilot.Domain.Identity.Auth;
@@ -23,6 +25,7 @@ public sealed class ProjectsController(ProjectQueries queries, ICurrentUser curr
 
     /// <summary>Create a project. Response header: Location.</summary>
     /// <remarks>moscow: must; command: Project.Create; authz: Administrator</remarks>
+    [Authorize(Policy = AuthPolicies.AdminOnly)]
     [HttpPost("projects", Name = "CreateProject")]
     [ProducesResponseType<ProjectDto>(StatusCodes.Status201Created)]
     [ValidationProblemResponse]
@@ -47,6 +50,7 @@ public sealed class ProjectsController(ProjectQueries queries, ICurrentUser curr
 
     /// <summary>Archive a project.</summary>
     /// <remarks>moscow: should; command: Project.Archive; authz: Administrator</remarks>
+    [Authorize(Policy = AuthPolicies.AdminOnly)]
     [HttpPost("projects/{projectId:guid}/archival", Name = "ArchiveProject")]
     [ProducesResponseType<ProjectDto>(StatusCodes.Status200OK)]
     [ProblemResponse(StatusCodes.Status401Unauthorized)]
@@ -60,6 +64,7 @@ public sealed class ProjectsController(ProjectQueries queries, ICurrentUser curr
 
     /// <summary>Unarchive a project.</summary>
     /// <remarks>moscow: should; command: Project.Unarchive; authz: Administrator</remarks>
+    [Authorize(Policy = AuthPolicies.AdminOnly)]
     [HttpDelete("projects/{projectId:guid}/archival", Name = "UnarchiveProject")]
     [ProducesResponseType<ProjectDto>(StatusCodes.Status200OK)]
     [ProblemResponse(StatusCodes.Status401Unauthorized)]
