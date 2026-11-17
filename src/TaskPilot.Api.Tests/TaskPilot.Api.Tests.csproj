@@ -24,8 +24,8 @@
     <ProjectReference Include="..\TaskPilot.Infrastructure.Impl\TaskPilot.Infrastructure.Impl.csproj" />
   </ItemGroup>
 
-  <!-- JSON copy of the contract for the authorization parity test (task 3.2 U3); regenerate with
-       npx @redocly/cli@latest bundle docs/api/openapi.yaml --ext json -o src/TaskPilot.Api.Tests/Fixtures/openapi.bundled.json -->
+  <!-- JSON copy of the contract for the authorization parity test (task 3.2 U3). Regenerate it with the redocly bundle command
+       in docs/orchestration/users-rbac/contract.md (U3), JSON output, whenever docs/api changes. -->
   <ItemGroup>
     <None Include="Fixtures\openapi.bundled.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
