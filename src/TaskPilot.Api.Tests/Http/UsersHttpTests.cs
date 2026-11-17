@@ -244,6 +244,11 @@ public class UsersHttpTests
 
         public Task<UserReadModel?> GetAsync(Guid userId, CancellationToken cancellationToken) =>
             Task.FromResult(Rows.FirstOrDefault(r => r.Id == userId));
+
+        public Dictionary<Guid, List<UserTeamReadModel>> Teams { get; } = [];
+
+        public Task<IReadOnlyList<UserTeamReadModel>> ListTeamsAsync(Guid userId, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<UserTeamReadModel>>(Teams.TryGetValue(userId, out var teams) ? teams : []);
     }
 
     private sealed class FakeEnvironment(bool development) : IWebHostEnvironment

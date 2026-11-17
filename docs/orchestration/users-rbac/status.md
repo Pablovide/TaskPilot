@@ -67,3 +67,13 @@ point is a DECISION line below. Contract: `contract.md` (U1-U12 verbatim + lead 
   "GetUser returns no teams" - U5 fixes that GetUser returns the user's teams and U8 says a missing field means a contract change, so
   the lead adds `teams` to the user schema after WS2 (team read side) is integrated (M12).
 - WS3 finished first; merge held until WS1 and WS2 are in (merge order WS1, WS2, WS3).
+- DECISION M12 (U5, U8): GetUser now returns the user's teams through a new contract schema `UserDetail` (`User` fields + `teams` of
+  `UserTeam {id, name}`, ordered by name); every other user response keeps `User` (ADR 0075, written by the lead in WS1's unused slot).
+  Read side: `IUserReadStore.ListTeamsAsync` (typed-id comparison, 3.1 L16), `UserQueries.GetAsync` -> `UserDetailReadModel`,
+  `UserDetailDto`. Contract re-bundled (lint valid) and the JSON fixture regenerated. Rejected: `teams` on `User` everywhere (command
+  responses map from the aggregate, which has no teams).
+- DECISION M13: WS2 integrated (9f59e99; DI conflicts in `AddDomain` and the query registration resolved as the union of both sides).
+  Accepted WS2 D1-D10: notably D1 (a team/project save race answers 409 `Concurrency.Conflict`, no ETags there), D2 (archive/unarchive
+  also refuse non-admins in the service, defence in depth behind the policy), D3 (team existence for grants read through the project
+  read store to respect the module-dependency convention). Added the conventions row for `Projects.CursorInvalid` (WS2 request).
+- After WS1 + WS2 + M12: 0 warnings, format clean, 1219 Domain + 146 Api tests.

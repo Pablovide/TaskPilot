@@ -518,17 +518,17 @@
           "admin"
         ],
         "summary": "Get a user",
-        "description": "Query. Returns the user, including inactive ones. Unknown id gives 404 `Identity.UserNotFound`.",
+        "description": "Query. Returns the user, including inactive ones, with the teams they belong to (ordered by name; empty when the user is in no team). Unknown id gives 404 `Identity.UserNotFound`.",
         "x-authz": "Administrator",
         "x-moscow": "must",
         "x-domain-command": "query",
         "responses": {
           "200": {
-            "description": "The user.",
+            "description": "The user and their teams.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/User"
+                  "$ref": "#/components/schemas/UserDetail"
                 },
                 "examples": {
                   "member": {
@@ -538,7 +538,13 @@
                       "displayName": "Grace Member",
                       "role": "Member",
                       "isActive": true,
-                      "createdAt": "2026-10-22T09:35:00Z"
+                      "createdAt": "2026-10-22T09:35:00Z",
+                      "teams": [
+                        {
+                          "id": "0a7e4e52-0b1e-4d7a-8f33-5b9f1c2d3e44",
+                          "name": "Backend"
+                        }
+                      ]
                     }
                   }
                 }
@@ -4478,6 +4484,91 @@
             "displayName": "Grace Member",
             "password": "initial-passphrase-2026",
             "role": "Member"
+          }
+        ]
+      },
+      "UserTeam": {
+        "type": "object",
+        "description": "A team the user belongs to (GetUser).",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          }
+        },
+        "examples": [
+          {
+            "id": "0a7e4e52-0b1e-4d7a-8f33-5b9f1c2d3e44",
+            "name": "Backend"
+          }
+        ]
+      },
+      "UserDetail": {
+        "type": "object",
+        "description": "A user as GetUser returns it: the fields of `User` plus the teams the user belongs to (task 3.2, ADR 0075). The list and command responses keep returning `User`.",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "email",
+          "displayName",
+          "role",
+          "isActive",
+          "createdAt",
+          "teams"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "maxLength": 254
+          },
+          "displayName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "teams": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UserTeam"
+            }
+          }
+        },
+        "examples": [
+          {
+            "id": "7c1d4e52-8b36-4f0a-a5c9-2e8d3b6f1a47",
+            "email": "grace@taskpilot.example",
+            "displayName": "Grace Member",
+            "role": "Member",
+            "isActive": true,
+            "createdAt": "2026-10-22T09:35:00Z",
+            "teams": [
+              {
+                "id": "0a7e4e52-0b1e-4d7a-8f33-5b9f1c2d3e44",
+                "name": "Backend"
+              }
+            ]
           }
         ]
       },

@@ -22,10 +22,17 @@ public sealed class UserQueries(IUserReadStore store)
             : new UserReadPage(rows, null));
     }
 
-    public async Task<Result<UserReadModel>> GetAsync(Guid userId, CancellationToken cancellationToken = default)
+    // U5: GetUser returns the user's teams (lead M12; contract schema UserDetail).
+    public async Task<Result<UserDetailReadModel>> GetAsync(Guid userId, CancellationToken cancellationToken = default)
     {
         var user = await store.GetAsync(userId, cancellationToken);
-        return user is null ? Result.Failure<UserReadModel>(IdentityErrors.UserNotFound) : Result.Success(user);
+        if (user is null)
+        {
+            return Result.Failure<UserDetailReadModel>(IdentityErrors.UserNotFound);
+        }
+
+        var teams = await store.ListTeamsAsync(userId, cancellationToken);
+        return Result.Success(new UserDetailReadModel(user, teams));
     }
 
     // DECISION: same opaque base64 offset cursor ("o:<n>") as TaskQueries; the order (createdAt, id) is total, so offsets are stable.

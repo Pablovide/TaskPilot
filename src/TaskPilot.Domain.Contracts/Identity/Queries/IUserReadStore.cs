@@ -10,4 +10,7 @@ public interface IUserReadStore
 
     /// <summary>The user, or <c>null</c> when it does not exist.</summary>
     Task<UserReadModel?> GetAsync(Guid userId, CancellationToken cancellationToken);
+
+    /// <summary>The teams the user belongs to, ordered by name (empty when none or when the user does not exist).</summary>
+    Task<IReadOnlyList<UserTeamReadModel>> ListTeamsAsync(Guid userId, CancellationToken cancellationToken);
 }

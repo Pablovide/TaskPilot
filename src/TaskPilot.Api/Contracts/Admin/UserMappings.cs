@@ -25,6 +25,17 @@ public static class UserMappings
         CreatedAt = user.CreatedAt.ToUniversalTime(),
     };
 
+    public static UserDetailDto ToUserDetailDto(this UserDetailReadModel detail) => new()
+    {
+        Id = detail.User.Id,
+        Email = detail.User.Email,
+        DisplayName = detail.User.DisplayName,
+        Role = detail.User.Role,
+        IsActive = detail.User.IsActive,
+        CreatedAt = detail.User.CreatedAt.ToUniversalTime(),
+        Teams = detail.Teams.Select(t => new UserTeamDto { Id = t.Id, Name = t.Name }).ToList(),
+    };
+
     public static UserPage ToUserPage(this UserReadPage page) => new()
     {
         Items = page.Items.Select(u => u.ToUserDto()).ToList(),

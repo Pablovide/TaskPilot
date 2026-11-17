@@ -62,7 +62,7 @@ public sealed class UsersController(
     /// <remarks>moscow: must; command: query; authz: Administrator.</remarks>
     [Authorize(Policy = AuthPolicies.AdminOnly)]
     [HttpGet("admin/users/{userId:guid}", Name = "GetUser")]
-    [ProducesResponseType<UserDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<UserDetailDto>(StatusCodes.Status200OK)]
     [ProblemResponse(StatusCodes.Status401Unauthorized)]
     [ProblemResponse(StatusCodes.Status403Forbidden)]
     [ProblemResponse(StatusCodes.Status404NotFound)]
@@ -70,7 +70,7 @@ public sealed class UsersController(
     public async Task<IActionResult> GetUser(Guid userId, CancellationToken cancellationToken = default)
     {
         var result = await queries.GetAsync(userId, cancellationToken);
-        return result.ToActionResult(HttpContext, user => Ok(user.ToUserDto()));
+        return result.ToActionResult(HttpContext, user => Ok(user.ToUserDetailDto()));
     }
 
     /// <summary>Set a user's global role</summary>

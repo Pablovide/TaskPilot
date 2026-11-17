@@ -82,13 +82,24 @@ public class UserQueriesTests
     }
 
     [Fact]
-    public async Task GetReturnsTheUser()
+    public async Task GetReturnsTheUserAndTheirTeams()
     {
         var row = _store.Rows[2];
+        var team = new UserTeamReadModel(Guid.NewGuid(), "Backend");
+        _store.Teams[row.Id] = [team];
 
         var result = await _sut.GetAsync(row.Id);
 
-        Assert.Equal(row, result.Value);
+        Assert.Equal(row, result.Value.User);
+        Assert.Equal([team], result.Value.Teams);
+    }
+
+    [Fact]
+    public async Task GetOfAUserWithoutTeamsHasAnEmptyList()
+    {
+        var result = await _sut.GetAsync(_store.Rows[0].Id);
+
+        Assert.Empty(result.Value.Teams);
     }
 
     [Fact]
@@ -111,5 +122,10 @@ public class UserQueriesTests
 
         public Task<UserReadModel?> GetAsync(Guid userId, CancellationToken cancellationToken) =>
             Task.FromResult(Rows.FirstOrDefault(r => r.Id == userId));
+
+        public Dictionary<Guid, List<UserTeamReadModel>> Teams { get; } = [];
+
+        public Task<IReadOnlyList<UserTeamReadModel>> ListTeamsAsync(Guid userId, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<UserTeamReadModel>>(Teams.TryGetValue(userId, out var teams) ? teams : []);
     }
 }
