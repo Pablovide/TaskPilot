@@ -97,4 +97,4 @@ Status is `Accepted`, `Proposed` (awaiting confirmation by Pablo) or `Superseded
 | [0074](0074-project-access-guard-generalisation.md) | Project access guard generalisation | Accepted |
 | [0075](0075-get-user-returns-teams.md) | GetUser returns the user's teams | Accepted |
 | [0076](0076-team-and-project-administration-services.md) | Team and project administration services | Accepted |
-| [0078](0078-code-only-admin-ui-from-the-design-system.md) | Code-only admin UI from the design system | Accepted |
+| [0078](0078-code-only-admin-ui-from-the-design-system.md) | Code-only admin UI built from the design system | Accepted |
