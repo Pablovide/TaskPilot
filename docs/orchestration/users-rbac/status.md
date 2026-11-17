@@ -19,7 +19,7 @@ point is a DECISION line below. Contract: `contract.md` (U1-U12 verbatim + lead 
 |---|---|---|
 | 1 | Ground (baseline, branch, Next bump, JSON fixture, status, contract, 5 briefs) | done |
 | 2 | Dispatch WS0; integrate; build + test | done: merged e7c8f43, 0 warnings, format clean, 1092 Domain + 101 Api; no migration |
-| 3 | Dispatch WS1 + WS2 + WS3 in parallel; integrate WS1, WS2, WS3 (rebased) | pending |
+| 3 | Dispatch WS1 + WS2 + WS3 in parallel; integrate WS1, WS2, WS3 (rebased) | WS1, WS2, WS3 dispatched |
 | 4 | Lead changes (ADR index, coverage.md, runtime parity, authz parity 64/64) | pending |
 | 5 | Dispatch WS4 against the compose stack; integrate | pending |
 | 6 | Cross-review (max 2 cycles) | pending |
@@ -30,6 +30,9 @@ point is a DECISION line below. Contract: `contract.md` (U1-U12 verbatim + lead 
 | WS | Agent | Task | Dispatch | Worktree |
 |---|---|---|---|---|
 | 0 | Claude Code | task_002987e09258 | ctx_b0fa74557c95 | `~/orca/workspaces/TaskPilot/feat-users-rbac-ws0` (run_abd04012c1e4, reused from 3.1) |
+| 1 | Claude Code | task_60dbe8e45b99 | ctx_2b54d287d370 | `~/orca/workspaces/TaskPilot/feat-users-rbac-ws1` |
+| 2 | Claude Code | task_80d4f39510a5 | ctx_8a388f47d6bc | `~/orca/workspaces/TaskPilot/feat-users-rbac-ws2` |
+| 3 | Claude Code | task_f45d5a9b6a2f | ctx_b94b75e21cd7 | `~/orca/workspaces/TaskPilot/feat-users-rbac-ws3` |
 
 ## DECISION lines (lead)
 
