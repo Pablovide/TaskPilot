@@ -24,6 +24,11 @@ public static class ProjectAccessCoverage
         ["AddComment"] = AccessEnforcement.Guard,
         ["EditComment"] = AccessEnforcement.Guard,
 
+        // 3.2 teams and projects: ProjectCommands / ProjectDetailQueries load the project through ProjectAccessGuard.
+        ["GetProject"] = AccessEnforcement.Guard,
+        ["ListProjectAccess"] = AccessEnforcement.Guard,
+        ["ListProjectMembers"] = AccessEnforcement.Guard,
+
         // Reads: the stores apply ProjectVisibility in SQL; the truth table is pinned to the guard by a test (B4).
         ["GetBoard"] = AccessEnforcement.VisibilityFilter,
         ["GetTask"] = AccessEnforcement.VisibilityFilter,
