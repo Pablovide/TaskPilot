@@ -16,7 +16,8 @@ import { Table, Td, Th, THead, Tr } from "./Table";
 
 // B10: self-demotion / self-deactivation is allowed unless it trips LastAdmin (the server answers 409); the UI warns first.
 const SELF_WARNING = "This is your own account. You will lose administrator access (your current session keeps it for up to 15 minutes).";
-const SELF_DEACTIVATE_WARNING = "This is your own account. You will be signed out and will not be able to sign in again until another administrator reactivates it.";
+const SELF_DEACTIVATE_WARNING =
+  "This is your own account. Your current session keeps working for up to 15 minutes; after that you cannot sign in again until another administrator reactivates it.";
 
 function ChangeRoleDialog({ user, isSelf, onClose }: { user: User; isSelf: boolean; onClose: () => void }) {
   const { changeUserRole } = useAdminMutations();

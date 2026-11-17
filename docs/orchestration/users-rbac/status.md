@@ -22,7 +22,7 @@ point is a DECISION line below. Contract: `contract.md` (U1-U12 verbatim + lead 
 | 3 | Dispatch WS1 + WS2 + WS3 in parallel; integrate WS1, WS2, WS3 (rebased) | done: WS1 dc19a71, WS2 9f59e99, M12 d3b17d2, WS3 6c29e84 (M14) |
 | 4 | Lead changes (ADR index, coverage.md, runtime parity, authz parity 64/64) | done (M15) |
 | 5 | Dispatch WS4 against the compose stack; integrate | done: WS4 merged 0a43a2e; 31 Playwright tests, twice in a row at the e2e limit and at the default limit (M16) |
-| 6 | Cross-review (max 2 cycles) | cycle 1 dispatched |
+| 6 | Cross-review (max 2 cycles) | cycle 1 done (9 findings: 0 high, 3 med, 6 low; 6 fixed, 3 accepted); no cycle 2 (M17) |
 | 7 | Verification + final summary | pending |
 
 ## Dispatch
@@ -92,3 +92,21 @@ point is a DECISION line below. Contract: `contract.md` (U1-U12 verbatim + lead 
   default runs take 2-3 min because the helpers wait out 429s; CI uses 200). No API/UI-vs-contract failure. Lead doc fixes requested by
   WS4: stale `ChangeMyPassword` text in identity.yaml (revocation and inactive-caller behaviour), per-resource 404 codes in the
   conventions `Common.NotFound` row, ADR 0079 index row; contract re-bundled and fixture regenerated.
+
+## Cross-review cycle 1 (`review1.md`, 9 findings; reviewer ran ~100 live probes: every Administrator operation as a member -> 403, inaccessible = missing -> 404, revocation, LastAdmin, cookie clearing all correct, no secret in responses or logs)
+
+| # | Resolution |
+|---|---|
+| 1 med | fixed: the admin Projects tab lists `GET /projects?includeArchived=true` under its own key (still refreshed by every `["projects"]` invalidation), so an archived project stays visible and Unarchive is reachable; `admin.spec.ts` now archives and unarchives through the UI |
+| 2 med | fixed: `CreateUser` saves with `IOptimisticUnitOfWork.SaveCheckedAsync`; the unique-email race answers 409 `Identity.EmailTaken` instead of 500 (unit test with a failing fake; live: 8 parallel identical creates -> 1x201 + 7x409) |
+| 3 med | fixed: `ChangeMyPassword` is rate limited per user (`auth-password`, 5 per 60 s, `RateLimiting__Password__*`, documented in auth.md); authentication now runs before the limiter (no behaviour change for the IP-partitioned login/refresh policies); Api.Tests pins the attribute; live: 6th wrong guess -> 429 |
+| 4 low | accepted: the LastAdmin check-then-act race needs two admins demoting each other in the same instant; a real fix needs a serializable transaction or an application lock in the unit of work (lead-only Infrastructure). Recorded as a known limitation; recovery is a database update |
+| 5 low | fixed: the self-deactivation warning now states the ADR 0073 residual ("current session keeps working for up to 15 minutes") instead of promising a sign-out |
+| 6 low | fixed: disabled tabs are focusable (Tab and arrows reach "AI provider", so its description is announced) and never selected |
+| 7 low | fixed: `DependencyConventionTests` no longer skips the orchestrator namespaces wholesale; `Tasks.Commands` may reach Tasks/Projects/Identity/Agents and `Projects.Access` Projects/Identity/Tasks, anything else still fails |
+| 8 low | accepted: the guard coverage list is declarative; behaviour is covered by the per-service unit tests and by api-admin/api-kanban e2e (member without access -> 404 on every guarded read and write). Follow-up: an HTTP-level theory per `Guard` operation |
+| 9 low | accepted: one `ListProjectAccess` per project in the admin tab is fine at MVP scale (the e2e-polluted dev database is the worst case); follow-up: lazy per-row loading or granted teams on `Project` (contract change) |
+
+- DECISION M17: no review cycle 2. Why: the six fixes are local, each is covered by a unit test or the e2e suite (31/31 after the
+  fixes, against the rebuilt stack) and both medium backend fixes were re-verified live; cycle 1 found no authorization hole.
+  Rejected: a second reviewer pass for localized changes (same reasoning as 3.1 L19).

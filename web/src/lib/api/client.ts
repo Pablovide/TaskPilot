@@ -105,6 +105,8 @@ export async function logout(): Promise<void> {
 }
 
 export const listProjects = () => request<ProjectList>("/projects");
+/** Admin Projects tab: archived projects too, so they can be unarchived (review 1 #1). */
+export const listAllProjects = () => request<ProjectList>("/projects?includeArchived=true");
 export const getBoard = (projectId: string) => request<Board>(`/projects/${encodeURIComponent(projectId)}/board`);
 
 const taskPath = (taskId: string) => `/tasks/${encodeURIComponent(taskId)}`;

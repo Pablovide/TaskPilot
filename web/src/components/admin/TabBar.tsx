@@ -6,7 +6,7 @@ import { Tab } from "@/components/ui";
 export interface TabSpec {
   id: string;
   label: string;
-  /** Disabled tabs stay in the list (focusable) and expose `describedBy`; they cannot be selected. */
+  /** Disabled tabs stay focusable (Tab and arrow keys reach them, so `describedBy` is announced) but are never selected. */
   disabled?: boolean;
   description?: string;
 }
@@ -26,18 +26,17 @@ export function TabBar({
   label: string;
 }) {
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
-  const enabled = tabs.map((t, i) => (t.disabled ? -1 : i)).filter((i) => i >= 0);
-
+  // Review 1 #6: arrows move focus over every tab; only an enabled tab is selected when focus lands on it.
   function onKeyDown(event: KeyboardEvent, index: number) {
-    const at = enabled.indexOf(index);
+    const count = tabs.length;
     let next: number | undefined;
-    if (event.key === "ArrowRight") next = enabled[(at + 1) % enabled.length];
-    else if (event.key === "ArrowLeft") next = enabled[(at - 1 + enabled.length) % enabled.length];
-    else if (event.key === "Home") next = enabled[0];
-    else if (event.key === "End") next = enabled[enabled.length - 1];
+    if (event.key === "ArrowRight") next = (index + 1) % count;
+    else if (event.key === "ArrowLeft") next = (index - 1 + count) % count;
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = count - 1;
     if (next === undefined) return;
     event.preventDefault();
-    onSelect(tabs[next].id);
+    if (!tabs[next].disabled) onSelect(tabs[next].id);
     refs.current[next]?.focus();
   }
 
@@ -51,7 +50,7 @@ export function TabBar({
             }}
             id={`${idPrefix}-tab-${t.id}`}
             selected={selected === t.id}
-            tabIndex={selected === t.id ? 0 : -1}
+            tabIndex={selected === t.id || t.disabled ? 0 : -1}
             aria-controls={selected === t.id ? `${idPrefix}-panel-${t.id}` : undefined}
             aria-disabled={t.disabled || undefined}
             aria-describedby={t.description ? `${idPrefix}-desc-${t.id}` : undefined}

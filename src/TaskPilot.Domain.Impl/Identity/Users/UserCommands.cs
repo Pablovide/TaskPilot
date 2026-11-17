@@ -7,7 +7,7 @@ using TaskPilot.Domain.Identity.Auth;
 namespace TaskPilot.Domain.Identity.Users;
 
 /// <summary>Administrator user management (U5) and the caller's own password change (U4). <c>now</c> is always a parameter (B12).</summary>
-public sealed class UserCommands(IUserRepository users, IUnitOfWork unitOfWork, IPasswordHasher passwordHasher)
+public sealed class UserCommands(IUserRepository users, IOptimisticUnitOfWork unitOfWork, IPasswordHasher passwordHasher)
 {
     public const int PasswordMinLength = 12;
 
@@ -54,7 +54,17 @@ public sealed class UserCommands(IUserRepository users, IUnitOfWork unitOfWork, 
         }
 
         await users.AddAsync(created.Value, cancellationToken);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        // DECISION (review 1 #2): two parallel creates with the same new email both pass ExistsByEmailAsync; the loser fails on the
+        // unique email index, which the checked save reports as a failure instead of a 500. The only unique constraint on a new user
+        // row is the email, so the loser answers the catalogued 409 Identity.EmailTaken.
+        var saved = await unitOfWork.SaveCheckedAsync(cancellationToken);
+        if (saved.IsFailure)
+        {
+            unitOfWork.DiscardChanges();
+            return Result.Failure<User>(IdentityErrors.EmailTaken);
+        }
+
         return created;
     }
 

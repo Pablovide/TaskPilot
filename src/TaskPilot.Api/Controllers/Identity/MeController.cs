@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Mvc;
 using TaskPilot.Api.Auth;
 using TaskPilot.Api.Contracts.Admin;
@@ -32,6 +33,7 @@ public sealed class MeController(
     /// Response header on 204: Set-Cookie clearing tp_refresh.
     /// </remarks>
     [HttpPut("me/password", Name = "ChangeMyPassword")]
+    [EnableRateLimiting(AuthPolicies.PasswordRateLimit)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ValidationProblemResponse]
     [ProblemResponse(StatusCodes.Status401Unauthorized)]

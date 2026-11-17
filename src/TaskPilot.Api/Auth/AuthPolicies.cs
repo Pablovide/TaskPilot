@@ -7,4 +7,6 @@ public static class AuthPolicies
     public const string LoginRateLimit = "auth-login";
 
     public const string RefreshRateLimit = "auth-refresh";
+
+    public const string PasswordRateLimit = "auth-password";
 }

@@ -1,6 +1,8 @@
 using TaskPilot.Domain.Agents.Refinement;
+using TaskPilot.Domain.Common;
 using TaskPilot.Domain.Common.Ids;
 using TaskPilot.Domain.Common.Primitives;
+using TaskPilot.Domain.Common.Results;
 using TaskPilot.Domain.Common.ValueObjects;
 using TaskPilot.Domain.Identity.Auth;
 using TaskPilot.Domain.Identity.Teams;
@@ -18,15 +20,41 @@ internal sealed class FakeClock(DateTimeOffset now) : TimeProvider
     public override DateTimeOffset GetUtcNow() => Now;
 }
 
-internal sealed class FakeUnitOfWork : IUnitOfWork
+internal sealed class FakeUnitOfWork : IOptimisticUnitOfWork
 {
     public int Saves { get; private set; }
+
+    /// <summary>The next N checked saves fail as a concurrent writer / unique-index race would.</summary>
+    public int FailNextCheckedSaves { get; set; }
+
+    public int Discards { get; private set; }
 
     public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
         Saves++;
         return Task.FromResult(1);
     }
+
+    public long GetLoadedVersion<TId>(AggregateRoot<TId> aggregate)
+        where TId : notnull => 1;
+
+    public Task<Result> SaveChangesAsync<TId>(
+        AggregateRoot<TId> aggregate, long expectedVersion, CancellationToken cancellationToken = default)
+        where TId : notnull => SaveCheckedAsync(cancellationToken);
+
+    public Task<Result> SaveCheckedAsync(CancellationToken cancellationToken = default)
+    {
+        if (FailNextCheckedSaves > 0)
+        {
+            FailNextCheckedSaves--;
+            return Task.FromResult(Result.Failure(ConcurrencyErrors.PreconditionFailed));
+        }
+
+        Saves++;
+        return Task.FromResult(Result.Success());
+    }
+
+    public void DiscardChanges() => Discards++;
 }
 
 internal sealed class FakePasswordHasher : IPasswordHasher

@@ -92,6 +92,14 @@ test.describe("admin UI", () => {
     await page.getByRole("button", { name: `Manage access to ${project.name}` }).click();
     await page.getByRole("dialog", { name: `Access to ${project.name}` }).getByRole("button", { name: `Revoke ${team} from ${project.name}` }).click();
     await expect(page.getByRole("dialog", { name: `Access to ${project.name}` }).getByRole("button", { name: `Revoke ${team} from ${project.name}` })).toHaveCount(0);
+    await page.getByRole("dialog", { name: `Access to ${project.name}` }).getByRole("button", { name: "Close" }).click();
+
+    // --- Archive then unarchive: the archived project stays listed so it can be restored (review 1 #1) ---
+    await page.getByRole("button", { name: `Archive ${project.name}` }).click();
+    const archivedRow = page.getByRole("row", { name: new RegExp(project.key) });
+    await expect(archivedRow.getByText("Archived")).toBeVisible();
+    await page.getByRole("button", { name: `Unarchive ${project.name}` }).click();
+    await expect(archivedRow.getByText("Active")).toBeVisible();
   });
 
   test("a member cannot open /admin and has no sidebar entry", async ({ page }) => {

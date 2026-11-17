@@ -26,6 +26,19 @@ public class UserCommandsTests
         _sut = new UserCommands(_users, _unitOfWork, _hasher);
     }
 
+    [Fact]
+    public async Task ConcurrentCreateWithTheSameEmailAnswersEmailTakenNotACrash()
+    {
+        _unitOfWork.FailNextCheckedSaves = 1;
+
+        var result = await _sut.CreateAsync(
+            _admin.Id, "race@example.com", "Race", Password, Role.Member, IdentityTestData.Now);
+
+        Assert.Equal(IdentityErrors.EmailTaken, result.Error);
+        Assert.Equal(1, _unitOfWork.Discards);
+        Assert.Equal(0, _unitOfWork.Saves);
+    }
+
     private User AddMember(string email = "member@example.com", string password = Password)
     {
         var member = User.Create(

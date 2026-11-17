@@ -48,16 +48,27 @@ public class DependencyConventionTests
         // they are the one place allowed to span modules. The model and ports in Domain.Contracts stay checked.
         // DECISION (ADR 0074, task 3.2): the project access guard is the same kind of orchestrator: it joins the Projects and
         // Identity ports (access check) with the Tasks ports (task -> project), so it is the second allowed namespace.
-        foreach (var type in DomainAssembly.AllTypes.Where(t => t.Namespace != TaskCommandsNamespace && t.Namespace != ProjectAccessNamespace))
+        // Review 1 #7 (task 3.2): the two orchestrator namespaces are not skipped wholesale; each may reach only the modules its
+        // use cases need, so a future type there that drifts into another module still fails.
+        var crossModuleAllowance = new Dictionary<string, string[]>
+        {
+            [TaskCommandsNamespace] = ["Tasks", "Projects", "Identity", "Agents"],
+            [ProjectAccessNamespace] = ["Projects", "Identity", "Tasks"],
+        };
+
+        foreach (var type in DomainAssembly.AllTypes)
         {
             var module = DomainAssembly.ModuleOf(type);
+            var allowed = type.Namespace is { } typeNamespace && crossModuleAllowance.TryGetValue(typeNamespace, out var extra)
+                ? extra
+                : [];
             foreach (var used in SignatureTypes(type))
             {
                 var usedModule = used.Namespace is { } ns && ns.StartsWith(DomainAssembly.RootNamespace + ".", StringComparison.Ordinal)
                     ? DomainAssembly.ModuleOf(used)
                     : string.Empty;
 
-                if (usedModule.Length > 0 && usedModule != module && usedModule != "Common")
+                if (usedModule.Length > 0 && usedModule != module && usedModule != "Common" && !allowed.Contains(usedModule))
                 {
                     violations.Add($"{type.FullName} -> {used.FullName}");
                 }

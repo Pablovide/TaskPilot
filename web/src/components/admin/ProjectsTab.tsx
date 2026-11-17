@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { Badge, Button } from "@/components/ui";
 import { useAdminMutations, useProjectAccessMap, useTeams } from "@/lib/api/admin";
-import { listProjects } from "@/lib/api/client";
+import { listAllProjects } from "@/lib/api/client";
 import { toProblemView } from "@/lib/api/problem";
 import type { Project, ProjectAccess, Team } from "@/lib/api/types";
 import { CreateProjectDialog } from "./CreateProjectDialog";
@@ -120,7 +120,8 @@ function ProjectRow({ project, grants, teams, onManage }: { project: Project; gr
 }
 
 export function ProjectsTab() {
-  const projects = useQuery({ queryKey: ["projects"], queryFn: listProjects });
+  // Own key under the "projects" prefix: every invalidation of ["projects"] still refreshes it (review 1 #1).
+  const projects = useQuery({ queryKey: ["projects", { includeArchived: true }], queryFn: listAllProjects });
   const teams = useTeams();
   const access = useProjectAccessMap(projects.data?.items ?? []);
   const [creating, setCreating] = useState(false);

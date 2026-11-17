@@ -120,3 +120,4 @@ already hold for up to 15 minutes. Project grants are not affected (checked per 
 | `Seed__DemoData`, `Seed__DemoPassword` | demo data switch and shared member password | `false`; password falls back to `Admin__Password` |
 | `RateLimiting__Login__PermitLimit`, `RateLimiting__Login__WindowSeconds` | login limiter | 10, 60 |
 | `RateLimiting__Refresh__PermitLimit`, `RateLimiting__Refresh__WindowSeconds` | refresh/logout limiter | 60, 60 |
+| `RateLimiting__Password__PermitLimit`, `RateLimiting__Password__WindowSeconds` | `ChangeMyPassword` limiter, per user (task 3.2 review 1 #3) | 5, 60 |
