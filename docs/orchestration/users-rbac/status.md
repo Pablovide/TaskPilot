@@ -21,7 +21,7 @@ point is a DECISION line below. Contract: `contract.md` (U1-U12 verbatim + lead 
 | 2 | Dispatch WS0; integrate; build + test | done: merged e7c8f43, 0 warnings, format clean, 1092 Domain + 101 Api; no migration |
 | 3 | Dispatch WS1 + WS2 + WS3 in parallel; integrate WS1, WS2, WS3 (rebased) | done: WS1 dc19a71, WS2 9f59e99, M12 d3b17d2, WS3 6c29e84 (M14) |
 | 4 | Lead changes (ADR index, coverage.md, runtime parity, authz parity 64/64) | done (M15) |
-| 5 | Dispatch WS4 against the compose stack; integrate | stack up from clean state; WS4 dispatched |
+| 5 | Dispatch WS4 against the compose stack; integrate | done: WS4 merged 0a43a2e; 31 Playwright tests, twice in a row at the e2e limit and at the default limit (M16) |
 | 6 | Cross-review (max 2 cycles) | pending |
 | 7 | Verification + final summary | pending |
 
@@ -85,3 +85,9 @@ point is a DECISION line below. Contract: `contract.md` (U1-U12 verbatim + lead 
   (1 identity + 6 admin + 8 projects + 5 teams); all 20 are implemented. `coverage.md` updated (3.2 row, 3.5 row, Won't list, closed
   requests); ADR index rows 0075, 0076, 0078; WS4's 0079 pending. Runtime parity on the rebuilt stack: 64 contract ops, 64 runtime ops,
   no differences. `AuthorizationParityTests` covers 64/64. Existing Playwright suite 13/13 on the integrated tree.
+- DECISION M16: WS4 integrated (0a43a2e): shared login fixture (`global-setup.ts`, `support.ts` sessions with 429 retry), compose
+  passthrough `RateLimiting__Login__PermitLimit` (default unchanged 10), CI e2e job sets 200, api-admin.spec (14) + admin.spec (4),
+  4 screenshots, ADR 0079, `web/.gitignore` `e2e/.auth/` (accepted, one line). Suite 31/31 twice at 200 and twice at the default 10 (the
+  default runs take 2-3 min because the helpers wait out 429s; CI uses 200). No API/UI-vs-contract failure. Lead doc fixes requested by
+  WS4: stale `ChangeMyPassword` text in identity.yaml (revocation and inactive-caller behaviour), per-resource 404 codes in the
+  conventions `Common.NotFound` row, ADR 0079 index row; contract re-bundled and fixture regenerated.

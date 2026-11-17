@@ -111,7 +111,7 @@ Every code below is produced by the Api layer (middleware, authorization gate or
 | `Identity.InvalidCredentials` | 401 | Identity application | Unknown email, wrong password or inactive account on `Login` |
 | `Auth.AdminRequired` | 403 | Authorization gate | Every `x-authz: Administrator` rejection; the single shared `AdminRequired` response |
 | `Projects.CursorInvalid` | 400 | Projects application | Malformed `cursor` on `ListProjectMembers` (`errors.cursor`) |
-| `Common.NotFound` | 404 | Application | Missing aggregate or no project access (R4); no domain code exists for it |
+| `Common.NotFound` | 404 | Application | Missing or invisible resource that has no own not-found code, today a team (R4). Resources with their own code answer it instead, with the same 404 for missing and inaccessible: `Projects.NotFound` (project, board), `Tasks.NotFound` (task and below), `Identity.UserNotFound` (user, ADR 0033) |
 | `Identity.UserNotFound` | 404 | Application | Unknown user id (`GetUser`, admin operations, `AddTeamMember` body) |
 | `Agents.ProviderNotConfigured` | 404 on `GetAiProvider` / `TestAiProvider`, 409 on `QueueAnalystRun` | Application | The AI provider singleton was never configured |
 | `Agents.ProposalNotFound` | 404 | Application | The run has no proposal (request for a domain error) |

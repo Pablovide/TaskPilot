@@ -192,12 +192,11 @@ paths:
       summary: Change the caller's password
       description: >-
         The application verifies `currentPassword` against the stored hash, hashes `newPassword` and calls
-        `User.ChangePassword`. An inactive caller never gets here: the bearer middleware already answered 401 `Identity.UserInactive`. A wrong current password gives 400
-        `Identity.CurrentPasswordIncorrect` with `errors.currentPassword`. A weak or short new password gives 400
-        `Identity.PasswordPolicy` with `errors.newPassword`. DECISION: the domain keeps existing refresh tokens valid after a
-        password change (see the DECISION in `User.ChangePassword`), so a stolen session survives the change; the contract does not
-        promise otherwise. A domain request (revoke the refresh tokens on password change) is recorded in
-        `docs/orchestration/api-contracts/review1-coverage-notes.md`.
+        `User.ChangePassword`. A caller deactivated after the access token was issued still reaches the endpoint (the token lives
+        until it expires, ADR 0073) and gets 401 `Identity.UserInactive` from the application. A wrong current password gives 400
+        `Identity.CurrentPasswordIncorrect` with `errors.currentPassword`. A new password outside 12..128 characters gives 400
+        `Identity.PasswordPolicy` with `errors.newPassword`. On success every refresh token of the user is revoked, including the
+        current session (ADR 0073), and the response clears the `tp_refresh` cookie: the client signs in again.
       x-authz: Authenticated
       x-moscow: should
       x-domain-command: User.ChangePassword
