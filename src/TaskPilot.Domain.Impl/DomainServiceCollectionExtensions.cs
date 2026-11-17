@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using TaskPilot.Domain.Identity.Auth;
+using TaskPilot.Domain.Identity.Users;
 using TaskPilot.Domain.Projects.Access;
 using TaskPilot.Domain.Projects.Queries;
 using TaskPilot.Domain.Tasks.Commands;
@@ -14,6 +15,8 @@ public static class DomainServiceCollectionExtensions
         services.AddSingleton(new AuthOptions());
         services.AddScoped<AuthService>();
         services.AddScoped<BootstrapAdminService>();
+        services.AddScoped<UserCommands>();
+        services.AddScoped<UserQueries>();
         services.AddScoped<ProjectQueries>();
         services.AddScoped<BoardQueries>();
         services.AddScoped<TaskQueries>();
