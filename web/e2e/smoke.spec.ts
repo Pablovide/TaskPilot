@@ -1,12 +1,9 @@
 import { expect, test } from "@playwright/test";
-import { ADMIN_EMAIL, COLUMNS, PROJECT_NAMES, openBoard, signIn } from "./support";
+import { ADMIN_EMAIL, COLUMNS, PROJECT_NAMES, openBoard, signIn, signInViaForm, submitLoginForm } from "./support";
 
 test.describe("walking skeleton smoke", () => {
   test("wrong password shows an error and stays on /login", async ({ page }) => {
-    await page.goto("/login");
-    await page.getByLabel("Email").fill(ADMIN_EMAIL);
-    await page.getByLabel("Password").fill("definitely-not-the-password");
-    await page.getByRole("button", { name: "Sign in" }).click();
+    await submitLoginForm(page, ADMIN_EMAIL, "definitely-not-the-password");
     await expect(page.getByText("Invalid email or password.")).toBeVisible();
     await expect(page).toHaveURL(/\/login$/);
   });
@@ -18,7 +15,7 @@ test.describe("walking skeleton smoke", () => {
   });
 
   test("sign in, browse projects and board, filter, log out", async ({ page, context }) => {
-    await signIn(page);
+    await signInViaForm(page);
 
     // Session hygiene: no token in web storage, refresh cookie is HttpOnly.
     const storage = await page.evaluate(() => ({

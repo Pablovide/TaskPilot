@@ -1,15 +1,5 @@
 import { expect, test, type APIRequestContext, type APIResponse } from "@playwright/test";
-import {
-  ADA_EMAIL,
-  ADMIN_EMAIL,
-  ADMIN_PASSWORD,
-  GRACE_EMAIL,
-  MEMBER_PASSWORD,
-  OUTSIDER_EMAIL,
-  apiLogin,
-  findProjectId,
-  type ApiSession,
-} from "./support";
+import { findProjectId, sharedSession, type ApiSession } from "./support";
 
 // API-level E2E of the Kanban write API (task 3.1) against the running stack. Every test creates its own task
 // in a seeded project and depends on no other test's data or order. Credentials come from the environment
@@ -25,12 +15,12 @@ let outsider: ApiSession;
 let projectId: string;
 
 test.beforeAll(async ({ playwright, baseURL }) => {
-  test.setTimeout(150_000); // the login endpoint is rate limited; apiLogin waits and retries on 429
+  test.setTimeout(150_000); // shared logins (global-setup); a real login only if a token is about to expire, retried on 429
   const ctx = await playwright.request.newContext({ baseURL });
-  admin = await apiLogin(ctx, ADMIN_EMAIL, ADMIN_PASSWORD);
-  ada = await apiLogin(ctx, ADA_EMAIL, MEMBER_PASSWORD);
-  grace = await apiLogin(ctx, GRACE_EMAIL, MEMBER_PASSWORD);
-  outsider = await apiLogin(ctx, OUTSIDER_EMAIL, MEMBER_PASSWORD);
+  admin = await sharedSession(ctx, "admin");
+  ada = await sharedSession(ctx, "ada");
+  grace = await sharedSession(ctx, "grace");
+  outsider = await sharedSession(ctx, "outsider");
   projectId = await findProjectId(ctx, admin, PROJECT);
   await ctx.dispose();
 });

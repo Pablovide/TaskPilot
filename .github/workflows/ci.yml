@@ -75,6 +75,9 @@ jobs:
       - name: Prepare development environment
         run: cp .env.example .env
       - name: Start compose stack
+        env:
+          # e2e only (U9): the suite logs in many users; the production default of 10 per minute stays in .env.example.
+          RateLimiting__Login__PermitLimit: "200"
         run: docker compose up --build -d --wait
       - name: Install web dependencies
         working-directory: web
@@ -86,6 +89,8 @@ jobs:
         working-directory: web
         env:
           BASE_URL: http://localhost:3000
+          # Dev-only placeholder, same as Seed__DemoPassword in .env.example (the global setup logs the seeded members in).
+          E2E_MEMBER_PASSWORD: ChangeMe_Demo!Passw0rd
         run: npx playwright test
       - name: Upload Playwright report on failure
         if: failure()
