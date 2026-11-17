@@ -23,7 +23,7 @@ point is a DECISION line below. Contract: `contract.md` (U1-U12 verbatim + lead 
 | 4 | Lead changes (ADR index, coverage.md, runtime parity, authz parity 64/64) | done (M15) |
 | 5 | Dispatch WS4 against the compose stack; integrate | done: WS4 merged 0a43a2e; 31 Playwright tests, twice in a row at the e2e limit and at the default limit (M16) |
 | 6 | Cross-review (max 2 cycles) | cycle 1 done (9 findings: 0 high, 3 med, 6 low; 6 fixed, 3 accepted); no cycle 2 (M17) |
-| 7 | Verification + final summary | pending |
+| 7 | Verification + final summary | done, see Final summary |
 
 ## Dispatch
 
@@ -110,3 +110,65 @@ point is a DECISION line below. Contract: `contract.md` (U1-U12 verbatim + lead 
 - DECISION M17: no review cycle 2. Why: the six fixes are local, each is covered by a unit test or the e2e suite (31/31 after the
   fixes, against the rebuilt stack) and both medium backend fixes were re-verified live; cycle 1 found no authorization hole.
   Rejected: a second reviewer pass for localized changes (same reasoning as 3.1 L19).
+
+## Final summary
+
+**Verification on `feat/users-rbac` (final tree)**
+
+| Check | Result |
+|---|---|
+| `dotnet build TaskPilot.slnx -c Release` | 0 warnings, 0 errors |
+| `dotnet format TaskPilot.slnx --verify-no-changes` | clean |
+| `dotnet test TaskPilot.slnx -c Release` | 1220 Domain.Tests + 147 Api.Tests = 1367 pass (baseline 1061 + 85 = 1146; +221) |
+| redocly lint / bundle (YAML) / bundle (JSON fixture) | valid, 0 errors 0 warnings; re-bundling leaves no diff; fixture up to date |
+| web `npm run lint` / `typecheck` / `build` | pass (Next 16.4.6, M2) |
+| `docker compose down -v` + `up --build -d --wait` (CI login limit 200) | all 5 services healthy from a clean volume |
+| Playwright whole suite | 31 passed (smoke 4, screens 1, api-kanban 8, api-admin 14, admin 4); WS4 also ran it twice in a row at the default limit 10 |
+| Runtime-vs-contract parity | 64 contract ops, 64 runtime ops, no differences |
+| `AuthorizationParityTests` | 64/64 operations matched to `x-authz` |
+| CI YAML | parses (`yaml.safe_load`); actionlint NOT RUN (not installed) |
+| `docker compose down -v` | done; 2.7 screenshots restored, the four admin screenshots kept from the clean run |
+
+**Operations:** 38/64 implemented (18 before + 20 in 3.2; U1 announced 21 but lists 20, M15). Implemented in 3.2: `ChangeMyPassword`,
+`CreateUser`, `ListUsers`, `GetUser` (+ teams, ADR 0075), `ChangeUserRole`, `DeactivateUser`, `ReactivateUser`, `CreateProject`, `GetProject`,
+`ArchiveProject`, `UnarchiveProject`, `ListProjectAccess`, `GrantProjectAccess`, `RevokeProjectAccess`, `ListProjectMembers`, `ListTeams`,
+`CreateTeam`, `GetTeam`, `AddTeamMember`, `RemoveTeamMember`. Still 501: AI provider and project repository (7 ops, task 3.5); links and
+attachments (3.4); refinement and agent operations (3.6/3.7); `AssignTask` with an agent (3.7). Won't (no domain method): project
+rename/edit, team rename/delete, user hard delete, self-registration.
+
+**Authorization matrix as enforced** (pinned to `x-authz` by `AuthorizationParityTests`; live-probed by review 1)
+
+| Level | Enforcement | Operations |
+|---|---|---|
+| Anonymous (3) | `[AllowAnonymous]` | Login, Logout, RefreshSession |
+| Authenticated (5) | fallback policy; team visibility rule in the service for ListTeams/GetTeam | ChangeMyPassword, GetMe, GetTeam, ListProjects (SQL visibility), ListTeams |
+| Administrator (17) | `AdminOnly` policy, 403 `Auth.AdminRequired` | AddTeamMember, ArchiveProject, ChangeUserRole, ConfigureAiProvider, CreateProject, CreateTeam, CreateUser, DeactivateUser, GetAiProvider, GetUser, GrantProjectAccess, ListUsers, ReactivateUser, RemoveTeamMember, RevokeProjectAccess, TestAiProvider, UnarchiveProject |
+| ProjectAccess (39) | `ProjectAccessGuard` (12): AddComment, AssignTask, BlockTask, CreateTask, EditComment, GetProject, ListProjectAccess, ListProjectMembers, MoveTask, PromoteTask, UnblockTask, UpdateTask; SQL `ProjectVisibility` (4): GetBoard, GetTask, ListComments, ListTaskActivity; pending 501 (23, owning tasks 3.4-3.7) | all 39 answer 404 (same as missing) to a caller without access |
+
+**New ADRs (Accepted):** 0072 authorization levels and the parity test; 0073 refresh-token revocation on role/password change and the
+accepted 15-minute residual; 0074 project access guard generalisation; 0075 GetUser returns the user's teams; 0076 team and project
+administration services; 0078 code-only admin UI built from the design system; 0079 e2e login fixture and login rate-limit setting
+(0077 unused). 0046 and 0056 now Accepted.
+
+**DECISION lines:** M1-M17 above; worker DECISIONs in `ws0-report.md` (D1-D9), `ws1-report.md`, `ws2-report.md` (D1-D10),
+`ws3-report.md` (D1-D8), `ws4-report.md`; review resolutions in the cycle 1 table.
+
+**Beyond the task, fixed:** Next.js advisory build failure (M2); 501 stubs answered `application/json` (M10); `ChangeMyPassword` was an
+unthrottled password-guessing oracle and the CreateUser email race answered 500 (review 1 #2, #3).
+
+**Deviations from the TFG report (to update in the document):**
+- Table 1, module 1 (identity/users): GetUser returns the user's teams (`UserDetail`, ADR 0075); ListUsers is ordered by creation date,
+  then id (published contract), not by display name; `ChangeMyPassword` is rate limited per user (5/min) and revokes every session.
+- Table 1, module 2 (projects/teams): G1 is enforced as three levels plus a per-project guard; a member calling an administrator
+  operation gets 403 `Auth.AdminRequired` (not `Auth.Forbidden`); inaccessible and missing resources are indistinguishable (404).
+- G1 / security: a deactivated or demoted user keeps their access token rights for up to 15 minutes (accepted residual, ADR 0073); role,
+  password and deactivation changes revoke refresh tokens.
+
+**For Pablo to review afterwards**
+- M3 (published codes kept), M11 (ListUsers order), M12 (`UserDetail` contract addition), M15 (U1 count 20 vs 21).
+- Accepted review findings #4 (LastAdmin race between two admins demoting each other at the same instant; recovery is a DB update),
+  #8 (guard coverage list is declarative), #9 (one ListProjectAccess per project in the admin tab).
+- The default login limit (10/min/IP) still makes a full local Playwright run slow (2-3 min of 429 waits); set
+  `RateLimiting__Login__PermitLimit=200` locally as `docs/dev/running-locally.md` explains, CI already does.
+- Nothing was pushed. Branch `feat/users-rbac` (40 commits ahead of `main`) is ready for a PR; worker branches
+  `Pablovide/feat-users-rbac-ws0..ws4` and `-review1` and their Orca worktrees can be removed.
