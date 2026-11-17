@@ -56,3 +56,8 @@ point is a DECISION line below. Contract: `contract.md` (U1-U12 verbatim + lead 
 - DECISION M9: WS0 integrated (e7c8f43). Accepted its D1 (list reads keep the SQL `ProjectVisibility` filter, recorded as
   `VisibilityFilter` in `ProjectAccessCoverage`), D4 (team not found = `Common.NotFound`, as projects.yaml publishes, held in
   `AuthErrors`), D7 (`Projects.Access` exempt from the module-dependency convention test, like 3.1's `Tasks.Commands`, ADR 0074).
+- Lead check after WS0 (compose rebuilt from e7c8f43): whole Playwright suite 13/13 (3.1 behaviour unchanged by the guard rewiring);
+  live probe: ada on `ListUsers` -> 403 `Auth.AdminRequired` problem+json, admin -> 501.
+- DECISION M10: `ApiControllerBase.NotImplementedYet` returned a plain `ObjectResult`, so the 501 stub was negotiated to
+  `application/json`; it now returns `ProblemObjectResult` (always `application/problem+json`, as 2.7 L15 / 3.1 L17) with a unit test.
+  Base class owned by no worker, so the lead changed it while WS1-WS3 run (no overlap with their files).
