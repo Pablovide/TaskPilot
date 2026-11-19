@@ -30,6 +30,16 @@ Code: `web/src/components/common/` (ADR 0078; moved out of `admin/` for the Kanb
 | `Select` | `label`, `hint`, `error`, native select props | native `<select>`, same anatomy as `Input` | code-only, not in Figma | `<label for>`, `aria-invalid`, `aria-describedby` |
 | `FormMessage`, `QueryGate` | `message`; `query`, `what` | form-level problem text; loading / error / 403 state | code-only, not in Figma | `role="alert"` / `role="status"` |
 
+## Code-only components for the Kanban frontend (not in Figma)
+
+Code: `web/src/components/common/` (ADR 0080, task 3.3). Tokens only; no motion, so `prefers-reduced-motion` is respected by construction.
+
+| Component | Props | Notes | Figma | A11y notes |
+| --- | --- | --- | --- | --- |
+| `StatusMessageProvider` / `useStatusMessage()` | `show(text, { tone? })`; tones `info`, `success`, `warning`, `danger` | one provider mounted in the `(app)` layout, bottom-right stack of at most 3, auto-dismiss after 8 s, dismiss button | code-only, not in Figma | `role="status"` `aria-live="polite"` region; danger messages in a `role="alert"` region |
+| `ScorePicker` | `value` (1, 2, 3, 5, 8, 13 or null), `onChange`, `label`, `hint`, `error`, `disabled` | pill radios, none selected by default | code-only, not in Figma | native radio group in a `<fieldset>`/`<legend>`: Tab enters, arrows move and select |
+| `AssigneePicker` | `projectId`, `value` (user id), `onChange(member)`, `excludeUserId`, `label`, `disabled` | search field + list of active project members with `Avatar`; the AI Agent row is visible but disabled with "Available in a later iteration" | code-only, not in Figma | combobox + listbox, `aria-activedescendant`; ArrowUp/Down, Home/End, Enter |
+
 ## Admin primitives (code-only, not in Figma)
 
 Code: `web/src/components/admin/` (ADR 0078). `/admin` only.

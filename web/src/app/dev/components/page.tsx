@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { CodeOnlyDemos } from "./CodeOnlyDemos";
 import type { ReactNode } from "react";
 import {
   Avatar,
@@ -187,6 +188,9 @@ export default function ComponentsGalleryPage() {
           assigneeKind="unassigned"
           assigneeName="Unassigned"
         />
+      </Section>
+      <Section title="Code-only (not in Figma)">
+        <CodeOnlyDemos />
       </Section>
     </main>
   );
