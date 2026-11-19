@@ -20,9 +20,9 @@ open point is a DECISION line below. Contract: `contract.md` (F1-F13 verbatim + 
 |---|---|---|
 | 1 | Ground (baseline, branch, dnd-kit, contract, status, 4 briefs) | done |
 | 2 | Dispatch WS0; integrate; web checks | done: merged c684405; lint/typecheck/build pass; ETag through the proxy verified (N8) |
-| 3 | Dispatch WS1 + WS2 in parallel; integrate WS1, then WS2 | dispatched |
-| 4 | Lead changes (F11 gaps, ADR index, overview.md write path, coverage.md UI note) | pending |
-| 5 | Dispatch WS3 against the compose stack; integrate | pending |
+| 3 | Dispatch WS1 + WS2 in parallel; integrate WS1, then WS2 | done: WS1 727df32, WS2 a1c9b6e (N9) |
+| 4 | Lead changes (F11 gaps, ADR index, overview.md write path, coverage.md UI note) | done: no F11 gap; f3ce2f3, e894122 |
+| 5 | Dispatch WS3 against the compose stack; integrate | dispatched (stack rebuilt from e894122, existing suite 31/31) |
 | 6 | Cross-review (max 2 cycles) | pending |
 | 7 | Verification + final summary | pending |
 
@@ -33,6 +33,7 @@ open point is a DECISION line below. Contract: `contract.md` (F1-F13 verbatim + 
 | 0 | Claude Code | task_2f405681fed5 | ctx_dbc8e86df8ba | `~/orca/workspaces/TaskPilot/feat-kanban-frontend-ws0` (run_abd04012c1e4) |
 | 1 | Claude Code | task_aee645cd0e86 | ctx_4ff63b2b7d9e | `~/orca/workspaces/TaskPilot/feat-kanban-frontend-ws1` |
 | 2 | Claude Code | task_a905d245f40d | ctx_1d851b05a882 | `~/orca/workspaces/TaskPilot/feat-kanban-frontend-ws2` |
+| 3 | Claude Code | task_71c96e657099 | ctx_9747a99a12c2 | `~/orca/workspaces/TaskPilot/feat-kanban-frontend-ws3` |
 
 ## DECISION lines (lead)
 
