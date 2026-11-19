@@ -19,8 +19,8 @@ open point is a DECISION line below. Contract: `contract.md` (F1-F13 verbatim + 
 | # | Phase | State |
 |---|---|---|
 | 1 | Ground (baseline, branch, dnd-kit, contract, status, 4 briefs) | done |
-| 2 | Dispatch WS0; integrate; web checks | pending |
-| 3 | Dispatch WS1 + WS2 in parallel; integrate WS1, then WS2 | pending |
+| 2 | Dispatch WS0; integrate; web checks | done: merged c684405; lint/typecheck/build pass; ETag through the proxy verified (N8) |
+| 3 | Dispatch WS1 + WS2 in parallel; integrate WS1, then WS2 | dispatched |
 | 4 | Lead changes (F11 gaps, ADR index, overview.md write path, coverage.md UI note) | pending |
 | 5 | Dispatch WS3 against the compose stack; integrate | pending |
 | 6 | Cross-review (max 2 cycles) | pending |
@@ -31,6 +31,8 @@ open point is a DECISION line below. Contract: `contract.md` (F1-F13 verbatim + 
 | WS | Agent | Task | Dispatch | Worktree |
 |---|---|---|---|---|
 | 0 | Claude Code | task_2f405681fed5 | ctx_dbc8e86df8ba | `~/orca/workspaces/TaskPilot/feat-kanban-frontend-ws0` (run_abd04012c1e4) |
+| 1 | Claude Code | task_aee645cd0e86 | ctx_4ff63b2b7d9e | `~/orca/workspaces/TaskPilot/feat-kanban-frontend-ws1` |
+| 2 | Claude Code | task_a905d245f40d | ctx_1d851b05a882 | `~/orca/workspaces/TaskPilot/feat-kanban-frontend-ws2` |
 
 ## DECISION lines (lead)
 
@@ -49,3 +51,9 @@ open point is a DECISION line below. Contract: `contract.md` (F1-F13 verbatim + 
 - DECISION N7: Orca `worker-start` still has no permission flag (3.1 L7, 3.2 M7); briefs forbid prompting and `ask`; workers get a
   new top-level worktree each, based on `feat/kanban-frontend`, as in 3.2.
 - Baseline run rewrote the 2.7/3.2 screenshots; restored with `git restore` (as 3.2).
+- DECISION N8: WS0 integrated (c684405). Accepted all its DECISIONs: `move()` takes the task id and reads the freshest card version
+  from the cache; top rule `first / 2` when `first > 0` else `first - 1`; exhausted gap per F5; no drop or reorder inside Done
+  (server refuses `Move` in Done, `Tasks.TaskClosed`); a missing ETag becomes `""` so a stripped header fails loudly (428/400) instead
+  of silently; the board refetches after a move only when no other move is in flight (F5 "onSettled invalidates" refined so a second
+  optimistic move is not clobbered); AssignTask uses the contract Actor `{ kind, userId }` (the prompt's `id` loses, contract-first as
+  3.2 M3); ADR 0081 unused. Lead live probe: `GetTask` via the Next proxy answers `ETag: "2018"` = the card `version` 2018.
