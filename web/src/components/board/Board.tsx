@@ -122,6 +122,10 @@ export function Board({ projectId, board, matches, onAddTask, focusTaskId, onFoc
 
   // After a drop that started a request the final layout is kept until the optimistic cache update arrives (no one-frame jump back).
   const holdRef = useRef(false);
+  /** Drop announcement decided by onDragEnd (review 1 #3); read once by the dnd-kit onDragEnd announcement. */
+  const dropAnnouncementRef = useRef<string | null>(null);
+  /** The dragged card has been over something other than its own slot during this drag (review 1 #7b). */
+  const movedAwayRef = useRef(false);
   useEffect(() => {
     if (holdRef.current) {
       holdRef.current = false;
@@ -345,6 +349,17 @@ export function Board({ projectId, board, matches, onAddTask, focusTaskId, onFoc
       if (from !== to) layout = { ...layout, [container]: arrayMove(layout[container], from, to) };
     }
     const outcome = requestMove(id, container, layout[container].indexOf(id));
+    // Review 1 #3 / #7a: the drop announcement (dnd-kit calls it after this handler) uses the landing computed here, not a
+    // re-computation over the already updated layout (off by one), and says when a dialog opened instead of a move.
+    const key = cardById.get(id)?.key ?? "The task";
+    dropAnnouncementRef.current =
+      outcome === "dialog"
+        ? container === "ToDo"
+          ? `${key}: choose a score to move it to ToDo.`
+          : `${key}: choose an assignee to move it to ${COLUMN_TITLES[container]}.`
+        : outcome === "started"
+          ? `Dropped ${key} in ${COLUMN_TITLES[container]}, position ${layout[container].indexOf(id) + 1} of ${layout[container].length}.`
+          : `${key} stays in ${COLUMN_TITLES[container]}.`;
     if (activatorEvent instanceof KeyboardEvent) focusCard(id);
     if (outcome === "started") {
       holdRef.current = true;
@@ -376,20 +391,31 @@ export function Board({ projectId, board, matches, onAddTask, focusTaskId, onFoc
     };
     return {
       onDragStart({ active }) {
+        movedAwayRef.current = false;
+        dropAnnouncementRef.current = null;
         const card = cardsRef.current.get(String(active.id));
         return `Picked up ${keyOf(active.id)} in ${card ? COLUMN_TITLES[card.status] : "its column"}.`;
       },
       onDragOver({ active, over }) {
         const d = describe(active, over);
         if (!d) return over ? undefined : `${keyOf(active.id)} is not over a column.`;
-        // dnd-kit reports the card over itself right after pickup: keep "Picked up ..." instead of a noisy "Moved to ...".
-        if (String(over?.id) === String(active.id)) return undefined;
+        // dnd-kit reports the card over itself right after pickup: keep "Picked up ..." instead of a noisy "Moved to ...". Later
+        // (back on its own slot after moving away, review 1 #7b) say where it is.
+        if (String(over?.id) === String(active.id)) {
+          // Over its own slot in ANOTHER column = the slot that just moved there with the card: keep "Moved to ...".
+          if (!movedAwayRef.current || d.landing.status !== d.card.status) return undefined;
+          return `Back in ${COLUMN_TITLES[d.landing.status]}, position ${d.landing.index + 1} of ${d.landing.count}.`;
+        }
+        movedAwayRef.current = true;
         if (!d.verdict.ok) {
           return `${d.card.key} cannot move from ${COLUMN_TITLES[d.card.status]} to ${COLUMN_TITLES[d.landing.status]}: ${d.verdict.reason}.`;
         }
         return `Moved to ${COLUMN_TITLES[d.landing.status]}, position ${d.landing.index + 1} of ${d.landing.count}.`;
       },
       onDragEnd({ active, over }) {
+        const recorded = dropAnnouncementRef.current;
+        dropAnnouncementRef.current = null;
+        if (recorded) return recorded;
         const d = describe(active, over);
         if (!d) return `${keyOf(active.id)} was dropped outside a column and stays where it was.`;
         if (!d.verdict.ok) {

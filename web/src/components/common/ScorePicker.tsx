@@ -48,8 +48,9 @@ export function ScorePicker({ value, onChange, label = "Score", hint, error, dis
             <span
               className={cx(
                 "inline-flex size-10 items-center justify-center rounded-md border text-body-md-medium",
+                // Review 1 #5: hover only restyles an unchecked score; a checked one keeps the brand fill (darker on hover).
                 "border-border-strong bg-bg-surface text-text-primary peer-hover:bg-bg-subtle",
-                "peer-checked:border-bg-brand peer-checked:bg-bg-brand peer-checked:text-text-inverse",
+                "peer-checked:border-bg-brand peer-checked:bg-bg-brand peer-checked:text-text-inverse peer-checked:peer-hover:bg-bg-brand-hover",
                 "peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-border-focus",
                 "peer-disabled:border-border-default peer-disabled:bg-bg-subtle peer-disabled:text-text-disabled",
               )}

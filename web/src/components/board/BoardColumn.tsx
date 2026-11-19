@@ -41,27 +41,33 @@ export function BoardColumn({
   // The column itself is droppable, so an empty column accepts a card.
   const { setNodeRef } = useDroppable({ id: columnId(status), data: { status } });
   const title = COLUMN_TITLES[status];
+  // DECISION (lead, review 1 #4, #6): the three drop states use exclusive border/background classes (the valid highlight lost to
+  // `border-transparent bg-bg-subtle` in the generated CSS); a refused column dims only its cards, so the reason and the dashed
+  // border keep full contrast; column texts use text-secondary (text-muted on bg-subtle is 4.40:1, below AA).
   return (
     <section
       ref={setNodeRef}
       aria-label={title}
       data-drop-state={dropState}
       className={cx(
-        "flex min-h-0 min-w-0 flex-col gap-3 overflow-y-auto rounded-xl border-2 bg-bg-subtle p-3",
+        "flex min-h-0 min-w-0 flex-col gap-3 overflow-y-auto rounded-xl border-2 p-3",
         !reducedMotion && "transition-colors",
-        dropState === "blocked" ? "border-dashed border-border-strong opacity-50" : "border-transparent",
-        dropState === "valid" && over && "border-border-focus bg-bg-brand-subtle",
+        dropState === "blocked"
+          ? "border-dashed border-border-strong bg-bg-subtle"
+          : dropState === "valid" && over
+            ? "border-border-focus bg-bg-brand-subtle"
+            : "border-transparent bg-bg-subtle",
       )}
     >
       <ColumnHeader title={title} count={tasks.length} />
       {dropState === "blocked" ? (
-        <p className="text-caption text-text-muted">
+        <p className="text-caption text-text-secondary">
           <span className="sr-only">{`Cannot drop here: `}</span>
           {blockedReason}
         </p>
       ) : null}
       <SortableContext items={tasks.map((t) => t.id)} strategy={verticalListSortingStrategy}>
-        <ul className="flex min-h-10 flex-col gap-3">
+        <ul className={cx("flex min-h-10 flex-col gap-3", dropState === "blocked" && "opacity-50")}>
           {tasks.map((t) => (
             <BoardCard
               key={t.id}
@@ -75,9 +81,9 @@ export function BoardColumn({
           ))}
         </ul>
       </SortableContext>
-      {tasks.length === 0 ? <p className="text-caption text-text-muted">No tasks</p> : null}
+      {tasks.length === 0 ? <p className="text-caption text-text-secondary">No tasks</p> : null}
       {status === "Backlog" && onAddTask ? (
-        <Button variant="ghost" className="justify-start text-text-muted" onClick={onAddTask}>
+        <Button variant="ghost" className="justify-start text-text-secondary" onClick={onAddTask}>
           + Add task
         </Button>
       ) : null}

@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
+import { useStatusMessage } from "@/components/common/StatusMessage";
 import { cx } from "@/components/ui";
 import type { TaskCard, TaskStatus } from "@/lib/api/types";
 import { COLUMN_ORDER, canDrop } from "@/lib/board/transitions";
@@ -24,8 +25,10 @@ export function MoveMenu({ card, onMove, disabled }: MoveMenuProps) {
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   const [active, setActive] = useState(0);
   const buttonRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
   const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const menuId = useId();
+  const status = useStatusMessage();
 
   const targets = COLUMN_ORDER.filter((status) => status !== card.status).map((status) => ({
     status,
@@ -39,6 +42,17 @@ export function MoveMenu({ card, onMove, disabled }: MoveMenuProps) {
     setActive(focusIndex < 0 ? targets.length - 1 : focusIndex);
     setOpen(true);
   }
+
+  // DECISION (lead, review 1 #2): flip the menu above its button when it would run past the bottom of the viewport (cards low in
+  // a column), clamped to the viewport; measured before paint so it never flashes in the wrong place.
+  useLayoutEffect(() => {
+    if (!open || !pos || !menuRef.current || !buttonRef.current) return;
+    const height = menuRef.current.offsetHeight;
+    if (pos.top + height <= window.innerHeight - 8) return;
+    const above = buttonRef.current.getBoundingClientRect().top - 4 - height;
+    const top = Math.max(8, above);
+    if (top !== pos.top) setPos({ ...pos, top });
+  }, [open, pos]);
 
   function close(returnFocus: boolean) {
     setOpen(false);
@@ -78,7 +92,12 @@ export function MoveMenu({ card, onMove, disabled }: MoveMenuProps) {
 
   function choose(index: number) {
     const target = targets[index];
-    if (!target || !target.result.ok) return;
+    if (!target) return;
+    if (!target.result.ok) {
+      // Review 1 #7c: a refused item says why instead of doing nothing silently.
+      status.show(`${card.key} cannot move to ${COLUMN_TITLES[target.status]}: ${target.result.reason}.`);
+      return;
+    }
     close(true); // focus first so a dialog opened by the move returns focus here
     onMove(target.status);
   }
@@ -106,6 +125,10 @@ export function MoveMenu({ card, onMove, disabled }: MoveMenuProps) {
     }
   }
 
+  // DECISION (lead, review 1 #9): no menu when every target is refused (Done cards; a blocked Backlog card): nothing to offer, and
+  // the card keeps the design's height.
+  if (targets.every((t) => !t.result.ok)) return null;
+
   return (
     <>
       <button
@@ -129,6 +152,7 @@ export function MoveMenu({ card, onMove, disabled }: MoveMenuProps) {
       {open && pos
         ? createPortal(
             <div
+              ref={menuRef}
               id={menuId}
               role="menu"
               aria-label={`Move ${card.key} to`}
