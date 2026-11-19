@@ -1,0 +1,50 @@
+# Kanban frontend orchestration status (task 3.3)
+
+Lead: Claude Code on `feat/kanban-frontend`. Resume with `/orchestration <phase>`. Pablo is not available: no question is asked, every
+open point is a DECISION line below. Contract: `contract.md` (F1-F13 verbatim + lead amendments C1-C14).
+
+## Environment
+
+| Item | State |
+|---|---|
+| Baseline | `dotnet build TaskPilot.slnx -c Release` 0 warnings; `dotnet test` 1220 Domain + 147 Api = 1367 passed; web `lint` / `typecheck` / `build` pass; Playwright whole suite 31/31 (16.3 s) against compose (login limit 200) |
+| Orca CLI | 1.4.261, runtime reachable |
+| Docker | CLI 20.10.22, Compose v2; daemon was stopped, started by the lead (as 3.1 L4); server 20.10.22; all 5 services healthy |
+| Toolchain | .NET SDK 10.0.301, Node v26.0.0 |
+| Figma MCP | NOT RUN: only `authenticate` is exposed (no session); signing in needs Pablo's browser (C1). 04 `2:257` and 05 `2:445` not exported |
+| Base | `feat/kanban-frontend` from `main` @ f4f982e |
+
+## Phases
+
+| # | Phase | State |
+|---|---|---|
+| 1 | Ground (baseline, branch, dnd-kit, contract, status, 4 briefs) | done |
+| 2 | Dispatch WS0; integrate; web checks | pending |
+| 3 | Dispatch WS1 + WS2 in parallel; integrate WS1, then WS2 | pending |
+| 4 | Lead changes (F11 gaps, ADR index, overview.md write path, coverage.md UI note) | pending |
+| 5 | Dispatch WS3 against the compose stack; integrate | pending |
+| 6 | Cross-review (max 2 cycles) | pending |
+| 7 | Verification + final summary | pending |
+
+## Dispatch
+
+| WS | Agent | Task | Dispatch | Worktree |
+|---|---|---|---|---|
+
+## DECISION lines (lead)
+
+- DECISION N1 (F12): `@dnd-kit/core` 6.3.1, `@dnd-kit/sortable` 10.0.0, `@dnd-kit/utilities` 3.2.2 (latest stable, peer
+  `react >=16.8`), exact pins like `next` (daa36c1); `npm audit --omit=dev` 0 vulnerabilities; `npm run build` passes. The blocked
+  `unrs-resolver` postinstall warning is pre-existing (lint passes).
+- DECISION N2 (C1): Figma MCP not signed in -> every Figma step NOT RUN; the four exports of phase 1 are NOT RUN too (2:45 and 15:293
+  already exist in `docs/design/figma/`, 2:257 and 2:445 do not). Rejected: starting the OAuth flow (needs Pablo).
+- DECISION N3 (C2): `components/ui/**` had no owner; WS0 owns it except TaskCard/ColumnHeader (WS1) and Comment (WS2), so the two
+  parallel workstreams never edit the same file.
+- DECISION N4 (C5, C10): the optimistic move and every write hook belong to WS0, so WS1 and WS2 build UI only; the board's assign
+  step reuses WS0's picker + hook, never WS2's dialog.
+- DECISION N5 (C8): WS0 owns `app/(app)/layout.tsx` to mount the status-message provider, so the F8 "redirect with a message" survives
+  navigation without touching the projects page.
+- DECISION N6 (C12): ADR ranges unchanged (0079 last taken): 0080-0081 WS0, 0082-0083 WS1, 0084 WS2, 0085 WS3.
+- DECISION N7: Orca `worker-start` still has no permission flag (3.1 L7, 3.2 M7); briefs forbid prompting and `ask`; workers get a
+  new top-level worktree each, based on `feat/kanban-frontend`, as in 3.2.
+- Baseline run rewrote the 2.7/3.2 screenshots; restored with `git restore` (as 3.2).
