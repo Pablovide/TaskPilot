@@ -102,3 +102,13 @@ you changed (C13). Optional self-test per C11.
   Decisions implemented (F-ids / C-ids) - Tests added - Verification (each command, result) - DECISION items - Requests for changes
   outside owned files. Then report completion to Orca (`worker_done`) as your dispatch preamble describes. Name your branch and last
   commit in the report.
+
+## Lead note after WS0 (integrated at c684405)
+
+- `docs/orchestration/kanban-frontend/ws0-report.md`, section "API for WS1/WS2", is binding. Actor shape is the contract's
+  `{ kind, userId }` (not `id`). `useMoveTask(projectId).move({ taskId, to, index, score? })` reads the card from the cache (freshest
+  version); `index` is counted in the FULL unfiltered column with the dragged card excluded (`fullIndexFromVisible` maps a
+  visible-list index). Done accepts no drop and no reorder (`canDrop` -> "Done is final").
+- Live probe by the lead: `GetTask` through the Next proxy returns `ETag: "<version>"` equal to the board card `version`.
+- Shared primitives now live in `web/src/components/common/` (Dialog, ConfirmDialog, Select, FormMessage, QueryGate, StatusMessage,
+  ScorePicker, AssigneePicker). `useStatusMessage()` is available everywhere under `app/(app)/`.
