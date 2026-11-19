@@ -65,7 +65,7 @@ async function seedCard(request: Parameters<typeof apiCreateTask>[0], label: str
 }
 
 /**
- * Opens the "Move to…" menu of a card. The menu closes on any scroll (it is fixed-positioned), and the click scrolls a card that is
+ * Opens the "Move toâ€¦" menu of a card. The menu closes on any scroll (it is fixed-positioned), and the click scrolls a card that is
  * below the fold into view, so the card is scrolled to first and the opening is retried until the menu stays open.
  */
 async function openMoveMenu(page: Page, name: string | RegExp) {
@@ -224,11 +224,11 @@ test.describe("board", () => {
     await expect(page).toHaveURL(new RegExp(`/projects/${project.id}/tasks/${card.id}$`));
   });
 
-  // FINDING (kbd-empty-column, for the lead): with the keyboard, ArrowRight/ArrowLeft never moves a card into an EMPTY column;
+  // FINDING (kbd-empty-column), fixed by the lead (status N10): with the keyboard, ArrowRight/ArrowLeft never moves a card into an EMPTY column;
   // no "Moved to ..." announcement, the card stays where it is, and Space drops it in place. The same drag into a column that
   // holds a card works (test above). Expected by F10: the keyboard drag reaches every column. Evidence: board with one card in
   // Doing and an empty Review, Space, ArrowRight, Space -> still in Doing.
-  test.fixme("keyboard drag into an empty column moves the card (finding kbd-empty-column)", async ({ page, request }) => {
+  test("keyboard drag into an empty column moves the card (finding kbd-empty-column)", async ({ page, request }) => {
     // A project of its own: Review must be empty, which the shared describe project cannot guarantee.
     const own = await createThrowawayProject(request, s.admin, [s.ada]);
     const created = await apiCreateTask(request, s.admin, own.id, title("kbd-empty"));

@@ -122,9 +122,9 @@ test.describe("task detail edit", () => {
     await expect(page.getByRole("textbox", { name: "Title" })).toHaveCount(0);
     const task = (await apiGetTask(request, s.admin, t.id)).task;
     expect(task.title).toBe(mine);
-    // FINDING (stale-untouched-field, observation for the lead, not asserted): the form keeps the description text it was opened
-    // with, so after the refetch the untouched description differs from the server's and the second Save sends it, overwriting
-    // "Their description." with the original. The contract only asks for the message, the kept text and a working second Save.
+    // FINDING (stale-untouched-field), fixed by the lead (status N10): the untouched description follows the refetched task and is
+    // not sent, so the second Save keeps the other person's change instead of writing the opened copy back.
+    expect(task.description).toBe("Their description.");
   });
 
   test("comments: add, reply, edit your own; another member's comment has no Edit", async ({ page, request }) => {
@@ -202,11 +202,11 @@ test.describe("task detail edit", () => {
     expect(task.assignee).toMatchObject({ kind: "Human", userId: s.ada.userId });
   });
 
-  // FINDING (assign-dialog-stays-open, for the lead): after "Assign" succeeds the dialog does not close; it turns into the
+  // FINDING (assign-dialog-stays-open), fixed by the lead (status N10): after "Assign" succeeds the dialog does not close; it turns into the
   // "Reassign TP-n" form. AssignForm hands onClose to mutate({ onSuccess }), but the cache update that makes the task assigned
   // swaps the form for ReassignForm before the mutate-level callback runs, and that callback is dropped with the unmounted form.
   // Expected: the dialog closes (F10). Evidence: this test fails at toBeHidden with the dialog still open and titled "Reassign ...".
-  test.fixme("the assign dialog closes after a successful assignment (finding assign-dialog-stays-open)", async ({ page, request }) => {
+  test("the assign dialog closes after a successful assignment (finding assign-dialog-stays-open)", async ({ page, request }) => {
     const t = await seed(request, "assign-closes");
     await openTask(page, t.id, t.title);
     await metaPanel(page).getByRole("button", { name: "Assign", exact: true }).click();
