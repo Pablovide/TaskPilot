@@ -32,13 +32,46 @@ export async function signInViaForm(page: Page, email = ADMIN_EMAIL, password = 
   await expect(page.getByRole("heading", { level: 1, name: "Projects" })).toBeVisible();
 }
 
+// Every full page load of the app boots the session with POST /auth/refresh, which is limited to 60 per minute per IP (AuthServiceCollectionExtensions,
+// DefaultRefreshPermitLimit). A long run of UI specs can reach that; the app then answers 429 and bounces to /login. These helpers load a page
+// (or reload it) and, when the boot refresh was answered 429, wait for the limiter window and load it again (ADR 0085). The 429 does not use up the cookie.
+async function withRefreshRetry(page: Page, load: () => Promise<unknown>) {
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const refresh = page.waitForResponse((r) => r.url().includes("/api/v1/auth/refresh") && r.request().method() === "POST", { timeout: 15_000 }).catch(() => null);
+    await load();
+    const res = await refresh;
+    if (!res || res.status() !== 429) return;
+    const wait = Number(res.headers()["retry-after"]);
+    await page.waitForTimeout((Number.isFinite(wait) && wait > 0 ? wait : 10) * 1000 + 500);
+  }
+}
+
+/** page.goto for a page of the signed-in app, surviving the refresh rate limit. */
+export async function gotoApp(page: Page, url: string) {
+  await withRefreshRetry(page, () => page.goto(url));
+}
+
+/** page.reload for a page of the signed-in app, surviving the refresh rate limit. */
+export async function reloadApp(page: Page) {
+  const url = page.url();
+  let first = true;
+  // A retry loads the URL again: after a 429 the app has moved on to /login, so reloading would reload that.
+  await withRefreshRetry(page, () => {
+    if (first) {
+      first = false;
+      return page.reload();
+    }
+    return page.goto(url);
+  });
+}
+
 // Fast sign-in: the login goes through the API (page.request shares the browser cookie jar, so tp_refresh lands in the
 // browser context) with the 429 retry of loginRaw, then /projects boots the session from the refresh cookie. Keeps the
 // suite under the login rate limit (U9); the form itself is covered by signInViaForm.
 export async function signIn(page: Page, email = ADMIN_EMAIL, password = ADMIN_PASSWORD) {
   const res = await loginRaw(page.request, email, password);
   expect(res.status(), `login ${email}`).toBe(200);
-  await page.goto("/projects");
+  await gotoApp(page, "/projects");
   await expect(page).toHaveURL(/\/projects$/);
   await expect(page.getByRole("heading", { level: 1, name: "Projects" })).toBeVisible();
 }
@@ -155,4 +188,183 @@ export async function refreshWith(playwright: PlaywrightWorkerArgs["playwright"]
   } finally {
     await ctx.dispose();
   }
+}
+
+// ---- Kanban UI helpers (board.spec.ts, task-detail-edit.spec.ts, screens.spec.ts, ADR 0085) ----
+export const API = "/api/v1";
+export const MERGE_PATCH = "application/merge-patch+json";
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type Json = Record<string, any>;
+
+/** Unique suffix: timestamp + random, so a re-run never collides with data of an earlier run (shared dev database). */
+export function sfx() {
+  return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+}
+
+export function letters(n: number) {
+  return Array.from({ length: n }, () => String.fromCharCode(65 + Math.floor(Math.random() * 26))).join("");
+}
+
+export const etagOf = (r: APIResponse) => r.headers()["etag"] as string;
+export const as = (s: ApiSession, extra: Record<string, string> = {}) => ({ ...s.headers, ...extra });
+
+export type KanbanSessions = { admin: ApiSession; ada: ApiSession; grace: ApiSession; outsider: ApiSession };
+
+export async function kanbanSessions(request: APIRequestContext): Promise<KanbanSessions> {
+  return {
+    admin: await sharedSession(request, "admin"),
+    ada: await sharedSession(request, "ada"),
+    grace: await sharedSession(request, "grace"),
+    outsider: await sharedSession(request, "outsider"),
+  };
+}
+
+export type ThrowawayProject = { id: string; name: string; key: string; teamId: string };
+
+/**
+ * A project of its own for a spec (empty board, the given users as members through a team): tests never share cards with the
+ * seeded projects or with earlier runs. Nothing is deleted; `archiveProject` takes it out of the way after the run.
+ */
+export async function createThrowawayProject(request: APIRequestContext, admin: ApiSession, members: ApiSession[]): Promise<ThrowawayProject> {
+  const s = sfx();
+  const team = await request.post(`${API}/teams`, { headers: admin.headers, data: { name: `E2E Board Team ${s}` } });
+  expect(team.status(), await team.text()).toBe(201);
+  const teamId = ((await team.json()) as Json).id as string;
+  for (const m of members) {
+    const added = await request.post(`${API}/teams/${teamId}/members`, { headers: admin.headers, data: { userId: m.userId } });
+    expect(added.status(), await added.text()).toBe(201);
+  }
+  const key = letters(8);
+  const name = `E2E Board ${s}`;
+  const project = await request.post(`${API}/projects`, { headers: admin.headers, data: { name, key } });
+  expect(project.status(), await project.text()).toBe(201);
+  const id = ((await project.json()) as Json).id as string;
+  const grant = await request.post(`${API}/projects/${id}/access`, { headers: admin.headers, data: { teamId } });
+  expect(grant.status(), await grant.text()).toBe(201);
+  return { id, name, key, teamId };
+}
+
+export async function archiveProject(request: APIRequestContext, admin: ApiSession, projectId: string) {
+  await request.post(`${API}/projects/${projectId}/archival`, { headers: admin.headers });
+}
+
+export async function apiCreateTask(request: APIRequestContext, s: ApiSession, projectId: string, title: string, description = "Created by an E2E test.") {
+  const res = await request.post(`${API}/projects/${projectId}/tasks`, { headers: as(s), data: { title, description } });
+  expect(res.status(), await res.text()).toBe(201);
+  return { task: (await res.json()) as Json, etag: etagOf(res) };
+}
+
+export async function apiGetTask(request: APIRequestContext, s: ApiSession, taskId: string) {
+  const res = await request.get(`${API}/tasks/${taskId}`, { headers: as(s) });
+  expect(res.status(), await res.text()).toBe(200);
+  return { task: (await res.json()) as Json, etag: etagOf(res) };
+}
+
+export async function apiMove(request: APIRequestContext, s: ApiSession, taskId: string, etag: string, data: Json) {
+  const res = await request.post(`${API}/tasks/${taskId}/moves`, { headers: as(s, { "If-Match": etag }), data });
+  expect(res.status(), await res.text()).toBe(200);
+  return { task: (await res.json()) as Json, etag: etagOf(res) };
+}
+
+export async function apiAssign(request: APIRequestContext, s: ApiSession, taskId: string, etag: string, userId: string, extra: Json = {}) {
+  const res = await request.put(`${API}/tasks/${taskId}/assignee`, {
+    headers: as(s, { "If-Match": etag }),
+    data: { assignee: { kind: "Human", userId }, ...extra },
+  });
+  expect(res.status(), await res.text()).toBe(200);
+  return { task: (await res.json()) as Json, etag: etagOf(res) };
+}
+
+export async function apiBlock(request: APIRequestContext, s: ApiSession, taskId: string, etag: string, reason: string) {
+  const res = await request.post(`${API}/tasks/${taskId}/block`, { headers: as(s, { "If-Match": etag }), data: { reason } });
+  expect(res.status(), await res.text()).toBe(200);
+  return { task: (await res.json()) as Json, etag: etagOf(res) };
+}
+
+export async function apiPatch(request: APIRequestContext, s: ApiSession, taskId: string, etag: string, data: Json) {
+  const res = await request.patch(`${API}/tasks/${taskId}`, { headers: as(s, { "If-Match": etag, "Content-Type": MERGE_PATCH }), data });
+  expect(res.status(), await res.text()).toBe(200);
+  return { task: (await res.json()) as Json, etag: etagOf(res) };
+}
+
+/** The board as the API serves it: column status -> card titles in order. */
+export async function apiBoardTitles(request: APIRequestContext, s: ApiSession, projectId: string): Promise<Record<string, string[]>> {
+  const res = await request.get(`${API}/projects/${projectId}/board`, { headers: as(s) });
+  expect(res.status()).toBe(200);
+  const out: Record<string, string[]> = {};
+  for (const col of (await res.json()).columns) out[col.status] = col.tasks.map((t: Json) => t.title);
+  return out;
+}
+
+export const column = (page: Page, status: (typeof COLUMNS)[number]) => page.getByRole("region", { name: status, exact: true });
+export const cardLink = (page: Page, title: string) => page.getByRole("link", { name: title, exact: true });
+
+/**
+ * Opens a project board. Inside the app (after signIn) it follows the sidebar link, a client-side navigation that does not boot the
+ * session again (saves one refresh of the rate limit); otherwise it loads the URL.
+ */
+export async function openProjectBoard(page: Page, projectId: string) {
+  const link = page.locator(`nav[aria-label="Main"] a[href="/projects/${projectId}"]`);
+  if (await link.first().waitFor({ timeout: 4000 }).then(() => true, () => false)) await link.first().click();
+  else await gotoApp(page, `/projects/${projectId}`);
+  await expect(page.getByRole("region", { name: "Backlog", exact: true })).toBeVisible();
+}
+
+export type DragTarget = { column: (typeof COLUMNS)[number]; before?: string };
+
+/**
+ * Mouse drag of a card (ADR 0085): press, a small move past the 5 px activation distance, a stepped move to the target, release.
+ * `before` drops the card on that card (it lands before it); without it the card is dropped on the column background below its
+ * last card (end of the column). With `release: false` the mouse stays down (mid-drag screenshot); the caller releases it.
+ * Do not click inside a dialog opened by the drop right away: dnd-kit swallows a click shortly after a drag, so the caller
+ * waits for the dialog to be visible and then calls `settleAfterDrag`.
+ */
+export async function dragCard(page: Page, title: string, target: DragTarget, opts: { release?: boolean } = {}) {
+  const source = cardLink(page, title);
+  await source.scrollIntoViewIfNeeded();
+  const from = await source.boundingBox();
+  expect(from, `card "${title}" is visible`).toBeTruthy();
+  const sx = from!.x + from!.width / 2;
+  const sy = from!.y + from!.height / 2;
+  await page.mouse.move(sx, sy);
+  await page.mouse.down();
+  await page.mouse.move(sx + 10, sy + 10, { steps: 3 });
+
+  let tx: number;
+  let ty: number;
+  if (target.before) {
+    const over = await cardLink(page, target.before).boundingBox();
+    expect(over, `card "${target.before}" is visible`).toBeTruthy();
+    tx = over!.x + over!.width / 2;
+    ty = over!.y + over!.height / 3;
+  } else {
+    const region = await column(page, target.column).boundingBox();
+    expect(region, `column ${target.column} is visible`).toBeTruthy();
+    const cards = column(page, target.column).locator("li[data-task-id]");
+    const count = await cards.count();
+    tx = region!.x + region!.width / 2;
+    ty = region!.y + region!.height - 40;
+    if (count > 0) {
+      const last = await cards.nth(count - 1).boundingBox();
+      if (last && last.y + last.height + 24 < region!.y + region!.height) ty = last.y + last.height + 24;
+    }
+  }
+  await page.mouse.move(tx, ty, { steps: 14 });
+  await page.waitForTimeout(150);
+  if (opts.release !== false) await page.mouse.up();
+}
+
+/** dnd-kit swallows a click that follows a pointer drag for a short moment; call before clicking inside a dialog the drop opened. */
+export async function settleAfterDrag(page: Page) {
+  await page.waitForTimeout(500);
+}
+
+/** Records every write the page sends to the task endpoints (moves, patches, assignments), to assert "no request" or a body. */
+export function trackTaskWrites(page: Page) {
+  const writes: { method: string; url: string; body: string | null }[] = [];
+  page.on("request", (r) => {
+    const m = r.method();
+    if ((m === "POST" || m === "PATCH" || m === "PUT") && /\/api\/v1\/tasks\//.test(r.url())) writes.push({ method: m, url: r.url(), body: r.postData() });
+  });
+  return writes;
 }
