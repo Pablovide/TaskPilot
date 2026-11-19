@@ -22,7 +22,7 @@ open point is a DECISION line below. Contract: `contract.md` (F1-F13 verbatim + 
 | 2 | Dispatch WS0; integrate; web checks | done: merged c684405; lint/typecheck/build pass; ETag through the proxy verified (N8) |
 | 3 | Dispatch WS1 + WS2 in parallel; integrate WS1, then WS2 | done: WS1 727df32, WS2 a1c9b6e (N9) |
 | 4 | Lead changes (F11 gaps, ADR index, overview.md write path, coverage.md UI note) | done: no F11 gap; f3ce2f3, e894122 |
-| 5 | Dispatch WS3 against the compose stack; integrate | dispatched (stack rebuilt from e894122, existing suite 31/31) |
+| 5 | Dispatch WS3 against the compose stack; integrate | done: WS3 48d21e1; 2 findings fixed by the lead (N10); suite 98/98 twice |
 | 6 | Cross-review (max 2 cycles) | pending |
 | 7 | Verification + final summary | pending |
 
@@ -71,3 +71,16 @@ open point is a DECISION line below. Contract: `contract.md` (F1-F13 verbatim + 
   the code). ADR index rows 0080, 0082, 0084 (0081, 0083 unused).
 - Phase 4: no F11 backend gap reported by WS0-WS2, so no backend change; `overview.md` client write path and `coverage.md` web UI table
   done (f3ce2f3).
+- DECISION N10: WS3 integrated (48d21e1): logic 44, board 10, task-detail-edit 7, screens 1 -> 7; suite 31 -> 98 tests. Its two product
+  bugs were fixed by the lead (owner files of finished workers, small and local) and their `test.fixme` removed:
+  `kbd-empty-column` (keyboard drag could not enter an empty column: `closestCorners` picked the card's own slot over the tall empty
+  column; keyboard drags now use `rectIntersection`, pointer drags unchanged; a first version that also excluded the active card
+  broke the pick-up announcement and crashed pointer drags between columns, caught by the suite and corrected, 32b868a) and
+  `assign-dialog-stays-open` (dialog mode fixed when it opens, c5914aa). Observation `stale-untouched-field` also fixed (c5914aa):
+  after a 412 refetch an untouched field follows the server and only touched fields are sent, so a second Save no longer reverts the
+  other person's edit; the 412 test now asserts the other description survives. Rejected: keeping it as an observation (silent data
+  loss). WS3 request applied: `RateLimiting__Refresh__PermitLimit` passthrough in compose (default 60 unchanged), CI e2e 600,
+  `running-locally.md` (bdb4624); the helpers' 429 handling stays as a safety net. ADR index row 0085. Not changed: the projects list
+  keeps a revoked project until its 30 s `staleTime` ends (WS3 minor; the redirect message already explains it).
+- Lead verification after N10 (stack rebuilt with login 200 / refresh 600): web lint/typecheck/build pass; whole suite 98/98 twice in a
+  row, 50.6 s each (WS3 runs at refresh 60 took 1.7 min of 429 waits); screenshots regenerated from the fixed tree (a15a9ca).

@@ -102,3 +102,4 @@ Status is `Accepted`, `Proposed` (awaiting confirmation by Pablo) or `Superseded
 | [0080](0080-client-write-path-etag-and-optimistic-board-move.md) | Client write path: ETag and If-Match, optimistic board move, error mapping | Accepted |
 | [0082](0082-board-drag-and-drop-with-dnd-kit.md) | Board drag and drop with dnd-kit | Accepted |
 | [0084](0084-task-detail-writes.md) | Task detail writes: in-place edit with ETag, comment rules, human assignment, block | Accepted |
+| [0085](0085-board-e2e-strategy.md) | Board E2E strategy | Accepted |
