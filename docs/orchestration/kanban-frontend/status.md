@@ -24,7 +24,7 @@ open point is a DECISION line below. Contract: `contract.md` (F1-F13 verbatim + 
 | 4 | Lead changes (F11 gaps, ADR index, overview.md write path, coverage.md UI note) | done: no F11 gap; f3ce2f3, e894122 |
 | 5 | Dispatch WS3 against the compose stack; integrate | done: WS3 48d21e1; 2 findings fixed by the lead (N10); suite 98/98 twice |
 | 6 | Cross-review (max 2 cycles) | cycle 1 done (9 findings: 1 high, 5 med, 3 low; 8 fixed, 1 partly accepted); no cycle 2 (N11) |
-| 7 | Verification + final summary | pending |
+| 7 | Verification + final summary | done, see Final summary |
 
 ## Dispatch
 
@@ -103,3 +103,69 @@ open point is a DECISION line below. Contract: `contract.md` (F1-F13 verbatim + 
 - DECISION N11: no review cycle 2. Why: every fix is local to one component and covered by an e2e assertion; the whole suite is 99/99
   twice in a row on the rebuilt stack (58.6 s / 58.0 s); cycle 1 found nothing in backend parity, If-Match placement, rollback or
   performance. Rejected: a second reviewer pass for localized UI fixes (same reasoning as 3.1 L19, 3.2 M17).
+## Final summary
+
+**Verification on `feat/kanban-frontend` (final tree)**
+
+| Check | Result |
+|---|---|
+| web `npm run lint` / `typecheck` / `build` | pass |
+| grep `web/src/{components,lib,app/(app)}` for raw colours / arbitrary Tailwind values | 0 hits |
+| `dotnet build TaskPilot.slnx -c Release` | 0 warnings, 0 errors (no file under `src/` changed: `git diff main -- src` empty) |
+| `dotnet test TaskPilot.slnx -c Release` | 1220 Domain + 147 Api = 1367 pass (baseline identical) |
+| `docker compose down -v` + `up --build -d --wait` (login limit 200, refresh limit 600) | all 5 services healthy from clean volumes |
+| Playwright whole suite on the clean stack | 99 passed (52.7 s): smoke 4, screens 7, api-kanban 8, api-admin 14, admin 4, logic 44, board 11, task-detail-edit 7 (baseline 31) |
+| Repeated runs | 98/98 twice after N10, 99/99 twice after review 1 (58.6 s / 58.0 s); WS3 96 + 2 fixme twice and its new specs twice more |
+| CI YAML / compose YAML | parse (`yaml.safe_load`); actionlint NOT RUN (not installed) |
+| `docker compose down -v` | done; 2.7 / 3.2 screenshots restored, kanban screenshots from the clean run (e74957c) |
+| Figma MCP | NOT RUN (not signed in, N2); visuals judged against the exported 15:293 / 2:45 / 8:292 PNGs |
+
+**What a member can now do.** Board: create a task ("+ New task" in the header or "+ Add task" under Backlog; the new card gets
+focus); drag cards between columns and reorder inside a column with mouse, touch or keyboard (Space picks up, arrows move, Space or
+Enter drops, Escape cancels; plain-English announcements); use the per-card "Move to..." menu as the non-drag alternative; Backlog ->
+ToDo asks for a score (1-13, the analyst is optional); ToDo -> Doing without an assignee asks for one and then moves; refused columns
+are marked with the reason (Blocked, Done is final, Not an allowed move) and a drop there sends nothing; every move is optimistic with
+If-Match from the card version and rolls back with a message on 409/412/404/network (404 -> /projects). Task detail: edit title and
+description in place (412 keeps the user's text and no longer reverts the other person's untouched field), comment, reply, edit own
+human comments, assign / reassign to a human (working branch + mandatory context note), flag as blocked with a reason, clear the block.
+
+**Still disabled ("Available in a later iteration") and owner:** board Settings (06 project settings, later iteration), Link task and
+Upload (3.4), AI Agent assignment / reassign from the agent (3.7), refinement (3.6) and agent runs (3.7). Not built: real-time updates
+(SignalR, Should, phase 4), task and comment deletion (Won't).
+
+**New ADRs (Accepted):** 0080 client write path (ETag / If-Match, optimistic board move, error mapping); 0082 board drag and drop with
+dnd-kit; 0084 task detail writes; 0085 board E2E strategy. 0081 and 0083 unused.
+
+**DECISION lines:** N1-N11 above; worker DECISIONs in `ws0-report.md`, `ws1-report.md`, `ws2-report.md`, `ws3-report.md`; review
+resolutions in the cycle 1 table; `// DECISION:` comments in code for every choice the contract left open.
+
+**Packages:** `@dnd-kit/core` 6.3.1, `@dnd-kit/sortable` 10.0.0, `@dnd-kit/utilities` 3.2.2 (F12; `@dnd-kit/react` fallback not needed).
+Config: `RateLimiting__Refresh__PermitLimit` passthrough in compose (default 60 unchanged) and 600 in the CI e2e job.
+
+**Deviations from the wireframes (Figma 15:293 / 2:45; 04 and 05 not exported, C1)**
+- Every card except refused-everywhere ones (Done, blocked Backlog) carries a "Move to..." button: taller cards than the design; it is
+  the visible non-drag alternative the accessibility NFR asks for (review 1 #9).
+- No "+" in the Backlog column header: the PNGs show "+ Add task" under the Backlog cards, built as a ghost button (N9).
+- The drag hint is a two-line sentence with the keyboard keys, not the one-line low-fi text.
+- Valid / refused drop zones, pending card, score / assign / new-task dialogs, status messages are code-only (components.md rows).
+- Task detail keeps its 2.7 layout (agent panel, task memory and tabs stay unbuilt); the reassign dialog follows F6 without the
+  agent-specific step.
+
+**Deviations from the TFG report (to update in the document)**
+- Table 1, module 3 (board): Backlog -> ToDo by drag asks for a manual score (ADR 0069); Done is terminal also for reordering; a
+  blocked card only moves backwards; positions are fractional indexes computed by the client, never renumbered.
+- Table 1, module 4 (task detail): one Edit edits title and description together; Reply is offered on top-level comments only (one
+  level of nesting); a comment can be edited only by its human author; assignment is human-only until 3.7.
+- Accessibility NFR: keyboard drag and drop with Space (Enter keeps opening the card, N9) plus the "Move to..." menu as the non-drag
+  alternative; announcements for pick-up, move, refusal, drop, dialogs and cancel; reduced motion removes transitions.
+
+**For Pablo to review afterwards**
+- N9: Enter opens a card and only Space picks it up (F10 said Space/Enter).
+- N10 / review 1: the lead fixed WS1/WS2 code after their workers finished (kbd-empty-column, assign dialog, stale untouched field,
+  review findings 1-8): small, local, each covered by e2e.
+- Accepted: mid-keyboard-drag focus moves to the body after a cross-column arrow until the drop (review 1 #8); the projects list keeps
+  a revoked project up to 30 s after the 404 redirect (WS3 minor); reduced motion is checked by the reviewer, not automated.
+- The Figma comparison of the task detail (2:257) and the reassign dialog (2:445) was never possible (MCP not signed in): worth a manual
+  look against `task-detail-edit.png`, `reassign-dialog.png`, `task-blocked.png`.
+- Nothing was pushed. Branch `feat/kanban-frontend` (46 commits ahead of `main`) is ready for a PR; worker branches
+  `Pablovide/feat-kanban-frontend-ws0..ws3` and `-review1` and their Orca worktrees can be removed.
