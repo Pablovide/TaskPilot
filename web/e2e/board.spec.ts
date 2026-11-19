@@ -218,6 +218,12 @@ test.describe("board", () => {
     await expect(column(page, "Review").getByRole("link", { name: card.title, exact: true })).toBeVisible();
     await expect.poll(() => statusOf(request, card.id)).toBe("Review");
     await expect(cardLink(page, card.title)).toBeFocused();
+    // Review 1 #3: the drop announcement names the position the card really has.
+    const reviewCards = column(page, "Review").locator("li[data-task-id]");
+    const ids = await reviewCards.evaluateAll((els) => els.map((el) => el.getAttribute("data-task-id")));
+    await expect(
+      page.getByText(`Dropped ${key} in Review, position ${ids.indexOf(card.id) + 1} of ${ids.length}.`),
+    ).toBeAttached();
 
     // Enter is the plain link: it opens the task.
     await page.keyboard.press("Enter");
@@ -245,6 +251,30 @@ test.describe("board", () => {
     await page.waitForTimeout(300);
     await page.keyboard.press("Space");
     await expect.poll(() => statusOf(request, card.id)).toBe("Review");
+    await expect(page.getByText(`Dropped ${created.task.key} in Review, position 1 of 1.`)).toBeAttached();
+    await archiveProject(request, s.admin, own.id);
+  });
+
+  // Review 1 #2: a card low in the viewport opens its "Move to..." menu inside the window (it flips above the button).
+  test('the "Move to…" menu of a low card stays inside the viewport', async ({ page, request }) => {
+    const own = await createThrowawayProject(request, s.admin, [s.ada]);
+    const created = await apiCreateTask(request, s.admin, own.id, title("menu-low"));
+    await page.setViewportSize({ width: 1440, height: 460 });
+    await openProjectBoard(page, own.id);
+    const button = page.getByRole("button", { name: `Move ${created.task.key} to…` });
+    const buttonBox = await button.boundingBox();
+    expect(buttonBox).not.toBeNull();
+    await button.click();
+    const menu = page.getByRole("menu", { name: `Move ${created.task.key} to` });
+    await expect(menu).toBeVisible();
+    await expect(menu.getByRole("menuitem", { name: "ToDo" })).toBeFocused();
+    const box = await menu.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.y).toBeGreaterThanOrEqual(0);
+    expect(box!.y + box!.height).toBeLessThanOrEqual(460);
+    // Every item is reachable with the mouse.
+    await expect(menu.getByRole("menuitem", { name: /^Done/ })).toBeInViewport();
+    await archiveProject(request, s.admin, own.id);
   });
 
   test("keyboard drag: Escape cancels and a refused column sends nothing", async ({ page, request }) => {
@@ -274,7 +304,8 @@ test.describe("board", () => {
     await expect(done).toHaveAttribute("aria-disabled", "true");
     await expect(done).toContainText("Not an allowed move");
     await done.dispatchEvent("click"); // aria-disabled: Playwright would wait for it to be enabled; the menu also closes on scroll
-    await expect(menu).toBeVisible(); // a refused item does nothing
+    await expect(menu).toBeVisible(); // a refused item does nothing but say why (review 1 #7c)
+    await expect(page.getByText(`${key} cannot move to Done: Not an allowed move.`)).toBeVisible();
     expect(writes).toEqual([]);
 
     // Keyboard: the first item (ToDo) has the focus; Enter chooses it and opens the score dialog.

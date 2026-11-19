@@ -113,6 +113,8 @@ test.describe("kanban screenshots", () => {
     await dragCard(page, "Investigate slow board loading", { column: "ToDo" }, { release: false });
     await expect(column(page, "Doing")).toHaveAttribute("data-drop-state", "blocked");
     await expect(column(page, "ToDo")).toHaveAttribute("data-drop-state", "valid");
+    // Review 1 #4: the valid target under the pointer is visibly highlighted (focus border, not the transparent idle border).
+    await expect(column(page, "ToDo")).not.toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
     await page.screenshot({ path: path.join(kanbanDir, "board-drag.png") });
     await page.mouse.up();
 

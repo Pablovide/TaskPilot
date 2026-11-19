@@ -90,6 +90,8 @@ test.describe("task detail edit", () => {
     await expect(page.getByRole("heading", { level: 1, name: edited })).toBeVisible();
     await expect(descriptionSection(page)).toContainText("A new description");
     await expect(page.getByRole("textbox", { name: "Title" })).toHaveCount(0);
+    // Review 1 #8: focus returns to the Edit button after Save.
+    await expect(descriptionSection(page).getByRole("button", { name: "Edit" })).toBeFocused();
 
     const task = (await apiGetTask(request, s.admin, t.id)).task;
     expect(task.title).toBe(edited);
@@ -264,11 +266,17 @@ test.describe("task detail edit", () => {
     await expect(banner).toBeVisible();
     await expect(banner).toContainText("Blocked");
     await expect(page.getByRole("button", { name: "Clear block" })).toBeVisible();
+    // Review 1 #1: the dialog closes and focus lands on the same control, now "Clear block".
+    await expect(dialog).toBeHidden();
+    await expect(page.getByRole("button", { name: "Clear block" })).toBeFocused();
     expect((await apiGetTask(request, s.admin, t.id)).task.blocked).toBeTruthy();
 
     await page.getByRole("button", { name: "Clear block" }).click();
     await expect(banner).toHaveCount(0);
     await expect(page.locator('button[type="button"]', { hasText: "Flag as blocked" })).toBeVisible();
+    // Review 1 #1: clearing the block never reopens the "Flag as blocked" dialog.
+    await page.waitForTimeout(300);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
     expect((await apiGetTask(request, s.admin, t.id)).task.blocked).toBeNull();
   });
 });
