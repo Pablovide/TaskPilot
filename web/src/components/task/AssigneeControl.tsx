@@ -122,7 +122,12 @@ function ReassignForm({ task, currentUserId, onClose }: { task: TaskWithEtag; cu
  * agent -> "Reassign" disabled with the later-iteration note (the backend answers 501).
  */
 export function AssigneeControl({ task, person, laterNoteId }: { task: TaskWithEtag; person: ReactNode; laterNoteId: string }) {
-  const [open, setOpen] = useState(false);
+  // DECISION (lead, WS3 assign-dialog-stays-open): the dialog's mode is fixed when it opens. Deriving it from the live task swapped
+  // AssignForm for ReassignForm as soon as the assign response landed in the cache, which unmounted the form and dropped its
+  // mutate-level onSuccess, so the dialog stayed open as "Reassign".
+  const [mode, setMode] = useState<"assign" | "reassign" | null>(null);
+  const open = mode !== null;
+  const close = () => setMode(null);
   const opener = useRef<HTMLButtonElement>(null);
   const assignee = task.assignee;
   const isAgent = assignee?.kind === "Agent";
@@ -135,22 +140,24 @@ export function AssigneeControl({ task, person, laterNoteId }: { task: TaskWithE
           variant="secondary"
           disabled={isAgent}
           aria-describedby={isAgent ? laterNoteId : undefined}
-          onClick={() => setOpen(true)}
+          onClick={() => setMode(assignee ? "reassign" : "assign")}
         >
           {assignee ? "Reassign" : "Assign"}
         </Button>
       </div>
       <Dialog
         open={open}
-        onClose={() => setOpen(false)}
-        title={assignee ? `Reassign ${task.key}` : `Assign ${task.key}`}
-        description={assignee ? "Hand this task to another project member." : "Choose the project member who takes this task."}
+        onClose={close}
+        title={mode === "reassign" ? `Reassign ${task.key}` : `Assign ${task.key}`}
+        description={
+          mode === "reassign" ? "Hand this task to another project member." : "Choose the project member who takes this task."
+        }
         returnFocusRef={opener}
       >
-        {assignee ? (
-          <ReassignForm task={task} currentUserId={assignee.userId} onClose={() => setOpen(false)} />
+        {mode === "reassign" ? (
+          <ReassignForm task={task} currentUserId={assignee?.userId ?? null} onClose={close} />
         ) : (
-          <AssignForm task={task} onClose={() => setOpen(false)} />
+          <AssignForm task={task} onClose={close} />
         )}
       </Dialog>
     </>

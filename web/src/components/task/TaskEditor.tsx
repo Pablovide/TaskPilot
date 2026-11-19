@@ -36,7 +36,25 @@ export function useTaskEdit(task: TaskWithEtag) {
     }
   }, [editing, editButton]);
 
+  // DECISION (lead, WS3 stale-untouched-field): `base` = the values the edit started from. A field the user did not touch follows
+  // the server when the task is refetched (after a 412 or another member's change), and only touched fields are sent, so a second
+  // Save never writes back a stale copy of the other field. Rejected: sending every field that differs from the refetched task
+  // (it silently reverted the other person's change).
+  const base = useRef({ title: task.title, description: task.description });
+  useEffect(() => {
+    if (!editing) return;
+    if (title === base.current.title && task.title !== base.current.title) setTitle(task.title);
+    if (description === base.current.description && task.description !== base.current.description) setDescription(task.description);
+    base.current = {
+      title: title === base.current.title ? task.title : base.current.title,
+      description: description === base.current.description ? task.description : base.current.description,
+    };
+    // Only a server-side change of the task re-bases the draft; typing does not.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [task.title, task.description, editing]);
+
   function start() {
+    base.current = { title: task.title, description: task.description };
     setTitle(task.title);
     setDescription(task.description);
     setError(null);
@@ -57,8 +75,10 @@ export function useTaskEdit(task: TaskWithEtag) {
     }
     setTitleHint(undefined);
     const patch: UpdateTaskRequest = {};
-    if (trimmed !== task.title) patch.title = trimmed;
-    if (description !== task.description) patch.description = description.trim() === "" ? null : description;
+    if (title !== base.current.title && trimmed !== task.title) patch.title = trimmed;
+    if (description !== base.current.description && description !== task.description) {
+      patch.description = description.trim() === "" ? null : description;
+    }
     if (Object.keys(patch).length === 0) {
       close();
       return;
