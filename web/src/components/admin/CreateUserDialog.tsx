@@ -5,9 +5,9 @@ import { Button, Input } from "@/components/ui";
 import { useAdminMutations } from "@/lib/api/admin";
 import { toProblemView } from "@/lib/api/problem";
 import type { Role } from "@/lib/api/types";
-import { Dialog, DialogActions } from "./Dialog";
-import { FormMessage } from "./FormMessage";
-import { Select } from "./Select";
+import { Dialog, DialogActions } from "@/components/common/Dialog";
+import { FormMessage } from "@/components/common/FormMessage";
+import { Select } from "@/components/common/Select";
 
 const FIELDS = ["email", "displayName", "password", "role"] as const;
 

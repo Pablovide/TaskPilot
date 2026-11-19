@@ -4,8 +4,8 @@ import { useState, type FormEvent } from "react";
 import { Button, Input } from "@/components/ui";
 import { useAdminMutations } from "@/lib/api/admin";
 import { toProblemView } from "@/lib/api/problem";
-import { Dialog, DialogActions } from "./Dialog";
-import { FormMessage } from "./FormMessage";
+import { Dialog, DialogActions } from "@/components/common/Dialog";
+import { FormMessage } from "@/components/common/FormMessage";
 
 const FIELDS = ["name", "key", "description"] as const;
 
