@@ -57,3 +57,4 @@ open point is a DECISION line below. Contract: `contract.md` (F1-F13 verbatim + 
   of silently; the board refetches after a move only when no other move is in flight (F5 "onSettled invalidates" refined so a second
   optimistic move is not clobbered); AssignTask uses the contract Actor `{ kind, userId }` (the prompt's `id` loses, contract-first as
   3.2 M3); ADR 0081 unused. Lead live probe: `GetTask` via the Next proxy answers `ETag: "2018"` = the card `version` 2018.
+- WS2 finished first (f196cce); merge held until WS1 is in (merge order WS1, WS2). No requests outside owned files.
