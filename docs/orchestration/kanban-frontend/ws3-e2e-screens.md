@@ -100,3 +100,18 @@ how it was fixed, every product bug found (with evidence).
   Decisions implemented (F-ids / C-ids) - Tests added - Verification (each command, result) - DECISION items - Requests for changes
   outside owned files. Then report completion to Orca (`worker_done`) as your dispatch preamble describes. Name your branch and last
   commit in the report.
+
+## Lead note before dispatch (integrated tree e894122: WS0 c684405, WS1 727df32, WS2 a1c9b6e)
+
+- The compose stack runs from e894122 (`RateLimiting__Login__PermitLimit=200`), all 5 services healthy. The existing suite is 31/31
+  on it (15.4 s), so nothing WS1/WS2 changed broke an old selector; `screens.spec.ts` still passes as is (change it only to cover
+  the enabled "+ New task" and the drag hint).
+- Selectors and drag driving: `ws1-report.md` and `ws2-report.md` are binding. WS1 found that dnd-kit swallows a click shortly after a
+  pointer drag: wait for the dialog to be visible (and a short settle) before clicking inside it. Space picks a card up, Enter opens it
+  (N9). Done cards are not draggable. The Backlog column has a "+ Add task" ghost button under its cards, plus "+ New task" in the
+  header.
+- WS2: Reply is offered on top-level comments only; one Edit button edits title and description together.
+- Running Playwright rewrites `docs/orchestration/walking-skeleton/screens/*.png` and `users-rbac/screens/*.png` (screens.spec,
+  admin.spec): do not commit those changes (`git restore` them); commit only `kanban-frontend/screens/**`.
+- Data: the dev database is shared with earlier runs; create your own tasks with unique titles. For the access-revoked case use a
+  throwaway project and team you create through the admin API (as api-admin.spec does); archive what you create, delete nothing.
