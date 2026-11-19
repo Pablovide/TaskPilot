@@ -78,6 +78,8 @@ jobs:
         env:
           # e2e only (U9): the suite logs in many users; the production default of 10 per minute stays in .env.example.
           RateLimiting__Login__PermitLimit: "200"
+          # e2e only (3.3): the board specs reload pages often; each load refreshes the session (default 60 per minute).
+          RateLimiting__Refresh__PermitLimit: "600"
         run: docker compose up --build -d --wait
       - name: Install web dependencies
         working-directory: web

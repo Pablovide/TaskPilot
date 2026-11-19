@@ -55,8 +55,9 @@ npm run dev
 The Playwright suite (`web/e2e`) runs against a running stack and does not start one. From the repository root:
 
 ```bash
-# Raise the login rate limit for this stack only (default 10 per minute per IP; .env.example keeps the default).
-RateLimiting__Login__PermitLimit=200 docker compose up --build -d --wait   # PowerShell: $env:RateLimiting__Login__PermitLimit = "200"
+# Raise the login and session-refresh rate limits for this stack only (defaults 10 and 60 per minute per IP; .env.example keeps them).
+RateLimiting__Login__PermitLimit=200 RateLimiting__Refresh__PermitLimit=600 docker compose up --build -d --wait
+# PowerShell: $env:RateLimiting__Login__PermitLimit = "200"; $env:RateLimiting__Refresh__PermitLimit = "600"
 cd web
 npm ci && npx playwright install chromium
 E2E_MEMBER_PASSWORD="<Seed__DemoPassword from .env>" npx playwright test
