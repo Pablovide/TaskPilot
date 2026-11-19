@@ -12,10 +12,12 @@ export interface CommentProps extends HTMLAttributes<HTMLElement> {
   meta?: string;
   /** Tag next to the author, e.g. "Refinement question 1/2". */
   tag?: string;
+  /** Optional row under the bubble (Reply / Edit buttons). */
+  actions?: ReactNode;
   children: ReactNode;
 }
 
-export function Comment({ author, authorKind, initials, meta, tag, className, children, ...props }: CommentProps) {
+export function Comment({ author, authorKind, initials, meta, tag, actions, className, children, ...props }: CommentProps) {
   const agent = authorKind === "agent";
   return (
     <article className={cx("flex gap-3", className)} {...props}>
@@ -35,6 +37,7 @@ export function Comment({ author, authorKind, initials, meta, tag, className, ch
         >
           {children}
         </div>
+        {actions ? <div className="flex items-center gap-2">{actions}</div> : null}
       </div>
     </article>
   );

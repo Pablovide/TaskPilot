@@ -3,11 +3,15 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import type { ReactNode } from "react";
-import { Avatar, Badge, Button, Comment, Input, type BadgeTone } from "@/components/ui";
+import { Avatar, Badge, Button, type BadgeTone } from "@/components/ui";
+import { AssigneeControl } from "@/components/task/AssigneeControl";
+import { BlockControl } from "@/components/task/BlockControl";
+import { CommentsSection } from "@/components/task/CommentsSection";
+import { DescriptionEditor, TaskTitleField, useTaskEdit, type TaskEdit } from "@/components/task/TaskEditor";
 import { LaterNote, PageHeader } from "@/components/shell/PageHeader";
 import { ApiError } from "@/lib/api/client";
-import { useTask, useTaskActivity, useTaskComments } from "@/lib/api/tasks";
-import type { Actor, ActivityEntry, Task, TaskStatus } from "@/lib/api/types";
+import { useTask, useTaskActivity } from "@/lib/api/tasks";
+import type { Actor, ActivityEntry, Task, TaskStatus, TaskWithEtag } from "@/lib/api/types";
 import { initialsOf } from "@/lib/auth/AuthProvider";
 
 const STATUS_TONE: Record<TaskStatus, BadgeTone> = {
@@ -90,25 +94,26 @@ function ErrorRetry({ message, onRetry }: { message: string; onRetry: () => void
   );
 }
 
-function MetaPanel({ task }: { task: Task }) {
+function MetaPanel({ task }: { task: TaskWithEtag }) {
   const assignee = task.assignee;
   return (
     <aside aria-label="Task details" className="flex w-90 shrink-0 flex-col gap-4 rounded-lg bg-bg-subtle p-5">
       <dl className="flex flex-col gap-4">
         <Field label="Assignee">
-          <div className="flex items-center justify-between gap-2">
-            {assignee ? (
-              <Person name={task.assigneeDisplayName ?? actorLabel(assignee)} kind={kindOf(assignee.kind)} />
-            ) : (
-              <span className="flex items-center gap-2 text-text-muted">
-                <Avatar kind="unassigned" />
-                Unassigned
-              </span>
-            )}
-            <Button variant="secondary" disabled aria-describedby="task-later">
-              Reassign
-            </Button>
-          </div>
+          <AssigneeControl
+            task={task}
+            laterNoteId="task-later"
+            person={
+              assignee ? (
+                <Person name={task.assigneeDisplayName ?? actorLabel(assignee)} kind={kindOf(assignee.kind)} />
+              ) : (
+                <span className="flex items-center gap-2 text-text-muted">
+                  <Avatar kind="unassigned" />
+                  Unassigned
+                </span>
+              )
+            }
+          />
         </Field>
         <Field label="Reporter">
           <Person name={task.reporterDisplayName} kind={kindOf(task.reporter.kind)} />
@@ -152,9 +157,7 @@ function MetaPanel({ task }: { task: Task }) {
           + Upload
         </Button>
       </div>
-      <Button variant="secondary" disabled aria-describedby="task-later">
-        Flag as blocked
-      </Button>
+      <BlockControl task={task} />
       <LaterNote id="task-later" />
     </aside>
   );
@@ -179,50 +182,6 @@ function ReassignmentHistory({ task }: { task: Task }) {
           </li>
         ))}
       </ol>
-    </Section>
-  );
-}
-
-function Comments({ taskId }: { taskId: string }) {
-  const { data, isPending, error, refetch } = useTaskComments(taskId);
-  return (
-    <Section id="comments-heading" title={data ? `Comments (${data.length})` : "Comments"}>
-      {isPending ? (
-        <p role="status" className="text-body-md text-text-muted">
-          Loading comments…
-        </p>
-      ) : error ? (
-        <ErrorRetry message="Could not load comments." onRetry={() => void refetch()} />
-      ) : data.length === 0 ? (
-        <p className="text-body-md text-text-muted">No comments yet</p>
-      ) : (
-        <ul className="flex flex-col gap-4">
-          {data.map((c) => (
-            <li key={c.id}>
-              <Comment
-                author={c.authorDisplayName}
-                authorKind={kindOf(c.author.kind)}
-                initials={c.author.kind === "Human" ? initialsOf(c.authorDisplayName) : undefined}
-                meta={`${DATE_TIME.format(new Date(c.createdAt))}${c.editedAt ? " · edited" : ""}`}
-              >
-                <p className="whitespace-pre-wrap">{c.body}</p>
-              </Comment>
-            </li>
-          ))}
-        </ul>
-      )}
-      <div className="flex items-end gap-2">
-        <Input
-          label="Write a comment"
-          placeholder="Write a comment or answer the analyst…"
-          disabled
-          aria-describedby="task-later"
-          className="w-full"
-        />
-        <Button disabled aria-describedby="task-later">
-          Comment
-        </Button>
-      </div>
     </Section>
   );
 }
@@ -256,6 +215,46 @@ function Activity({ taskId }: { taskId: string }) {
         </ol>
       )}
     </Section>
+  );
+}
+
+function TaskDetail({ task, back }: { task: TaskWithEtag; back: ReactNode }) {
+  const edit: TaskEdit = useTaskEdit(task);
+  return (
+    <div className="flex flex-col gap-5">
+      <nav aria-label="Breadcrumb" className="flex items-center gap-3">
+        {back}
+        <span className="text-caption text-text-muted">
+          TaskPilot / {task.projectName} ({task.projectKey}) / {task.key}
+        </span>
+      </nav>
+      <header className="flex flex-wrap items-center gap-3">
+        <TaskTitleField edit={edit} task={task} />
+        <Badge tone={STATUS_TONE[task.status]}>{task.status}</Badge>
+        {task.blocked ? <Badge tone="danger">Blocked</Badge> : null}
+        <span className="font-mono text-mono-sm text-text-muted">{task.key}</span>
+      </header>
+      {task.blocked ? (
+        <div
+          role="alert"
+          className="rounded-lg border border-bg-danger bg-bg-danger-subtle p-3 text-body-md text-text-danger"
+        >
+          <p className="text-body-md-medium">Blocked</p>
+          <p>{task.blocked.text}</p>
+        </div>
+      ) : null}
+      <div className="flex items-start gap-6">
+        <div className="flex min-w-0 flex-1 flex-col gap-6">
+          <Section id="description-heading" title="Description">
+            <DescriptionEditor edit={edit} task={task} />
+          </Section>
+          <ReassignmentHistory task={task} />
+          <CommentsSection task={task} />
+          <Activity taskId={task.id} />
+        </div>
+        <MetaPanel task={task} />
+      </div>
+    </div>
   );
 }
 
@@ -294,48 +293,5 @@ export default function TaskDetailPage() {
     );
   }
 
-  return (
-    <div className="flex flex-col gap-5">
-      <nav aria-label="Breadcrumb" className="flex items-center gap-3">
-        {back}
-        <span className="text-caption text-text-muted">
-          TaskPilot / {task.projectName} ({task.projectKey}) / {task.key}
-        </span>
-      </nav>
-      <header className="flex flex-wrap items-center gap-3">
-        <h1 className="text-heading-xl text-text-primary">{task.title}</h1>
-        <Badge tone={STATUS_TONE[task.status]}>{task.status}</Badge>
-        <span className="font-mono text-mono-sm text-text-muted">{task.key}</span>
-      </header>
-      {task.blocked ? (
-        <div
-          role="alert"
-          className="rounded-lg border border-bg-danger bg-bg-danger-subtle p-3 text-body-md text-text-danger"
-        >
-          <p className="text-body-md-medium">Blocked</p>
-          <p>{task.blocked.text}</p>
-        </div>
-      ) : null}
-      <div className="flex items-start gap-6">
-        <div className="flex min-w-0 flex-1 flex-col gap-6">
-          <Section id="description-heading" title="Description">
-            <div className="flex items-start justify-between gap-4">
-              {task.description ? (
-                <p className="whitespace-pre-wrap text-body-md text-text-primary">{task.description}</p>
-              ) : (
-                <p className="text-body-md text-text-muted">No description</p>
-              )}
-              <Button variant="ghost" disabled aria-describedby="task-later">
-                Edit
-              </Button>
-            </div>
-          </Section>
-          <ReassignmentHistory task={task} />
-          <Comments taskId={task.id} />
-          <Activity taskId={task.id} />
-        </div>
-        <MetaPanel task={task} />
-      </div>
-    </div>
-  );
+  return <TaskDetail task={task} back={back} />;
 }
