@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
+import { StatusMessageProvider } from "@/components/common/StatusMessage";
 import { Sidebar } from "@/components/shell/Sidebar";
 import { useAuth } from "@/lib/auth/AuthProvider";
 
@@ -22,10 +23,13 @@ export default function AppLayout({ children }: { children: ReactNode }) {
     );
   }
 
+  // The StatusMessage provider lives here so a message survives router.push inside the app (C8).
   return (
-    <div className="flex h-screen bg-bg-canvas">
-      <Sidebar />
-      <main className="min-w-0 flex-1 overflow-auto p-6">{children}</main>
-    </div>
+    <StatusMessageProvider>
+      <div className="flex h-screen bg-bg-canvas">
+        <Sidebar />
+        <main className="min-w-0 flex-1 overflow-auto p-6">{children}</main>
+      </div>
+    </StatusMessageProvider>
   );
 }

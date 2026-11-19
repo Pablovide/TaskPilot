@@ -19,15 +19,32 @@ failed; the page id is given). Tokens: `docs/ui-design-system.md`. Live gallery 
 
 Helpers: `cx()` class joiner, inline SVG icons (`SparkleIcon`, `BoardIcon`, `CheckIcon`). No new packages (ADR 0054).
 
-## Admin primitives (code-only, not in Figma)
+## Shared primitives (code-only, not in Figma)
 
-Code: `web/src/components/admin/` (ADR 0078). Built with tokens and native elements for the `/admin` area (U10); no Figma node exists.
+Code: `web/src/components/common/` (ADR 0078; moved out of `admin/` for the Kanban frontend, task 3.3). Built with tokens and native elements; no Figma node exists. Admin-only `Table` and `TabBar` stay in `web/src/components/admin/`.
 
 | Component | Props | Notes | Figma | A11y notes |
 | --- | --- | --- | --- | --- |
 | `Dialog` / `DialogActions` | `open`, `onClose`, `title`, `description`, `returnFocusRef` | native modal `<dialog>`; children mount only while open | code-only, not in Figma | `aria-labelledby`/`describedby`; Escape closes; focus returns to the opener |
 | `ConfirmDialog` | `title`, `message`, `warning`, `confirmLabel`, `pending`, `error`, `onConfirm`, `onCancel` | deactivate user, demote admin; Cancel autofocused | code-only, not in Figma | same as `Dialog`; danger button |
-| `Table`, `THead`, `Th`, `Tr`, `Td` | `caption` | native `<table>`, hidden `<caption>` as the name | code-only, not in Figma | `scope="col"` headers |
 | `Select` | `label`, `hint`, `error`, native select props | native `<select>`, same anatomy as `Input` | code-only, not in Figma | `<label for>`, `aria-invalid`, `aria-describedby` |
-| `TabBar` | `tabs`, `selected`, `onSelect`, `idPrefix`, `label` | tablist over `Tab`; supports a disabled tab with a description | code-only, not in Figma | roving tabindex, arrows/Home/End |
 | `FormMessage`, `QueryGate` | `message`; `query`, `what` | form-level problem text; loading / error / 403 state | code-only, not in Figma | `role="alert"` / `role="status"` |
+
+## Code-only components for the Kanban frontend (not in Figma)
+
+Code: `web/src/components/common/` (ADR 0080, task 3.3). Tokens only; no motion, so `prefers-reduced-motion` is respected by construction.
+
+| Component | Props | Notes | Figma | A11y notes |
+| --- | --- | --- | --- | --- |
+| `StatusMessageProvider` / `useStatusMessage()` | `show(text, { tone? })`; tones `info`, `success`, `warning`, `danger` | one provider mounted in the `(app)` layout, bottom-right stack of at most 3, auto-dismiss after 8 s, dismiss button | code-only, not in Figma | `role="status"` `aria-live="polite"` region; danger messages in a `role="alert"` region |
+| `ScorePicker` | `value` (1, 2, 3, 5, 8, 13 or null), `onChange`, `label`, `hint`, `error`, `disabled` | pill radios, none selected by default | code-only, not in Figma | native radio group in a `<fieldset>`/`<legend>`: Tab enters, arrows move and select |
+| `AssigneePicker` | `projectId`, `value` (user id), `onChange(member)`, `excludeUserId`, `label`, `disabled` | search field + list of active project members with `Avatar`; the AI Agent row is visible but disabled with "Available in a later iteration" | code-only, not in Figma | combobox + listbox, `aria-activedescendant`; ArrowUp/Down, Home/End, Enter |
+
+## Admin primitives (code-only, not in Figma)
+
+Code: `web/src/components/admin/` (ADR 0078). `/admin` only.
+
+| Component | Props | Notes | Figma | A11y notes |
+| --- | --- | --- | --- | --- |
+| `Table`, `THead`, `Th`, `Tr`, `Td` | `caption` | native `<table>`, hidden `<caption>` as the name | code-only, not in Figma | `scope="col"` headers |
+| `TabBar` | `tabs`, `selected`, `onSelect`, `idPrefix`, `label` | tablist over `Tab`; supports a disabled tab with a description | code-only, not in Figma | roving tabindex, arrows/Home/End |

@@ -5,8 +5,8 @@ import { Button, Input } from "@/components/ui";
 import { changeMyPassword, signOutAfterPasswordChange } from "@/lib/api/admin";
 import { toProblemView } from "@/lib/api/problem";
 import { useMutation } from "@tanstack/react-query";
-import { Dialog, DialogActions } from "./Dialog";
-import { FormMessage } from "./FormMessage";
+import { Dialog, DialogActions } from "@/components/common/Dialog";
+import { FormMessage } from "@/components/common/FormMessage";
 
 const FIELDS = ["currentPassword", "newPassword"] as const;
 

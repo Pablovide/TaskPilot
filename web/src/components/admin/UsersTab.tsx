@@ -6,12 +6,12 @@ import { useAdminMutations, useTeams, useUsers } from "@/lib/api/admin";
 import { toProblemView } from "@/lib/api/problem";
 import type { Role, Team, User } from "@/lib/api/types";
 import { useAuth } from "@/lib/auth/AuthProvider";
-import { ConfirmDialog } from "./ConfirmDialog";
+import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { CreateUserDialog } from "./CreateUserDialog";
-import { Dialog, DialogActions } from "./Dialog";
-import { FormMessage } from "./FormMessage";
-import { QueryGate } from "./QueryGate";
-import { Select } from "./Select";
+import { Dialog, DialogActions } from "@/components/common/Dialog";
+import { FormMessage } from "@/components/common/FormMessage";
+import { QueryGate } from "@/components/common/QueryGate";
+import { Select } from "@/components/common/Select";
 import { Table, Td, Th, THead, Tr } from "./Table";
 
 // B10: self-demotion / self-deactivation is allowed unless it trips LastAdmin (the server answers 409); the UI warns first.

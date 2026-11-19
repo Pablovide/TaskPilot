@@ -8,10 +8,10 @@ import { listAllProjects } from "@/lib/api/client";
 import { toProblemView } from "@/lib/api/problem";
 import type { Project, ProjectAccess, Team } from "@/lib/api/types";
 import { CreateProjectDialog } from "./CreateProjectDialog";
-import { Dialog, DialogActions } from "./Dialog";
-import { FormMessage } from "./FormMessage";
-import { QueryGate } from "./QueryGate";
-import { Select } from "./Select";
+import { Dialog, DialogActions } from "@/components/common/Dialog";
+import { FormMessage } from "@/components/common/FormMessage";
+import { QueryGate } from "@/components/common/QueryGate";
+import { Select } from "@/components/common/Select";
 import { Table, Td, Th, THead, Tr } from "./Table";
 
 function AccessDialog({ project, grants, teams, onClose }: { project: Project; grants: ProjectAccess[]; teams: Team[]; onClose: () => void }) {

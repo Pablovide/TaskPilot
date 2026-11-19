@@ -1,4 +1,21 @@
-import type { ActivityEntry, AuthSession, Board, Comment, CursorPage, ProjectList, Task } from "./types";
+import type {
+  ActivityEntry,
+  AddCommentRequest,
+  AssignTaskRequest,
+  AuthSession,
+  Board,
+  BlockTaskRequest,
+  Comment,
+  CreateTaskRequest,
+  CursorPage,
+  EditCommentRequest,
+  MoveTaskRequest,
+  ProjectList,
+  ProjectMember,
+  Task,
+  TaskWithEtag,
+  UpdateTaskRequest,
+} from "./types";
 import { getAccessToken, setAccessToken } from "./token";
 
 export const API_BASE = "/api/v1";
@@ -31,7 +48,8 @@ function send(path: string, init: RequestInit = {}, token: string | null = getAc
   const headers = new Headers(init.headers);
   headers.set("X-Requested-With", "TaskPilot");
   headers.set("Accept", "application/json");
-  if (init.body) headers.set("Content-Type", "application/json");
+  // A caller-supplied Content-Type (merge patch) wins; every other body is JSON.
+  if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
   if (token) headers.set("Authorization", `Bearer ${token}`);
   return fetch(`${API_BASE}${path}`, { ...init, headers, credentials: "same-origin" });
 }
@@ -68,8 +86,8 @@ function redirectToLogin() {
   }
 }
 
-/** Authenticated request: 401 -> refresh once -> retry once -> else clear token and go to /login. */
-export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+/** Sends the request; 401 -> refresh once -> retry once (same headers and body, so If-Match survives) -> else clear token and go to /login. */
+async function execute(path: string, init: RequestInit): Promise<Response> {
   let res = await send(path, init);
   if (res.status === 401) {
     const session = await refreshSession();
@@ -85,8 +103,33 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
     }
   }
   if (!res.ok) throw await toApiError(res);
+  return res;
+}
+
+async function readBody<T>(res: Response): Promise<T> {
   return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
 }
+
+/** Authenticated request (JSON in, JSON out). Existing callers are unchanged. */
+export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  return readBody<T>(await execute(path, init));
+}
+
+/** Same as `request`, plus the response `ETag` header raw (e.g. `"42"`), or "" when the response carries none. */
+export async function requestWithEtag<T>(path: string, init: RequestInit = {}): Promise<{ data: T; etag: string }> {
+  const res = await execute(path, init);
+  return { data: await readBody<T>(res), etag: res.headers.get("ETag") ?? "" };
+}
+
+// ETag <-> board card `version` (ADR 0080, C3). The server's ETag is the quoted task version ("42"); a weak prefix is tolerated.
+/** `"42"` or `W/"42"` -> 42; null when the text is not a version. */
+export function versionFromEtag(etag: string | null | undefined): number | null {
+  const match = /^(?:W\/)?"(\d+)"$/.exec((etag ?? "").trim());
+  return match ? Number(match[1]) : null;
+}
+
+/** 42 -> `"42"`: the `If-Match` value for a board card's version. */
+export const etagFromVersion = (version: number) => `"${version}"`;
 
 export async function login(email: string, password: string): Promise<AuthSession> {
   const res = await send("/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }, null);
@@ -110,7 +153,14 @@ export const listAllProjects = () => request<ProjectList>("/projects?includeArch
 export const getBoard = (projectId: string) => request<Board>(`/projects/${encodeURIComponent(projectId)}/board`);
 
 const taskPath = (taskId: string) => `/tasks/${encodeURIComponent(taskId)}`;
-export const getTask = (taskId: string) => request<Task>(taskPath(taskId));
+
+async function taskRequest(path: string, init: RequestInit = {}): Promise<TaskWithEtag> {
+  const { data, etag } = await requestWithEtag<Task>(path, init);
+  return { ...data, etag };
+}
+
+/** GetTask. The ETag (the `If-Match` of every write) rides along as the client-only `etag` field (C3). */
+export const getTask = (taskId: string) => taskRequest(taskPath(taskId)); // GetTask
 
 // Follows nextCursor so the detail page shows the whole history (limit 200 is the contract maximum).
 export async function allPages<T>(path: string): Promise<T[]> {
@@ -127,3 +177,52 @@ export async function allPages<T>(path: string): Promise<T[]> {
 export const listComments = (taskId: string) => allPages<Comment>(`${taskPath(taskId)}/comments`);
 export const listTaskActivity = (taskId: string) =>
   allPages<ActivityEntry>(`${taskPath(taskId)}/activity`);
+
+// ---- Writes (docs/api/modules/tasks.yaml). Task-returning writes give `Task & { etag }` (C3); `ifMatch` is the raw ETag text. ----
+
+const MERGE_PATCH = "application/merge-patch+json";
+
+function writeInit(method: string, body: unknown, ifMatch?: string, contentType?: string): RequestInit {
+  const headers: Record<string, string> = {};
+  if (ifMatch) headers["If-Match"] = ifMatch;
+  if (contentType) headers["Content-Type"] = contentType;
+  return { method, headers, body: body === undefined ? undefined : JSON.stringify(body) };
+}
+
+/** 201; the server appends the task to the end of Backlog. */
+export const createTask = (projectId: string, body: CreateTaskRequest) =>
+  taskRequest(`/projects/${encodeURIComponent(projectId)}/tasks`, writeInit("POST", body)); // CreateTask
+
+/** JSON merge patch over title, description, position; If-Match required. */
+export const updateTask = (taskId: string, patch: UpdateTaskRequest, ifMatch: string) =>
+  taskRequest(taskPath(taskId), writeInit("PATCH", patch, ifMatch, MERGE_PATCH)); // UpdateTask
+
+/** The single status-change endpoint; If-Match required. */
+export const moveTask = (taskId: string, body: MoveTaskRequest, ifMatch: string) =>
+  taskRequest(`${taskPath(taskId)}/moves`, writeInit("POST", body, ifMatch)); // MoveTask
+
+/** First assignment `{ assignee }`, or reassign with `workingBranch` + `contextNote`; If-Match required. Human assignees only (F1). */
+export const assignTask = (taskId: string, body: AssignTaskRequest, ifMatch: string) =>
+  taskRequest(`${taskPath(taskId)}/assignee`, writeInit("PUT", body, ifMatch)); // AssignTask
+
+export const blockTask = (taskId: string, body: BlockTaskRequest, ifMatch: string) =>
+  taskRequest(`${taskPath(taskId)}/block`, writeInit("POST", body, ifMatch)); // BlockTask
+
+/** No body. */
+export const unblockTask = (taskId: string, ifMatch: string) =>
+  taskRequest(`${taskPath(taskId)}/unblock`, writeInit("POST", undefined, ifMatch)); // UnblockTask
+
+/** 201, no If-Match. It bumps the task version: refetch the task before the next If-Match write. */
+export const addComment = (taskId: string, body: AddCommentRequest) =>
+  request<Comment>(`${taskPath(taskId)}/comments`, writeInit("POST", body)); // AddComment
+
+/** Merge patch with the TASK's ETag as If-Match (ADR 0039). The response has no ETag: refetch the task afterwards. */
+export const editComment = (taskId: string, commentId: string, body: EditCommentRequest, ifMatch: string) =>
+  request<Comment>(
+    `${taskPath(taskId)}/comments/${encodeURIComponent(commentId)}`,
+    writeInit("PATCH", body, ifMatch, MERGE_PATCH),
+  ); // EditComment
+
+/** Every page of members; inactive ones are included and flagged `isActive`. */
+export const listProjectMembers = (projectId: string) =>
+  allPages<ProjectMember>(`/projects/${encodeURIComponent(projectId)}/members`); // ListProjectMembers
