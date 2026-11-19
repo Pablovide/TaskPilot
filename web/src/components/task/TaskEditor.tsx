@@ -29,10 +29,11 @@ export function useTaskEdit(task: TaskWithEtag) {
   const refocus = useRef(false);
 
   // Escape / Cancel / Save: the Edit button comes back after the form unmounts, then takes focus.
+  // Review 1 #8: the first run can still hold the unmounted button; keep trying until the new one is in the document.
   useEffect(() => {
-    if (!editing && refocus.current) {
+    if (!editing && refocus.current && editButton?.isConnected) {
       refocus.current = false;
-      editButton?.focus();
+      editButton.focus();
     }
   }, [editing, editButton]);
 

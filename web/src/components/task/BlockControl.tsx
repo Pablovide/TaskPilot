@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Dialog, DialogActions } from "@/components/common/Dialog";
 import { FormMessage } from "@/components/common/FormMessage";
 import { Button } from "@/components/ui";
@@ -50,42 +50,45 @@ function BlockForm({ task, onClose }: { task: TaskWithEtag; onClose: () => void 
 }
 
 /** F7: "Flag as blocked" (dialog with a mandatory reason, BlockTask) or, on a blocked task, "Clear block" (UnblockTask). */
+// DECISION (lead, review 1 #1): one button element that switches between "Flag as blocked" and "Clear block", with the dialog
+// outside the branch. Two branches unmounted the dialog when the block landed in the cache (its onSuccess was dropped, so `open`
+// stayed true and the dialog reappeared after "Clear block") and dropped focus to <body>. Now the dialog closes through BlockForm's
+// onSuccess and returns focus to the same button, which reads "Clear block"; after clearing, focus stays on it ("Flag as blocked").
 export function BlockControl({ task }: { task: TaskWithEtag }) {
   const [open, setOpen] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null);
   const unblock = useUnblockTask(task.projectId);
   const fail = useWriteFeedback();
   const [error, setError] = useState<string | undefined>();
+  const blocked = task.blocked !== null;
 
-  if (task.blocked) {
-    return (
-      <div className="flex flex-col gap-2">
-        <Button
-          variant="secondary"
-          disabled={unblock.isPending}
-          onClick={() => {
-            setError(undefined);
-            unblock.mutate({ taskId: task.id, etag: task.etag }, { onError: (err) => setError(fail(err).message) });
-          }}
-        >
-          {unblock.isPending ? "Working…" : "Clear block"}
-        </Button>
-        <FormMessage message={error} />
-      </div>
-    );
-  }
   return (
-    <>
-      <Button variant="secondary" onClick={() => setOpen(true)}>
-        Flag as blocked
+    <div className="flex flex-col gap-2">
+      <Button
+        ref={opener}
+        variant="secondary"
+        disabled={blocked && unblock.isPending}
+        onClick={() => {
+          setError(undefined);
+          if (!blocked) {
+            setOpen(true);
+            return;
+          }
+          unblock.mutate({ taskId: task.id, etag: task.etag }, { onError: (err) => setError(fail(err).message) });
+        }}
+      >
+        {!blocked ? "Flag as blocked" : unblock.isPending ? "Working…" : "Clear block"}
       </Button>
+      <FormMessage message={error} />
       <Dialog
         open={open}
         onClose={() => setOpen(false)}
         title={`Flag ${task.key} as blocked`}
         description="A blocked task cannot move forward until the block is cleared."
+        returnFocusRef={opener}
       >
         <BlockForm task={task} onClose={() => setOpen(false)} />
       </Dialog>
-    </>
+    </div>
   );
 }
