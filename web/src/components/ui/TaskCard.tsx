@@ -1,5 +1,5 @@
 import Link from "next/link";
-import type { HTMLAttributes, ReactNode } from "react";
+import type { ComponentProps, HTMLAttributes, ReactNode } from "react";
 import { Avatar, type AvatarKind } from "./Avatar";
 import { Badge, type BadgeTone } from "./Badge";
 import { cx } from "./cx";
@@ -23,6 +23,8 @@ export interface TaskCardProps extends HTMLAttributes<HTMLElement> {
   statusTone?: BadgeTone;
   /** When set, the title is a link and the whole card is its click target (one interactive element). */
   href?: string;
+  /** Extra props for the title link (ref, aria-*, draggable): the board makes the link the keyboard drag handle. Ignored without `href`. */
+  linkProps?: Omit<ComponentProps<typeof Link>, "href" | "className" | "children">;
   /** Extra footer content. */
   children?: ReactNode;
 }
@@ -50,6 +52,7 @@ export function TaskCard({
   status,
   statusTone,
   href,
+  linkProps,
   className,
   children,
   ...props
@@ -71,7 +74,7 @@ export function TaskCard({
       </div>
       <h3 className="text-body-md-medium text-text-primary">
         {href ? (
-          <Link href={href} className="outline-none after:absolute after:inset-0 after:rounded-lg">
+          <Link {...linkProps} href={href} className="outline-none after:absolute after:inset-0 after:rounded-lg">
             {title}
           </Link>
         ) : (

@@ -1,0 +1,86 @@
+"use client";
+
+import { useSortable } from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
+import { TaskCard, cx } from "@/components/ui";
+import type { TaskCard as TaskCardDto, TaskStatus } from "@/lib/api/types";
+import { initialsOf } from "@/lib/auth/AuthProvider";
+import { cardView } from "./model";
+import { MoveMenu } from "./MoveMenu";
+
+export interface BoardCardProps {
+  task: TaskCardDto;
+  projectId: string;
+  /** In-flight move (F5): not draggable, aria-disabled, dimmed. */
+  pending: boolean;
+  reducedMotion: boolean;
+  registerLink: (taskId: string, el: HTMLAnchorElement | null) => void;
+  onMoveTo: (taskId: string, to: TaskStatus) => void;
+}
+
+/** The card shown inside the drag overlay and (via BoardCard) in the columns. */
+export function CardFace({ task, projectId, ...rest }: { task: TaskCardDto; projectId: string } & Partial<React.ComponentProps<typeof TaskCard>>) {
+  const view = cardView(task);
+  return (
+    <TaskCard
+      href={`/projects/${encodeURIComponent(projectId)}/tasks/${encodeURIComponent(task.id)}`}
+      taskKey={task.key}
+      title={task.title}
+      score={task.score}
+      assigneeKind={view.kind}
+      assigneeName={view.name}
+      assigneeInitials={view.kind === "human" ? initialsOf(view.name) : undefined}
+      variant={view.variant}
+      status={view.status}
+      statusTone={view.statusTone}
+      {...rest}
+    />
+  );
+}
+
+/**
+ * DECISION (card / link / drag, ADR 0082): the sortable element is the <li>; pointer and touch listeners sit on it, so a press
+ * anywhere on the card can start a drag (the 5px activation distance keeps a plain click a click and dnd-kit swallows the click
+ * that ends a real drag). The TITLE LINK is the single focusable element and the keyboard drag handle (setActivatorNodeRef):
+ * Tab reaches it, Enter opens the task (native link), Space picks the card up, arrows move, Space or Enter drop, Escape cancels.
+ * The "Move to..." button is a second tab stop inside the card that never starts a drag.
+ */
+export function BoardCard({ task, projectId, pending, reducedMotion, registerLink, onMoveTo }: BoardCardProps) {
+  // Done is final (canDrop refuses every drop from it), so those cards are not draggable at all.
+  const draggable = !pending && task.status !== "Done";
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
+    id: task.id,
+    disabled: { draggable: !draggable },
+    transition: reducedMotion ? null : undefined,
+  });
+
+  return (
+    <li
+      ref={setNodeRef}
+      style={{ transform: CSS.Transform.toString(transform), transition }}
+      data-task-id={task.id}
+      data-pending={pending ? "" : undefined}
+      className={cx("select-none touch-manipulation list-none", isDragging && "opacity-40", pending && "opacity-60")}
+      {...(draggable ? listeners : undefined)}
+    >
+      <CardFace
+        task={task}
+        projectId={projectId}
+        linkProps={{
+          ref: (el: HTMLAnchorElement | null) => {
+            setActivatorNodeRef(el);
+            registerLink(task.id, el);
+          },
+          draggable: false,
+          "aria-disabled": pending ? true : undefined,
+          "aria-roledescription": draggable ? "sortable task" : undefined,
+          "aria-describedby": draggable ? attributes["aria-describedby"] : undefined,
+        }}
+      >
+        <div className="flex justify-end">
+          <MoveMenu card={task} disabled={pending} onMove={(to) => onMoveTo(task.id, to)} />
+        </div>
+      </CardFace>
+    </li>
+  );
+}
