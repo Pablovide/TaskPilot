@@ -31,3 +31,48 @@ export function toProblemView(error: unknown, knownFields: readonly string[]): P
   if (Object.keys(fields).length > 0 && !orphan) return { fields };
   return { fields, form: orphan ?? error.detail ?? error.title };
 }
+
+/** F8: the fixed sentence for 412 `Concurrency.PreconditionFailed`. */
+export const PRECONDITION_MESSAGE = "This task changed since you opened it. Review the latest version and try again.";
+export const NETWORK_MESSAGE = "Could not reach the server. Check your connection and try again.";
+export const NOT_FOUND_MESSAGE = "This task or project was not found, or you no longer have access to it.";
+
+export type WriteErrorKind = "precondition" | "conflict" | "notFound" | "validation" | "network" | "other";
+
+export interface WriteError {
+  kind: WriteErrorKind;
+  /** Ready to show in a StatusMessage or a form-level message. */
+  message: string;
+  /** Field (camelCase, as the server sends it) -> first message. Only filled for `validation`. */
+  fieldErrors: Record<string, string>;
+}
+
+/**
+ * C9: one wording for every write failure. 412 -> fixed F8 sentence; 409 -> server `detail`; 404 -> not found; 400 -> field errors
+ * (through `toProblemView`) and a form message; a `TypeError` (fetch failed) -> network with a retry hint; anything else -> `other`.
+ */
+export function describeWriteError(error: unknown): WriteError {
+  if (error instanceof TypeError) return { kind: "network", message: NETWORK_MESSAGE, fieldErrors: {} };
+  if (!(error instanceof ApiError)) return { kind: "other", message: "Something went wrong. Try again.", fieldErrors: {} };
+  switch (error.status) {
+    case 412:
+      return { kind: "precondition", message: PRECONDITION_MESSAGE, fieldErrors: {} };
+    case 409:
+      return { kind: "conflict", message: error.detail ?? error.title, fieldErrors: {} };
+    case 404:
+      return { kind: "notFound", message: NOT_FOUND_MESSAGE, fieldErrors: {} };
+    case 400: {
+      const view = toProblemView(error, Object.keys(error.errors ?? {}));
+      const first = Object.values(view.fields)[0];
+      return { kind: "validation", message: view.form ?? first ?? error.detail ?? error.title, fieldErrors: view.fields };
+    }
+    case 403:
+      return { kind: "other", message: NOT_ALLOWED, fieldErrors: {} };
+    case 428:
+      return { kind: "other", message: PRECONDITION_MESSAGE, fieldErrors: {} };
+    case 429:
+      return { kind: "other", message: "Too many requests. Wait a moment and try again.", fieldErrors: {} };
+    default:
+      return { kind: "other", message: error.detail ?? error.title, fieldErrors: {} };
+  }
+}

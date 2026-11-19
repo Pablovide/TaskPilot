@@ -124,6 +124,9 @@ export interface Task {
   assigneeDisplayName: string | null;
 }
 
+/** Client-only: a Task plus the raw ETag of the response it came from (`"42"`), the `If-Match` of the next write (C3). */
+export type TaskWithEtag = Task & { etag: string };
+
 export interface CursorPage<T> {
   items: T[];
   nextCursor: string | null;
@@ -236,3 +239,62 @@ export interface ProjectAccessList {
 export interface GrantProjectAccessRequest {
   teamId: string;
 }
+
+// Task writes (docs/api/modules/tasks.yaml; schema names as in the contract).
+export interface CreateTaskRequest {
+  title: string;
+  description?: string;
+}
+
+/** JSON merge patch: absent = unchanged; `description: null` clears it; `title: null` is a 400. */
+export interface UpdateTaskRequest {
+  title?: string;
+  description?: string | null;
+  position?: number | null;
+}
+
+export type TaskScore = 1 | 2 | 3 | 5 | 8 | 13;
+
+export interface MoveTaskRequest {
+  to: TaskStatus;
+  /** Omitted: the server appends to the end of the target column. Ignored by the server when `to` is Done. */
+  position?: number;
+  /** Required for Backlog -> ToDo, rejected on every other move. */
+  score?: TaskScore;
+}
+
+export interface BlockTaskRequest {
+  reason: string;
+}
+
+/** The contract's Actor of a human: `{ kind: "Human", userId }`. */
+export interface HumanActor {
+  kind: "Human";
+  userId: string;
+}
+
+export interface AssignTaskRequest {
+  assignee: HumanActor;
+  /** Required unless the task already has one. */
+  workingBranch?: string;
+  /** Required when the task already has an assignee (reassignment). */
+  contextNote?: string;
+}
+
+export interface AddCommentRequest {
+  body: string;
+  replyTo?: string;
+}
+
+export interface EditCommentRequest {
+  body: string;
+}
+
+/** projects.yaml ProjectMember: id, displayName and isActive only (never the email). */
+export interface ProjectMember {
+  id: string;
+  displayName: string;
+  isActive: boolean;
+}
+
+export type ProjectMemberPage = CursorPage<ProjectMember>;
