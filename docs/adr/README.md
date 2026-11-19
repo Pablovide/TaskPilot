@@ -99,3 +99,6 @@ Status is `Accepted`, `Proposed` (awaiting confirmation by Pablo) or `Superseded
 | [0076](0076-team-and-project-administration-services.md) | Team and project administration services | Accepted |
 | [0078](0078-code-only-admin-ui-from-the-design-system.md) | Code-only admin UI built from the design system | Accepted |
 | [0079](0079-e2e-login-fixture-and-login-rate-limit-setting.md) | E2E login fixture and login rate-limit setting | Accepted |
+| [0080](0080-client-write-path-etag-and-optimistic-board-move.md) | Client write path: ETag and If-Match, optimistic board move, error mapping | Accepted |
+| [0082](0082-board-drag-and-drop-with-dnd-kit.md) | Board drag and drop with dnd-kit | Accepted |
+| [0084](0084-task-detail-writes.md) | Task detail writes: in-place edit with ETag, comment rules, human assignment, block | Accepted |

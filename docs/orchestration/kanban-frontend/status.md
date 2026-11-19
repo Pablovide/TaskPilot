@@ -58,3 +58,15 @@ open point is a DECISION line below. Contract: `contract.md` (F1-F13 verbatim + 
   optimistic move is not clobbered); AssignTask uses the contract Actor `{ kind, userId }` (the prompt's `id` loses, contract-first as
   3.2 M3); ADR 0081 unused. Lead live probe: `GetTask` via the Next proxy answers `ETag: "2018"` = the card `version` 2018.
 - WS2 finished first (f196cce); merge held until WS1 is in (merge order WS1, WS2). No requests outside owned files.
+- DECISION N9: WS1 integrated (727df32), then WS2 (a1c9b6e); no conflicts (disjoint files). Web lint/typecheck/build pass after each
+  merge; zero raw colours / arbitrary values in board, task, common, lib and (app). Accepted WS1 DECISIONs, notably: Space picks a
+  card up and Enter opens it (F10 says Space/Enter: Enter keeps the link's native activation, the keyboard drag stays complete with
+  Space; rejected: a separate drag handle, one more tab stop per card); no "+" in the Backlog ColumnHeader because both board PNGs show
+  "+ Add task" under the Backlog cards (built as a ghost button); refused columns stay droppable and announce the reason; the score
+  dialog requires a score. Accepted WS2 DECISIONs: one Edit for title + description (one If-Match), emptied description sent as null,
+  Reply only on top-level comments, Edit/Reassign on Done tasks shows the server 409 (no client state machine), no focus return after
+  "Flag as blocked" (the opener is replaced by "Clear block": known minor gap, reviewed in phase 6).
+- WS1 request applied: `docs/design/components.md` rows for MoveMenu, the board dialogs, drop-zone state, pending card (checked against
+  the code). ADR index rows 0080, 0082, 0084 (0081, 0083 unused).
+- Phase 4: no F11 backend gap reported by WS0-WS2, so no backend change; `overview.md` client write path and `coverage.md` web UI table
+  done (f3ce2f3).
