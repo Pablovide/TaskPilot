@@ -9,6 +9,7 @@ import {
   closestCenter,
   closestCorners,
   pointerWithin,
+  rectIntersection,
   useSensor,
   useSensors,
   type Announcements,
@@ -265,9 +266,17 @@ export function Board({ projectId, board, matches, onAddTask, focusTaskId, onFoc
   );
 
   // DECISION (collision detection): multi-container list. The pointer decides first (pointerWithin); inside a column the closest
-  // card wins (closestCenter), an empty column answers with itself. Without a pointer (keyboard) closestCorners, the dnd-kit
-  // recommendation for sortable keyboard navigation between containers.
+  // card wins (closestCenter), an empty column answers with itself. Without a pointer (keyboard), sortableKeyboardCoordinates puts
+  // the dragged rect on the target card or, for an empty column, on the column's top-left corner: the target is what that rect
+  // overlaps most (rectIntersection). Plain closestCorners picked the card's own slot over a
+  // tall empty column (whose bottom corners are far away), so the keyboard could not enter an empty column (WS3 kbd-empty-column).
   const collisionDetection = useCallback<CollisionDetection>((args) => {
+    if (!args.pointerCoordinates) {
+      // Keyboard drag only (a pointer drag always has coordinates, even between columns). At pick-up the rect sits on the card's
+      // own slot, which therefore wins ("Picked up ..."); after an arrow key it sits on the target card or empty column.
+      const hit = rectIntersection(args);
+      return hit.length > 0 ? hit : closestCorners(args);
+    }
     const pointer = pointerWithin(args);
     if (pointer.length === 0) return closestCorners(args);
     const cards = pointer.filter((c) => !isColumnId(c.id));
