@@ -13,6 +13,7 @@ import {
   column,
   createThrowawayProject,
   dragCard,
+  reloadApp,
   kanbanSessions,
   openProjectBoard,
   settleAfterDrag,
@@ -150,7 +151,7 @@ test.describe("board", () => {
     expect(task.status).toBe("Done");
     expect(task.score).toBe(5);
     expect(task.assignee).toMatchObject({ kind: "Human", userId: s.ada.userId });
-    await page.reload();
+    await reloadApp(page);
     await expect(column(page, "Done").getByRole("link", { name: t, exact: true })).toBeVisible();
     // Done is final: the card is not draggable.
     await expect(cardLink(page, t)).not.toHaveAttribute("aria-roledescription", "sortable task");
@@ -193,7 +194,7 @@ test.describe("board", () => {
     expect(writes[0].method).toBe("PATCH");
     expect(JSON.parse(writes[0].body ?? "{}")).toHaveProperty("position");
 
-    await page.reload();
+    await reloadApp(page);
     await expect(column(page, "Backlog")).toBeVisible();
     await expect.poll(async () => relative(await order())).toEqual([c.title, a.title, b.title]);
     const api = (await apiBoardTitles(request, s.admin, project.id)).Backlog.filter((x) => [a.title, b.title, c.title].includes(x));
@@ -382,7 +383,7 @@ test.describe("board", () => {
     // Danger messages go to the role="alert" region of the shared StatusMessage.
     await expect(page.getByRole("alert").filter({ hasText: "This task or project was not found, or you no longer have access to it." })).toBeVisible();
     // The list is the server's after a reload: the project is gone for this member.
-    await page.reload();
+    await reloadApp(page);
     await expect(page.getByRole("heading", { level: 1, name: "Projects" })).toBeVisible();
     await expect(page.getByRole("heading", { level: 2, name: own.name })).toHaveCount(0);
     await archiveProject(request, s.admin, own.id);

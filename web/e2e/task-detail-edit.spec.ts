@@ -8,6 +8,8 @@ import {
   archiveProject,
   as,
   createThrowawayProject,
+  gotoApp,
+  reloadApp,
   kanbanSessions,
   sfx,
   signIn,
@@ -43,7 +45,7 @@ async function seed(request: Parameters<typeof apiCreateTask>[0], label: string,
 }
 
 async function openTask(page: Page, id: string, heading: string) {
-  await page.goto(`/projects/${project.id}/tasks/${id}`);
+  await gotoApp(page, `/projects/${project.id}/tasks/${id}`);
   await expect(page.getByRole("heading", { level: 2, name: "Activity" })).toBeVisible();
   await expect(page.getByRole("heading", { level: 1, name: heading })).toBeVisible();
 }
@@ -92,7 +94,7 @@ test.describe("task detail edit", () => {
     const task = (await apiGetTask(request, s.admin, t.id)).task;
     expect(task.title).toBe(edited);
     expect(task.description).toBe("A new description\nwith two lines.");
-    await page.reload();
+    await reloadApp(page);
     await expect(page.getByRole("heading", { level: 1, name: edited })).toBeVisible();
   });
 
@@ -171,7 +173,7 @@ test.describe("task detail edit", () => {
     await expect(page.getByRole("textbox", { name: "Edit comment" })).toHaveCount(0);
 
     // Persisted, oldest first, with the reply linked.
-    await page.reload();
+    await reloadApp(page);
     await expect(article(edited)).toBeVisible();
     await expect(article(reply)).toBeVisible();
     const res = await request.get(`${API}/tasks/${t.id}/comments`, { headers: as(s.admin) });

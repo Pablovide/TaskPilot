@@ -10,6 +10,7 @@ import {
   column,
   createThrowawayProject,
   dragCard,
+  gotoApp,
   kanbanSessions,
   openBoard,
   openProjectBoard,
@@ -73,7 +74,7 @@ test.describe("kanban screenshots", () => {
       if (status === "Doing" || status === "Review" || status === "Done") etag = (await apiMove(ctx, s.admin, id, etag, { to: "Doing" })).etag;
       if (status === "Review" || status === "Done") etag = (await apiMove(ctx, s.admin, id, etag, { to: "Review" })).etag;
       if (status === "Done") etag = (await apiMove(ctx, s.admin, id, etag, { to: "Done" })).etag;
-      if (opts.blocked) etag = (await apiBlock(ctx, s.admin, id, etag, opts.blocked)).etag;
+      if (opts.blocked) await apiBlock(ctx, s.admin, id, etag, opts.blocked);
       ids[title] = id;
     };
     await make("Draft the onboarding email sequence", "Backlog", { description: "Three emails over the first week: welcome, first project, invite the team." });
@@ -138,7 +139,7 @@ test.describe("kanban screenshots", () => {
   });
 
   test("task detail in edit mode", async ({ page }) => {
-    await page.goto(`/projects/${project.id}/tasks/${ids["Migrate the settings page to the new form components"]}`);
+    await gotoApp(page, `/projects/${project.id}/tasks/${ids["Migrate the settings page to the new form components"]}`);
     await expect(page.getByRole("heading", { level: 2, name: "Activity" })).toBeVisible();
     await page.getByRole("region", { name: "Description" }).getByRole("button", { name: "Edit" }).click();
     await page.getByRole("textbox", { name: "Title" }).fill("Migrate the settings page to the shared form components");
@@ -148,7 +149,7 @@ test.describe("kanban screenshots", () => {
   });
 
   test("reassign dialog", async ({ page }) => {
-    await page.goto(`/projects/${project.id}/tasks/${ids["Implement rate limiting on login"]}`);
+    await gotoApp(page, `/projects/${project.id}/tasks/${ids["Implement rate limiting on login"]}`);
     await expect(page.getByRole("heading", { level: 2, name: "Activity" })).toBeVisible();
     await page.getByRole("complementary", { name: "Task details" }).getByRole("button", { name: "Reassign" }).click();
     const dialog = page.getByRole("dialog", { name: /^Reassign / });
@@ -163,7 +164,7 @@ test.describe("kanban screenshots", () => {
   });
 
   test("blocked task", async ({ page }) => {
-    await page.goto(`/projects/${project.id}/tasks/${ids["Fix the avatar upload crash"]}`);
+    await gotoApp(page, `/projects/${project.id}/tasks/${ids["Fix the avatar upload crash"]}`);
     await expect(page.getByRole("heading", { level: 2, name: "Activity" })).toBeVisible();
     await expect(page.getByRole("alert").filter({ hasText: "Waiting for the storage bucket" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Clear block" })).toBeVisible();

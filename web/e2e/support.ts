@@ -32,13 +32,46 @@ export async function signInViaForm(page: Page, email = ADMIN_EMAIL, password = 
   await expect(page.getByRole("heading", { level: 1, name: "Projects" })).toBeVisible();
 }
 
+// Every full page load of the app boots the session with POST /auth/refresh, which is limited to 60 per minute per IP (AuthServiceCollectionExtensions,
+// DefaultRefreshPermitLimit). A long run of UI specs can reach that; the app then answers 429 and bounces to /login. These helpers load a page
+// (or reload it) and, when the boot refresh was answered 429, wait for the limiter window and load it again (ADR 0085). The 429 does not use up the cookie.
+async function withRefreshRetry(page: Page, load: () => Promise<unknown>) {
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const refresh = page.waitForResponse((r) => r.url().includes("/api/v1/auth/refresh") && r.request().method() === "POST", { timeout: 15_000 }).catch(() => null);
+    await load();
+    const res = await refresh;
+    if (!res || res.status() !== 429) return;
+    const wait = Number(res.headers()["retry-after"]);
+    await page.waitForTimeout((Number.isFinite(wait) && wait > 0 ? wait : 10) * 1000 + 500);
+  }
+}
+
+/** page.goto for a page of the signed-in app, surviving the refresh rate limit. */
+export async function gotoApp(page: Page, url: string) {
+  await withRefreshRetry(page, () => page.goto(url));
+}
+
+/** page.reload for a page of the signed-in app, surviving the refresh rate limit. */
+export async function reloadApp(page: Page) {
+  const url = page.url();
+  let first = true;
+  // A retry loads the URL again: after a 429 the app has moved on to /login, so reloading would reload that.
+  await withRefreshRetry(page, () => {
+    if (first) {
+      first = false;
+      return page.reload();
+    }
+    return page.goto(url);
+  });
+}
+
 // Fast sign-in: the login goes through the API (page.request shares the browser cookie jar, so tp_refresh lands in the
 // browser context) with the 429 retry of loginRaw, then /projects boots the session from the refresh cookie. Keeps the
 // suite under the login rate limit (U9); the form itself is covered by signInViaForm.
 export async function signIn(page: Page, email = ADMIN_EMAIL, password = ADMIN_PASSWORD) {
   const res = await loginRaw(page.request, email, password);
   expect(res.status(), `login ${email}`).toBe(200);
-  await page.goto("/projects");
+  await gotoApp(page, "/projects");
   await expect(page).toHaveURL(/\/projects$/);
   await expect(page.getByRole("heading", { level: 1, name: "Projects" })).toBeVisible();
 }
@@ -266,8 +299,14 @@ export async function apiBoardTitles(request: APIRequestContext, s: ApiSession, 
 export const column = (page: Page, status: (typeof COLUMNS)[number]) => page.getByRole("region", { name: status, exact: true });
 export const cardLink = (page: Page, title: string) => page.getByRole("link", { name: title, exact: true });
 
+/**
+ * Opens a project board. Inside the app (after signIn) it follows the sidebar link, a client-side navigation that does not boot the
+ * session again (saves one refresh of the rate limit); otherwise it loads the URL.
+ */
 export async function openProjectBoard(page: Page, projectId: string) {
-  await page.goto(`/projects/${projectId}`);
+  const link = page.locator(`nav[aria-label="Main"] a[href="/projects/${projectId}"]`);
+  if (await link.first().waitFor({ timeout: 4000 }).then(() => true, () => false)) await link.first().click();
+  else await gotoApp(page, `/projects/${projectId}`);
   await expect(page.getByRole("region", { name: "Backlog", exact: true })).toBeVisible();
 }
 
