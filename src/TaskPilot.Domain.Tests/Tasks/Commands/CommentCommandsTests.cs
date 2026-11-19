@@ -2,6 +2,7 @@ using TaskPilot.Domain.Common;
 using TaskPilot.Domain.Common.Ids;
 using TaskPilot.Domain.Common.ValueObjects;
 using TaskPilot.Domain.Projects;
+using TaskPilot.Domain.Projects.Access;
 using TaskPilot.Domain.Projects.Projects;
 using TaskPilot.Domain.Tasks;
 using TaskPilot.Domain.Tasks.Commands;
@@ -31,7 +32,7 @@ public class CommentCommandsTests
         _task = TaskItem.Create(
             _project.Id, TaskNumber.Create(1).Value, "Fix login", "Details", TaskTestData.Human(), 1m, TaskTestData.Now).Value;
         _tasks.Items.Add(_task);
-        _commands = new CommentCommands(new TaskWriteGuard(_tasks, _projects, _access, _unitOfWork), _readStore);
+        _commands = new CommentCommands(new TaskWriteGuard(new ProjectAccessGuard(_projects, _tasks, _access), _unitOfWork), _readStore);
 
         // The fake read store is not backed by the aggregate: mirror the comments just before every save so the re-read finds them.
         _unitOfWork.BeforeSave = SyncReadStore;

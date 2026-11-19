@@ -2,3 +2,5 @@
 # Playwright
 playwright-report/
 test-results/
+# Shared e2e login tokens (e2e/global-setup.ts)
+e2e/.auth/

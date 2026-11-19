@@ -11,7 +11,7 @@ public sealed record CreateUserRequest
     [StringLength(100, MinimumLength = 1)]
     public required string DisplayName { get; init; }
 
-    [StringLength(128, MinimumLength = 12)]
+    // DECISION: no length attributes; the service owns the 12..128 rule so the answer is the contract's Identity.PasswordPolicy.
     public required string Password { get; init; }
 
     public required Role Role { get; init; }

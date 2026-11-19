@@ -18,6 +18,11 @@ public static class AuthErrors
     public static readonly DomainError ProjectNotFound = DomainError.NotFound(
         "Common.NotFound", "The resource was not found.");
 
-    public static readonly DomainError PasswordPolicy = DomainError.Validation(
-        "Identity.PasswordPolicy", "The password does not meet the policy.");
+    // DECISION (B3): the contract names a missing or invisible team `Common.NotFound` (projects.yaml TeamNotFound), which the
+    // Identity.-prefixed IdentityErrors catalogue cannot hold (IdentityErrorsTests), so it lives here beside ProjectNotFound.
+    public static readonly DomainError TeamNotFound = DomainError.NotFound(
+        "Common.NotFound", "The resource was not found.");
+
+    // Alias of IdentityErrors.PasswordPolicy: one code for one condition.
+    public static readonly DomainError PasswordPolicy = IdentityErrors.PasswordPolicy;
 }

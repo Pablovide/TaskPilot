@@ -86,10 +86,10 @@ Domain command to operationId matrix. Public domain commands with no operation a
 `x-domain-command` may list alternatives (`A | B`); each alternative is a covered command. `MoveTask` is the `TaskTransitions.ForDrag` policy and runs `StartDoing`, `SendToReview`, `ReturnToDoing`, `Complete` or `ReturnToBacklog`.
 Requirements source: no document with MoSCoW priorities exists in the repository, so `x-moscow` was only checked for internal consistency.
 
-## Implementation status (runtime, after task 3.1)
+## Implementation status (runtime, after task 3.2)
 
 Derived from the controllers: an operation is implemented when its action no longer returns `NotImplementedYet()` (501
-`Common.NotImplemented`). 18 of 64 operations are implemented.
+`Common.NotImplemented`). 38 of 64 operations are implemented.
 
 | Status | Operations |
 |---|---|
@@ -99,7 +99,8 @@ Derived from the controllers: an operation is implemented when its action no lon
 | Partly 501 | `AssignTask` with an agent assignee or an agent current assignee: 501 "Agent hand-over arrives with task 3.7" |
 | Still 501, task 3.4 | `AddLink`, `RemoveLink`, `ListAttachments`, `UploadAttachment`, `DownloadAttachment` |
 | Still 501, tasks 3.6 / 3.7 (agents) | `ListRefinementRounds`, `GetRefinementRound`, `QueueAnalystRun`, `AnswerRefinementQuestion`, `ConfirmRefinementScore` (3.6); `ListTaskAgentRuns`, `GetAgentRun`, `CancelAgentRun`, `GetAgentRunProposal`, `ApproveAgentRunProposal`, `ListTaskCheckpoints`, `AddTaskCheckpoint`, `ListTaskSummaries`, `AddTaskSummary` (3.7) |
-| Still 501, later tasks (admin, projects, teams; not owned by 3.1) | `ChangeMyPassword`, `CreateUser`, `ListUsers`, `GetUser`, `ChangeUserRole`, `DeactivateUser`, `ReactivateUser`, `GetAiProvider`, `ConfigureAiProvider`, `TestAiProvider`, `CreateProject`, `GetProject`, `ArchiveProject`, `UnarchiveProject`, `ListProjectAccess`, `GrantProjectAccess`, `RevokeProjectAccess`, `ListProjectMembers`, `GetProjectRepository`, `LinkProjectRepository`, `UpdateProjectRepository`, `UnlinkProjectRepository`, `ListTeams`, `CreateTeam`, `GetTeam`, `AddTeamMember`, `RemoveTeamMember` |
+| Implemented in 3.2 (users, RBAC) | `ChangeMyPassword`, `CreateUser`, `ListUsers`, `GetUser` (with teams, ADR 0075), `ChangeUserRole`, `DeactivateUser`, `ReactivateUser`, `CreateProject`, `GetProject`, `ArchiveProject`, `UnarchiveProject`, `ListProjectAccess`, `GrantProjectAccess`, `RevokeProjectAccess`, `ListProjectMembers`, `ListTeams`, `CreateTeam`, `GetTeam`, `AddTeamMember`, `RemoveTeamMember`. Every action's authorization level is pinned to `x-authz` by `AuthorizationParityTests` (ADR 0072) |
+| Still 501, task 3.5 | `GetAiProvider`, `ConfigureAiProvider`, `TestAiProvider`, `GetProjectRepository`, `LinkProjectRepository`, `UpdateProjectRepository`, `UnlinkProjectRepository` |
 | Not built (Won't for the MVP) | task deletion, comment deletion: neither the domain nor the contract has them |
 
 ## Not exposed
@@ -126,8 +127,8 @@ Not edited in this task; see each `ws<N>-report.md` and `review1-coverage-notes.
 
 - **Gap against R12 (blocking):** model name and cost on `ActivityEntry`; only token usage exists.
 - **Gap against R11:** the analyst `rationale` is not persisted on `RefinementRound`.
-- `ErrorType.Unauthenticated` (or confirm the Api owns 401), `IdentityErrors.InvalidCredentials`/`UserNotFound`, `AgentErrors.ProviderNotConfigured`, single-token revoke; revoke refresh tokens on password change.
-- `Project.UpdateRepositoryLink` option to keep the credential; project edit method.
+- `ErrorType.Unauthenticated` (or confirm the Api owns 401), `IdentityErrors.InvalidCredentials`, `AgentErrors.ProviderNotConfigured`, single-token revoke. (Closed in 3.2: `IdentityErrors.UserNotFound`; refresh tokens revoked on password and role change, ADR 0073.)
+- `Project.UpdateRepositoryLink` option to keep the credential; project edit method (Won't in 3.2: project rename/edit, team rename/delete, user hard delete, self-registration).
 - `TaskItem.Edit(title, description, now)`; `TaskErrors.AttachmentNotFound`/`TaskNotFound`.
 - `AgentErrors.RunAlreadyActive`, `ProposalNotFound`, `ProposalAlreadyApproved`, `AgentRun.ApproveProposal`.
 - Domain rule for "task already promoted" (`Refinement.AlreadyPromoted`); a retry command or `SameAssignee` relaxation after a terminal pipeline run.

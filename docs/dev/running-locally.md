@@ -49,3 +49,20 @@ npm run dev
 - If bootstrap credentials need to change, edit `.env`; existing SQL data keeps the already created administrator. Use `docker compose down -v` to initialize a fresh database.
 - For schema startup failures, inspect `docker compose logs db-init sqlserver`.
 - OpenAPI/Swagger is available at http://localhost:8080/swagger in Development.
+
+## End-to-end tests (Playwright)
+
+The Playwright suite (`web/e2e`) runs against a running stack and does not start one. From the repository root:
+
+```bash
+# Raise the login rate limit for this stack only (default 10 per minute per IP; .env.example keeps the default).
+RateLimiting__Login__PermitLimit=200 docker compose up --build -d --wait   # PowerShell: $env:RateLimiting__Login__PermitLimit = "200"
+cd web
+npm ci && npx playwright install chromium
+E2E_MEMBER_PASSWORD="<Seed__DemoPassword from .env>" npx playwright test
+```
+
+- `E2E_MEMBER_PASSWORD` (or `Seed__DemoPassword` in the environment) is the password of the seeded members; `E2E_ADMIN_EMAIL` and `E2E_ADMIN_PASSWORD` override the administrator defaults of `.env.example`.
+- A Playwright global setup (`web/e2e/global-setup.ts`) logs in once per seeded user and shares the access tokens with the API specs through `web/e2e/.auth/` (git-ignored). The suite also works without the override: logins wait on `429` (`Retry-After`) and retry, it is only slower (about 2 minutes extra with the default limit).
+- Screenshots of the admin screens are written to `docs/orchestration/users-rbac/screens/` (`SCREENSHOT_DIR` overrides).
+- The specs create their own users, teams and projects with unique names and never change the seeded accounts. There is no delete operation, so test data accumulates until `docker compose down -v`.

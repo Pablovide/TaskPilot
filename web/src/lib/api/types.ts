@@ -165,3 +165,74 @@ export interface ActivityEntry {
 
 export type CommentPage = CursorPage<Comment>;
 export type ActivityPage = CursorPage<ActivityEntry>;
+
+// Admin area (docs/api/modules/admin.yaml, projects.yaml, identity.yaml). Names follow the contract's schema names.
+export interface User {
+  id: string;
+  email: string;
+  displayName: string;
+  role: Role;
+  isActive: boolean;
+  createdAt: string;
+}
+
+export type UserPage = CursorPage<User>;
+
+export interface CreateUserRequest {
+  email: string;
+  displayName: string;
+  password: string;
+  role: Role;
+}
+
+export interface ChangeRoleRequest {
+  role: Role;
+}
+
+export interface ChangePasswordRequest {
+  currentPassword: string;
+  newPassword: string;
+}
+
+export interface TeamMember {
+  userId: string;
+  joinedAt: string;
+}
+
+export interface Team {
+  id: string;
+  name: string;
+  members: TeamMember[];
+}
+
+export interface TeamList {
+  items: Team[];
+}
+
+export interface CreateTeamRequest {
+  name: string;
+}
+
+export interface AddTeamMemberRequest {
+  userId: string;
+}
+
+export interface CreateProjectRequest {
+  name: string;
+  key: string;
+  description?: string | null;
+}
+
+export interface ProjectAccess {
+  teamId: string;
+  grantedBy: string;
+  grantedAt: string;
+}
+
+export interface ProjectAccessList {
+  items: ProjectAccess[];
+}
+
+export interface GrantProjectAccessRequest {
+  teamId: string;
+}

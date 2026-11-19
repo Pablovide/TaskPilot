@@ -135,9 +135,10 @@ public sealed class User : AggregateRoot<UserId>
         return Result.Success();
     }
 
-    // DECISION: changing to the role the user already has is a successful no-op.
+    // DECISION: changing to the role the user already has is a successful no-op (nothing is revoked).
     // DECISION: an inactive user's role can still be changed; they do not count toward activeAdminCount.
-    public Result ChangeRole(Role newRole, int activeAdminCount)
+    // U4: a real role change revokes every refresh token, so a refresh can never hand out an access token with a stale role.
+    public Result ChangeRole(Role newRole, int activeAdminCount, DateTimeOffset now)
     {
         ThrowIfRoleUndefined(newRole);
 
@@ -152,12 +153,12 @@ public sealed class User : AggregateRoot<UserId>
         }
 
         Role = newRole;
+        RevokeAllRefreshTokens(now);
         return Result.Success();
     }
 
-    // The application verifies the current password; the domain only stores the new hash.
-    // DECISION: existing refresh tokens stay valid after a password change (spec silent; the signature has no clock to revoke with).
-    public Result ChangePassword(PasswordHash newPasswordHash)
+    // The application verifies the current password; the domain stores the new hash and revokes every refresh token (U4).
+    public Result ChangePassword(PasswordHash newPasswordHash, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(newPasswordHash);
 
@@ -167,6 +168,7 @@ public sealed class User : AggregateRoot<UserId>
         }
 
         PasswordHash = newPasswordHash;
+        RevokeAllRefreshTokens(now);
         return Result.Success();
     }
 

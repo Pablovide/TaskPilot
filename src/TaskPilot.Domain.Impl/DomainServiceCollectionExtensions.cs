@@ -1,5 +1,9 @@
 using Microsoft.Extensions.DependencyInjection;
 using TaskPilot.Domain.Identity.Auth;
+using TaskPilot.Domain.Identity.Users;
+using TaskPilot.Domain.Identity.Teams;
+using TaskPilot.Domain.Projects.Commands;
+using TaskPilot.Domain.Projects.Access;
 using TaskPilot.Domain.Projects.Queries;
 using TaskPilot.Domain.Tasks.Commands;
 using TaskPilot.Domain.Tasks.Queries;
@@ -13,9 +17,16 @@ public static class DomainServiceCollectionExtensions
         services.AddSingleton(new AuthOptions());
         services.AddScoped<AuthService>();
         services.AddScoped<BootstrapAdminService>();
+        services.AddScoped<UserCommands>();
+        services.AddScoped<UserQueries>();
         services.AddScoped<ProjectQueries>();
+        services.AddScoped<ProjectDetailQueries>();
+        services.AddScoped<ProjectCommands>();
+        services.AddScoped<TeamQueries>();
+        services.AddScoped<TeamCommands>();
         services.AddScoped<BoardQueries>();
         services.AddScoped<TaskQueries>();
+        services.AddScoped<ProjectAccessGuard>();
         services.AddScoped<TaskWriteGuard>();
         services.AddScoped<TaskCommands>();
         services.AddScoped<CommentCommands>();

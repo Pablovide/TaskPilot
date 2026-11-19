@@ -66,7 +66,7 @@ Status is `Accepted`, `Proposed` (awaiting confirmation by Pablo) or `Superseded
 | [0043](0043-refinement-answers-as-comments.md) | Refinement answers are posted as text and linked atomically | Accepted |
 | [0044](0044-run-cancellation-and-single-active-run.md) | Run cancellation as a sub-resource and one active run per task | Accepted |
 | [0045](0045-typed-read-only-agent-outputs.md) | Typed read-only agent outputs and explicit proposal approval | Proposed |
-| [0046](0046-jwt-hs256-access-token-and-configuration-keys.md) | JWT HS256 access token and configuration keys | **Proposed** |
+| [0046](0046-jwt-hs256-access-token-and-configuration-keys.md) | JWT HS256 access token and configuration keys | Accepted |
 | [0047](0047-refresh-token-hashing-and-reuse-revocation.md) | Refresh token storage, rotation and reuse revocation | **Proposed** |
 | [0048](0048-authorization-policies-and-project-membership.md) | Authorization: fallback policy, AdminOnly and project membership | **Proposed** |
 | [0049](0049-bootstrap-admin-and-demo-seeding.md) | Bootstrap administrator and demo data seeding | **Proposed** |
@@ -76,7 +76,7 @@ Status is `Accepted`, `Proposed` (awaiting confirmation by Pablo) or `Superseded
 | [0053](0053-project-visibility-read-rule.md) | Project read visibility follows access grants | **Proposed** |
 | [0054](0054-tailwind-v4-tokens-no-arbitrary-values.md) | Tailwind v4 token strategy and no arbitrary values | **Proposed** |
 | [0055](0055-component-api-mirrors-figma-and-dev-gallery.md) | Component API mirrors the Figma library; development-only gallery | **Proposed** |
-| [0056](0056-in-memory-access-token-with-cookie-refresh.md) | In-memory access token with cookie refresh | **Proposed** |
+| [0056](0056-in-memory-access-token-with-cookie-refresh.md) | In-memory access token with cookie refresh | Accepted |
 | [0057](0057-fetch-wrapper-and-single-flight-refresh.md) | Fetch wrapper and single-flight refresh | **Proposed** |
 | [0058](0058-client-side-board-filtering.md) | Client-side board filtering | **Proposed** |
 | [0059](0059-rabbitmq-infrastructure-adapter.md) | RabbitMQ infrastructure adapter and topology | Accepted |
@@ -92,3 +92,10 @@ Status is `Accepted`, `Proposed` (awaiting confirmation by Pablo) or `Superseded
 | [0069](0069-manual-backlog-to-todo-promotion.md) | Manual Backlog to ToDo promotion | Accepted |
 | [0070](0070-atomic-optimistic-concurrency-port.md) | Atomic optimistic concurrency port | Accepted |
 | [0071](0071-task-details-merge-patch-and-validation-problem.md) | Task details editing as merge patch and one validation problem factory | Accepted |
+| [0072](0072-authorization-levels-and-parity-test.md) | Authorization levels and the parity test | Accepted |
+| [0073](0073-refresh-token-revocation-on-role-and-password-change.md) | Refresh-token revocation on role and password change | Accepted |
+| [0074](0074-project-access-guard-generalisation.md) | Project access guard generalisation | Accepted |
+| [0075](0075-get-user-returns-teams.md) | GetUser returns the user's teams | Accepted |
+| [0076](0076-team-and-project-administration-services.md) | Team and project administration services | Accepted |
+| [0078](0078-code-only-admin-ui-from-the-design-system.md) | Code-only admin UI built from the design system | Accepted |
+| [0079](0079-e2e-login-fixture-and-login-rate-limit-setting.md) | E2E login fixture and login rate-limit setting | Accepted |

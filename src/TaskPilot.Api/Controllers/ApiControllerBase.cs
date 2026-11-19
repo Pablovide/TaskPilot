@@ -1,5 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
-using TaskPilot.Api.Contracts.Common;
+using TaskPilot.Api.Http;
 
 namespace TaskPilot.Api.Controllers;
 
@@ -11,18 +11,11 @@ namespace TaskPilot.Api.Controllers;
 [Route(ApiRoutes.Prefix)]
 public abstract class ApiControllerBase : ControllerBase
 {
-    protected ObjectResult NotImplementedYet() =>
-        new(new ApiProblem
-        {
-            Type = "about:blank",
-            Title = "Not implemented",
-            Status = StatusCodes.Status501NotImplemented,
-            Detail = "The contract is exposed but this operation has no implementation yet.",
-            Code = "Common.NotImplemented",
-            TraceId = HttpContext.TraceIdentifier,
-        })
-        {
-            StatusCode = StatusCodes.Status501NotImplemented,
-            ContentTypes = { ProblemContentType.Value },
-        };
+    // Always application/problem+json (ProblemObjectResult), whatever Accept or [Produces] say (3.2 lead fix M10).
+    protected ObjectResult NotImplementedYet()
+    {
+        var problem = ProblemResponses.Create(HttpContext, StatusCodes.Status501NotImplemented, "Common.NotImplemented", "Not implemented");
+        problem.Detail = "The contract is exposed but this operation has no implementation yet.";
+        return new ProblemObjectResult(problem);
+    }
 }

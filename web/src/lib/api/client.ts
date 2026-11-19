@@ -8,6 +8,10 @@ export class ApiError extends Error {
     readonly status: number,
     readonly code: string | undefined,
     readonly title: string,
+    /** problem+json `detail`, when the server sent one. */
+    readonly detail?: string,
+    /** problem+json `errors`: field (camelCase) -> messages. */
+    readonly errors?: Record<string, string[]>,
   ) {
     super(title);
     this.name = "ApiError";
@@ -16,8 +20,8 @@ export class ApiError extends Error {
 
 async function toApiError(res: Response): Promise<ApiError> {
   try {
-    const body = (await res.json()) as { title?: string; code?: string };
-    return new ApiError(res.status, body.code, body.title ?? res.statusText);
+    const body = (await res.json()) as { title?: string; code?: string; detail?: string; errors?: Record<string, string[]> };
+    return new ApiError(res.status, body.code, body.title ?? res.statusText, body.detail, body.errors);
   } catch {
     return new ApiError(res.status, undefined, res.statusText || "Request failed");
   }
@@ -65,7 +69,7 @@ function redirectToLogin() {
 }
 
 /** Authenticated request: 401 -> refresh once -> retry once -> else clear token and go to /login. */
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   let res = await send(path, init);
   if (res.status === 401) {
     const session = await refreshSession();
@@ -101,13 +105,15 @@ export async function logout(): Promise<void> {
 }
 
 export const listProjects = () => request<ProjectList>("/projects");
+/** Admin Projects tab: archived projects too, so they can be unarchived (review 1 #1). */
+export const listAllProjects = () => request<ProjectList>("/projects?includeArchived=true");
 export const getBoard = (projectId: string) => request<Board>(`/projects/${encodeURIComponent(projectId)}/board`);
 
 const taskPath = (taskId: string) => `/tasks/${encodeURIComponent(taskId)}`;
 export const getTask = (taskId: string) => request<Task>(taskPath(taskId));
 
 // Follows nextCursor so the detail page shows the whole history (limit 200 is the contract maximum).
-async function allPages<T>(path: string): Promise<T[]> {
+export async function allPages<T>(path: string): Promise<T[]> {
   const items: T[] = [];
   let cursor: string | null = null;
   do {

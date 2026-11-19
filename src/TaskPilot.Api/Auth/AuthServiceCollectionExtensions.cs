@@ -18,6 +18,8 @@ public static class AuthServiceCollectionExtensions
 
     public const int DefaultRefreshPermitLimit = 60;
 
+    public const int DefaultPasswordPermitLimit = 5;
+
     public static IServiceCollection AddTaskPilotAuth(this IServiceCollection services, IConfiguration configuration)
     {
         var jwt = configuration.GetSection(JwtOptions.SectionName).Get<JwtOptions>() ?? new JwtOptions();
@@ -75,6 +77,9 @@ public static class AuthServiceCollectionExtensions
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
             options.AddPolicy(AuthPolicies.LoginRateLimit, http => IpWindow(http, configuration, "Login", DefaultLoginPermitLimit));
             options.AddPolicy(AuthPolicies.RefreshRateLimit, http => IpWindow(http, configuration, "Refresh", DefaultRefreshPermitLimit));
+            // Review 1 #3: ChangeMyPassword verifies the current password, so it must not be an unthrottled guessing oracle for a
+            // holder of an access token. Partitioned by user (authentication runs before the limiter), IP when anonymous.
+            options.AddPolicy(AuthPolicies.PasswordRateLimit, http => UserWindow(http, configuration, "Password", DefaultPasswordPermitLimit));
             options.OnRejected = async (context, cancellationToken) =>
             {
                 var http = context.HttpContext;
@@ -107,10 +112,23 @@ public static class AuthServiceCollectionExtensions
                 problem.TraceId);
             return ProblemResponses.WriteAsync(context, problem);
         }));
-        app.UseRateLimiter();
+        // DECISION (review 1 #3): authentication runs before the limiter so a policy can partition by user; it never short-circuits
+        // (authorization does), and the login/refresh policies partition by IP, so their behaviour is unchanged.
         app.UseAuthentication();
+        app.UseRateLimiter();
         return app;
     }
+
+    // Partitioned by the authenticated user (the JWT subject), falling back to the client IP.
+    private static RateLimitPartition<string> UserWindow(HttpContext http, IConfiguration configuration, string name, int defaultPermit) =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            $"{name}:{http.User.FindFirst(AuthClaims.Subject)?.Value ?? http.Connection.RemoteIpAddress?.ToString()}",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = configuration.GetValue($"RateLimiting:{name}:PermitLimit", defaultPermit),
+                Window = TimeSpan.FromSeconds(configuration.GetValue($"RateLimiting:{name}:WindowSeconds", 60)),
+                QueueLimit = 0,
+            });
 
     // Partitioned by client IP. DECISION: behind the Next rewrite every browser shares the web container's address, which is
     // why the refresh window is wider than the login window and both are configurable.
