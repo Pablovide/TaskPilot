@@ -1,10 +1,11 @@
 import { useQuery, type QueryClient } from "@tanstack/react-query";
-import { getTask, listComments, listProjectMembers, listTaskActivity } from "./client";
+import { getBoard, getTask, listAttachments, listComments, listProjectMembers, listTaskActivity } from "./client";
 
 export const taskKeys = {
   detail: (taskId: string) => ["task", taskId] as const,
   comments: (taskId: string) => ["task", taskId, "comments"] as const,
   activity: (taskId: string) => ["task", taskId, "activity"] as const,
+  attachments: (taskId: string) => ["task", taskId, "attachments"] as const,
 };
 
 /** C4: the key the board page already uses. */
@@ -23,6 +24,7 @@ export function invalidateTask(qc: QueryClient, projectId: string, taskId: strin
     qc.invalidateQueries({ queryKey: taskKeys.detail(taskId) }),
     qc.invalidateQueries({ queryKey: taskKeys.comments(taskId) }),
     qc.invalidateQueries({ queryKey: taskKeys.activity(taskId) }),
+    qc.invalidateQueries({ queryKey: taskKeys.attachments(taskId) }),
     qc.invalidateQueries({ queryKey: boardKeys.detail(projectId) }),
   ]);
 }
@@ -32,6 +34,13 @@ export const useTask = (taskId: string) =>
 
 export const useTaskComments = (taskId: string) =>
   useQuery({ queryKey: taskKeys.comments(taskId), queryFn: () => listComments(taskId) });
+
+export const useTaskAttachments = (taskId: string) =>
+  useQuery({ queryKey: taskKeys.attachments(taskId), queryFn: () => listAttachments(taskId) });
+
+/** The board of a project (same key and fetcher as the board page, so the link dialog shares its cache). */
+export const useProjectBoard = (projectId: string, enabled = true) =>
+  useQuery({ queryKey: boardKeys.detail(projectId), queryFn: () => getBoard(projectId), enabled });
 
 export const useTaskActivity = (taskId: string) =>
   useQuery({ queryKey: taskKeys.activity(taskId), queryFn: () => listTaskActivity(taskId) });
