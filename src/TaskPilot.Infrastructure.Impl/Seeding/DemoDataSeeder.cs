@@ -82,6 +82,7 @@ public sealed class DemoDataSeeder(
 
             var project = Must(Project.Create(Must(ProjectName.Create(spec.Name)), key, spec.Description, keyTaken: false, now));
             Must(project.GrantAccess(team.Id, admin.Id, Role.Admin, now));
+            await projects.AddAsync(project, cancellationToken);
 
             var position = 0m;
             for (var i = 0; i < spec.Tasks.Length; i++)
@@ -94,8 +95,6 @@ public sealed class DemoDataSeeder(
                 var startedAt = now.AddHours(-(spec.Tasks.Length - i) * 2);
                 await AddTaskAsync(project, spec.Tasks[i], people, position, startedAt, cancellationToken);
             }
-
-            await projects.AddAsync(project, cancellationToken);
         }
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
