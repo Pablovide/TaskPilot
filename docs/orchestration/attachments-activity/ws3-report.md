@@ -43,6 +43,8 @@ repo): 23 sentence cases + 12 `formatBytes` + 7 relative-time cases, all pass. T
 | `npm run build` | pass (all routes) |
 | grep touched `.ts/.tsx` for `#hex`, `rgb(`, `hsl(`, `-[` | 0 hits |
 | scratch `activity.ts` check script | ALL OK |
+| merge `feat/attachments-activity` | clean, no conflicts |
+| re-run after merge and follow-up: lint, typecheck, build, colour grep | pass, 0 hits |
 | Playwright suite, dotnet build/test/format | NOT RUN (web-only workstream; no API in this tree; backend untouched) |
 
 ## UI for WS4
@@ -68,7 +70,7 @@ repo): 23 sentence cases + 12 `formatBytes` + 7 relative-time cases, all pass. T
 - The current task and the targets already linked with the SAME type are not listed.
 - Section heading level 2 **"Attachments"** (`section[aria-labelledby=attachments-heading]`). Empty: **"No attachments"**; loading
   "Loading attachments…"; error "Could not load attachments." + Retry. Row: file name, then "240 KB · Uploader name · 12 Oct 2026"
-  (uploader "Teammate" if unknown). Download button accessible name **"Download design.pdf"**. Button **"+ Upload"** (disabled while
+  (uploader = `uploaderDisplayName` from the API, which sends "Unknown user" itself). Download button accessible name **"Download design.pdf"**. Button **"+ Upload"** (disabled while
   uploading) clicks the hidden `input[type=file]` with `aria-label` **"Attachment file"** (use `setInputFiles` on it; several files
   upload one after the other). Drag a file over the section: `data-dragging` attribute, text "Drop the file to upload it".
 - Progress: `role="progressbar"` named **"Uploading design.pdf"**, `aria-valuemin=0`, `aria-valuemax=100`, `aria-valuenow`; text
@@ -137,7 +139,7 @@ task's detail and activity), `useRemoveLink` (same, via `targetTaskId`), `useUpl
 - Incoming links have no remove button, plus one caption; RemoveLink belongs to the source task. Rejected: removing from the target page.
 - Upload over XHR in `client.ts` with its own 401 refresh + one retry (same `FormData`), `Accept` header now only defaulted in `send`
   so blob downloads can send `*/*`. Rejected: a second wrapper, fetch streams.
-- Uploader name from `useProjectMembers` (the `Attachment` DTO has only `uploadedBy`); fallback "Teammate".
+- Follow-up after merging `feat/attachments-activity` (84b4815): the Attachment DTO now has a required `uploaderDisplayName`; the section shows it and the `useProjectMembers` lookup and the "Teammate" fallback are gone. Web types re-checked against `src/TaskPilot.Api/Contracts/Tasks` (TaskLinkDto, IncomingTaskLinkDto, TaskCard, AttachmentDto, TaskDto.LinkedFrom): all names match; `TaskLink.target*`, `Task.linkedFrom` and `Attachment.uploaderDisplayName` are now required in the web types. `TaskCard.linkCount/blockedByOpen` stay optional in the web type only because `e2e/logic.spec.ts` (WS4) builds TaskCard fixtures without them and would stop compiling; WS4 can add the fields to its fixtures and the lead can then make them required.
 - `formatBytes`: binary units, one decimal dropped when ".0", rounding that reaches 1024 moves up a unit.
 - Types with no fields (Blocked, Unblocked, agent types) keep their sentence when `data` is empty or not JSON (pre-3.4 rows); wrong `v`
   gives the generic line for every type; field-bearing types without usable fields give the generic line.

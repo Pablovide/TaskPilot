@@ -65,7 +65,7 @@ export interface TaskCard {
   commentCount: number;
   attachmentCount: number;
   assigneeDisplayName?: string | null;
-  /** Outgoing + incoming links (C9). Optional so the client degrades against an older API. */
+  /** Outgoing + incoming links (C9). Optional in the web type only so e2e/logic.spec.ts fixtures (WS4) still compile; the API always sends it. */
   linkCount?: number;
   /** Incoming `Blocks` links whose source task is not Done (C9). */
   blockedByOpen?: number;
@@ -89,10 +89,9 @@ export interface TaskLink {
   id: string;
   targetTaskId: string;
   linkType: LinkType;
-  /** Optional so the client degrades against an older API (C9). */
-  targetKey?: string;
-  targetTitle?: string;
-  targetStatus?: TaskStatus;
+  targetKey: string;
+  targetTitle: string;
+  targetStatus: TaskStatus;
 }
 
 /** Another task that links to this one (`Task.linkedFrom`, C9). `id` is the link id on the source task. */
@@ -119,6 +118,8 @@ export interface Attachment {
   sizeBytes: number;
   uploadedBy: string;
   uploadedAt: string;
+  /** The server resolves it ("Unknown user" when the account is gone). */
+  uploaderDisplayName: string;
 }
 
 export interface AttachmentList {
@@ -154,8 +155,8 @@ export interface Task {
   updatedAt: string;
   resolvedAt: string | null;
   links: TaskLink[];
-  /** Incoming links (C9); optional so the client degrades against an older API. */
-  linkedFrom?: IncomingTaskLink[];
+  /** Incoming links (C9). */
+  linkedFrom: IncomingTaskLink[];
   reassignments: Reassignment[];
   projectName: string;
   projectKey: string;

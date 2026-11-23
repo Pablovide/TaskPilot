@@ -7,7 +7,7 @@ import { formatBytes, formatDateUtc } from "@/lib/activity";
 import { describeWriteError } from "@/lib/api/problem";
 import { saveAttachment } from "@/lib/api/saveAttachment";
 import { useUploadAttachment } from "@/lib/api/taskMutations";
-import { useProjectMembers, useTaskAttachments } from "@/lib/api/tasks";
+import { useTaskAttachments } from "@/lib/api/tasks";
 import type { Attachment, TaskWithEtag } from "@/lib/api/types";
 import { useWriteFeedback } from "./useWriteFeedback";
 
@@ -30,7 +30,6 @@ export function checkAttachment(file: { size: number }): string | null {
  */
 export function AttachmentsSection({ task }: { task: TaskWithEtag }) {
   const { data, isPending, error, refetch } = useTaskAttachments(task.id);
-  const members = useProjectMembers(task.projectId);
   const upload = useUploadAttachment(task.projectId);
   const status = useStatusMessage();
   const fail = useWriteFeedback();
@@ -38,8 +37,6 @@ export function AttachmentsSection({ task }: { task: TaskWithEtag }) {
   const [dragging, setDragging] = useState(false);
   const [uploading, setUploading] = useState<string | null>(null);
   const [downloading, setDownloading] = useState<string | null>(null);
-
-  const names = new Map((members.data ?? []).map((m) => [m.id, m.displayName]));
 
   async function uploadFiles(files: File[]) {
     for (const file of files) {
@@ -128,7 +125,7 @@ export function AttachmentsSection({ task }: { task: TaskWithEtag }) {
                   {a.fileName}
                 </span>
                 <span className="text-caption text-text-muted">
-                  {formatBytes(a.sizeBytes)} · {names.get(a.uploadedBy) ?? "Teammate"} · {formatDateUtc(a.uploadedAt)}
+                  {formatBytes(a.sizeBytes)} · {a.uploaderDisplayName} · {formatDateUtc(a.uploadedAt)}
                 </span>
               </span>
               <Button
