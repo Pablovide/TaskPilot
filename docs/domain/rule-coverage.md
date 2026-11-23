@@ -205,7 +205,7 @@ folder given once per section. Every cited test was opened and its assertions re
 | A-7 `TaskStatus` per-file alias | compile-time only: every `Tasks/*` test file that names `TaskStatus` uses the alias (a missing alias is CS0104 and breaks the build) |
 | A-8 `AiProviderConfigId.Instance`, `GetAsync()` | A-06, C-08 |
 | A-9 `ReviewFindingKinds`, global cap 20, Blocked => Escalated, token budget, state machine | A-16 to A-25 |
-| A-10 events carry Actor for ActivityEntry mapping | `TaskStatusChanged.ChangedBy` (T-04..T-08), `TaskBlocked.BlockedBy` (T-17), `TaskUnblocked.UnblockedBy` (T-18), `TaskReassigned.By` (T-13), `CommentAdded.Author` (T-20), `RefinementRoundEvaluated.Actor` (A-14), `AgentRunStatusChanged.Actor` (A-18), `AiProviderConfigChanged.Actor` (A-08) |
+| A-10 events carry Actor for ActivityEntry mapping | `TaskStatusChanged.ChangedBy` (T-04..T-08), `TaskBlocked.BlockedBy` (T-17), `TaskUnblocked.UnblockedBy` (T-18), `TaskReassigned.By` (T-13), `CommentAdded.Author` (T-20), `RefinementRoundEvaluated.Actor` (A-14), `AgentRunStatusChanged.Actor` (A-18), `AiProviderConfigChanged.Actor` (A-08). Since task 3.4 the activity handlers map each actor to the entry: `Tasks/Activity/ActivityHandlerTests` (one group per handler: type, actor, time, data shape, no sensitive text) and `ActivityHandlerScanTests` (one handler per event, none for agent types) |
 | A-11.1 `CreateInitialAdmin` | I-04 |
 | A-11.2 last-admin guard on Deactivate | I-07 |
 | A-11.3 refresh-token reuse / Deactivate revokes all | I-11 to I-13 |
