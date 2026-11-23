@@ -14,7 +14,6 @@ namespace TaskPilot.Api.Controllers.Tasks;
 
 public sealed partial class AttachmentsController(
     AttachmentCommands commands,
-    AttachmentLimits limits,
     ICurrentUser currentUser,
     TimeProvider timeProvider,
     ILogger<AttachmentsController> logger) : ApiControllerBase
@@ -92,8 +91,14 @@ public sealed partial class AttachmentsController(
         }
         catch (InvalidDataException)
         {
-            // Malformed multipart (bad boundary, truncated part, oversized headers). DECISION: not the size limit: the reader's own body
-            // limit is set one byte above the storage cap, so the cap always trips first and a size breach is never reported here.
+            // Malformed multipart (bad boundary, oversized part headers). DECISION: never a size breach: the reader's own per-part body
+            // limit is switched off (BodyLengthLimit = null) because it trips on a whole buffer read, before the storage cap counts the
+            // byte that crosses 10 MiB; the size is enforced by the request limit, the declared length and the storage cap, all 413.
+            return Invalid();
+        }
+        catch (IOException ex) when (ex.Message.StartsWith("Unexpected end of Stream", StringComparison.Ordinal))
+        {
+            // The reader's message for a body that ends inside a part (truncated or aborted upload). Other IOExceptions (disk) stay 500.
             return Invalid();
         }
     }
@@ -143,7 +148,7 @@ public sealed partial class AttachmentsController(
             return false;
         }
 
-        reader = new MultipartReader(boundary, Request.Body) { BodyLengthLimit = limits.MaxSizeBytes + 1 };
+        reader = new MultipartReader(boundary, Request.Body) { BodyLengthLimit = null };
         return true;
     }
 
