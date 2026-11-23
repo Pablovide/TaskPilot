@@ -90,13 +90,6 @@ function LinkTaskForm({ task, onClose }: Pick<LinkTaskDialogProps, "task" | "onC
         void submit();
       }}
     >
-      <Select label="Link type" value={linkType} onChange={(e) => setLinkType(e.target.value as LinkType)}>
-        {SELECT_ORDER.map((t) => (
-          <option key={t} value={t}>
-            {OUTGOING_LABEL[t]}
-          </option>
-        ))}
-      </Select>
       <div className="flex flex-col gap-1">
         <label htmlFor={`${listId}-search`} className="text-caption-medium text-text-secondary">
           Search tasks
@@ -169,6 +162,14 @@ function LinkTaskForm({ task, onClose }: Pick<LinkTaskDialogProps, "task" | "onC
           ) : null}
         </>
       )}
+      {/* Review 1 R1-06: the search comes first so the native dialog's first-focus rule lands on it (typing starts the search). */}
+      <Select label="Link type" value={linkType} onChange={(e) => setLinkType(e.target.value as LinkType)}>
+        {SELECT_ORDER.map((t) => (
+          <option key={t} value={t}>
+            {OUTGOING_LABEL[t]}
+          </option>
+        ))}
+      </Select>
       <p aria-live="polite" className="text-body-md text-text-secondary">
         {effective ? `Selected: ${effective.key} ${effective.title}` : "No task selected"}
       </p>

@@ -120,7 +120,8 @@ test("link two tasks with the keyboard only, see both directions, the board indi
   await expect(dialog).toBeVisible();
 
   const search = dialog.getByRole("combobox", { name: "Search tasks" });
-  await search.focus();
+  // Review 1 R1-06: the dialog opens with focus in the search, so typing starts searching.
+  await expect(search).toBeFocused();
   await page.keyboard.type(b.title);
   const listbox = dialog.getByRole("listbox", { name: "Matching tasks" });
   await expect(listbox.getByRole("option")).toHaveCount(1);

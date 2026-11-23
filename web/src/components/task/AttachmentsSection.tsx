@@ -172,7 +172,12 @@ export function AttachmentsSection({ task }: { task: TaskWithEtag }) {
       <Button variant="ghost" className="self-start" disabled={busy} onClick={() => input.current?.click()}>
         <UploadIcon />+ Upload
       </Button>
-      {dragging ? <p className="text-caption text-text-brand">Drop the file to upload it</p> : null}
+      {/* Review 1 R1-11: while an upload runs a drop is refused, so the hint says so instead of inviting it. */}
+      {dragging ? (
+        <p className="text-caption text-text-brand">
+          {busy ? "Wait for the current upload to finish" : "Drop the file to upload it"}
+        </p>
+      ) : null}
     </section>
   );
 }
