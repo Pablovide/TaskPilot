@@ -26,5 +26,7 @@ public static class BoardMappings
         task.Version,
         task.CommentCount,
         task.AttachmentCount,
+        task.LinkCount,
+        task.BlockedByOpen,
         task.AssigneeDisplayName);
 }

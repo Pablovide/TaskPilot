@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using TaskPilot.Domain.Common.Ids;
 using TaskPilot.Domain.Common.ValueObjects;
 using TaskPilot.Domain.Identity.Teams;
 using TaskPilot.Domain.Identity.Users;
@@ -47,6 +48,20 @@ internal sealed class BoardReadStore(TaskPilotDbContext db) : IBoardReadStore
                           }).ToListAsync(cancellationToken);
         rows = rows.OrderBy(r => r.Status).ThenBy(r => r.Position).ThenBy(r => r.Number).ToList();
 
+        // A6, C9: one query for every link between two tasks of this board (never one per card), counted in memory. A link counts on
+        // both of its ends; blockedByOpen counts the incoming Blocks links whose source is not Done.
+        var onBoard = rows.Select(r => r.Id).ToHashSet();
+        var boardLinks = await (from link in db.Set<TaskLink>().AsNoTracking()
+                                join source in db.Set<TaskItem>().AsNoTracking() on EF.Property<TaskItemId>(link, "SourceTaskId") equals source.Id
+                                where source.ProjectId == pid
+                                select new { SourceId = source.Id, link.TargetTaskId, link.LinkType, SourceStatus = source.Status })
+            .ToListAsync(cancellationToken);
+        boardLinks = boardLinks.Where(l => onBoard.Contains(l.TargetTaskId)).ToList();
+        var linkCounts = boardLinks.Select(l => l.SourceId).Concat(boardLinks.Select(l => l.TargetTaskId))
+            .GroupBy(taskId => taskId).ToDictionary(g => g.Key, g => g.Count());
+        var blockedByOpen = boardLinks.Where(l => l.LinkType == LinkType.Blocks && l.SourceStatus != TaskStatus.Done)
+            .GroupBy(l => l.TargetTaskId).ToDictionary(g => g.Key, g => g.Count());
+
         var assigneeIds = rows.Where(r => r.AssigneeUserId is not null).Select(r => r.AssigneeUserId!.Value.Value).Distinct().ToList();
         var names = (await db.Set<User>().AsNoTracking().Select(u => new { Id = u.Id.Value, Name = u.DisplayName.Value })
             .ToListAsync(cancellationToken)).Where(u => assigneeIds.Contains(u.Id)).ToDictionary(u => u.Id, u => u.Name);
@@ -56,7 +71,8 @@ internal sealed class BoardReadStore(TaskPilotDbContext db) : IBoardReadStore
                 .Select(row => new TaskCardReadModel(row.Id.Value, $"{project.Key}-{row.Number}", row.Number, row.Title, row.Score,
                     row.AssigneeKind, row.AssigneeUserId?.Value, row.AssigneeKind == ActorKind.Agent ? "AI Agent" : row.AssigneeUserId is null ? null : names.GetValueOrDefault(row.AssigneeUserId.Value.Value), row.ReporterKind, row.ReporterUserId?.Value, row.Status,
                     row.IsBlocked, row.BlockedReason, row.BlockedAt, row.UpdatedAt, row.Position,
-                    System.Buffers.Binary.BinaryPrimitives.ReadInt64BigEndian(row.VersionBytes), row.CommentCount, row.AttachmentCount)).ToList()))
+                    System.Buffers.Binary.BinaryPrimitives.ReadInt64BigEndian(row.VersionBytes), row.CommentCount, row.AttachmentCount,
+                    linkCounts.GetValueOrDefault(row.Id), blockedByOpen.GetValueOrDefault(row.Id))).ToList()))
             .ToList();
         return new BoardReadModel(project.Id, project.Name, project.Key, columns);
     }
