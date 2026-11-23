@@ -128,7 +128,10 @@ Every code below is produced by the Api layer (middleware, authorization gate or
 | `Tasks.TitleTooLong` | 400 | Domain (kind Validation) | Title over 200 characters after trimming (`CreateTask`, `UpdateTask`) |
 | `Tasks.DescriptionTooLong` | 400 | Domain (kind Validation) | Description over 20000 characters after trimming |
 | `Tasks.AssigneeNotAccessible` | 400 | Domain (kind Validation) | `AssignTask`: unknown, inactive or project-less user, one answer for all three (`errors.assignee`) |
-| `Tasks.AttachmentTooLarge` | 413 | Api middleware | Upload larger than 10 MiB (R13); a domain code (kind Validation) mapped to 413 |
+| `Tasks.AttachmentTooLarge` | 413 | Api middleware | Upload larger than 10 MiB (R13); a domain code (kind Validation) mapped to 413. Every way of crossing the limit answers it: declared length, chunked body crossing it mid-read, the domain check |
+| `Tasks.AttachmentNotFound` | 404 | Domain (kind NotFound) | `DownloadAttachment`: the attachment id is not on this task |
+| `Tasks.AttachmentContentMissing` | 404 | Domain (kind NotFound) | `DownloadAttachment`: the attachment row exists but its stored file is missing (logged as a warning) |
+| `Tasks.LinkTargetInvalid` | 400 | Domain (kind Validation) | `AddLink`: the target does not exist, is not visible to the caller or belongs to another project; one answer for all three (no enumeration) |
 | `Http.UnsupportedMediaType` | 415 | Api middleware | Unsupported `Content-Type` |
 | `Http.TooManyRequests` | 429 | Rate limiter | With `Retry-After`; any operation can return it |
 | `Common.Unexpected` | 500 | Exception handler | Any unhandled exception or `ErrorType.Failure`; only `traceId` helps |

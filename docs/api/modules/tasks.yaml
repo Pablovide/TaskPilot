@@ -668,11 +668,16 @@ paths:
       summary: Link a task to another task
       description: |
         Domain command `TaskItem.AddLink` (T-23, T-24). `linkType` defaults to `RelatesTo`. No self-links and no duplicate
-        (same target and same type). The links are returned in `GetTask`.
-        # DECISION: the domain cannot load other tasks (A-11.9), so the API checks that the target exists in the SAME project
-        # (application-level 404 for the target otherwise, no enumeration). Dependency cycles are not checked (not in the domain).
+        (same target and same type). The links are returned in `GetTask` (outgoing in `links`, incoming in `linkedFrom`).
+        No `If-Match`: adding a link is append-only (ADR 0039). Links are metadata: they are allowed on a Done task and never
+        change the status or the blocked flag of either task.
+        # DECISION: the domain cannot load other tasks (A-11.9), so the API checks the target. A target that does not exist, is not
+        # visible to the caller or belongs to another project is answered identically with 400 `Tasks.LinkTargetInvalid` (no
+        # enumeration). A source task the caller cannot see is 404 `Tasks.NotFound` through the guard, as for every write.
+        # Dependency cycles are not checked (not in the domain).
 
-        Errors: 400 (`Tasks.SelfLink`, invalid `linkType`), 401, 404, 409 (`Tasks.DuplicateLink`), 429.
+        Errors: 400 (`Tasks.SelfLink`, `Tasks.LinkTargetInvalid`, invalid `linkType`), 401, 404 (source task), 409
+        (`Tasks.DuplicateLink`, `Projects.Archived`), 429.
       x-moscow: could
       x-domain-command: TaskItem.AddLink
       x-authz: ProjectAccess
@@ -778,14 +783,20 @@ paths:
         Domain command `TaskItem.AddAttachment` (T-25), R13. `multipart/form-data` with one `file` part. Maximum size 10 MiB
         (10485760 bytes), declared in `x-max-size-bytes`; the API rejects an oversized body with 413 BEFORE buffering it and passes the
         same limit to the domain as `maxSizeBytes`.
-        # DECISION: the domain takes `maxSizeBytes` as a parameter and invents no default (A-11.11); 10 MiB is the contract value and
-        # must be bound to configuration (`Attachments:MaxSizeBytes`) in the implementation task.
+        # DECISION: the domain takes `maxSizeBytes` as a parameter and invents no default (A-11.11); 10 MiB is the contract value,
+        # bound to configuration (`Attachments:MaxSizeBytes`, default 10485760) and shared with the request limit.
         # DECISION: `Tasks.AttachmentTooLarge` is a Validation error in the domain (400) but R13 mandates 413, so the API maps it to 413
-        # with that same `code`.
-        The file is stored outside SQL (storage key kept server-side). Uploader is the caller. Allowed in every status.
+        # with that same `code`; every way of exceeding the limit (declared length, chunked body crossing it mid-read, the domain
+        # check) answers the same 413 problem.
+        The file is streamed to storage outside SQL (never buffered whole in memory; the storage key stays server-side), then the
+        attachment row is saved. If the save fails after the file was stored, or the domain refuses the attachment, the stored file
+        is deleted (compensation) and the error is returned. Uploader is the caller. Allowed in every status of the task.
+        The original file name is sanitised for display (path parts and control characters removed, at most 255 characters).
+        The content type is the one of the part, `application/octet-stream` when absent.
+        # DECISION: no content-type allow-list; safety comes from serving every file as a download (see `DownloadAttachment`).
 
-        Errors: 400 (`Tasks.AttachmentInvalid`: missing part, empty file, no name or content type), 401, 404, 413
-        (`Tasks.AttachmentTooLarge`), 429.
+        Errors: 400 (`Tasks.AttachmentInvalid`: missing part, empty file, no name or content type), 401, 404, 409
+        (`Projects.Archived`), 413 (`Tasks.AttachmentTooLarge`), 429.
       x-moscow: should
       x-domain-command: TaskItem.AddAttachment
       x-authz: ProjectAccess
@@ -820,6 +831,8 @@ paths:
           $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '404':
           $ref: '../components/common.yaml#/components/responses/NotFound'
+        '409':
+          $ref: '../components/common.yaml#/components/responses/Conflict'
         '413':
           $ref: '#/components/responses/PayloadTooLarge'
         '429':
@@ -830,10 +843,13 @@ paths:
       tags: [tasks]
       summary: Download an attachment
       description: |
-        Streams the stored file with `Content-Disposition: attachment; filename="..."` and the stored content type (R13).
-        Read-only query.
+        Streams the stored file (R13). Read-only query. The file is ALWAYS a download, never rendered inline: it carries
+        `Content-Disposition: attachment; filename*=UTF-8''<percent-encoded name>` (RFC 6266 / 5987) plus a safe ASCII fallback
+        `filename="..."`, the stored `Content-Type`, `X-Content-Type-Options: nosniff` and `Content-Length`.
+        # DECISION: range requests are not supported (no `Accept-Ranges`, `Range` is ignored and the whole file is sent).
 
-        Errors: 401, 404 (task or attachment missing or not accessible; the domain has no attachment-not-found error), 429.
+        Errors: 401, 404 (`Tasks.NotFound`: task missing or not accessible; `Tasks.AttachmentNotFound`: the attachment is not on this
+        task; `Tasks.AttachmentContentMissing`: the row exists but the stored file is missing, logged as a warning), 429.
       x-moscow: should
       x-domain-command: query
       x-authz: ProjectAccess
@@ -845,10 +861,17 @@ paths:
           description: The file content.
           headers:
             Content-Disposition:
-              description: Always `attachment` with the original file name.
+              description: >-
+                Always `attachment`. `filename*=UTF-8''...` carries the original name percent-encoded; `filename` is a safe ASCII
+                fallback (quotes, backslashes, path parts and non-ASCII replaced).
               schema:
                 type: string
-              example: attachment; filename="login-error.png"
+              example: attachment; filename="login-error.png"; filename*=UTF-8''login-error.png
+            X-Content-Type-Options:
+              description: Always `nosniff`.
+              schema:
+                type: string
+                const: nosniff
             Content-Length:
               description: Size in bytes.
               schema:
@@ -873,10 +896,10 @@ paths:
       description: |
         Append-only `ActivityEntry` history (R12), newest first, cursor-paginated (R9). Includes agent actions with `tokenUsage`
         (input/output/total). Read-only query.
+        Entries with the same `occurredAt` are ordered by `id` descending (stable tie-break), so a cursor never skips or repeats one.
         # DECISION: the domain `ActivityEntry` records `TokenUsage` only; it has no model name and no cost, so neither is exposed
-        # (request listed in the report). `data` is the opaque text the handler wrote; its content is not part of this contract.
-        # DECISION: `ActivityType.Assigned` has no producing event in the domain (A-6), so first assignments may be absent until the
-        # application layer records them.
+        # (request listed in the report; moves to task 3.5). `data` is compact JSON text whose shape depends on `type`, documented
+        # in docs/domain/activity.md.
 
         Errors: 400 (invalid `limit` or `cursor`), 401, 404, 429.
       x-moscow: should
@@ -987,11 +1010,16 @@ components:
         - RefinementEvaluated
         - AgentRunStarted
         - AgentRunFinished
+        - DetailsEdited
+        - CommentEdited
+        - AttachmentAdded
+        - LinkAdded
+        - LinkRemoved
     TaskCard:
       type: object
       description: Summary projection of a task for the board (R9).
       additionalProperties: false
-      required: [id, key, number, title, status, position, reporter, assignee, score, blocked, updatedAt, version, commentCount, attachmentCount, assigneeDisplayName]
+      required: [id, key, number, title, status, position, reporter, assignee, score, blocked, updatedAt, version, commentCount, attachmentCount, assigneeDisplayName, linkCount, blockedByOpen]
       properties:
         id:
           $ref: '../components/common.yaml#/components/schemas/Id'
@@ -1038,6 +1066,14 @@ components:
         assigneeDisplayName:
           type: [string, 'null']
           description: Resolved display name for the assignee, including the AI Agent label.
+        linkCount:
+          type: integer
+          minimum: 0
+          description: Links of this task, outgoing plus incoming.
+        blockedByOpen:
+          type: integer
+          minimum: 0
+          description: Number of incoming `Blocks` links whose source task is not Done (tasks that still block this one).
     BoardColumn:
       type: object
       additionalProperties: false
@@ -1069,14 +1105,45 @@ components:
             $ref: '#/components/schemas/BoardColumn'
     TaskLink:
       type: object
-      description: A link from a task to another task.
+      description: A link from a task to another task (outgoing). Target fields are resolved on read.
       additionalProperties: false
-      required: [id, targetTaskId, linkType]
+      required: [id, targetTaskId, linkType, targetKey, targetTitle, targetStatus]
       properties:
         id:
           $ref: '../components/common.yaml#/components/schemas/Id'
         targetTaskId:
           $ref: '../components/common.yaml#/components/schemas/Id'
+        linkType:
+          $ref: '#/components/schemas/LinkType'
+        targetKey:
+          type: string
+          description: Display key of the target task (project key and number).
+          examples: ['TP-43']
+        targetTitle:
+          type: string
+          maxLength: 200
+        targetStatus:
+          $ref: '../components/common.yaml#/components/schemas/TaskStatus'
+    IncomingTaskLink:
+      type: object
+      description: >-
+        A link from another task to this one (incoming). Read-only: it is removed from its source task with `RemoveLink`
+        (`id` is the link id on the source task).
+      additionalProperties: false
+      required: [id, sourceTaskId, sourceKey, sourceTitle, sourceStatus, linkType]
+      properties:
+        id:
+          $ref: '../components/common.yaml#/components/schemas/Id'
+        sourceTaskId:
+          $ref: '../components/common.yaml#/components/schemas/Id'
+        sourceKey:
+          type: string
+          examples: ['TP-42']
+        sourceTitle:
+          type: string
+          maxLength: 200
+        sourceStatus:
+          $ref: '../components/common.yaml#/components/schemas/TaskStatus'
         linkType:
           $ref: '#/components/schemas/LinkType'
     Reassignment:
@@ -1126,6 +1193,7 @@ components:
         - updatedAt
         - resolvedAt
         - links
+        - linkedFrom
         - reassignments
         - projectName
         - projectKey
@@ -1174,8 +1242,14 @@ components:
             - type: 'null'
         links:
           type: array
+          description: Outgoing links of this task.
           items:
             $ref: '#/components/schemas/TaskLink'
+        linkedFrom:
+          type: array
+          description: Incoming links, from other tasks that link to this one (for example "blocked by TP-3").
+          items:
+            $ref: '#/components/schemas/IncomingTaskLink'
         reassignments:
           type: array
           description: Hand-over history, oldest first.
@@ -1400,7 +1474,10 @@ components:
           $ref: '#/components/schemas/ActivityType'
         data:
           type: string
-          description: Opaque description of the event written by the handler.
+          description: >-
+            Compact JSON text (a JSON object serialized as a string, camelCase, no indentation, with `"v": 1`); the schema per
+            `type` is in docs/domain/activity.md. Never contains comment bodies, descriptions, file contents or secrets. Clients
+            must tolerate unknown fields and unknown types.
         tokenUsage:
           oneOf:
             - $ref: '../components/common.yaml#/components/schemas/TokenUsage'
@@ -1444,6 +1521,8 @@ components:
                 version: 1
                 commentCount: 0
                 attachmentCount: 0
+                linkCount: 1
+                blockedByOpen: 0
           - status: ToDo
             tasks: []
           - status: Doing
@@ -1463,6 +1542,8 @@ components:
                 version: 7
                 commentCount: 3
                 attachmentCount: 1
+                linkCount: 1
+                blockedByOpen: 0
           - status: Review
             tasks: []
           - status: Done
@@ -1490,6 +1571,7 @@ components:
         updatedAt: '2026-10-22T09:30:00Z'
         resolvedAt: null
         links: []
+        linkedFrom: []
         reassignments: []
         projectName: TaskPilot
         projectKey: TP
@@ -1517,6 +1599,10 @@ components:
           - id: 0c9f2e41-8d37-4b5a-a6e0-3f1b7d9c5a44
             targetTaskId: 7d1c4a90-2b6e-4f35-9a18-c0e5b3d2f711
             linkType: RelatesTo
+            targetKey: TP-43
+            targetTitle: Add password reset
+            targetStatus: Backlog
+        linkedFrom: []
         reassignments:
           - id: 4e7a1b82-9c03-4d6f-8b25-a1d0c3e5f966
             from: {kind: Human, userId: 3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10}
@@ -1549,6 +1635,7 @@ components:
         updatedAt: '2026-10-22T11:00:00Z'
         resolvedAt: null
         links: []
+        linkedFrom: []
         reassignments: []
         projectName: TaskPilot
         projectKey: TP
@@ -1620,6 +1707,9 @@ components:
         id: 0c9f2e41-8d37-4b5a-a6e0-3f1b7d9c5a44
         targetTaskId: 7d1c4a90-2b6e-4f35-9a18-c0e5b3d2f711
         linkType: DependsOn
+        targetKey: TP-43
+        targetTitle: Add password reset
+        targetStatus: Backlog
     Attachment:
       value:
         id: 1b4d7e92-0a68-4c3f-8e5b-d2f9a1c6b377
@@ -1646,7 +1736,7 @@ components:
             taskId: 5b8e0d13-6c24-4a9f-b7d0-1e3a9c4f8a22
             actor: {kind: Agent}
             type: AgentRunFinished
-            data: Pipeline run succeeded, patch proposed.
+            data: '{"v":1,"summary":"Pipeline run succeeded, patch proposed."}'
             tokenUsage: {input: 18250, output: 4120, total: 22370}
             occurredAt: '2026-10-22T10:40:00Z'
             actorDisplayName: AI Agent
@@ -1654,7 +1744,7 @@ components:
             taskId: 5b8e0d13-6c24-4a9f-b7d0-1e3a9c4f8a22
             actor: {kind: Human, userId: 3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10}
             type: Reassigned
-            data: Handed to the agent on branch fix/login-redirect.
+            data: '{"v":1,"from":{"kind":"Human","id":"3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10"},"to":{"kind":"Agent"}}'
             tokenUsage: null
             occurredAt: '2026-10-22T10:00:00Z'
             actorDisplayName: Priya Nair

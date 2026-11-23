@@ -2880,7 +2880,7 @@
           "tasks"
         ],
         "summary": "Link a task to another task",
-        "description": "Domain command `TaskItem.AddLink` (T-23, T-24). `linkType` defaults to `RelatesTo`. No self-links and no duplicate\n(same target and same type). The links are returned in `GetTask`.\n# DECISION: the domain cannot load other tasks (A-11.9), so the API checks that the target exists in the SAME project\n# (application-level 404 for the target otherwise, no enumeration). Dependency cycles are not checked (not in the domain).\n\nErrors: 400 (`Tasks.SelfLink`, invalid `linkType`), 401, 404, 409 (`Tasks.DuplicateLink`), 429.\n",
+        "description": "Domain command `TaskItem.AddLink` (T-23, T-24). `linkType` defaults to `RelatesTo`. No self-links and no duplicate\n(same target and same type). The links are returned in `GetTask` (outgoing in `links`, incoming in `linkedFrom`).\nNo `If-Match`: adding a link is append-only (ADR 0039). Links are metadata: they are allowed on a Done task and never\nchange the status or the blocked flag of either task.\n# DECISION: the domain cannot load other tasks (A-11.9), so the API checks the target. A target that does not exist, is not\n# visible to the caller or belongs to another project is answered identically with 400 `Tasks.LinkTargetInvalid` (no\n# enumeration). A source task the caller cannot see is 404 `Tasks.NotFound` through the guard, as for every write.\n# Dependency cycles are not checked (not in the domain).\n\nErrors: 400 (`Tasks.SelfLink`, `Tasks.LinkTargetInvalid`, invalid `linkType`), 401, 404 (source task), 409\n(`Tasks.DuplicateLink`, `Projects.Archived`), 429.\n",
         "x-moscow": "could",
         "x-domain-command": "TaskItem.AddLink",
         "x-authz": "ProjectAccess",
@@ -3036,7 +3036,7 @@
           "tasks"
         ],
         "summary": "Upload an attachment",
-        "description": "Domain command `TaskItem.AddAttachment` (T-25), R13. `multipart/form-data` with one `file` part. Maximum size 10 MiB\n(10485760 bytes), declared in `x-max-size-bytes`; the API rejects an oversized body with 413 BEFORE buffering it and passes the\nsame limit to the domain as `maxSizeBytes`.\n# DECISION: the domain takes `maxSizeBytes` as a parameter and invents no default (A-11.11); 10 MiB is the contract value and\n# must be bound to configuration (`Attachments:MaxSizeBytes`) in the implementation task.\n# DECISION: `Tasks.AttachmentTooLarge` is a Validation error in the domain (400) but R13 mandates 413, so the API maps it to 413\n# with that same `code`.\nThe file is stored outside SQL (storage key kept server-side). Uploader is the caller. Allowed in every status.\n\nErrors: 400 (`Tasks.AttachmentInvalid`: missing part, empty file, no name or content type), 401, 404, 413\n(`Tasks.AttachmentTooLarge`), 429.\n",
+        "description": "Domain command `TaskItem.AddAttachment` (T-25), R13. `multipart/form-data` with one `file` part. Maximum size 10 MiB\n(10485760 bytes), declared in `x-max-size-bytes`; the API rejects an oversized body with 413 BEFORE buffering it and passes the\nsame limit to the domain as `maxSizeBytes`.\n# DECISION: the domain takes `maxSizeBytes` as a parameter and invents no default (A-11.11); 10 MiB is the contract value,\n# bound to configuration (`Attachments:MaxSizeBytes`, default 10485760) and shared with the request limit.\n# DECISION: `Tasks.AttachmentTooLarge` is a Validation error in the domain (400) but R13 mandates 413, so the API maps it to 413\n# with that same `code`; every way of exceeding the limit (declared length, chunked body crossing it mid-read, the domain\n# check) answers the same 413 problem.\nThe file is streamed to storage outside SQL (never buffered whole in memory; the storage key stays server-side), then the\nattachment row is saved. If the save fails after the file was stored, or the domain refuses the attachment, the stored file\nis deleted (compensation) and the error is returned. Uploader is the caller. Allowed in every status of the task.\nThe original file name is sanitised for display (path parts and control characters removed, at most 255 characters).\nThe content type is the one of the part, `application/octet-stream` when absent.\n# DECISION: no content-type allow-list; safety comes from serving every file as a download (see `DownloadAttachment`).\n\nErrors: 400 (`Tasks.AttachmentInvalid`: missing part, empty file, no name or content type), 401, 404, 409\n(`Projects.Archived`), 413 (`Tasks.AttachmentTooLarge`), 429.\n",
         "x-moscow": "should",
         "x-domain-command": "TaskItem.AddAttachment",
         "x-authz": "ProjectAccess",
@@ -3091,6 +3091,9 @@
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
           },
@@ -3107,7 +3110,7 @@
           "tasks"
         ],
         "summary": "Download an attachment",
-        "description": "Streams the stored file with `Content-Disposition: attachment; filename=\"...\"` and the stored content type (R13).\nRead-only query.\n\nErrors: 401, 404 (task or attachment missing or not accessible; the domain has no attachment-not-found error), 429.\n",
+        "description": "Streams the stored file (R13). Read-only query. The file is ALWAYS a download, never rendered inline: it carries\n`Content-Disposition: attachment; filename*=UTF-8''<percent-encoded name>` (RFC 6266 / 5987) plus a safe ASCII fallback\n`filename=\"...\"`, the stored `Content-Type`, `X-Content-Type-Options: nosniff` and `Content-Length`.\n# DECISION: range requests are not supported (no `Accept-Ranges`, `Range` is ignored and the whole file is sent).\n\nErrors: 401, 404 (`Tasks.NotFound`: task missing or not accessible; `Tasks.AttachmentNotFound`: the attachment is not on this\ntask; `Tasks.AttachmentContentMissing`: the row exists but the stored file is missing, logged as a warning), 429.\n",
         "x-moscow": "should",
         "x-domain-command": "query",
         "x-authz": "ProjectAccess",
@@ -3124,11 +3127,18 @@
             "description": "The file content.",
             "headers": {
               "Content-Disposition": {
-                "description": "Always `attachment` with the original file name.",
+                "description": "Always `attachment`. `filename*=UTF-8''...` carries the original name percent-encoded; `filename` is a safe ASCII fallback (quotes, backslashes, path parts and non-ASCII replaced).",
                 "schema": {
                   "type": "string"
                 },
-                "example": "attachment; filename=\"login-error.png\""
+                "example": "attachment; filename=\"login-error.png\"; filename*=UTF-8''login-error.png"
+              },
+              "X-Content-Type-Options": {
+                "description": "Always `nosniff`.",
+                "schema": {
+                  "type": "string",
+                  "const": "nosniff"
+                }
               },
               "Content-Length": {
                 "description": "Size in bytes.",
@@ -3166,7 +3176,7 @@
           "tasks"
         ],
         "summary": "List the activity history of a task",
-        "description": "Append-only `ActivityEntry` history (R12), newest first, cursor-paginated (R9). Includes agent actions with `tokenUsage`\n(input/output/total). Read-only query.\n# DECISION: the domain `ActivityEntry` records `TokenUsage` only; it has no model name and no cost, so neither is exposed\n# (request listed in the report). `data` is the opaque text the handler wrote; its content is not part of this contract.\n# DECISION: `ActivityType.Assigned` has no producing event in the domain (A-6), so first assignments may be absent until the\n# application layer records them.\n\nErrors: 400 (invalid `limit` or `cursor`), 401, 404, 429.\n",
+        "description": "Append-only `ActivityEntry` history (R12), newest first, cursor-paginated (R9). Includes agent actions with `tokenUsage`\n(input/output/total). Read-only query.\nEntries with the same `occurredAt` are ordered by `id` descending (stable tie-break), so a cursor never skips or repeats one.\n# DECISION: the domain `ActivityEntry` records `TokenUsage` only; it has no model name and no cost, so neither is exposed\n# (request listed in the report; moves to task 3.5). `data` is compact JSON text whose shape depends on `type`, documented\n# in docs/domain/activity.md.\n\nErrors: 400 (invalid `limit` or `cursor`), 401, 404, 429.\n",
         "x-moscow": "should",
         "x-domain-command": "query",
         "x-authz": "ProjectAccess",
@@ -5326,7 +5336,9 @@
           "version",
           "commentCount",
           "attachmentCount",
-          "assigneeDisplayName"
+          "assigneeDisplayName",
+          "linkCount",
+          "blockedByOpen"
         ],
         "properties": {
           "id": {
@@ -5396,6 +5408,16 @@
               "null"
             ],
             "description": "Resolved display name for the assignee, including the AI Agent label."
+          },
+          "linkCount": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Links of this task, outgoing plus incoming."
+          },
+          "blockedByOpen": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Number of incoming `Blocks` links whose source task is not Done (tasks that still block this one)."
           }
         }
       },
@@ -5477,12 +5499,15 @@
       },
       "TaskLink": {
         "type": "object",
-        "description": "A link from a task to another task.",
+        "description": "A link from a task to another task (outgoing). Target fields are resolved on read.",
         "additionalProperties": false,
         "required": [
           "id",
           "targetTaskId",
-          "linkType"
+          "linkType",
+          "targetKey",
+          "targetTitle",
+          "targetStatus"
         ],
         "properties": {
           "id": {
@@ -5490,6 +5515,57 @@
           },
           "targetTaskId": {
             "$ref": "#/components/schemas/Id"
+          },
+          "linkType": {
+            "$ref": "#/components/schemas/LinkType"
+          },
+          "targetKey": {
+            "type": "string",
+            "description": "Display key of the target task (project key and number).",
+            "examples": [
+              "TP-43"
+            ]
+          },
+          "targetTitle": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "targetStatus": {
+            "$ref": "#/components/schemas/TaskStatus"
+          }
+        }
+      },
+      "IncomingTaskLink": {
+        "type": "object",
+        "description": "A link from another task to this one (incoming). Read-only: it is removed from its source task with `RemoveLink` (`id` is the link id on the source task).",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "sourceTaskId",
+          "sourceKey",
+          "sourceTitle",
+          "sourceStatus",
+          "linkType"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "sourceTaskId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "sourceKey": {
+            "type": "string",
+            "examples": [
+              "TP-42"
+            ]
+          },
+          "sourceTitle": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "sourceStatus": {
+            "$ref": "#/components/schemas/TaskStatus"
           },
           "linkType": {
             "$ref": "#/components/schemas/LinkType"
@@ -5565,6 +5641,7 @@
           "updatedAt",
           "resolvedAt",
           "links",
+          "linkedFrom",
           "reassignments",
           "projectName",
           "projectKey",
@@ -5645,8 +5722,16 @@
           },
           "links": {
             "type": "array",
+            "description": "Outgoing links of this task.",
             "items": {
               "$ref": "#/components/schemas/TaskLink"
+            }
+          },
+          "linkedFrom": {
+            "type": "array",
+            "description": "Incoming links, from other tasks that link to this one (for example \"blocked by TP-3\").",
+            "items": {
+              "$ref": "#/components/schemas/IncomingTaskLink"
             }
           },
           "reassignments": {
@@ -6335,7 +6420,12 @@
           "CommentAdded",
           "RefinementEvaluated",
           "AgentRunStarted",
-          "AgentRunFinished"
+          "AgentRunFinished",
+          "DetailsEdited",
+          "CommentEdited",
+          "AttachmentAdded",
+          "LinkAdded",
+          "LinkRemoved"
         ]
       },
       "ActivityEntry": {
@@ -6366,7 +6456,7 @@
           },
           "data": {
             "type": "string",
-            "description": "Opaque description of the event written by the handler."
+            "description": "Compact JSON text (a JSON object serialized as a string, camelCase, no indentation, with `\"v\": 1`); the schema per `type` is in docs/domain/activity.md. Never contains comment bodies, descriptions, file contents or secrets. Clients must tolerate unknown fields and unknown types."
           },
           "tokenUsage": {
             "oneOf": [
@@ -7825,7 +7915,9 @@
                   "updatedAt": "2026-10-22T09:30:00Z",
                   "version": 1,
                   "commentCount": 0,
-                  "attachmentCount": 0
+                  "attachmentCount": 0,
+                  "linkCount": 1,
+                  "blockedByOpen": 0
                 }
               ]
             },
@@ -7856,7 +7948,9 @@
                   "updatedAt": "2026-10-22T10:05:00Z",
                   "version": 7,
                   "commentCount": 3,
-                  "attachmentCount": 1
+                  "attachmentCount": 1,
+                  "linkCount": 1,
+                  "blockedByOpen": 0
                 }
               ]
             },
@@ -7899,6 +7993,7 @@
           "updatedAt": "2026-10-22T09:30:00Z",
           "resolvedAt": null,
           "links": [],
+          "linkedFrom": [],
           "reassignments": [],
           "projectName": "TaskPilot",
           "projectKey": "TP",
@@ -7933,9 +8028,13 @@
             {
               "id": "0c9f2e41-8d37-4b5a-a6e0-3f1b7d9c5a44",
               "targetTaskId": "7d1c4a90-2b6e-4f35-9a18-c0e5b3d2f711",
-              "linkType": "RelatesTo"
+              "linkType": "RelatesTo",
+              "targetKey": "TP-43",
+              "targetTitle": "Add password reset",
+              "targetStatus": "Backlog"
             }
           ],
+          "linkedFrom": [],
           "reassignments": [
             {
               "id": "4e7a1b82-9c03-4d6f-8b25-a1d0c3e5f966",
@@ -8024,6 +8123,7 @@
           "updatedAt": "2026-10-22T11:00:00Z",
           "resolvedAt": null,
           "links": [],
+          "linkedFrom": [],
           "reassignments": [],
           "projectName": "TaskPilot",
           "projectKey": "TP",
@@ -8096,7 +8196,10 @@
         "value": {
           "id": "0c9f2e41-8d37-4b5a-a6e0-3f1b7d9c5a44",
           "targetTaskId": "7d1c4a90-2b6e-4f35-9a18-c0e5b3d2f711",
-          "linkType": "DependsOn"
+          "linkType": "DependsOn",
+          "targetKey": "TP-43",
+          "targetTitle": "Add password reset",
+          "targetStatus": "Backlog"
         }
       },
       "AttachmentList": {
@@ -8135,7 +8238,7 @@
                 "kind": "Agent"
               },
               "type": "AgentRunFinished",
-              "data": "Pipeline run succeeded, patch proposed.",
+              "data": "{\"v\":1,\"summary\":\"Pipeline run succeeded, patch proposed.\"}",
               "tokenUsage": {
                 "input": 18250,
                 "output": 4120,
@@ -8152,7 +8255,7 @@
                 "userId": "3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10"
               },
               "type": "Reassigned",
-              "data": "Handed to the agent on branch fix/login-redirect.",
+              "data": "{\"v\":1,\"from\":{\"kind\":\"Human\",\"id\":\"3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10\"},\"to\":{\"kind\":\"Agent\"}}",
               "tokenUsage": null,
               "occurredAt": "2026-10-22T10:00:00Z",
               "actorDisplayName": "Priya Nair"
