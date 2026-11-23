@@ -43,11 +43,12 @@ public sealed class Attachment : Entity<AttachmentId>
     public DateTimeOffset UploadedAt { get; private set; }
 
     internal static Attachment Create(
+        AttachmentId id,
         string fileName,
         string contentType,
         long sizeBytes,
         string storageKey,
         UserId uploadedBy,
         DateTimeOffset uploadedAt) =>
-        new(AttachmentId.New(), fileName, contentType, sizeBytes, storageKey, uploadedBy, uploadedAt);
+        new(id, fileName, contentType, sizeBytes, storageKey, uploadedBy, uploadedAt);
 }

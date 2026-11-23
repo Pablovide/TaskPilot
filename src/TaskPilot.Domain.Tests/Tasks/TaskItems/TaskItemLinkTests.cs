@@ -12,7 +12,7 @@ public class TaskItemLinkTests
         var task = TaskTestData.NewTask();
         var target = TaskItemId.New();
 
-        var result = task.AddLink(target, TaskTestData.Later);
+        var result = task.AddLink(target, TaskTestData.Human(), TaskTestData.Later);
 
         Assert.True(result.IsSuccess);
         var link = Assert.Single(task.Links);
@@ -28,7 +28,7 @@ public class TaskItemLinkTests
     {
         var task = TaskTestData.NewTask();
 
-        var result = task.AddLink(TaskItemId.New(), TaskTestData.Now, type);
+        var result = task.AddLink(TaskItemId.New(), TaskTestData.Human(), TaskTestData.Now, type);
 
         Assert.Equal(type, result.Value.LinkType);
     }
@@ -38,7 +38,7 @@ public class TaskItemLinkTests
     {
         var task = TaskTestData.NewTask();
 
-        var result = task.AddLink(task.Id, TaskTestData.Now);
+        var result = task.AddLink(task.Id, TaskTestData.Human(), TaskTestData.Now);
 
         Assert.Equal(TaskErrors.SelfLink, result.Error);
         Assert.Empty(task.Links);
@@ -49,9 +49,9 @@ public class TaskItemLinkTests
     {
         var task = TaskTestData.NewTask();
         var target = TaskItemId.New();
-        TaskTestData.AssertSuccess(task.AddLink(target, TaskTestData.Now, LinkType.Blocks));
+        TaskTestData.AssertSuccess(task.AddLink(target, TaskTestData.Human(), TaskTestData.Now, LinkType.Blocks));
 
-        var result = task.AddLink(target, TaskTestData.Now, LinkType.Blocks);
+        var result = task.AddLink(target, TaskTestData.Human(), TaskTestData.Now, LinkType.Blocks);
 
         Assert.Equal(TaskErrors.DuplicateLink, result.Error);
         Assert.Single(task.Links);
@@ -62,9 +62,9 @@ public class TaskItemLinkTests
     {
         var task = TaskTestData.NewTask();
         var target = TaskItemId.New();
-        TaskTestData.AssertSuccess(task.AddLink(target, TaskTestData.Now, LinkType.Blocks));
+        TaskTestData.AssertSuccess(task.AddLink(target, TaskTestData.Human(), TaskTestData.Now, LinkType.Blocks));
 
-        var result = task.AddLink(target, TaskTestData.Now, LinkType.DependsOn);
+        var result = task.AddLink(target, TaskTestData.Human(), TaskTestData.Now, LinkType.DependsOn);
 
         Assert.True(result.IsSuccess);
         Assert.Equal(2, task.Links.Count);
@@ -75,16 +75,16 @@ public class TaskItemLinkTests
     {
         var task = TaskTestData.NewTask();
 
-        Assert.Throws<ArgumentOutOfRangeException>(() => task.AddLink(TaskItemId.New(), TaskTestData.Now, (LinkType)99));
+        Assert.Throws<ArgumentOutOfRangeException>(() => task.AddLink(TaskItemId.New(), TaskTestData.Human(), TaskTestData.Now, (LinkType)99));
     }
 
     [Fact]
     public void RemoveLinkDeletesIt()
     {
         var task = TaskTestData.NewTask();
-        var link = task.AddLink(TaskItemId.New(), TaskTestData.Now).Value;
+        var link = task.AddLink(TaskItemId.New(), TaskTestData.Human(), TaskTestData.Now).Value;
 
-        var result = task.RemoveLink(link.Id, TaskTestData.Later);
+        var result = task.RemoveLink(link.Id, TaskTestData.Human(), TaskTestData.Later);
 
         Assert.True(result.IsSuccess);
         Assert.Empty(task.Links);
@@ -96,7 +96,7 @@ public class TaskItemLinkTests
     {
         var task = TaskTestData.NewTask();
 
-        var result = task.RemoveLink(TaskLinkId.New(), TaskTestData.Now);
+        var result = task.RemoveLink(TaskLinkId.New(), TaskTestData.Human(), TaskTestData.Now);
 
         Assert.Equal(TaskErrors.LinkNotFound, result.Error);
     }
