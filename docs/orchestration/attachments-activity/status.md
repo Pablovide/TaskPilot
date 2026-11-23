@@ -109,3 +109,10 @@ every open point is a DECISION line below. Contract: `contract.md` (A1-A11 verba
 - DECISION M14: runtime-vs-contract parity (method as 3.1 L15: runtime `/openapi/v1.json` of the compose Api vs the bundle;
   operationIds, method + path, status codes ignoring 501, header/query/path parameters with `required`, request-body presence):
   64 contract ops, 64 runtime ops, no differences; 25 runtime operations still declare 501 (the 21 stubs + partial ones).
+- DECISION M15: WS4 escalated (blocked): GetTask and the re-read after CreateTask answered 500 for every task. Cause (Api log): EF
+  could not translate `orderby target.Number.Value` (TaskNumber value object) in WS2's `TaskReadStore.GetTaskAsync` link queries,
+  which no SQL-free test executes. Lead fix: order outgoing / incoming links in memory after materialisation (b4ad533). Live probe through
+  the proxy after the fix: CreateTask 201; AddLink Blocks 201 with targetKey/Title/Status; GetTask links on the source and `linkedFrom`
+  on the target; board `linkCount`/`blockedByOpen` source (1,0), target (1,1); ListAttachments 200; RemoveLink 204 with If-Match;
+  timeline LinkRemoved, LinkAdded, TaskCreated. Stack reset clean (`down -v`, `up --build`), WS4 told to merge the branch and continue.
+  Lesson recorded for phase 6: the five operations' SQL paths are only covered by E2E (SQL integration tests are task 3.8).
