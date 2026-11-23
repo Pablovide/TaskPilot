@@ -54,19 +54,19 @@ internal sealed class TaskReadStore(TaskPilotDbContext db) : ITaskReadStore
                               where EF.Property<TaskItemId>(link, "SourceTaskId") == id
                               join target in db.Set<TaskItem>().AsNoTracking() on link.TargetTaskId equals target.Id
                               where target.ProjectId == row.ProjectId
-                              orderby target.Number.Value, link.LinkType
                               select new { link.Id, TargetId = target.Id, link.LinkType, Number = target.Number.Value, target.Title, target.Status })
             .ToListAsync(cancellationToken);
-        var links = outgoing.Select(l => new TaskLinkReadModel(
+        // DECISION (lead fix, task 3.4 phase 5): ordered after materialisation: EF cannot translate an ORDER BY on the TaskNumber
+        // value object's member (GetTask answered 500 for every task); a task has few links, so sorting in memory is free.
+        var links = outgoing.OrderBy(l => l.Number).ThenBy(l => l.LinkType).Select(l => new TaskLinkReadModel(
             l.Id.Value, l.TargetId.Value, l.LinkType, $"{row.ProjectKey}-{l.Number}", l.Title, l.Status)).ToList();
         var incoming = await (from link in db.Set<TaskLink>().AsNoTracking()
                               where link.TargetTaskId == id
                               join source in db.Set<TaskItem>().AsNoTracking() on EF.Property<TaskItemId>(link, "SourceTaskId") equals source.Id
                               where source.ProjectId == row.ProjectId
-                              orderby source.Number.Value, link.LinkType
                               select new { link.Id, SourceId = source.Id, link.LinkType, Number = source.Number.Value, source.Title, source.Status })
             .ToListAsync(cancellationToken);
-        var linkedFrom = incoming.Select(l => new IncomingTaskLinkReadModel(
+        var linkedFrom = incoming.OrderBy(l => l.Number).ThenBy(l => l.LinkType).Select(l => new IncomingTaskLinkReadModel(
             l.Id.Value, l.SourceId.Value, $"{row.ProjectKey}-{l.Number}", l.Title, l.Status, l.LinkType)).ToList();
         var reassignments = await db.Set<Reassignment>().AsNoTracking()
             .Where(r => EF.Property<TaskItemId>(r, "TaskItemId") == id)
