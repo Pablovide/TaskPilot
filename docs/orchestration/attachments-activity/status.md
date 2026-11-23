@@ -20,7 +20,7 @@ every open point is a DECISION line below. Contract: `contract.md` (A1-A11 verba
 |---|---|---|
 | 1 | Ground (baseline, branch, contract, status, 5 briefs) | done |
 | 2 | Dispatch WS0; integrate; migration for ActivityType 10-14 (C6); checks | done: WS0 merged 52b25c3; migration `ActivityTypeAppend` + 010-schema.sql (M8) |
-| 3 | Dispatch WS1 + WS2 + WS3 in parallel; integrate WS1, WS2, WS3 (rebased) | pending |
+| 3 | Dispatch WS1 + WS2 + WS3 in parallel; integrate WS1, WS2, WS3 (rebased) | dispatched from b47b6ac |
 | 4 | Lead changes (ADR index, coverage.md, parity 64/64, overview.md) | pending |
 | 5 | Dispatch WS4 against the clean compose stack; integrate | pending |
 | 6 | Cross-review (max 2 cycles) | pending |
@@ -31,6 +31,9 @@ every open point is a DECISION line below. Contract: `contract.md` (A1-A11 verba
 | WS | Agent | Task | Dispatch | Worktree |
 |---|---|---|---|---|
 | 0 | Claude Code | task_215ed575b615 | ctx_a6565848aba2 | `~/orca/workspaces/TaskPilot/feat-attachments-activity-ws0` (run_abd04012c1e4) |
+| 1 | Claude Code | task_a0bcf3ce4aa9 | ctx_768aea91158e | `~/orca/workspaces/TaskPilot/feat-attachments-activity-ws1` |
+| 2 | Claude Code | task_c54570b2773c | ctx_5d07059fa8a2 | `~/orca/workspaces/TaskPilot/feat-attachments-activity-ws2` |
+| 3 | Claude Code | task_a30dfedfc5d3 | ctx_31ea819fe837 | `~/orca/workspaces/TaskPilot/feat-attachments-activity-ws3` |
 
 ## DECISION lines (lead)
 
