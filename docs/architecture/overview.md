@@ -148,6 +148,40 @@ sequenceDiagram
   A-->>A: ToActionResult + ETag
 ```
 
+### Client write path: optimistic board move (task 3.3)
+
+The web client is the other half of the flow above (ADR 0080, board drag and drop ADR 0082, task detail writes ADR 0084). Every task
+write sends `If-Match: "<version>"`: on the board the version is the card's `version` from `GetBoard`; on the task detail it is the
+`ETag` header `GetTask` returned, kept in the TanStack Query data. A drop is first checked against `web/src/lib/board/transitions.ts`
+(the only client mirror of `TaskTransitions.ForDrag`, feedback only); an invalid target sends no request. A valid drop computes a
+fractional `position` from the neighbours (`position.ts`), then `useMoveTask` cancels the board queries, snapshots the board, moves the
+card in the cache and sends `MoveTask` (another column) or `UpdateTask { position }` (same column, merge patch). The response version
+replaces the card's version in the cache, so a second drag of the same card does not answer 412; any error (409 transition or blocked,
+412 stale version, 404 access revoked, network) restores the snapshot and shows a message in the shared `role="status"` region; 412 and
+409 refetch the board, 404 navigates to `/projects`. The server stays the authority for every rule.
+
+```mermaid
+sequenceDiagram
+  participant U as User (drag / keyboard / Move to)
+  participant B as Board (dnd-kit)
+  participant T as transitions.ts
+  participant C as Query cache
+  participant A as Api (via Next proxy)
+  U->>B: drop card on column / index
+  B->>T: canDrop(card, to)
+  alt not allowed
+    T-->>B: reason (announced, no request)
+  else allowed (score / assignee dialog first when required)
+    B->>C: cancel board queries, snapshot, move card
+    B->>A: MoveTask or UpdateTask, If-Match "<card.version>"
+    alt 2xx
+      A-->>C: Task + ETag -> card.version updated, board refetched
+    else 409 / 412 / 404 / network
+      A-->>C: restore snapshot, message, refetch (404 -> /projects)
+    end
+  end
+```
+
 ### Agent run (target flow)
 
 ```mermaid

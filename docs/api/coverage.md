@@ -103,6 +103,23 @@ Derived from the controllers: an operation is implemented when its action no lon
 | Still 501, task 3.5 | `GetAiProvider`, `ConfigureAiProvider`, `TestAiProvider`, `GetProjectRepository`, `LinkProjectRepository`, `UpdateProjectRepository`, `UnlinkProjectRepository` |
 | Not built (Won't for the MVP) | task deletion, comment deletion: neither the domain nor the contract has them |
 
+### Used by the web UI (task 3.3)
+
+The 3.1 task operations now have a client in `web/` (ADRs 0080, 0082, 0084). `If-Match` column: what the web sends.
+
+| Operation | Web UI | If-Match from |
+|---|---|---|
+| `GetBoard`, `GetTask`, `ListComments`, `ListTaskActivity` | board, task detail (read, since 2.7) | - (`GetTask` `ETag` is kept for later writes) |
+| `CreateTask` | board "+ New task" dialog | none (contract) |
+| `MoveTask` | board drag and drop, keyboard drag, "Move to..." menu, Backlog -> ToDo score dialog | board card `version` |
+| `UpdateTask` | board reorder inside a column (`position`); task detail title / description edit | card `version` / task `ETag` |
+| `AssignTask` | task detail Assign / Reassign (human only; branch + context note on reassign); board drop on Doing without assignee | task `ETag` / card `version` |
+| `BlockTask`, `UnblockTask` | task detail "Flag as blocked" / "Clear block" | task `ETag` |
+| `AddComment` | task detail composer and Reply (`replyTo`) | none (contract) |
+| `EditComment` | task detail Edit on the current user's own human comments | task `ETag` (ADR 0039) |
+| `ListProjectMembers` | assignee picker (active members) | - |
+| `PromoteTask` | not used by the web yet (refinement UI, 3.6) | - |
+
 ## Not exposed
 
 | Domain command | Reason |

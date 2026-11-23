@@ -6,9 +6,9 @@ import { useAdminMutations, useTeams, useUsers } from "@/lib/api/admin";
 import { toProblemView } from "@/lib/api/problem";
 import type { Team, User } from "@/lib/api/types";
 import { CreateTeamDialog } from "./CreateTeamDialog";
-import { FormMessage } from "./FormMessage";
-import { QueryGate } from "./QueryGate";
-import { Select } from "./Select";
+import { FormMessage } from "@/components/common/FormMessage";
+import { QueryGate } from "@/components/common/QueryGate";
+import { Select } from "@/components/common/Select";
 import { Table, Td, Th, THead, Tr } from "./Table";
 
 function TeamDetail({ team, users }: { team: Team; users: User[] }) {
