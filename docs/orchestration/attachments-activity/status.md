@@ -20,9 +20,9 @@ every open point is a DECISION line below. Contract: `contract.md` (A1-A11 verba
 |---|---|---|
 | 1 | Ground (baseline, branch, contract, status, 5 briefs) | done |
 | 2 | Dispatch WS0; integrate; migration for ActivityType 10-14 (C6); checks | done: WS0 merged 52b25c3; migration `ActivityTypeAppend` + 010-schema.sql (M8) |
-| 3 | Dispatch WS1 + WS2 + WS3 in parallel; integrate WS1, WS2, WS3 (rebased) | dispatched from b47b6ac |
-| 4 | Lead changes (ADR index, coverage.md, parity 64/64, overview.md) | docs done; runtime parity runs on the phase-5 stack |
-| 5 | Dispatch WS4 against the clean compose stack; integrate | pending |
+| 3 | Dispatch WS1 + WS2 + WS3 in parallel; integrate WS1, WS2, WS3 (rebased) | done: WS1 312c59c, WS2 6d685ab, WS3 9ddc65a (M9, M10, M12) |
+| 4 | Lead changes (ADR index, coverage.md, parity 64/64, overview.md) | done: e9dc7d6; parity 64/64 no differences (M14) |
+| 5 | Dispatch WS4 against the clean compose stack; integrate | live probe found 3 bugs, fixed by the lead (M13); WS4 dispatched |
 | 6 | Cross-review (max 2 cycles) | pending |
 | 7 | Verification + final summary | pending |
 
@@ -84,3 +84,26 @@ every open point is a DECISION line below. Contract: `contract.md` (A1-A11 verba
 - DECISION M11: implemented operations are 43/64, not the prompt's expected 44: 38 after 3.2 + 5 in 3.4 (`ListTaskActivity` was already
   counted in 2.7); 21 actions still return `NotImplementedYet()` (AI provider 3, agent runs 6, refinement 4, task memory 4, repository
   link 4). coverage.md, ADR index rows 0086-0091 and overview.md (handlers in the same commit, attachment flow) updated.
+- DECISION M12: WS3 follow-up merged its branch with `feat/attachments-activity` (no conflicts), uses the required
+  `uploaderDisplayName`, all field names checked against the runtime DTOs; integrated 9ddc65a. Web lint/typecheck/build pass, colour /
+  arbitrary-value grep 0 hits. Accepted: TaskCard `linkCount`/`blockedByOpen` optional in the web type until WS4's logic fixtures
+  include them (to tighten after WS4).
+- DECISION M13: phase-5 live probe on the clean stack (Python script, admin token; through the Api and through the Next proxy) found
+  three product bugs the unit tests could not see; the lead fixed them (owner workers finished; small and local, as 3.3 N10):
+  1. Every real upload answered 400 `Tasks.AttachmentInvalid`: MVC's form value providers read the whole multipart body during model
+     binding, so WS2's `MultipartReader` found no `file` part (WS2's harness calls the action directly, skipping binding). Fix:
+     `UploadSizeLimitAttribute` (a resource filter, runs before binding) removes the Form/FormFile/JQueryForm value-provider factories;
+     regression test added (0f1b596).
+  2. Seeded tasks had no `TaskCreated` entry (WS1 D3) and seeded humans would lose their display name: the handlers run before
+     SaveChanges and `ProjectRepository`/`UserRepository.GetByIdAsync` only queried SQL. Fix: both return an aggregate that is Added in
+     the current unit of work from the change tracker first; the seeder adds each project before its tasks (3971889). Rejected: two
+     SaveChanges in the seeder (breaks its all-or-nothing idempotency gate).
+  3. A 10 MiB upload through the Next proxy answered a plain 500 (C16): Next 16.4.6 buffers proxied bodies and cuts them at
+     `experimental.proxyClientMaxBodySize` = 10 MiB, below a 10 MiB file + framing. Fix: 10 MiB + 128 KiB in `next.config.ts`, above
+     the Api's request limit (10 MiB + 64 KiB), so the Api always decides (a8bee65).
+  After the fixes, through the proxy: 12 B and exactly 10 MiB -> 201, download bytes equal, `Content-Disposition: attachment;
+  filename="r_sum_.txt"; filename*=UTF-8''r%C3%A9sum%C3%A9.txt`, `nosniff`; 10 MiB + 1 and 20 MiB -> 413 `Tasks.AttachmentTooLarge`;
+  seeded TP-5 timeline TaskCreated -> StatusChanged (score 8) -> Assigned -> StatusChanged, newest first. Backend 1354 + 225 pass.
+- DECISION M14: runtime-vs-contract parity (method as 3.1 L15: runtime `/openapi/v1.json` of the compose Api vs the bundle;
+  operationIds, method + path, status codes ignoring 501, header/query/path parameters with `required`, request-body presence):
+  64 contract ops, 64 runtime ops, no differences; 25 runtime operations still declare 501 (the 21 stubs + partial ones).
