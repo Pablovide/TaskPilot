@@ -228,7 +228,7 @@ test.describe("links", () => {
     expect(await cardOf(dst.id)).toMatchObject({ linkCount: 2, blockedByOpen: 1 });
 
     // Walk the blocker to Done: it no longer counts as open (links stay).
-    let etag = (await apiMove(request, s.ada, src.id, src.etag, { to: "ToDo", score: 2 })).etag;
+    let etag = (await apiMove(request, s.ada, src.id, await currentEtag(request, s.ada, src.id), { to: "ToDo", score: 2 })).etag; // AddLink bumped the version
     etag = (await apiAssign(request, s.ada, src.id, etag, s.ada.userId, { workingBranch: "feat/e2e-links" })).etag;
     etag = (await apiMove(request, s.ada, src.id, etag, { to: "Doing" })).etag;
     etag = (await apiMove(request, s.ada, src.id, etag, { to: "Review" })).etag;
@@ -308,10 +308,10 @@ test.describe("activity", () => {
     etag = (await apiMove(request, s.ada, id, etag, { to: "ToDo", score: 5 })).etag; // promote with score
     // A reorder inside the column raises nothing.
     const before = (await apiActivity(request, s.ada, id)).length;
-    etag = (await apiMove(request, s.ada, id, etag, { to: "ToDo", position: 0.5 })).etag;
+    etag = (await apiPatch(request, s.ada, id, etag, { position: 0.5 })).etag;
     expect((await apiActivity(request, s.ada, id)).length).toBe(before);
     etag = (await apiAssign(request, s.ada, id, etag, s.ada.userId, { workingBranch: "feat/e2e-activity" })).etag; // Assigned
-    etag = (await apiAssign(request, s.ada, id, etag, s.grace.userId, { contextNote: "Handing over for review." })).etag; // Reassigned
+    etag = (await apiAssign(request, s.ada, id, etag, s.grace.userId, { contextNote: "Handing over for review.", workingBranch: "feat/e2e-activity-grace" })).etag; // Reassigned
     etag = (await apiMove(request, s.ada, id, etag, { to: "Doing" })).etag; // move
     etag = (await apiBlock(request, s.ada, id, etag, secret.reason)).etag; // Blocked
     const unblock = await request.post(`${API}/tasks/${id}/unblock`, { headers: as(s.ada, { "If-Match": etag }) });
