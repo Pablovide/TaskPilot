@@ -33,6 +33,8 @@ export function CardFace({ task, projectId, ...rest }: { task: TaskCardDto; proj
       variant={view.variant}
       status={view.status}
       statusTone={view.statusTone}
+      linkCount={task.linkCount}
+      blockedByOpen={task.blockedByOpen}
       {...rest}
     />
   );

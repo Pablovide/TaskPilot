@@ -3,6 +3,7 @@ import type { ComponentProps, HTMLAttributes, ReactNode } from "react";
 import { Avatar, type AvatarKind } from "./Avatar";
 import { Badge, type BadgeTone } from "./Badge";
 import { cx } from "./cx";
+import { LinkIcon } from "./icons";
 
 export type TaskCardVariant = "default" | "agent" | "blocked" | "dragging";
 
@@ -25,6 +26,10 @@ export interface TaskCardProps extends HTMLAttributes<HTMLElement> {
   href?: string;
   /** Extra props for the title link (ref, aria-*, draggable): the board makes the link the keyboard drag handle. Ignored without `href`. */
   linkProps?: Omit<ComponentProps<typeof Link>, "href" | "className" | "children">;
+  /** Outgoing + incoming links; the footer link indicator shows when > 0 (code-only addition, ADR 0092). */
+  linkCount?: number;
+  /** Incoming `Blocks` links whose source is not Done; the "Blocked by n" tag shows when > 0. */
+  blockedByOpen?: number;
   /** Extra footer content. */
   children?: ReactNode;
 }
@@ -53,6 +58,8 @@ export function TaskCard({
   statusTone,
   href,
   linkProps,
+  linkCount = 0,
+  blockedByOpen = 0,
   className,
   children,
   ...props
@@ -90,6 +97,18 @@ export function TaskCard({
         </div>
         {status ? <Badge tone={statusTone ?? defaultTone(variant, agent)}>{status}</Badge> : null}
       </div>
+      {linkCount > 0 || blockedByOpen > 0 ? (
+        <div className="flex flex-wrap items-center gap-2 text-caption text-text-muted">
+          {linkCount > 0 ? (
+            <span className="inline-flex items-center gap-1">
+              <LinkIcon className="size-3.5" />
+              <span aria-hidden="true">{linkCount}</span>
+              <span className="sr-only">{linkCount === 1 ? "1 link" : `${linkCount} links`}</span>
+            </span>
+          ) : null}
+          {blockedByOpen > 0 ? <Badge tone="warning">Blocked by {blockedByOpen}</Badge> : null}
+        </div>
+      ) : null}
       {children}
     </article>
   );
