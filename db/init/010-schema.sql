@@ -866,3 +866,32 @@ END;
 COMMIT;
 GO
 
+BEGIN TRANSACTION;
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261123172616_ActivityTypeAppend'
+)
+BEGIN
+    ALTER TABLE [tasks].[ActivityEntries] DROP CONSTRAINT [CK_ActivityEntries_Type];
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261123172616_ActivityTypeAppend'
+)
+BEGIN
+    EXEC(N'ALTER TABLE [tasks].[ActivityEntries] ADD CONSTRAINT [CK_ActivityEntries_Type] CHECK ([Type] IN (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14))');
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261123172616_ActivityTypeAppend'
+)
+BEGIN
+    INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+    VALUES (N'20261123172616_ActivityTypeAppend', N'10.0.13');
+END;
+
+COMMIT;
+GO
+
