@@ -7,7 +7,7 @@ every open point is a DECISION line below. Contract: `contract.md` (A1-A11 verba
 
 | Item | State |
 |---|---|
-| Baseline | `dotnet build TaskPilot.slnx -c Release` 0 warnings; `dotnet format --verify-no-changes` clean; `dotnet test` 1220 Domain + 147 Api = 1367 passed; web `lint` / `typecheck` / `build` pass; implemented operations 38/64; Playwright 99 (3.3 final, re-run in phase 2 on the compose stack) |
+| Baseline | `dotnet build TaskPilot.slnx -c Release` 0 warnings; `dotnet format --verify-no-changes` clean; `dotnet test` 1220 Domain + 147 Api = 1367 passed; web `lint` / `typecheck` / `build` pass; implemented operations 38/64; Playwright 99/99 (58.7 s) on a clean compose stack from the phase-1 tree (login 200 / refresh 600, `E2E_MEMBER_PASSWORD` from `.env`); earlier screenshots restored with `git restore` |
 | Orca CLI | 1.4.261, runtime reachable |
 | Docker | CLI 20.10.22; daemon was stopped, started by the lead (as 3.1 L4 / 3.3); server 20.10.22 |
 | Toolchain | .NET SDK 10.0.301, Node v26.0.0 |
@@ -19,7 +19,7 @@ every open point is a DECISION line below. Contract: `contract.md` (A1-A11 verba
 | # | Phase | State |
 |---|---|---|
 | 1 | Ground (baseline, branch, contract, status, 5 briefs) | done |
-| 2 | Dispatch WS0; integrate; migration for ActivityType 10-14 (C6); checks | pending |
+| 2 | Dispatch WS0; integrate; migration for ActivityType 10-14 (C6); checks | WS0 dispatched |
 | 3 | Dispatch WS1 + WS2 + WS3 in parallel; integrate WS1, WS2, WS3 (rebased) | pending |
 | 4 | Lead changes (ADR index, coverage.md, parity 64/64, overview.md) | pending |
 | 5 | Dispatch WS4 against the clean compose stack; integrate | pending |
@@ -30,6 +30,7 @@ every open point is a DECISION line below. Contract: `contract.md` (A1-A11 verba
 
 | WS | Agent | Task | Dispatch | Worktree |
 |---|---|---|---|---|
+| 0 | Claude Code | task_215ed575b615 | ctx_a6565848aba2 | `~/orca/workspaces/TaskPilot/feat-attachments-activity-ws0` (run_abd04012c1e4) |
 
 ## DECISION lines (lead)
 
