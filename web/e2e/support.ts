@@ -368,3 +368,52 @@ export function trackTaskWrites(page: Page) {
   });
   return writes;
 }
+
+// ---- Attachments, links and activity helpers (api-attachments-links.spec.ts, task-attachments-links.spec.ts, task 3.4, ADR 0093) ----
+export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+
+/** A generated buffer of `size` bytes with a repeating, non-constant pattern (so a truncated or shifted copy is detected). */
+export function makeBuffer(size: number, seed = 7): Buffer {
+  const buf = Buffer.alloc(size);
+  for (let i = 0; i < size; i++) buf[i] = (i * 31 + seed + (i >> 8)) & 0xff;
+  return buf;
+}
+
+/** POST /tasks/{id}/attachments (multipart, one `file` part). `part` is the form field name (default `file`). */
+export async function apiUpload(
+  request: APIRequestContext,
+  s: ApiSession,
+  taskId: string,
+  file: { name: string; mimeType?: string; buffer: Buffer },
+  part = "file",
+): Promise<APIResponse> {
+  return request.post(`${API}/tasks/${taskId}/attachments`, {
+    headers: as(s),
+    multipart: { [part]: { name: file.name, mimeType: file.mimeType ?? "application/octet-stream", buffer: file.buffer } },
+    timeout: 120_000,
+  });
+}
+
+/** POST /tasks/{id}/links (append-only, no If-Match). */
+export async function apiAddLink(request: APIRequestContext, s: ApiSession, taskId: string, targetTaskId: string, linkType?: string): Promise<APIResponse> {
+  return request.post(`${API}/tasks/${taskId}/links`, { headers: as(s), data: linkType ? { targetTaskId, linkType } : { targetTaskId } });
+}
+
+/** DELETE /tasks/{id}/links/{linkId}; `etag` undefined sends no If-Match. */
+export async function apiRemoveLink(request: APIRequestContext, s: ApiSession, taskId: string, linkId: string, etag?: string): Promise<APIResponse> {
+  return request.delete(`${API}/tasks/${taskId}/links/${linkId}`, { headers: as(s, etag ? { "If-Match": etag } : {}) });
+}
+
+export type ActivityItem = { id: string; type: string; data: string; actor: Json; actorDisplayName: string; occurredAt: string; tokenUsage: Json | null };
+
+/** GET /tasks/{id}/activity: newest first (as the API serves it). */
+export async function apiActivity(request: APIRequestContext, s: ApiSession, taskId: string): Promise<ActivityItem[]> {
+  const res = await request.get(`${API}/tasks/${taskId}/activity?limit=200`, { headers: as(s) });
+  expect(res.status(), await res.text()).toBe(200);
+  return ((await res.json()) as { items: ActivityItem[] }).items;
+}
+
+/** The current ETag of a task (a fresh GET). */
+export async function currentEtag(request: APIRequestContext, s: ApiSession, taskId: string): Promise<string> {
+  return (await apiGetTask(request, s, taskId)).etag;
+}
