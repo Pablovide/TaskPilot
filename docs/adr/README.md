@@ -109,3 +109,5 @@ Status is `Accepted`, `Proposed` (awaiting confirmation by Pablo) or `Superseded
 | [0089](0089-activity-entries-written-by-in-process-handlers.md) | Activity entries written by in-process handlers | Accepted |
 | [0090](0090-attachment-upload-and-download.md) | Attachment upload and download over HTTP | Accepted |
 | [0091](0091-task-links.md) | Task links: same-project rule, directionality and read fields | Accepted |
+| [0092](0092-web-attachments-links-timeline.md) | Web: attachments, links and the activity timeline | Accepted |
+| [0093](0093-attachments-links-activity-e2e-strategy.md) | Attachments, links and activity E2E strategy | Accepted |

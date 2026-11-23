@@ -22,7 +22,7 @@ every open point is a DECISION line below. Contract: `contract.md` (A1-A11 verba
 | 2 | Dispatch WS0; integrate; migration for ActivityType 10-14 (C6); checks | done: WS0 merged 52b25c3; migration `ActivityTypeAppend` + 010-schema.sql (M8) |
 | 3 | Dispatch WS1 + WS2 + WS3 in parallel; integrate WS1, WS2, WS3 (rebased) | done: WS1 312c59c, WS2 6d685ab, WS3 9ddc65a (M9, M10, M12) |
 | 4 | Lead changes (ADR index, coverage.md, parity 64/64, overview.md) | done: e9dc7d6; parity 64/64 no differences (M14) |
-| 5 | Dispatch WS4 against the clean compose stack; integrate | live probe found 3 bugs, fixed by the lead (M13); WS4 dispatched |
+| 5 | Dispatch WS4 against the clean compose stack; integrate | done: 3 bugs from the lead probe (M13) + 1 from WS4 (M15) fixed; WS4 c645fa9, 170/170 twice (M16) |
 | 6 | Cross-review (max 2 cycles) | pending |
 | 7 | Verification + final summary | pending |
 
@@ -116,3 +116,11 @@ every open point is a DECISION line below. Contract: `contract.md` (A1-A11 verba
   on the target; board `linkCount`/`blockedByOpen` source (1,0), target (1,1); ListAttachments 200; RemoveLink 204 with If-Match;
   timeline LinkRemoved, LinkAdded, TaskCreated. Stack reset clean (`down -v`, `up --build`), WS4 told to merge the branch and continue.
   Lesson recorded for phase 6: the five operations' SQL paths are only covered by E2E (SQL integration tests are task 3.8).
+- DECISION M16: WS4 integrated (c645fa9) after one escalation (M15) and one nudge (it ended a turn while its first full run was in
+  the background). Suite 99 -> 170 tests, 170/170 twice (1.1 min each), no `test.fixme` left; four 3.4 screenshots committed, earlier
+  ones restored. Accepted its DECISIONs: "promote" = Backlog -> ToDo with score and "move" = ToDo -> Doing, plus a same-column reorder
+  that writes no entry; the task detail shot uses 1440x1500 (the page scrolls inside the shell, so a 900-high shot cuts the timeline;
+  board and dialog shots stay 1440x900); upload progress not asserted (no sleeps), the final status and row are; earlier tasks'
+  task-detail screenshots left as they were (the lead does not regenerate them: they document their own tasks). Requests applied:
+  `TaskCard.linkCount` / `blockedByOpen` required in `types.ts` (lint, typecheck, build pass); ADR index rows 0092, 0093. Noted, not
+  bugs: AddLink bumps the source version (as every task write; the client re-reads the ETag), first assignment ignores a branch.

@@ -65,10 +65,10 @@ export interface TaskCard {
   commentCount: number;
   attachmentCount: number;
   assigneeDisplayName?: string | null;
-  /** Outgoing + incoming links (C9). Optional in the web type only so e2e/logic.spec.ts fixtures (WS4) still compile; the API always sends it. */
-  linkCount?: number;
+  /** Outgoing + incoming links (C9). */
+  linkCount: number;
   /** Incoming `Blocks` links whose source task is not Done (C9). */
-  blockedByOpen?: number;
+  blockedByOpen: number;
 }
 
 export interface BoardColumn {
