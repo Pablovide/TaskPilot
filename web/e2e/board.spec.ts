@@ -145,7 +145,10 @@ test.describe("board", () => {
     await expect(column(page, "Done").getByRole("link", { name: t, exact: true })).toBeVisible();
 
     // The server agrees, also after a reload; the assignee and score survived the trip.
-    const id = (await apiBoardTitles(request, s.admin, project.id)).Done.includes(t) ? await findId(request, t) : "";
+    // The card is shown in Done optimistically, before the MoveTask response; since 3.4 each write also runs the activity handlers,
+    // so the server is polled instead of read once (it was a race: about 1 run in 4 read the board before the commit).
+    await expect.poll(async () => (await apiBoardTitles(request, s.admin, project.id)).Done.includes(t)).toBe(true);
+    const id = await findId(request, t);
     expect(id).not.toBe("");
     const task = (await apiGetTask(request, s.admin, id)).task;
     expect(task.status).toBe("Done");
