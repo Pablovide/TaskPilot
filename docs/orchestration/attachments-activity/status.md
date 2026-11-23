@@ -61,3 +61,13 @@ every open point is a DECISION line below. Contract: `contract.md` (A1-A11 verba
   `dotnet format`); `db/init/010-schema.sql` regenerated idempotent (BOM/CRLF stripped to match the file), applied twice to the
   running database without error, constraint read back 0..14; `schema.md` row updated. Checks after merge: build 0 warnings, format
   clean, 1263 Domain + 187 Api pass, web lint/typecheck/build pass, `docker compose config` passes.
+- WS3 finished first; merge held until WS1 and WS2 are in (order WS1, WS2, WS3). Its DECISIONs accepted ("Related from" for
+  incoming RelatesTo, no remove on incoming links, XHR upload with its own 401 refresh + one retry, binary `formatBytes`, UTC dates,
+  "Blocked by n" in the warning tone, upload messages only through the live region). Open point: the Attachment DTO has no uploader
+  display name (A5 wants one); settled with WS2's report.
+- DECISION M9: WS1 integrated (312c59c). Accepted D1-D6, including the four-line `DependencyConventionTests` change WS1 needed outside
+  its files (`Domain.Tasks.Activity` reads Projects and Identity ports for the task key and display names; rejected: carrying them in
+  the events). Its tie finding (same `OccurredAt` -> random Guid order) is real only for multi-event units of work: the lead gave the
+  seeder distinct, increasing step times (two hours per task, one minute per step, all in the past). Not done from the request:
+  seeded comments/links/edits (they would change seeded counts and screenshots the existing suite asserts; WS4 creates its own rich
+  data). Rejected for now: a sequence column for the tie-break (schema change for a case no single command produces).
