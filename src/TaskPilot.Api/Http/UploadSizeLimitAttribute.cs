@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using TaskPilot.Domain.Tasks;
 using TaskPilot.Domain.Tasks.Commands;
 
@@ -20,6 +21,13 @@ public sealed class UploadSizeLimitAttribute : Attribute, IResourceFilter
 
     public void OnResourceExecuting(ResourceExecutingContext context)
     {
+        // The action streams the body with MultipartReader. The form value providers would read (and buffer) the whole multipart
+        // form during model binding, leaving Request.Body at its end, so the action would find no `file` part. A resource filter runs
+        // before model binding, which is the only place they can be taken out (lead fix, task 3.4 phase 5: every upload answered 400).
+        context.ValueProviderFactories.RemoveType<FormValueProviderFactory>();
+        context.ValueProviderFactories.RemoveType<FormFileValueProviderFactory>();
+        context.ValueProviderFactories.RemoveType<JQueryFormValueProviderFactory>();
+
         var http = context.HttpContext;
         var limit = http.RequestServices.GetRequiredService<AttachmentLimits>().MaxSizeBytes + MultipartOverheadBytes;
 

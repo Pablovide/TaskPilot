@@ -190,6 +190,29 @@ public sealed class AttachmentsHttpTests : IDisposable
     }
 
     [Fact]
+    public void TheFormValueProvidersAreRemovedSoModelBindingLeavesTheBodyUnread()
+    {
+        // Regression (task 3.4 phase 5): the form value providers read the whole multipart body during model binding, so the
+        // streamed MultipartReader found no `file` part and every real upload answered 400.
+        var http = UploadHarness.NewHttp();
+        var factories = new List<Microsoft.AspNetCore.Mvc.ModelBinding.IValueProviderFactory>
+        {
+            new Microsoft.AspNetCore.Mvc.ModelBinding.FormValueProviderFactory(),
+            new Microsoft.AspNetCore.Mvc.ModelBinding.FormFileValueProviderFactory(),
+            new Microsoft.AspNetCore.Mvc.ModelBinding.JQueryFormValueProviderFactory(),
+            new Microsoft.AspNetCore.Mvc.ModelBinding.RouteValueProviderFactory(),
+        };
+        var context = new ResourceExecutingContext(
+            new Microsoft.AspNetCore.Mvc.ActionContext(http, new Microsoft.AspNetCore.Routing.RouteData(), new Microsoft.AspNetCore.Mvc.Abstractions.ActionDescriptor()),
+            [], factories);
+
+        new UploadSizeLimitAttribute().OnResourceExecuting(context);
+
+        var remaining = Assert.Single(context.ValueProviderFactories);
+        Assert.IsType<Microsoft.AspNetCore.Mvc.ModelBinding.RouteValueProviderFactory>(remaining);
+    }
+
+    [Fact]
     public void TheDomainErrorMapsTo413()
     {
         Assert.Equal(413, TaskPilot.Domain.Tasks.TaskErrors.AttachmentTooLarge.ToStatusCode());
