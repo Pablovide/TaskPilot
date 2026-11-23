@@ -23,7 +23,7 @@ every open point is a DECISION line below. Contract: `contract.md` (A1-A11 verba
 | 3 | Dispatch WS1 + WS2 + WS3 in parallel; integrate WS1, WS2, WS3 (rebased) | done: WS1 312c59c, WS2 6d685ab, WS3 9ddc65a (M9, M10, M12) |
 | 4 | Lead changes (ADR index, coverage.md, parity 64/64, overview.md) | done: e9dc7d6; parity 64/64 no differences (M14) |
 | 5 | Dispatch WS4 against the clean compose stack; integrate | done: 3 bugs from the lead probe (M13) + 1 from WS4 (M15) fixed; WS4 c645fa9, 170/170 twice (M16) |
-| 6 | Cross-review (max 2 cycles) | cycle 1 dispatched (review1-brief.md) |
+| 6 | Cross-review (max 2 cycles) | cycle 1 done (15 findings: 0 high, 2 med, 12 low, 1 info; 8 fixed, 7 accepted); no cycle 2 (M17) |
 | 7 | Verification + final summary | pending |
 
 ## Dispatch
@@ -125,3 +125,26 @@ every open point is a DECISION line below. Contract: `contract.md` (A1-A11 verba
   task-detail screenshots left as they were (the lead does not regenerate them: they document their own tasks). Requests applied:
   `TaskCard.linkCount` / `blockedByOpen` required in `types.ts` (lint, typecheck, build pass); ADR index rows 0092, 0093. Noted, not
   bugs: AddLink bumps the source version (as every task write; the client re-reads the ETag), first assignment ignores a branch.
+## Cross-review cycle 1 (`review1.md`; reviewer probed the live stack: the five operations, 413 with small-declared / chunked / over-declared bodies on :8080 and :3000, header injection, the guard with an outsider and an archived project, activity paging over 73 entries, keyboard walks; no security finding)
+
+| # | Resolution |
+|---|---|
+| R1-01 med | fixed: upload compensation skips the delete once the row is committed (`committed` flag), so a failing re-read or client abort after the save never orphans the row; Domain test `AFailureAfterTheCommitKeepsTheStoredFile` |
+| R1-02 med | fixed (docs): `Concurrency.Conflict` 409 after 3 append-only attempts documented on UploadAttachment and AddLink (tasks.yaml) and in the conventions row; lint valid, bundle + fixture regenerated. Accepted: no backoff or more attempts (12 parallel uploads to ONE task is not a realistic load; the web shows the problem title and the user retries; compensation was correct under contention: 6 rows = 6 files) |
+| R1-03 low | fixed (docs): activity.md no longer claims event order for same-instant entries; sequence column named as the fix for 3.6/3.7 |
+| R1-04 low | accepted: offset cursor on activity is pre-existing (2.7) and only repeats a row when an entry lands between two page requests; keyset cursor recorded for later (the web loads one page) |
+| R1-05 low | accepted: `NamesAsync` reads all users (EF cannot translate the value-object join); demo/MVP scale, recorded for task 3.8 with the SQL integration tests |
+| R1-06 low | fixed: the search field comes before the link-type select, so the native dialog focuses it on open; e2e asserts `toBeFocused` |
+| R1-07 low | accepted: a lying small Content-Length / aborted upload through the Next proxy answers 400 empty / 500 text instead of problem+json (client misbehaviour, nothing stored; the Api answers problem+json directly). Rejected: a streaming route handler in Next (new proxy code for broken clients) |
+| R1-08 low | fixed (docs): conventions 2.3 intro states it lists Api codes plus domain codes needing a note; rows added for `Tasks.AttachmentInvalid`, `SelfLink`, `DuplicateLink`, `LinkNotFound` |
+| R1-09 low | accepted: the `Tasks.AttachmentInvalid` title mentions a storage key; it is the domain error's text for every cause; the web shows its own messages for empty/too large. Recorded for a later copy pass |
+| R1-10 low | accepted: stale danger toasts stay until dismissed (the shared StatusMessage behaviour since 3.3; changing it touches every screen) |
+| R1-11 low | fixed: while an upload runs the drag hint reads "Wait for the current upload to finish" instead of inviting the drop |
+| R1-12 low | fixed (docs): grouped links, plain attachment rows and stacked Activity recorded as deviations from Figma 2:257 in components.md |
+| R1-13 low | accepted (ADR 0090): a crash between store and save can leave an unreachable file or a `.tmp`; a sweep is optional future work |
+| R1-14 low | accepted: the extra `errors.request` entry for an unconvertible `linkType` string is framework binder behaviour, shared by every JSON body |
+| R1-15 info | recorded: the reviewer's session had the Figma MCP signed in and compared 2:257 (M1 superseded for the review); the lead's session still exposes only `authenticate`, so no PNG export of 2:257 was added (NOT RUN, for a later docs pass) |
+
+- DECISION M17: no review cycle 2. Why: no high finding and no security finding; both mediums are fixed (one with a unit test, one in
+  docs); the other fixes are local (focus order with an e2e assertion, a hint text, docs). Phase 7 re-runs everything on a clean stack.
+  Rejected: a second reviewer pass for local fixes (same reasoning as 3.3 N11).
