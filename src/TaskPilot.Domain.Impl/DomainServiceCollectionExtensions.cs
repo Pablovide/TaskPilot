@@ -31,6 +31,8 @@ public static class DomainServiceCollectionExtensions
         services.AddScoped<TaskWriteGuard>();
         services.AddScoped<TaskCommands>();
         services.AddScoped<CommentCommands>();
+        services.AddScoped<AttachmentCommands>();
+        services.AddScoped<LinkCommands>();
         services.AddDomainEventHandlers(typeof(DomainServiceCollectionExtensions).Assembly);
         return services;
     }

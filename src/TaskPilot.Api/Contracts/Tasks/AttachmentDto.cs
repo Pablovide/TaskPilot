@@ -8,4 +8,5 @@ public sealed record AttachmentDto(
     string ContentType,
     long SizeBytes,
     Guid UploadedBy,
-    DateTimeOffset UploadedAt);
+    DateTimeOffset UploadedAt,
+    string UploaderDisplayName);

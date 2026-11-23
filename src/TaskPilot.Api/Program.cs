@@ -4,8 +4,11 @@ using Microsoft.OpenApi;
 using TaskPilot.Api.Auth;
 using TaskPilot.Api.Health;
 using TaskPilot.Api.Http;
+using Microsoft.Extensions.Options;
 using TaskPilot.Domain;
+using TaskPilot.Domain.Tasks.Commands;
 using TaskPilot.Infrastructure;
+using TaskPilot.Infrastructure.Attachments;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -31,9 +34,40 @@ builder.Services.AddOpenApi(options =>
         }
 
         return Task.CompletedTask;
+    })
+    // The upload action streams its multipart body itself (no model binding), so the contract's multipart request body is declared here.
+    .AddOperationTransformer((operation, context, _) =>
+    {
+        if (context.Description.ActionDescriptor.EndpointMetadata.OfType<MultipartFileBodyAttribute>().FirstOrDefault() is { } body)
+        {
+            operation.RequestBody = new OpenApiRequestBody
+            {
+                Required = true,
+                Content = new Dictionary<string, OpenApiMediaType>
+                {
+                    ["multipart/form-data"] = new()
+                    {
+                        Schema = new OpenApiSchema
+                        {
+                            Type = JsonSchemaType.Object,
+                            Required = new HashSet<string> { body.PartName },
+                            Properties = new Dictionary<string, IOpenApiSchema>
+                            {
+                                [body.PartName] = new OpenApiSchema { Type = JsonSchemaType.String, Format = "binary" },
+                            },
+                        },
+                    },
+                },
+            };
+        }
+
+        return Task.CompletedTask;
     }));
 builder.Services.AddDomain();
 builder.Services.AddInfrastructure(builder.Configuration);
+// The one reader of Attachments:MaxSizeBytes for the upload: the attachment service, the multipart reader and the request limit all take it from here (C12).
+builder.Services.AddSingleton(provider =>
+    new AttachmentLimits(provider.GetRequiredService<IOptions<AttachmentOptions>>().Value.MaxSizeBytes));
 builder.Services.AddTaskPilotAuth(builder.Configuration);
 // Behind the Next rewrite the socket peer is the web container; trust X-Forwarded-For from private networks only (one hop) so the
 // rate limiter partitions by the real client address and a public client cannot spoof it.
