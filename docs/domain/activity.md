@@ -77,4 +77,6 @@ Decisions behind the rows:
 ## Ordering and paging
 
 `ListTaskActivity` returns newest first by `OccurredAt`, ties broken by `Id` descending, cursor-paginated. Handlers use the event's
-`OccurredAt` as the entry time, so entries of one unit of work keep the order of the events.
+`OccurredAt` as the entry time. Entries that share an instant (several events of one unit of work raised at the same `now`) have no
+defined order between them, because `Id` is a random Guid; no single command raises two task events today, and the demo seeder gives
+each step its own time. A sequence column is the fix if 3.6/3.7 raise several events per command (review 1 R1-03).

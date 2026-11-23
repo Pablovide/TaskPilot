@@ -677,7 +677,8 @@ paths:
         # Dependency cycles are not checked (not in the domain).
 
         Errors: 400 (`Tasks.SelfLink`, `Tasks.LinkTargetInvalid`, invalid `linkType`), 401, 404 (source task), 409
-        (`Tasks.DuplicateLink`, `Projects.Archived`), 429.
+        (`Tasks.DuplicateLink`, `Projects.Archived`, `Concurrency.Conflict` when the append-only write still loses the race on the
+        task row after 3 attempts: retry), 429.
       x-moscow: could
       x-domain-command: TaskItem.AddLink
       x-authz: ProjectAccess
@@ -796,7 +797,8 @@ paths:
         # DECISION: no content-type allow-list; safety comes from serving every file as a download (see `DownloadAttachment`).
 
         Errors: 400 (`Tasks.AttachmentInvalid`: missing part, empty file, no name or content type), 401, 404, 409
-        (`Projects.Archived`), 413 (`Tasks.AttachmentTooLarge`), 429.
+        (`Projects.Archived`; `Concurrency.Conflict` when the append-only write still loses the race on the task row after 3 attempts:
+        nothing is stored, upload again), 413 (`Tasks.AttachmentTooLarge`), 429.
       x-moscow: should
       x-domain-command: TaskItem.AddAttachment
       x-authz: ProjectAccess
