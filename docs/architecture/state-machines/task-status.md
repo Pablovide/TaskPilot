@@ -76,8 +76,9 @@ a transition (`InvalidTransition`, A7); reordering there is `Move` (position onl
 ## Cross-aggregate choreography (D5)
 
 Domain events are dispatched in-process, in the same unit of work, by `IDomainEventDispatcher` (design in `messaging.md`; the
-`EfUnitOfWork` already dispatches, with a no-op default until handlers exist). Handlers write an `ActivityEntry` and invoke follow-up commands; only long-running work
-(agent runs) crosses RabbitMQ. The actor of a follow-up command is `Actor.Agent()` unless noted. Handler names are planned, not built.
+dispatcher is real since task 3.4). Handlers write an `ActivityEntry` and invoke follow-up commands; only long-running work
+(agent runs) crosses RabbitMQ. The actor of a follow-up command is `Actor.Agent()` unless noted. The activity handlers (rows 8 and 11)
+are built (ADR 0089); the follow-up-command handlers (rows 1 to 7) and the agent-run activity (rows 9 and 10) are planned, not built.
 
 | # | Event (aggregate) | Planned in-process handler | Follow-up command | Notes / gaps |
 |---|---|---|---|---|
@@ -88,9 +89,10 @@ Domain events are dispatched in-process, in the same unit of work, by `IDomainEv
 | 5 | `AgentRunStatusChanged` To=Escalated, any other `EscalationKind` | `FlagTaskBlockedOnRunEscalated` | `TaskItem.FlagBlocked(reason, Agent)` | Assignee unchanged. `AlreadyBlocked` is a no-op. Reason comes from the run's failure reason. |
 | 6 | `TaskBlocked` (TaskItem) | `CancelRunOnTaskBlocked` | `AgentRun.Cancel(BlockedBy)` on the active (Queued/Running) run | Cooperative while Running (D3d). After row 5 the run is already terminal: nothing to cancel, no-op. |
 | 7 | `TaskReassigned` From=Human, To=Agent (TaskItem) | `QueueRunOnReassignedToAgent` | `AgentRun.Queue(taskId, Pipeline, budget, limits, now)`, then publish `RunAgentRun` after commit | Instruction and branch are already validated by `Reassign`. |
-| 8 | `TaskCreated`, `TaskStatusChanged`, `TaskReassigned`, `TaskBlocked`, `TaskUnblocked`, `CommentAdded` | `RecordActivity` | `ActivityEntry.Create(...)` | Types `TaskCreated`, `StatusChanged`, `Reassigned`, `Blocked`, `Unblocked`, `CommentAdded`. |
+| 8 | `TaskCreated`, `TaskStatusChanged`, `TaskAssigned`, `TaskReassigned`, `TaskBlocked`, `TaskUnblocked`, `CommentAdded` | `TaskCreatedActivityHandler`, `TaskStatusChangedActivityHandler`, `TaskAssignedActivityHandler`, `TaskReassignedActivityHandler`, `TaskBlockedActivityHandler`, `TaskUnblockedActivityHandler`, `CommentAddedActivityHandler` (built, 3.4) | `ActivityEntry.Create(...)` | Types `TaskCreated`, `StatusChanged` (with `score` when the move set it), `Assigned`, `Reassigned`, `Blocked`, `Unblocked`, `CommentAdded`. Data per [activity.md](../../domain/activity.md). |
 | 9 | `RefinementRoundEvaluated` | `RecordActivity` | `ActivityEntry` (`RefinementEvaluated`) | Raised only by `Evaluate`. |
 | 10 | `AgentRunStatusChanged` (every change) | `RecordActivity` | `ActivityEntry` (`AgentRunStarted` on Running, `AgentRunFinished` on a terminal status) with the run `TokenUsage` | Queued and Interrupt have no `ActivityType`. |
+| 11 | `CommentEdited`, `TaskDetailsEdited`, `AttachmentAdded`, `TaskLinkAdded`, `TaskLinkRemoved` (TaskItem, no status effect) | `CommentEditedActivityHandler`, `TaskDetailsEditedActivityHandler`, `AttachmentAddedActivityHandler`, `TaskLinkAddedActivityHandler`, `TaskLinkRemovedActivityHandler` (built, 3.4) | `ActivityEntry.Create(...)` | Types `CommentEdited`, `DetailsEdited`, `AttachmentAdded`, `LinkAdded`, `LinkRemoved`. No follow-up command: none changes status, the assignee or the blocked flag (links are informative, ADR 0017). |
 
 Gaps found against the code (DECISION / request; none change a domain rule):
 
@@ -100,7 +102,9 @@ Gaps found against the code (DECISION / request; none change a domain rule):
   (`AgentRun.Cancel(By)` when To is human). Request to lead / WS5.
 - **G7** Row 1 uses `StartDoing`, which is valid only from ToDo. A Human -> Agent reassignment of a task in Review (rework) or Backlog queues a run whose handler gets `InvalidTransition`; the run still works and the board stays in its column. DECISION: accepted for now, revisit with task 2.7 handlers (rework would need a Review -> Doing command).
 - **G3** `TaskUnblocked` has no follow-up: a cancelled run is not re-queued. DECISION: no auto-resume; a human reassigns.
-- **G4** `Assign` (first assignment) raises no event, so a task first assigned to the Agent starts no run; only Human -> Agent `Reassign`
-  does (row 7). Either the API does `Assign` then `Reassign`, or a `TaskAssigned` event is added (request).
+- **G4** (activity side CLOSED in 3.4; agent-run side still OPEN for 3.7) `Assign` (first assignment) now raises `TaskAssigned`, and
+  `TaskAssignedActivityHandler` writes the `Assigned` entry. No handler queues an agent run for it: a task first assigned to the Agent
+  still starts no run; only Human -> Agent `Reassign` does (row 7). Task 3.7 decides: a `QueueRunOnAssignedToAgent` handler on
+  `TaskAssigned`, or the API doing `Assign` then `Reassign`.
 - **G5** Rows 1 and 2 apply to `Kind=Pipeline` only; Analyst runs touch task status only through rows 3 and 4.
 - **G6** `ActivityType` lacks values for run queued / interrupted (see G1 and the WS2 `Interrupt`).
