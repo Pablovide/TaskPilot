@@ -34,6 +34,8 @@ every open point is a DECISION line below. Contract: `contract.md` (A1-A11 verba
 | 1 | Claude Code | task_a0bcf3ce4aa9 | ctx_768aea91158e | `~/orca/workspaces/TaskPilot/feat-attachments-activity-ws1` |
 | 2 | Claude Code | task_c54570b2773c | ctx_5d07059fa8a2 | `~/orca/workspaces/TaskPilot/feat-attachments-activity-ws2` |
 | 3 | Claude Code | task_a30dfedfc5d3 | ctx_31ea819fe837 | `~/orca/workspaces/TaskPilot/feat-attachments-activity-ws3` |
+| 3 follow-up | Claude Code | task_b53daa915bf6 | ctx_6d6ced2dabfc | same worktree |
+| 4 | Claude Code | task_99a1efadc0ba | ctx_b020db78647a | `~/orca/workspaces/TaskPilot/feat-attachments-activity-ws4` (from c7dc097, lead notes appended to the brief at dispatch) |
 
 ## DECISION lines (lead)
 
