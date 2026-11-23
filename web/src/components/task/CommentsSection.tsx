@@ -245,12 +245,14 @@ export function CommentsSection({ task }: { task: TaskWithEtag }) {
       ) : (
         <ul className="flex flex-col gap-4">
           {roots.map((c) => (
-            <li key={c.id} className="flex flex-col gap-3">
+            <li key={c.id} id={`comment-${c.id}`} className="flex scroll-mt-4 flex-col gap-3">
               {renderComment(c, false)}
               {repliesOf(c.id).length > 0 ? (
                 <ul aria-label={`Replies to ${c.authorDisplayName}`} className="ml-10 flex flex-col gap-3">
                   {repliesOf(c.id).map((r) => (
-                    <li key={r.id}>{renderComment(r, true)}</li>
+                    <li key={r.id} id={`comment-${r.id}`} className="scroll-mt-4">
+                      {renderComment(r, true)}
+                    </li>
                   ))}
                 </ul>
               ) : null}

@@ -4,7 +4,7 @@ export { Button, type ButtonProps, type ButtonState, type ButtonVariant } from "
 export { ColumnHeader, type ColumnHeaderProps } from "./ColumnHeader";
 export { Comment, type CommentProps } from "./Comment";
 export { cx } from "./cx";
-export { BoardIcon, CheckIcon, SparkleIcon } from "./icons";
+export { BoardIcon, CheckIcon, DownloadIcon, LinkIcon, PaperclipIcon, SparkleIcon, UploadIcon } from "./icons";
 export { Input, type InputProps } from "./Input";
 export { NavItem, type NavItemProps } from "./NavItem";
 export { PipelineStage, type PipelineStageProps, type PipelineStageStatus } from "./PipelineStage";

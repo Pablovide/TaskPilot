@@ -3,39 +3,20 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import type { ReactNode } from "react";
-import { Avatar, Badge, Button, type BadgeTone } from "@/components/ui";
+import { Avatar, Badge, Button } from "@/components/ui";
+import { ActivityTimeline } from "@/components/task/ActivityTimeline";
 import { AssigneeControl } from "@/components/task/AssigneeControl";
+import { AttachmentsSection } from "@/components/task/AttachmentsSection";
 import { BlockControl } from "@/components/task/BlockControl";
 import { CommentsSection } from "@/components/task/CommentsSection";
+import { LinksSection } from "@/components/task/LinksSection";
+import { STATUS_TONE } from "@/components/task/shared";
 import { DescriptionEditor, TaskTitleField, useTaskEdit, type TaskEdit } from "@/components/task/TaskEditor";
 import { LaterNote, PageHeader } from "@/components/shell/PageHeader";
 import { ApiError } from "@/lib/api/client";
-import { useTask, useTaskActivity } from "@/lib/api/tasks";
-import type { Actor, ActivityEntry, Task, TaskStatus, TaskWithEtag } from "@/lib/api/types";
+import { useTask } from "@/lib/api/tasks";
+import type { Actor, Task, TaskWithEtag } from "@/lib/api/types";
 import { initialsOf } from "@/lib/auth/AuthProvider";
-
-const STATUS_TONE: Record<TaskStatus, BadgeTone> = {
-  Backlog: "neutral",
-  ToDo: "neutral",
-  Doing: "brand",
-  Review: "warning",
-  Done: "success",
-};
-
-const ACTIVITY_LABEL: Record<ActivityEntry["type"], string> = {
-  TaskCreated: "created the task",
-  StatusChanged: "changed the status",
-  Assigned: "assigned the task",
-  Reassigned: "reassigned the task",
-  Blocked: "flagged the task as blocked",
-  Unblocked: "removed the block",
-  CommentAdded: "added a comment",
-  RefinementEvaluated: "evaluated the refinement",
-  AgentRunStarted: "started an agent run",
-  AgentRunFinished: "finished an agent run",
-};
-
-const LINK_LABEL = { RelatesTo: "Relates to", Blocks: "Blocks", DependsOn: "Depends on" } as const;
 
 // DECISION: dates are shown in UTC so the page reads the same for everyone and in tests.
 const DATE = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
@@ -128,35 +109,8 @@ function MetaPanel({ task }: { task: TaskWithEtag }) {
           <Field label="Resolved">{formatDate(task.resolvedAt)}</Field>
         </div>
       </dl>
-      <div className="flex flex-col gap-2">
-        <h2 className="text-overline uppercase text-text-muted">Linked tasks</h2>
-        {task.links.length === 0 ? (
-          <p className="text-body-md text-text-muted">No linked tasks</p>
-        ) : (
-          <ul className="flex flex-col gap-1 text-body-md text-text-primary">
-            {task.links.map((l) => (
-              <li key={l.id}>
-                <span className="text-text-muted">{LINK_LABEL[l.linkType]}</span>{" "}
-                <Link
-                  href={`/projects/${encodeURIComponent(task.projectId)}/tasks/${encodeURIComponent(l.targetTaskId)}`}
-                  className="focus-ring font-mono text-mono-sm text-text-brand underline"
-                >
-                  {l.targetTaskId.slice(0, 8)}
-                </Link>
-              </li>
-            ))}
-          </ul>
-        )}
-        <Button variant="ghost" disabled aria-describedby="task-later" className="self-start">
-          + Link task
-        </Button>
-      </div>
-      <div className="flex flex-col gap-2">
-        <h2 className="text-overline uppercase text-text-muted">Attachments</h2>
-        <Button variant="ghost" disabled aria-describedby="task-later" className="self-start">
-          + Upload
-        </Button>
-      </div>
+      <LinksSection task={task} />
+      <AttachmentsSection task={task} />
       <BlockControl task={task} />
       <LaterNote id="task-later" />
     </aside>
@@ -182,38 +136,6 @@ function ReassignmentHistory({ task }: { task: Task }) {
           </li>
         ))}
       </ol>
-    </Section>
-  );
-}
-
-function Activity({ taskId }: { taskId: string }) {
-  const { data, isPending, error, refetch } = useTaskActivity(taskId);
-  return (
-    <Section id="activity-heading" title="Activity">
-      {isPending ? (
-        <p role="status" className="text-body-md text-text-muted">
-          Loading activity…
-        </p>
-      ) : error ? (
-        <ErrorRetry message="Could not load activity." onRetry={() => void refetch()} />
-      ) : data.length === 0 ? (
-        <p className="text-body-md text-text-muted">No activity yet</p>
-      ) : (
-        <ol className="flex flex-col gap-3 border-l border-border-default pl-4">
-          {data.map((a) => (
-            <li key={a.id} className="flex flex-col gap-0.5 text-body-md">
-              <p className="text-text-primary">
-                <span className={a.actor.kind === "Agent" ? "text-text-agent" : "text-text-primary"}>
-                  {a.actorDisplayName}
-                </span>{" "}
-                {ACTIVITY_LABEL[a.type]}
-              </p>
-              {a.data ? <p className="text-text-secondary">{a.data}</p> : null}
-              <p className="text-caption text-text-muted">{DATE_TIME.format(new Date(a.occurredAt))}</p>
-            </li>
-          ))}
-        </ol>
-      )}
     </Section>
   );
 }
@@ -250,7 +172,7 @@ function TaskDetail({ task, back }: { task: TaskWithEtag; back: ReactNode }) {
           </Section>
           <ReassignmentHistory task={task} />
           <CommentsSection task={task} />
-          <Activity taskId={task.id} />
+          <ActivityTimeline taskId={task.id} />
         </div>
         <MetaPanel task={task} />
       </div>

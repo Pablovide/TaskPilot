@@ -65,6 +65,10 @@ export interface TaskCard {
   commentCount: number;
   attachmentCount: number;
   assigneeDisplayName?: string | null;
+  /** Outgoing + incoming links (C9). Optional in the web type only so e2e/logic.spec.ts fixtures (WS4) still compile; the API always sends it. */
+  linkCount?: number;
+  /** Incoming `Blocks` links whose source task is not Done (C9). */
+  blockedByOpen?: number;
 }
 
 export interface BoardColumn {
@@ -85,6 +89,41 @@ export interface TaskLink {
   id: string;
   targetTaskId: string;
   linkType: LinkType;
+  targetKey: string;
+  targetTitle: string;
+  targetStatus: TaskStatus;
+}
+
+/** Another task that links to this one (`Task.linkedFrom`, C9). `id` is the link id on the source task. */
+export interface IncomingTaskLink {
+  id: string;
+  sourceTaskId: string;
+  sourceKey: string;
+  sourceTitle: string;
+  sourceStatus: TaskStatus;
+  linkType: LinkType;
+}
+
+export interface AddLinkRequest {
+  targetTaskId: string;
+  /** Omitted: the server uses RelatesTo. */
+  linkType?: LinkType;
+}
+
+export interface Attachment {
+  id: string;
+  taskId: string;
+  fileName: string;
+  contentType: string;
+  sizeBytes: number;
+  uploadedBy: string;
+  uploadedAt: string;
+  /** The server resolves it ("Unknown user" when the account is gone). */
+  uploaderDisplayName: string;
+}
+
+export interface AttachmentList {
+  items: Attachment[];
 }
 
 export interface Reassignment {
@@ -116,6 +155,8 @@ export interface Task {
   updatedAt: string;
   resolvedAt: string | null;
   links: TaskLink[];
+  /** Incoming links (C9). */
+  linkedFrom: IncomingTaskLink[];
   reassignments: Reassignment[];
   projectName: string;
   projectKey: string;
@@ -153,15 +194,28 @@ export type ActivityType =
   | "CommentAdded"
   | "RefinementEvaluated"
   | "AgentRunStarted"
-  | "AgentRunFinished";
+  | "AgentRunFinished"
+  | "DetailsEdited"
+  | "CommentEdited"
+  | "AttachmentAdded"
+  | "LinkAdded"
+  | "LinkRemoved";
+
+/** common.yaml TokenUsage. */
+export interface TokenUsage {
+  input: number;
+  output: number;
+  total: number;
+}
 
 export interface ActivityEntry {
   id: string;
   taskId: string;
   actor: Actor;
+  /** Contract names; `lib/activity.ts` still tolerates any string at runtime (unknown future types). */
   type: ActivityType;
   data: string;
-  tokenUsage: unknown;
+  tokenUsage: TokenUsage | null;
   occurredAt: string;
   actorDisplayName: string;
 }
