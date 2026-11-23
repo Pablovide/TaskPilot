@@ -6,8 +6,8 @@ Branch: `Pablovide/feat-attachments-activity-ws4`. Last commit: see `git log -1`
 
 E2E coverage of A10 is in: pure logic (activity sentences, sizes, times), an API spec for attachments, links and the activity history, a UI
 spec for upload, download, keyboard linking, the board indicators and the timeline, and four 1440-wide screenshots. The whole suite is
-green twice in a row: **170 passed in 1.1 min, both runs** (99 existing + 71 new: 15 API, 4 UI, 4 screenshot specs and the rest logic cases;
-the 10 MiB and 10 MiB + 1 byte uploads work through the Next proxy (201 and 413). One product
+green twice in a row: **170 passed in 1.1 min, both runs** (99 existing + 71 new: 15 API, 4 UI, 4 screenshot specs and the rest logic cases);
+The 10 MiB and 10 MiB + 1 byte uploads work through the Next proxy (201 and 413). One product
 bug found earlier in the session (below) was escalated and fixed by the lead before the final runs; no `test.fixme` is left.
 
 ## Files
