@@ -23,7 +23,7 @@ every open point is a DECISION line below. Contract: `contract.md` (A1-A11 verba
 | 3 | Dispatch WS1 + WS2 + WS3 in parallel; integrate WS1, WS2, WS3 (rebased) | done: WS1 312c59c, WS2 6d685ab, WS3 9ddc65a (M9, M10, M12) |
 | 4 | Lead changes (ADR index, coverage.md, parity 64/64, overview.md) | done: e9dc7d6; parity 64/64 no differences (M14) |
 | 5 | Dispatch WS4 against the clean compose stack; integrate | done: 3 bugs from the lead probe (M13) + 1 from WS4 (M15) fixed; WS4 c645fa9, 170/170 twice (M16) |
-| 6 | Cross-review (max 2 cycles) | pending |
+| 6 | Cross-review (max 2 cycles) | cycle 1 dispatched (review1-brief.md) |
 | 7 | Verification + final summary | pending |
 
 ## Dispatch
@@ -36,6 +36,7 @@ every open point is a DECISION line below. Contract: `contract.md` (A1-A11 verba
 | 3 | Claude Code | task_a30dfedfc5d3 | ctx_31ea819fe837 | `~/orca/workspaces/TaskPilot/feat-attachments-activity-ws3` |
 | 3 follow-up | Claude Code | task_b53daa915bf6 | ctx_6d6ced2dabfc | same worktree |
 | 4 | Claude Code | task_99a1efadc0ba | ctx_b020db78647a | `~/orca/workspaces/TaskPilot/feat-attachments-activity-ws4` (from c7dc097, lead notes appended to the brief at dispatch) |
+| review1 | Claude Code (read-only) | task_e8efe4303282 | ctx_67cb03a11a90 | `~/orca/workspaces/TaskPilot/feat-attachments-activity-review1` |
 
 ## DECISION lines (lead)
 
