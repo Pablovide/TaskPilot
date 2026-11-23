@@ -5,12 +5,13 @@ namespace TaskPilot.Domain.Tests.Projects.Access;
 public class ProjectAccessCoverageTests
 {
     [Fact]
-    public void CoversTheOperationsImplementedByTasks31And32()
+    public void CoversTheOperationsImplementedByTasks31To34()
     {
         string[] expected =
         [
             "CreateTask", "UpdateTask", "MoveTask", "PromoteTask", "BlockTask", "UnblockTask", "AssignTask", "AddComment", "EditComment",
             "GetBoard", "GetTask", "ListComments", "ListTaskActivity",
+            "UploadAttachment", "ListAttachments", "DownloadAttachment", "AddLink", "RemoveLink",
             "GetProject", "ListProjectAccess", "ListProjectMembers",
         ];
 
@@ -20,7 +21,7 @@ public class ProjectAccessCoverageTests
     [Fact]
     public void EveryWriteGoesThroughTheGuardAndEveryReadThroughTheVisibilityFilter()
     {
-        string[] reads = ["GetBoard", "GetTask", "ListComments", "ListTaskActivity"];
+        string[] reads = ["GetBoard", "GetTask", "ListComments", "ListTaskActivity", "ListAttachments"];
 
         foreach (var (operationId, enforcement) in ProjectAccessCoverage.Operations)
         {

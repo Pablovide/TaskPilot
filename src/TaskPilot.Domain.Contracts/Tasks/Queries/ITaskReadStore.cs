@@ -19,4 +19,16 @@ public interface ITaskReadStore
     /// <summary>Activity newest first, at most <paramref name="take"/> rows after <paramref name="skip"/>.</summary>
     Task<IReadOnlyList<ActivityEntryReadModel>?> ListActivityAsync(Guid taskId, Guid userId, bool isAdmin, int skip, int take,
         CancellationToken cancellationToken);
+
+    // DECISION: the attachment reads are default interface members so the three existing test doubles of this port keep
+    // compiling untouched (they are not owned by this workstream); the real store overrides both. Rejected: a second port,
+    // which needs a registration in a lead-only file.
+
+    /// <summary>Attachments oldest first with the uploader's display name; <c>null</c> when the task is missing or not visible.</summary>
+    Task<IReadOnlyList<AttachmentReadModel>?> ListAttachmentsAsync(Guid taskId, Guid userId, bool isAdmin,
+        CancellationToken cancellationToken) => throw new NotSupportedException();
+
+    /// <summary>One attachment with the projection of <see cref="ListAttachmentsAsync"/>; <c>null</c> when the task or attachment is missing or not visible.</summary>
+    Task<AttachmentReadModel?> GetAttachmentAsync(Guid taskId, Guid attachmentId, Guid userId, bool isAdmin,
+        CancellationToken cancellationToken) => throw new NotSupportedException();
 }

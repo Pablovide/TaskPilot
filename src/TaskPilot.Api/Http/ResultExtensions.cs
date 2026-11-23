@@ -19,9 +19,14 @@ public static class ResultExtensions
         "Auth.Unauthenticated",
     ];
 
+    // R13: the domain refuses an oversized attachment as a Validation error, the contract answers it with 413 and the same code.
+    private const string AttachmentTooLargeCode = "Tasks.AttachmentTooLarge";
+
     public static int ToStatusCode(this DomainError error) =>
         Unauthorized.Contains(error.Code)
             ? StatusCodes.Status401Unauthorized
+            : error.Code == AttachmentTooLargeCode
+            ? StatusCodes.Status413PayloadTooLarge
             : error.Type switch
             {
                 ErrorType.Validation => StatusCodes.Status400BadRequest,
