@@ -6348,6 +6348,7 @@
           "contentType",
           "sizeBytes",
           "uploadedBy",
+          "uploaderDisplayName",
           "uploadedAt"
         ],
         "properties": {
@@ -6373,6 +6374,10 @@
           },
           "uploadedBy": {
             "$ref": "#/components/schemas/Id"
+          },
+          "uploaderDisplayName": {
+            "type": "string",
+            "description": "Display name of the user who uploaded the file (\"Unknown user\" when the user no longer exists)."
           },
           "uploadedAt": {
             "$ref": "#/components/schemas/Timestamp"
@@ -8212,6 +8217,7 @@
               "contentType": "image/png",
               "sizeBytes": 48213,
               "uploadedBy": "3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10",
+              "uploaderDisplayName": "Ada Lovelace",
               "uploadedAt": "2026-10-22T10:12:00Z"
             }
           ]
@@ -8225,6 +8231,7 @@
           "contentType": "image/png",
           "sizeBytes": 48213,
           "uploadedBy": "3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10",
+          "uploaderDisplayName": "Ada Lovelace",
           "uploadedAt": "2026-10-22T10:12:00Z"
         }
       },
