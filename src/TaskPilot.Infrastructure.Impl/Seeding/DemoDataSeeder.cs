@@ -143,7 +143,7 @@ public sealed class DemoDataSeeder(
         var assignee = spec.Assignee is null ? null : people[spec.Assignee];
         if (assignee is not null)
         {
-            Must(task.Assign(assignee, now));
+            Must(task.Assign(assignee, reporter, now));
         }
 
         var by = assignee ?? reporter;

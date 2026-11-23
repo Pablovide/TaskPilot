@@ -109,7 +109,7 @@ public class TaskCommandsTests
 
         if (status >= TaskStatus.Doing)
         {
-            TaskTestData.AssertSuccess(task.Assign(assignee ?? actor, TaskTestData.Now));
+            TaskTestData.AssertSuccess(task.Assign(assignee ?? actor, assignee ?? actor, TaskTestData.Now));
             TaskTestData.AssertSuccess(task.StartDoing(actor, TaskTestData.Now));
         }
 
@@ -530,7 +530,7 @@ public class TaskCommandsTests
     public async Task MoveToDoingWithAnAssigneeStartsWork()
     {
         var task = AddTask(TaskStatus.ToDo);
-        TaskTestData.AssertSuccess(task.Assign(Actor.Human(UserId.New()), TaskTestData.Now));
+        TaskTestData.AssertSuccess(task.Assign(Actor.Human(UserId.New()), Actor.Human(UserId.New()), TaskTestData.Now));
 
         var result = await _commands.MoveAsync(task.Id, 1, new MoveTaskInput(TaskStatus.Doing, null, null), _user, Now);
 
@@ -755,7 +755,7 @@ public class TaskCommandsTests
     {
         var ada = Actor.Human(UserId.New());
         var task = AddTask(TaskStatus.ToDo);
-        TaskTestData.AssertSuccess(task.Assign(ada, TaskTestData.Now));
+        TaskTestData.AssertSuccess(task.Assign(ada, ada, TaskTestData.Now));
 
         AssertFailed(TaskErrors.SameAssignee, await _commands.AssignAsync(task.Id, 1, new AssignTaskInput(ada, "note", "feature/x"), _user, Now));
         AssertNothingSaved();
@@ -767,7 +767,7 @@ public class TaskCommandsTests
         var ada = Actor.Human(UserId.New());
         var grace = Actor.Human(UserId.New());
         var task = AddTask(TaskStatus.ToDo);
-        TaskTestData.AssertSuccess(task.Assign(ada, TaskTestData.Now));
+        TaskTestData.AssertSuccess(task.Assign(ada, ada, TaskTestData.Now));
 
         var result = await _commands.AssignAsync(task.Id, 1, new AssignTaskInput(grace, " handing over ", "feature/tp-1"), _user, Now);
 
@@ -785,7 +785,7 @@ public class TaskCommandsTests
     public async Task ReassignNeedsAContextNote()
     {
         var task = AddTask(TaskStatus.ToDo);
-        TaskTestData.AssertSuccess(task.Assign(Actor.Human(UserId.New()), TaskTestData.Now));
+        TaskTestData.AssertSuccess(task.Assign(Actor.Human(UserId.New()), Actor.Human(UserId.New()), TaskTestData.Now));
 
         AssertFailed(
             TaskErrors.ContextNoteRequired,
@@ -796,7 +796,7 @@ public class TaskCommandsTests
     public async Task ReassignNeedsAWorkingBranchWhenTheTaskHasNone()
     {
         var task = AddTask(TaskStatus.ToDo);
-        TaskTestData.AssertSuccess(task.Assign(Actor.Human(UserId.New()), TaskTestData.Now));
+        TaskTestData.AssertSuccess(task.Assign(Actor.Human(UserId.New()), Actor.Human(UserId.New()), TaskTestData.Now));
 
         AssertFailed(
             TaskErrors.WorkingBranchRequired,
@@ -807,7 +807,7 @@ public class TaskCommandsTests
     public async Task ReassignRejectsAnInvalidBranchName()
     {
         var task = AddTask(TaskStatus.ToDo);
-        TaskTestData.AssertSuccess(task.Assign(Actor.Human(UserId.New()), TaskTestData.Now));
+        TaskTestData.AssertSuccess(task.Assign(Actor.Human(UserId.New()), Actor.Human(UserId.New()), TaskTestData.Now));
 
         AssertFailed(
             CommonErrors.BranchNameInvalid,
@@ -840,7 +840,7 @@ public class TaskCommandsTests
     public async Task HandingOverFromTheAgentIsNotImplemented()
     {
         var task = AddTask(TaskStatus.ToDo);
-        TaskTestData.AssertSuccess(task.Assign(Actor.Agent(), TaskTestData.Now));
+        TaskTestData.AssertSuccess(task.Assign(Actor.Agent(), Actor.Agent(), TaskTestData.Now));
 
         AssertFailed(
             TaskCommandErrors.AgentHandOverNotImplemented,

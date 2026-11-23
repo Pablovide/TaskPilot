@@ -16,7 +16,7 @@ public class TaskItemEscalateTests
         var task = TaskTestData.TaskIn(status, assignee);
         if (task.Assignee is null)
         {
-            TaskTestData.AssertSuccess(task.Assign(assignee, TaskTestData.Now));
+            TaskTestData.AssertSuccess(task.Assign(assignee, assignee, TaskTestData.Now));
             task.ClearDomainEvents();
         }
 

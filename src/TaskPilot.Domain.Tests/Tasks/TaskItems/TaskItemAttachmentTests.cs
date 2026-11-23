@@ -14,7 +14,7 @@ public class TaskItemAttachmentTests
         var task = TaskTestData.NewTask();
         var uploader = UserId.New();
 
-        var result = task.AddAttachment("spec.pdf", "application/pdf", 500, Max, "blobs/1", uploader, TaskTestData.Later);
+        var result = task.AddAttachment(AttachmentId.New(), "spec.pdf", "application/pdf", 500, Max, "blobs/1", uploader, TaskTestData.Later);
 
         Assert.True(result.IsSuccess);
         var attachment = Assert.Single(task.Attachments);
@@ -32,7 +32,7 @@ public class TaskItemAttachmentTests
     {
         var task = TaskTestData.NewTask();
 
-        var result = task.AddAttachment("a.txt", "text/plain", Max, Max, "k", UserId.New(), TaskTestData.Now);
+        var result = task.AddAttachment(AttachmentId.New(), "a.txt", "text/plain", Max, Max, "k", UserId.New(), TaskTestData.Now);
 
         Assert.True(result.IsSuccess);
     }
@@ -42,7 +42,7 @@ public class TaskItemAttachmentTests
     {
         var task = TaskTestData.NewTask();
 
-        var result = task.AddAttachment("a.txt", "text/plain", Max + 1, Max, "k", UserId.New(), TaskTestData.Now);
+        var result = task.AddAttachment(AttachmentId.New(), "a.txt", "text/plain", Max + 1, Max, "k", UserId.New(), TaskTestData.Now);
 
         Assert.Equal(TaskErrors.AttachmentTooLarge, result.Error);
         Assert.Empty(task.Attachments);
@@ -55,7 +55,7 @@ public class TaskItemAttachmentTests
     {
         var task = TaskTestData.NewTask();
 
-        var result = task.AddAttachment("a.txt", "text/plain", size, Max, "k", UserId.New(), TaskTestData.Now);
+        var result = task.AddAttachment(AttachmentId.New(), "a.txt", "text/plain", size, Max, "k", UserId.New(), TaskTestData.Now);
 
         Assert.Equal(TaskErrors.AttachmentInvalid, result.Error);
         Assert.Empty(task.Attachments);
@@ -72,7 +72,7 @@ public class TaskItemAttachmentTests
     {
         var task = TaskTestData.NewTask();
 
-        var result = task.AddAttachment(fileName, contentType, 10, Max, storageKey, UserId.New(), TaskTestData.Now);
+        var result = task.AddAttachment(AttachmentId.New(), fileName, contentType, 10, Max, storageKey, UserId.New(), TaskTestData.Now);
 
         Assert.Equal(TaskErrors.AttachmentInvalid, result.Error);
         Assert.Empty(task.Attachments);
@@ -86,6 +86,6 @@ public class TaskItemAttachmentTests
         var task = TaskTestData.NewTask();
 
         Assert.Throws<ArgumentOutOfRangeException>(
-            () => task.AddAttachment("a.txt", "text/plain", 1, max, "k", UserId.New(), TaskTestData.Now));
+            () => task.AddAttachment(AttachmentId.New(), "a.txt", "text/plain", 1, max, "k", UserId.New(), TaskTestData.Now));
     }
 }

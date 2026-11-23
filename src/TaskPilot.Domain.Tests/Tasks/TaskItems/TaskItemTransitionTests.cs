@@ -11,7 +11,7 @@ public class TaskItemTransitionTests
     {
         var task = TaskTestData.TaskIn(TaskStatus.ToDo);
         var by = TaskTestData.Human();
-        TaskTestData.AssertSuccess(task.Assign(by, TaskTestData.Now));
+        TaskTestData.AssertSuccess(task.Assign(by, by, TaskTestData.Now));
         task.ClearDomainEvents();
 
         var result = task.StartDoing(by, TaskTestData.Later);
@@ -55,7 +55,7 @@ public class TaskItemTransitionTests
     public void StartDoingWhileBlockedFails()
     {
         var task = TaskTestData.TaskIn(TaskStatus.ToDo);
-        TaskTestData.AssertSuccess(task.Assign(TaskTestData.Human(), TaskTestData.Now));
+        TaskTestData.AssertSuccess(task.Assign(TaskTestData.Human(), TaskTestData.Human(), TaskTestData.Now));
         TaskTestData.AssertSuccess(task.FlagBlocked("waiting", TaskTestData.Human(), TaskTestData.Now));
 
         var result = task.StartDoing(TaskTestData.Human(), TaskTestData.Now);

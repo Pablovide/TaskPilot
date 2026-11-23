@@ -50,6 +50,9 @@ public class TaskErrorsTests
     [InlineData("Tasks.ScoreRequired", ErrorType.Validation)]
     [InlineData("Tasks.ScoreNotAllowed", ErrorType.Validation)]
     [InlineData("Tasks.AssigneeNotAccessible", ErrorType.Validation)]
+    [InlineData("Tasks.AttachmentNotFound", ErrorType.NotFound)]
+    [InlineData("Tasks.AttachmentContentMissing", ErrorType.NotFound)]
+    [InlineData("Tasks.LinkTargetInvalid", ErrorType.Validation)]
     public void NewErrorsHaveStableCodesAndKinds(string code, ErrorType type)
     {
         var error = Assert.Single(All(), e => e.Code == code);

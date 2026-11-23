@@ -38,7 +38,7 @@ public class TaskItemReassignTests
     public void AgentToHumanNeedsNoInstruction()
     {
         var task = TaskTestData.NewTask();
-        TaskTestData.AssertSuccess(task.Assign(TaskTestData.Agent, TaskTestData.Now));
+        TaskTestData.AssertSuccess(task.Assign(TaskTestData.Agent, TaskTestData.Agent, TaskTestData.Now));
         var human = TaskTestData.Human();
 
         var result = task.Reassign(human, human, "Please take over", null, TaskTestData.Branch(), TaskTestData.Now);
@@ -155,7 +155,7 @@ public class TaskItemReassignTests
     public void ReassignAgentToAgentFailsAsSameAssignee()
     {
         var task = TaskTestData.NewTask();
-        TaskTestData.AssertSuccess(task.Assign(TaskTestData.Agent, TaskTestData.Now));
+        TaskTestData.AssertSuccess(task.Assign(TaskTestData.Agent, TaskTestData.Agent, TaskTestData.Now));
 
         var result = task.Reassign(TaskTestData.Agent, TaskTestData.Human(), "Note", "Instruction", TaskTestData.Branch(), TaskTestData.Now);
 

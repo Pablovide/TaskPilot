@@ -1,9 +1,10 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using TaskPilot.Domain.Common.Messaging;
 using TaskPilot.Domain.Common.Primitives;
+using TaskPilot.Domain.Common.Storage;
+using TaskPilot.Infrastructure.Attachments;
 using TaskPilot.Infrastructure.Identity;
 using TaskPilot.Infrastructure.Messaging;
 using TaskPilot.Infrastructure.Persistence;
@@ -28,7 +29,9 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<EfUnitOfWork>();
         services.AddScoped<IUnitOfWork>(sp => sp.GetRequiredService<EfUnitOfWork>());
         services.AddScoped<IOptimisticUnitOfWork>(sp => sp.GetRequiredService<EfUnitOfWork>());
-        services.TryAddScoped<IDomainEventDispatcher, NoOpDomainEventDispatcher>();
+        services.AddScoped<IDomainEventDispatcher, InProcessDomainEventDispatcher>();
+        services.Configure<AttachmentOptions>(configuration.GetSection(AttachmentOptions.SectionName));
+        services.AddSingleton<IAttachmentStorage, LocalFileAttachmentStorage>();
 
         return services
             .AddIdentityAdapters()

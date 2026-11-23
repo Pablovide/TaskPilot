@@ -20,6 +20,8 @@ RUN dotnet publish TaskPilot.Api/TaskPilot.Api.csproj -c Release --no-restore -o
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
 WORKDIR /app
 COPY --from=build /app .
+# Attachment files (ADR 0087): a named volume mounted here inherits this ownership on first mount, so the non-root user can write.
+RUN mkdir -p /var/lib/taskpilot/attachments && chown $APP_UID:$APP_UID /var/lib/taskpilot/attachments
 USER $APP_UID
 ENV ASPNETCORE_URLS=http://+:8080
 EXPOSE 8080

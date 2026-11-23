@@ -9,4 +9,5 @@ public sealed record TaskStatusChanged(
     TaskStatus From,
     TaskStatus To,
     Actor ChangedBy,
-    DateTimeOffset OccurredAt) : IDomainEvent;
+    DateTimeOffset OccurredAt,
+    Score? Score = null) : IDomainEvent;
