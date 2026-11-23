@@ -34,6 +34,9 @@ public sealed class AttachmentCommands(
 
         StoredAttachment? stored = null;
         AttachmentId? attachmentId = null;
+        // Review 1 R1-01: once the row is committed the file belongs to it; a failure after that point (the re-read, a client abort)
+        // must never delete it, or the attachment would list and then answer AttachmentContentMissing forever.
+        var committed = false;
         try
         {
             var result = await guard.RunAppendOnlyAsync(async ct =>
@@ -89,13 +92,14 @@ public sealed class AttachmentCommands(
                     return Result.Failure<AttachmentReadModel>(saved.Error);
                 }
 
+                committed = true;
                 var read = await readStore.GetAttachmentAsync(taskId, attachmentId.Value.Value, user.UserId.Value, user.IsAdmin, ct);
                 return read is null
                     ? Result.Failure<AttachmentReadModel>(TaskErrors.AttachmentNotFound)
                     : Result.Success(read);
             }, cancellationToken);
 
-            if (result.IsFailure)
+            if (result.IsFailure && !committed)
             {
                 await CompensateAsync(stored);
             }
@@ -104,7 +108,11 @@ public sealed class AttachmentCommands(
         }
         catch
         {
-            await CompensateAsync(stored);
+            if (!committed)
+            {
+                await CompensateAsync(stored);
+            }
+
             throw;
         }
     }

@@ -217,6 +217,21 @@ public class AttachmentCommandsTests
     }
 
     [Fact]
+    public async Task AFailureAfterTheCommitKeepsTheStoredFile()
+    {
+        // Review 1 R1-01: the re-read after a successful save fails (here: it finds nothing). The row is committed, so the file must stay.
+        var commands = new AttachmentCommands(
+            new TaskWriteGuard(new ProjectAccessGuard(_projects, _tasks, _access), _unitOfWork), _storage,
+            new AttachmentReadStore(_tasks, _ => false), new AttachmentLimits(Max));
+
+        var result = await commands.UploadAsync(_task.Id.Value, "a.txt", "text/plain", Bytes(10), null, _user, TaskTestData.Later);
+
+        Assert.Equal(TaskErrors.AttachmentNotFound, result.Error);
+        Assert.Empty(_storage.Deleted);
+        Assert.Equal(_task.Attachments.Single().StorageKey, Assert.Single(_storage.Files.Keys));
+    }
+
+    [Fact]
     public async Task ListIsOldestFirstAndHiddenTasksAre404()
     {
         await _commands.UploadAsync(_task.Id.Value, "one.txt", "text/plain", Bytes(1), null, _user, TaskTestData.Now);
