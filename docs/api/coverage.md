@@ -86,10 +86,10 @@ Domain command to operationId matrix. Public domain commands with no operation a
 `x-domain-command` may list alternatives (`A | B`); each alternative is a covered command. `MoveTask` is the `TaskTransitions.ForDrag` policy and runs `StartDoing`, `SendToReview`, `ReturnToDoing`, `Complete` or `ReturnToBacklog`.
 Requirements source: no document with MoSCoW priorities exists in the repository, so `x-moscow` was only checked for internal consistency.
 
-## Implementation status (runtime, after task 3.2)
+## Implementation status (runtime, after task 3.4)
 
 Derived from the controllers: an operation is implemented when its action no longer returns `NotImplementedYet()` (501
-`Common.NotImplemented`). 38 of 64 operations are implemented.
+`Common.NotImplemented`). 43 of 64 operations are implemented (38 after 3.2 + the five of 3.4).
 
 | Status | Operations |
 |---|---|
@@ -97,7 +97,7 @@ Derived from the controllers: an operation is implemented when its action no lon
 | Implemented in task detail (2.7 extension) | `GetTask`, `ListComments`, `ListTaskActivity` |
 | Implemented in 3.1 (Kanban backend) | `CreateTask`, `UpdateTask` (title, description, position), `MoveTask` (incl. manual Backlog -> ToDo with `score`, ADR 0069), `PromoteTask` (needs Ready rounds, reachable with 3.6), `BlockTask`, `UnblockTask`, `AssignTask` (human assignee only), `AddComment`, `EditComment` |
 | Partly 501 | `AssignTask` with an agent assignee or an agent current assignee: 501 "Agent hand-over arrives with task 3.7" |
-| Still 501, task 3.4 | `AddLink`, `RemoveLink`, `ListAttachments`, `UploadAttachment`, `DownloadAttachment` |
+| Implemented in 3.4 (attachments, links, activity) | `UploadAttachment` (streamed multipart, 10 MiB, 413 before buffering, ADR 0090), `ListAttachments`, `DownloadAttachment` (always `attachment`, `nosniff`), `AddLink` (same-project target, `Tasks.LinkTargetInvalid`, ADR 0091), `RemoveLink` (If-Match). `ListTaskActivity` (since 2.7) now returns entries written by the in-process handlers (ADRs 0086, 0089) |
 | Still 501, tasks 3.6 / 3.7 (agents) | `ListRefinementRounds`, `GetRefinementRound`, `QueueAnalystRun`, `AnswerRefinementQuestion`, `ConfirmRefinementScore` (3.6); `ListTaskAgentRuns`, `GetAgentRun`, `CancelAgentRun`, `GetAgentRunProposal`, `ApproveAgentRunProposal`, `ListTaskCheckpoints`, `AddTaskCheckpoint`, `ListTaskSummaries`, `AddTaskSummary` (3.7) |
 | Implemented in 3.2 (users, RBAC) | `ChangeMyPassword`, `CreateUser`, `ListUsers`, `GetUser` (with teams, ADR 0075), `ChangeUserRole`, `DeactivateUser`, `ReactivateUser`, `CreateProject`, `GetProject`, `ArchiveProject`, `UnarchiveProject`, `ListProjectAccess`, `GrantProjectAccess`, `RevokeProjectAccess`, `ListProjectMembers`, `ListTeams`, `CreateTeam`, `GetTeam`, `AddTeamMember`, `RemoveTeamMember`. Every action's authorization level is pinned to `x-authz` by `AuthorizationParityTests` (ADR 0072) |
 | Still 501, task 3.5 | `GetAiProvider`, `ConfigureAiProvider`, `TestAiProvider`, `GetProjectRepository`, `LinkProjectRepository`, `UpdateProjectRepository`, `UnlinkProjectRepository` |
@@ -142,11 +142,11 @@ The 3.1 task operations now have a client in `web/` (ADRs 0080, 0082, 0084). `If
 
 Not edited in this task; see each `ws<N>-report.md` and `review1-coverage-notes.md`.
 
-- **Gap against R12 (blocking):** model name and cost on `ActivityEntry`; only token usage exists.
+- **Gap against R12 (blocking, moved to task 3.5):** model name and cost on `ActivityEntry`; only token usage exists. Not closed in 3.4: the AI layer of 3.5 knows models and prices.
 - **Gap against R11:** the analyst `rationale` is not persisted on `RefinementRound`.
 - `ErrorType.Unauthenticated` (or confirm the Api owns 401), `IdentityErrors.InvalidCredentials`, `AgentErrors.ProviderNotConfigured`, single-token revoke. (Closed in 3.2: `IdentityErrors.UserNotFound`; refresh tokens revoked on password and role change, ADR 0073.)
 - `Project.UpdateRepositoryLink` option to keep the credential; project edit method (Won't in 3.2: project rename/edit, team rename/delete, user hard delete, self-registration).
-- `TaskItem.Edit(title, description, now)`; `TaskErrors.AttachmentNotFound`/`TaskNotFound`.
+- `TaskItem.Edit(title, description, now)`; `TaskErrors.TaskNotFound`. (Closed in 3.4: `TaskErrors.AttachmentNotFound`, plus `AttachmentContentMissing` and `LinkTargetInvalid`.)
 - `AgentErrors.RunAlreadyActive`, `ProposalNotFound`, `ProposalAlreadyApproved`, `AgentRun.ApproveProposal`.
 - Domain rule for "task already promoted" (`Refinement.AlreadyPromoted`); a retry command or `SameAssignee` relaxation after a terminal pipeline run.
-- Task 2.7: after-commit publish hook and `AgentRunQueued` event so the `AssignTask` 202 carries a published run; gaps G4 and G7 of `task-status.md`.
+- Task 2.7: after-commit publish hook and `AgentRunQueued` event so the `AssignTask` 202 carries a published run; gaps G4 (agent-run side only: the activity side is closed in 3.4 by `TaskAssigned`) and G7 of `task-status.md`.

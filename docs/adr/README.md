@@ -103,3 +103,9 @@ Status is `Accepted`, `Proposed` (awaiting confirmation by Pablo) or `Superseded
 | [0082](0082-board-drag-and-drop-with-dnd-kit.md) | Board drag and drop with dnd-kit | Accepted |
 | [0084](0084-task-detail-writes.md) | Task detail writes: in-place edit with ETag, comment rules, human assignment, block | Accepted |
 | [0085](0085-board-e2e-strategy.md) | Board E2E strategy | Accepted |
+| [0086](0086-in-process-domain-event-dispatching.md) | In-process domain event dispatching | Accepted |
+| [0087](0087-attachment-storage.md) | Attachment storage: port, local file adapter, volume | Accepted |
+| [0088](0088-activity-data-schema-v1.md) | Activity entry data schema v1 | Accepted |
+| [0089](0089-activity-entries-written-by-in-process-handlers.md) | Activity entries written by in-process handlers | Accepted |
+| [0090](0090-attachment-upload-and-download.md) | Attachment upload and download over HTTP | Accepted |
+| [0091](0091-task-links.md) | Task links: same-project rule, directionality and read fields | Accepted |

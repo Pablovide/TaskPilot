@@ -21,7 +21,7 @@ every open point is a DECISION line below. Contract: `contract.md` (A1-A11 verba
 | 1 | Ground (baseline, branch, contract, status, 5 briefs) | done |
 | 2 | Dispatch WS0; integrate; migration for ActivityType 10-14 (C6); checks | done: WS0 merged 52b25c3; migration `ActivityTypeAppend` + 010-schema.sql (M8) |
 | 3 | Dispatch WS1 + WS2 + WS3 in parallel; integrate WS1, WS2, WS3 (rebased) | dispatched from b47b6ac |
-| 4 | Lead changes (ADR index, coverage.md, parity 64/64, overview.md) | pending |
+| 4 | Lead changes (ADR index, coverage.md, parity 64/64, overview.md) | docs done; runtime parity runs on the phase-5 stack |
 | 5 | Dispatch WS4 against the clean compose stack; integrate | pending |
 | 6 | Cross-review (max 2 cycles) | pending |
 | 7 | Verification + final summary | pending |
@@ -71,3 +71,16 @@ every open point is a DECISION line below. Contract: `contract.md` (A1-A11 verba
   seeder distinct, increasing step times (two hours per task, one minute per step, all in the past). Not done from the request:
   seeded comments/links/edits (they would change seeded counts and screenshots the existing suite asserts; WS4 creates its own rich
   data). Rejected for now: a sequence column for the tie-break (schema change for a case no single command produces).
+- DECISION M10: WS2 integrated (6d685ab, no conflicts). Accepted D1-D15: streaming `MultipartReader` (no IFormFile), `[UploadSizeLimit]`
+  filter reading the single configured limit, per-part reader limit off so the byte-exact storage cap decides 413 and a malformed or
+  truncated body is 400 (to be probed in phase 5/6 with declared and chunked oversized bodies), the content-missing Warning logged in
+  the controller (Domain.Impl has no logging package), download through the guard / list through the visibility filter, append-only
+  retry re-uses the stored file and every final failure deletes it, `ITaskReadStore` default interface members, the cross-project or
+  missing target as one `Tasks.LinkTargetInvalid`, undefined `linkType` -> 400 `Validation.Failed`, `ProjectAccessCoverageTests`
+  updated outside its list (it pins the covered set). Request applied: contract `Attachment.uploaderDisplayName` (required), lint
+  valid, bundle + JSON fixture regenerated (84b4815). Checks: build 0 warnings, format clean, 1354 Domain + 224 Api pass.
+- WS3 sent a follow-up (dispatch ctx_6d6ced2dabfc): merge `feat/attachments-activity` into its branch (no rebase: the safety rules
+  forbid rewriting history; same effect for integration), use `uploaderDisplayName`, re-check its types against the runtime DTOs.
+- DECISION M11: implemented operations are 43/64, not the prompt's expected 44: 38 after 3.2 + 5 in 3.4 (`ListTaskActivity` was already
+  counted in 2.7); 21 actions still return `NotImplementedYet()` (AI provider 3, agent runs 6, refinement 4, task memory 4, repository
+  link 4). coverage.md, ADR index rows 0086-0091 and overview.md (handlers in the same commit, attachment flow) updated.
