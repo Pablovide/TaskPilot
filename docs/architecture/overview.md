@@ -33,16 +33,17 @@ flowchart LR
   Infra --> SQL[(SQL Server)]
   Api --> MQ[(RabbitMQ)]
   Worker --> MQ
-  Worker --> Ollama[Ollama]
-  Worker --> LLM[Commercial LLM provider]
+  Api --> Ollama[Ollama]
+  Worker --> Ollama
+  Worker --> LLM[Commercial LLM provider, phase 2]
   Worker --> Git[Git remote]
 ```
 
-The RabbitMQ adapter (dispatcher, topology, Worker consumer) exists since task 2.7; the concrete LLM, Git, and secret-protection adapters are built in later tasks (3.5); only their Domain ports exist today. LibGit2Sharp, Microsoft.Extensions.AI, and provider SDK types remain outside Domain. Commercial vendor selection is proposed; see ADR 0021.
+The RabbitMQ adapter (dispatcher, topology, Worker consumer) exists since task 2.7. Since task 3.5a phase 1 the LLM layer is real (ADRs 0094-0100): `ILlmClient` is implemented over Microsoft.Extensions.AI `IChatClient` in Infrastructure.Impl, the factory picks the provider from the singleton `AiProviderConfig`, Ollama is served by OllamaSharp, and secrets are protected with AES-GCM; the Api calls it today only for `TestAiProvider`, the Worker's agent stages call it from 3.6/3.7. The commercial provider (Anthropic API) arrives in phase 2 of 3.5a; the Git adapter is task 3.5b. Microsoft.Extensions.AI, OllamaSharp and LibGit2Sharp types stay outside Domain (a convention test checks it).
 
 ## Deployment
 
-The current `docker-compose.yml` defines web, api, worker, sqlserver, rabbitmq (management image, health-checked, `taskpilot-rabbitmq-data` volume) and one-shot db-init services. Every long-running service has a health check and `depends_on` waits for `service_healthy`. The Worker waits for RabbitMQ and db-init and serves `/health` (database and RabbitMQ checks) on 8081. Published ports are bound to `127.0.0.1` (development only).
+The current `docker-compose.yml` defines web, api, worker, sqlserver, rabbitmq (management image, health-checked, `taskpilot-rabbitmq-data` volume) and one-shot db-init services; the optional `ai` profile adds `ollama` (pinned image, `taskpilot-ollama-data` model volume, health-checked with `ollama list`) and the one-shot `ollama-pull` (ADR 0100). Neither api nor worker depends on Ollama: a stopped provider is a runtime condition that `TestAiProvider` reports. Every long-running service has a health check and `depends_on` waits for `service_healthy`. The Worker waits for RabbitMQ and db-init and serves `/health` (database and RabbitMQ checks) on 8081. Published ports are bound to `127.0.0.1` (development only).
 
 ```mermaid
 flowchart TB
@@ -52,6 +53,9 @@ flowchart TB
   Worker[worker, health :8081] --> SQL
   DbInit[db-init one-shot] --> SQL
   Worker --> MQ[(rabbitmq :5672 / UI :15672)]
+  Api -.profile ai.-> Ollama[ollama :11434]
+  Worker -.profile ai.-> Ollama
+  Pull[ollama-pull one-shot] -.profile ai.-> Ollama
 ```
 
 SQL Server uses a persistent `taskpilot-sql-data` volume. db-init waits for SQL Server health and applies scripts from `db/init`.
@@ -163,6 +167,18 @@ the domain refuses or the save fails, the stored file is deleted (compensation).
 `Content-Disposition: attachment` (`filename` + `filename*=UTF-8''`), the stored content type, `X-Content-Type-Options: nosniff` and
 `Content-Length`; the web downloads it as a blob through the authenticated request wrapper.
 
+### AI provider call (task 3.5a phase 1)
+
+An administrator saves the provider (`ConfigureAiProvider`: the API key, when given, is AES-GCM protected before it reaches the domain;
+`AiProviderConfigChanged` clears the client cache in the same process) and presses "Test connection" (`TestAiProvider`, 5 per minute per
+administrator). The service asks `ILlmClientFactory` for the client of the saved configuration; `MeaiLlmClient` sends ONE structured
+call (system prompt, messages, `MaxOutputTokens`, temperature, the JSON schema of the output record as the provider's structured-output
+format) through `IChatClient` with a timeout linked to the caller's token, validates the raw JSON against the schema, binds it with the
+strict `LlmJson` options and returns `LlmResult<T>`: the value with raw text, token usage (estimated when the server omits it) and model,
+or an `LlmFailure` (`Llm.InvalidOutput` with the raw text, `ProviderUnavailable`, `RateLimited`, `ModelNotAvailable`, `ContextTooLarge`,
+`ProviderNotSupportedYet`). The test maps a failure to a fixed sanitized message; no prompt, output, endpoint or exception text leaves
+the server. The same client serves the agent stages of 3.6/3.7, which own the retry loop and record model and cost on the activity entry.
+
 ### Client write path: optimistic board move (task 3.3)
 
 The web client is the other half of the flow above (ADR 0080, board drag and drop ADR 0082, task detail writes ADR 0084). Every task
@@ -240,4 +256,4 @@ Ports return TaskPilot-owned aggregates, IDs, value objects, and standard .NET t
 
 ## Where the detail lives
 
-AgentRun rules are in [agent-run.md](state-machines/agent-run.md). Task transitions and refinement are in [task-status.md](state-machines/task-status.md) and [refinement-round.md](state-machines/refinement-round.md). Structured LLM calls, outputs and the adapter plan are in [ai-layer.md](ai-layer.md). Dispatch, redelivery, the sweep and domain event dispatch are in [messaging.md](messaging.md). Implemented today: the `AgentRun` machine (`Interrupt`, `EscalationKind`), `TaskTransitions`, the LLM and messaging ports, domain event dispatch in `EfUnitOfWork` with the in-process dispatcher and the activity handlers (task 3.4), and the local attachment storage. Agent adapters and agent handlers are task 3.5 / 3.6 / 3.7.
+AgentRun rules are in [agent-run.md](state-machines/agent-run.md). Task transitions and refinement are in [task-status.md](state-machines/task-status.md) and [refinement-round.md](state-machines/refinement-round.md). Structured LLM calls, outputs, the built adapter and its error table are in [ai-layer.md](ai-layer.md). Dispatch, redelivery, the sweep and domain event dispatch are in [messaging.md](messaging.md). Implemented today: the `AgentRun` machine (`Interrupt`, `EscalationKind`), `TaskTransitions`, the LLM and messaging ports, domain event dispatch in `EfUnitOfWork` with the in-process dispatcher and the activity handlers (task 3.4), the local attachment storage, and the LLM client with the Ollama provider (3.5a phase 1). The commercial provider is 3.5a phase 2, the Git adapter 3.5b, agent handlers 3.6 / 3.7.
