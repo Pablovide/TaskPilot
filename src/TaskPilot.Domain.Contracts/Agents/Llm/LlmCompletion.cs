@@ -2,4 +2,5 @@ using TaskPilot.Domain.Common.ValueObjects;
 
 namespace TaskPilot.Domain.Agents.Llm;
 
-public sealed record LlmCompletion<T>(T Value, string RawText, TokenUsage Usage, string Model);
+/// <summary>A successful structured completion. <paramref name="UsageEstimated"/> is true when the adapter estimated the usage (characters / 4) because the provider omitted it.</summary>
+public sealed record LlmCompletion<T>(T Value, string RawText, TokenUsage Usage, string Model, bool UsageEstimated = false);

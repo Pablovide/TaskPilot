@@ -1,0 +1,21 @@
+{
+  "type": "object",
+  "properties": {
+    "outcome": {
+      "type": "string",
+      "enum": [
+        "pass",
+        "bounce",
+        "blocked"
+      ]
+    },
+    "testSummary": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "outcome",
+    "testSummary"
+  ],
+  "additionalProperties": false
+}

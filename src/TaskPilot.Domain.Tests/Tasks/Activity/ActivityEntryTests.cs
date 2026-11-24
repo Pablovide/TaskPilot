@@ -71,6 +71,80 @@ public class ActivityEntryTests
     }
 
     [Fact]
+    public void ExistingFactoryLeavesModelAndCostEmpty()
+    {
+        var entry = ActivityEntry.Create(TaskItemId.New(), Actor.Agent(), ActivityType.CommentAdded, "{}", null, Now).Value;
+
+        Assert.Null(entry.Model);
+        Assert.Null(entry.EstimatedCostUsd);
+    }
+
+    [Fact]
+    public void OverloadStoresModelAndCost()
+    {
+        var entry = ActivityEntry.Create(
+            TaskItemId.New(), Actor.Agent(), ActivityType.AgentRunFinished, "{}", null, "qwen2.5:3b", 0m, Now).Value;
+
+        Assert.Equal("qwen2.5:3b", entry.Model);
+        Assert.Equal(0m, entry.EstimatedCostUsd);
+    }
+
+    [Fact]
+    public void OverloadAcceptsAPositiveCostAndNoModel()
+    {
+        var entry = ActivityEntry.Create(
+            TaskItemId.New(), Actor.Agent(), ActivityType.AgentRunFinished, "{}", null, null, 0.012345m, Now).Value;
+
+        Assert.Null(entry.Model);
+        Assert.Equal(0.012345m, entry.EstimatedCostUsd);
+    }
+
+    [Fact]
+    public void ModelOfTheMaximumLengthIsAccepted()
+    {
+        var result = ActivityEntry.Create(
+            TaskItemId.New(), Actor.Agent(), ActivityType.AgentRunFinished, "{}", null, new string('m', 200), null, Now);
+
+        Assert.True(result.IsSuccess);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("  ")]
+    [InlineData("TOO_LONG")]
+    public void InvalidModelFails(string model)
+    {
+        var value = model == "TOO_LONG" ? new string('m', 201) : model;
+
+        var result = ActivityEntry.Create(
+            TaskItemId.New(), Actor.Agent(), ActivityType.AgentRunFinished, "{}", null, value, null, Now);
+
+        Assert.Equal(TaskErrors.ActivityModelInvalid, result.Error);
+    }
+
+    [Fact]
+    public void NegativeOrOutOfRangeCostFails()
+    {
+        var negative = ActivityEntry.Create(
+            TaskItemId.New(), Actor.Agent(), ActivityType.AgentRunFinished, "{}", null, null, -0.000001m, Now);
+        var tooBig = ActivityEntry.Create(
+            TaskItemId.New(), Actor.Agent(), ActivityType.AgentRunFinished, "{}", null, null, 1_000_000_000_000m, Now);
+
+        Assert.Equal(TaskErrors.ActivityCostInvalid, negative.Error);
+        Assert.Equal(TaskErrors.ActivityCostInvalid, tooBig.Error);
+    }
+
+    [Fact]
+    public void OverloadKeepsTheDataAndActorRules()
+    {
+        Assert.Equal(
+            TaskErrors.ActivityDataRequired,
+            ActivityEntry.Create(TaskItemId.New(), Actor.Agent(), ActivityType.AgentRunFinished, " ", null, "m", 0m, Now).Error);
+        Assert.Throws<ArgumentNullException>(
+            () => ActivityEntry.Create(TaskItemId.New(), null!, ActivityType.AgentRunFinished, "{}", null, "m", 0m, Now));
+    }
+
+    [Fact]
     public void EntryExposesNoPublicSetters()
     {
         var setters = typeof(ActivityEntry).GetProperties()

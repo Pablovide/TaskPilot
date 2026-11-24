@@ -192,10 +192,12 @@ internal sealed class TaskReadStore(TaskPilotDbContext db) : ITaskReadStore
                 TokensIn = a.TokenUsage == null ? null : (long?)a.TokenUsage.Input,
                 TokensOut = a.TokenUsage == null ? null : (long?)a.TokenUsage.Output,
                 a.OccurredAt,
+                a.Model,
+                a.EstimatedCostUsd,
             }).ToListAsync(cancellationToken);
         var names = await NamesAsync(rows.Select(r => r.UserId), cancellationToken);
         return rows.Select(r => new ActivityEntryReadModel(r.Id.Value, taskId, r.Kind, r.UserId?.Value,
-            DisplayName(r.Kind, r.UserId, names), r.Type, r.Data, r.TokensIn, r.TokensOut, r.OccurredAt)).ToList();
+            DisplayName(r.Kind, r.UserId, names), r.Type, r.Data, r.TokensIn, r.TokensOut, r.OccurredAt, r.Model, r.EstimatedCostUsd)).ToList();
     }
 
     private IQueryable<TaskItem> VisibleTasks(Guid userId, bool isAdmin)

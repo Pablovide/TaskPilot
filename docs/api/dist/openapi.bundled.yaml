@@ -514,7 +514,7 @@ paths:
       tags:
         - admin
       summary: Get the AI provider configuration
-      description: 'Query on the installation-wide singleton `AiProviderConfig` (ADR 0008). The API key is never returned, only `hasApiKey` (R10). Never configured: 404 `Agents.ProviderNotConfigured` (`IAiProviderConfigRepository.GetAsync` returned null).'
+      description: 'Query on the installation-wide singleton `AiProviderConfig` (ADR 0008). The API key is never returned, only `hasApiKey` (R10). Never configured: 404 `Agents.ProviderNotConfigured` (`IAiProviderConfigRepository.GetAsync` returned null); the UI shows the empty form with "No provider configured yet".'
       x-authz: Administrator
       x-moscow: must
       x-domain-command: query
@@ -535,6 +535,15 @@ paths:
                     maxTokensPerRun: 200000
                     updatedBy: 3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10
                     updatedAt: '2026-10-22T10:00:00Z'
+                ollama:
+                  value:
+                    kind: Ollama
+                    model: qwen2.5:3b
+                    endpoint: http://ollama:11434
+                    hasApiKey: false
+                    maxTokensPerRun: 100000
+                    updatedBy: 3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10
+                    updatedAt: '2026-10-22T10:05:00Z'
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
@@ -548,7 +557,7 @@ paths:
       tags:
         - admin
       summary: Create or replace the AI provider configuration
-      description: 'Idempotent upsert of the singleton: `AiProviderConfig.Configure` the first time (201), `AiProviderConfig.Update` after that (200). Rules (a non-administrator is rejected earlier with 403 `Auth.AdminRequired`, so `Agents.NotAdmin` is unreachable): `Agents.ModelRequired`, `Agents.MaxTokensInvalid` (greater than zero), `Agents.EndpointInvalid` (absolute http/https), `Agents.ApiKeyRequired` (Commercial without a key), `Agents.EndpointRequired` (Ollama without endpoint), all 400. `apiKey` is write-only: when omitted on an update the stored key is kept (the application resolves the final value, domain DECISION A-8); on the first configuration of a Commercial provider it is required. A key cannot be cleared through the API (DECISION: the domain allows a null key only for Ollama; switching to Ollama keeps the stored key unused). Raises `AiProviderConfigChanged`.'
+      description: 'Idempotent upsert of the singleton: `AiProviderConfig.Configure` the first time (201 with `Location` of `GetAiProvider`), `AiProviderConfig.Update` after that (200). Rules (a non-administrator is rejected earlier with 403 `Auth.AdminRequired`, so `Agents.NotAdmin` is unreachable), all 400: `Agents.ModelRequired`, `Agents.MaxTokensInvalid` (greater than zero), `Agents.EndpointInvalid` (absolute http/https), `Agents.ApiKeyRequired` (Commercial without a stored or given key), `Agents.EndpointRequired` (Ollama without endpoint). `Commercial` is accepted and stored, but until phase 2 of task 3.5a has an adapter `TestAiProvider` answers `ok: false` with the "not supported yet" message. `apiKey` is write-only: when omitted on an update the stored key is kept (the application resolves the final value, domain DECISION A-8); on the first configuration of a Commercial provider it is required. A key cannot be cleared through the API (DECISION: the domain allows a null key only for Ollama; switching to Ollama keeps the stored key unused). Raises `AiProviderConfigChanged`.'
       x-authz: Administrator
       x-moscow: must
       x-domain-command: AiProviderConfig.Configure | AiProviderConfig.Update
@@ -621,7 +630,7 @@ paths:
       tags:
         - admin
       summary: Check connectivity to the configured AI provider
-      description: 'Query-like check (no aggregate change) against the saved configuration; no request body. The target is the stored `endpoint`, so the call is an SSRF surface: administrator only is the mitigation, and the `message` is a fixed, sanitized text that never echoes response bodies, resolved addresses or exception text. A provider failure (unreachable, bad key) is a successful test call with `ok: false` and a sanitized `message`, not an HTTP error, so the UI can show it inline. The response never contains the key or provider response bodies. Not configured: 404 `Agents.ProviderNotConfigured`. Rate limited (429) because every call spends provider quota.'
+      description: 'Query-like check (no aggregate change) against the saved configuration; no request body. The target is the stored `endpoint`, so the call is an SSRF surface: administrator only is the mitigation, and the `message` is a fixed, sanitized text that never echoes response bodies, resolved addresses or exception text. A provider failure (unreachable, bad key) is a successful test call with `ok: false` and a sanitized `message`, not an HTTP error, so the UI can show it inline. The response never contains the key or provider response bodies. Not configured: 404 `Agents.ProviderNotConfigured`. Rate limited (429, `Http.TooManyRequests`, own limiter policy: 5 calls per minute per administrator) because every call spends provider quota. The call runs one tiny structured completion against the provider (`{ "ok": true }`, at most 16 output tokens, temperature 0) with a 60 second cap.'
       x-authz: Administrator
       x-moscow: should
       x-domain-command: query
@@ -636,16 +645,30 @@ paths:
                 reachable:
                   value:
                     ok: true
-                    kind: Commercial
-                    model: claude-sonnet-5-5
+                    kind: Ollama
+                    model: qwen2.5:3b
                     latencyMs: 412
                 unreachable:
                   value:
                     ok: false
                     kind: Ollama
-                    model: llama3.1:8b
-                    latencyMs: 5000
-                    message: The provider did not answer within 5 seconds.
+                    model: qwen2.5:3b
+                    latencyMs: 5003
+                    message: The AI provider could not be reached. Check the endpoint and that the server is running.
+                modelNotAvailable:
+                  value:
+                    ok: false
+                    kind: Ollama
+                    model: not-pulled:1b
+                    latencyMs: 38
+                    message: The configured model is not available on the AI provider.
+                notSupportedYet:
+                  value:
+                    ok: false
+                    kind: Commercial
+                    model: claude-sonnet-5-5
+                    latencyMs: 0
+                    message: The commercial provider arrives in phase 2 of task 3.5a
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
@@ -3426,7 +3449,14 @@ components:
           minimum: 0
         message:
           type: string
-          description: Sanitized failure reason; present only when `ok` is false.
+          description: 'Sanitized failure reason; present only when `ok` is false. Always exactly one of these fixed strings (never a response body, address or exception text), one per failure class: `The AI provider could not be reached. Check the endpoint and that the server is running.` (connection refused, DNS, timeout, 5xx); `The configured model is not available on the AI provider.` (the server does not have the model); `The AI provider answered, but not in the expected format.` (output that does not match the probe contract); `The AI provider is rate limiting requests. Try again later.` (provider answered 429); `The commercial provider arrives in phase 2 of task 3.5a` (kind Commercial, no adapter yet); `The connection test failed.` (any other failure). Mirrored by `AiProviderTestMessages` in Domain.Contracts.'
+          enum:
+            - The AI provider could not be reached. Check the endpoint and that the server is running.
+            - The configured model is not available on the AI provider.
+            - The AI provider answered, but not in the expected format.
+            - The AI provider is rate limiting requests. Try again later.
+            - The commercial provider arrives in phase 2 of task 3.5a
+            - The connection test failed.
       examples:
         - ok: true
           kind: Commercial
@@ -4626,6 +4656,8 @@ components:
         - type
         - data
         - tokenUsage
+        - model
+        - estimatedCostUsd
         - occurredAt
         - actorDisplayName
       properties:
@@ -4644,6 +4676,18 @@ components:
           oneOf:
             - $ref: '#/components/schemas/TokenUsage'
             - type: 'null'
+        model:
+          type:
+            - string
+            - 'null'
+          maxLength: 200
+          description: Model that produced the entry (R12), set only on agent entries written by an LLM stage (tasks 3.6 and 3.7); null for every entry of task 3.4.
+        estimatedCostUsd:
+          type:
+            - number
+            - 'null'
+          minimum: 0
+          description: Estimated cost in US dollars (R12, six decimals), null when unknown. Local (Ollama) inference is 0. An estimate from the configured price per million tokens, never a billed amount.
         occurredAt:
           $ref: '#/components/schemas/Timestamp'
         actorDisplayName:
@@ -5137,7 +5181,7 @@ components:
                 code: Identity.LastAdmin
                 traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
     ProviderNotConfigured:
-      description: The AI provider was never configured (`Agents.ProviderNotConfigured`, application level, see report).
+      description: The AI provider was never configured (`Agents.ProviderNotConfigured`, a domain error of kind NotFound).
       content:
         application/problem+json:
           schema:
@@ -5872,6 +5916,8 @@ components:
               input: 18250
               output: 4120
               total: 22370
+            model: qwen2.5:3b
+            estimatedCostUsd: 0
             occurredAt: '2026-10-22T10:40:00Z'
             actorDisplayName: AI Agent
           - id: 9e1b3d57-2c84-4a06-8f7d-b5a0c2e4d611
@@ -5882,6 +5928,8 @@ components:
             type: Reassigned
             data: '{"v":1,"from":{"kind":"Human","id":"3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10"},"to":{"kind":"Agent"}}'
             tokenUsage: null
+            model: null
+            estimatedCostUsd: null
             occurredAt: '2026-10-22T10:00:00Z'
             actorDisplayName: Priya Nair
         nextCursor: null

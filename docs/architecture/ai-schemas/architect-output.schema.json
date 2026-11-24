@@ -1,0 +1,12 @@
+{
+  "type": "object",
+  "properties": {
+    "designNotes": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "designNotes"
+  ],
+  "additionalProperties": false
+}

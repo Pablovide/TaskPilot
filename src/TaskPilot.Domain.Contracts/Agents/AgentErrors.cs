@@ -7,6 +7,9 @@ public static class AgentErrors
     public static readonly DomainError NotAdmin = DomainError.Forbidden(
         "Agents.NotAdmin", "Only an Admin can manage the AI provider configuration.");
 
+    public static readonly DomainError ProviderNotConfigured = DomainError.NotFound(
+        "Agents.ProviderNotConfigured", "No AI provider has been configured yet.");
+
     public static readonly DomainError UserRequired = DomainError.Validation(
         "Agents.UserRequired", "A valid acting user is required.");
 

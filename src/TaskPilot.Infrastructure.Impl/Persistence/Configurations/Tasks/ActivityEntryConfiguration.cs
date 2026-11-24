@@ -29,6 +29,12 @@ internal sealed class ActivityEntryConfiguration : IEntityTypeConfiguration<Acti
             "CK_ActivityEntries_Tokens",
             "([TokensIn] IS NULL AND [TokensOut] IS NULL) OR ([TokensIn] IS NOT NULL AND [TokensOut] IS NOT NULL)"));
 
+        builder.Property(e => e.Model).HasMaxLength(ActivityEntry.ModelMaxLength);
+        builder.Property(e => e.EstimatedCostUsd).HasPrecision(18, 6);
+        builder.ToTable(t => t.HasCheckConstraint(
+            "CK_ActivityEntries_EstimatedCostUsd",
+            "[EstimatedCostUsd] IS NULL OR [EstimatedCostUsd] >= 0"));
+
         builder.HasIndex(e => new { e.TaskItemId, e.OccurredAt }).IsDescending(false, true);
     }
 }
