@@ -115,7 +115,7 @@ public class ActivityHandlersDispatchTests
         return (services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true }), activity, project, tasks);
     }
 
-    private static string[] Names(string data) => [.. JsonDocument.Parse(data).RootElement.EnumerateObject().Select(p => p.Name)];
+    private static string[] Names(string data) => [.. JsonElement.Parse(data).EnumerateObject().Select(p => p.Name)];
 
     [Fact]
     public async Task TaskCreatedAndStatusChangedBecomeTwoEntriesInOrder()
@@ -157,7 +157,7 @@ public class ActivityHandlersDispatchTests
             [ActivityType.TaskCreated, ActivityType.Assigned, ActivityType.CommentAdded, ActivityType.DetailsEdited],
             activity.Entries.Select(e => e.Type));
         Assert.Equal(["v", "commentId"], Names(activity.Entries[2].Data));
-        Assert.Equal(comment.Id.Value.ToString("D"), JsonDocument.Parse(activity.Entries[2].Data).RootElement.GetProperty("commentId").GetString());
+        Assert.Equal(comment.Id.Value.ToString("D"), JsonElement.Parse(activity.Entries[2].Data).GetProperty("commentId").GetString());
         Assert.DoesNotContain("private words", string.Concat(activity.Entries.Select(e => e.Data)), StringComparison.Ordinal);
         Assert.DoesNotContain("New title", string.Concat(activity.Entries.Select(e => e.Data)), StringComparison.Ordinal);
     }
