@@ -660,6 +660,14 @@ namespace TaskPilot.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<decimal?>("EstimatedCostUsd")
+                        .HasPrecision(18, 6)
+                        .HasColumnType("decimal(18,6)");
+
+                    b.Property<string>("Model")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
                     b.Property<DateTimeOffset>("OccurredAt")
                         .HasColumnType("datetimeoffset(3)");
 
@@ -709,6 +717,8 @@ namespace TaskPilot.Infrastructure.Persistence.Migrations
                     b.ToTable("ActivityEntries", "tasks", t =>
                         {
                             t.HasCheckConstraint("CK_ActivityEntries_Actor", "([ActorKind] = 0 AND [ActorUserId] IS NOT NULL) OR ([ActorKind] <> 0 AND [ActorUserId] IS NULL)");
+
+                            t.HasCheckConstraint("CK_ActivityEntries_EstimatedCostUsd", "[EstimatedCostUsd] IS NULL OR [EstimatedCostUsd] >= 0");
 
                             t.HasCheckConstraint("CK_ActivityEntries_Tokens", "([TokensIn] IS NULL AND [TokensOut] IS NULL) OR ([TokensIn] IS NOT NULL AND [TokensOut] IS NOT NULL)");
 

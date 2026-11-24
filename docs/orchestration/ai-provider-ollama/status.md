@@ -33,7 +33,7 @@ every open point is a DECISION line below. Contract: `contract.md` (O1-O13 verba
 | # | Phase | State |
 |---|---|---|
 | 1 | Ground (baseline, branch, Codex probe, packages, Ollama pre-pull, contract, status, 6 briefs) | done |
-| 2 | Dispatch WS0; integrate; O9 migration; checks | WS0 dispatched |
+| 2 | Dispatch WS0; integrate; O9 migration; checks | done: WS0 merged d3b7d30; migration `ActivityModelAndCost` (M10) |
 | 3 | Dispatch WS1-WS4 in parallel; integrate WS1, WS2, WS3, WS4 | pending |
 | 4 | Lead changes (ADR index, coverage.md, parity, overview.md, SDK grep) | pending |
 | 5 | Dispatch WS5 against the compose stack with profile `ai`; integrate | pending |
@@ -75,3 +75,14 @@ every open point is a DECISION line below. Contract: `contract.md` (O1-O13 verba
 - DECISION M8 (C13, C14): the AI seed key and the ci.yml change are applied by the lead (lead-only files) from WS3's report.
 - DECISION M9 (C18): ADR ranges unchanged (0093 last taken).
 - Probe cleanup: its Orca worktree removed and `scratch/codex-probe` deleted (both created by the lead); branch `Pablovide/ai-provider-codex-probe` (commit 9a5335d, unmerged) kept: deleting it needs a forced delete, which the safety limits forbid.
+- DECISION M10: WS0 integrated (d3b7d30, no conflicts). Accepted all its DECISIONs: `ILlmClient` returns a new `LlmResult<T>` with an
+  `LlmFailure` (raw text, usage and model kept on failures) instead of `Result<LlmCompletion<T>>` (a `DomainError` cannot carry them;
+  changing the shared `Result` touches every module); a 7th catalogue entry `ConnectionProbeOutput` for TestAiProvider (golden-filed,
+  no hand-written schema); validation on the raw `JsonElement` before binding, then strict binding as a second guard (both refuse an
+  extra property); `LlmOutputParser` so parse, validate and bind cannot be wired in the wrong order; flags enums as arrays of camelCase
+  names; no markdown-fence stripping (strict, the 3.6 retry handles it); `model` / `estimatedCostUsd` required-and-nullable in the
+  contract like `tokenUsage`; admin.yaml already had no 501 (only the runtime declares it: WS2). Lead migration
+  `ActivityModelAndCost` (Model nvarchar(200) NULL, EstimatedCostUsd decimal(18,6) NULL, CK >= 0), formatted, snapshot updated;
+  `db/init/010-schema.sql` regenerated idempotent (BOM/CRLF stripped); applied by db-init on a clean SQL Server and re-run once more
+  without error; the columns and the constraint read back as expected; `schema.md` row updated. Checks: build 0 warnings, format clean,
+  1448 Domain + 225 Api pass. Note: `docker compose down -v` WITHOUT the `ai` profile keeps the pre-pulled model volume (verified).
