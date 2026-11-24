@@ -34,7 +34,7 @@ every open point is a DECISION line below. Contract: `contract.md` (O1-O13 verba
 |---|---|---|
 | 1 | Ground (baseline, branch, Codex probe, packages, Ollama pre-pull, contract, status, 6 briefs) | done |
 | 2 | Dispatch WS0; integrate; O9 migration; checks | done: WS0 merged d3b7d30; migration `ActivityModelAndCost` (M10) |
-| 3 | Dispatch WS1-WS4 in parallel; integrate WS1, WS2, WS3, WS4 | pending |
+| 3 | Dispatch WS1-WS4 in parallel; integrate WS1, WS2, WS3, WS4 | dispatched from 8932d7d |
 | 4 | Lead changes (ADR index, coverage.md, parity, overview.md, SDK grep) | pending |
 | 5 | Dispatch WS5 against the compose stack with profile `ai`; integrate | pending |
 | 6 | Cross-review (max 2 cycles) | pending |
@@ -46,6 +46,10 @@ every open point is a DECISION line below. Contract: `contract.md` (O1-O13 verba
 |---|---|---|---|---|
 | codex-probe | Codex | task_a19eb965be3b | ctx_24c64c5c5247 | `~/orca/workspaces/TaskPilot/ai-provider-codex-probe` (scratch, base `scratch/codex-probe`) |
 | 0 | Claude Code | task_42a14a73aadc | ctx_6ebef3feef6a | `~/orca/workspaces/TaskPilot/feat-ai-provider-ollama-ws0` (run_abd04012c1e4) |
+| 1 | Claude Code | task_976f3f201ee8 | ctx_66ee7f70a2e1 | `~/orca/workspaces/TaskPilot/feat-ai-provider-ollama-ws1` (from 8932d7d) |
+| 2 | Claude Code | task_949128369866 | ctx_6bdefc6e80b4 | `~/orca/workspaces/TaskPilot/feat-ai-provider-ollama-ws2` (from 8932d7d) |
+| 3 | Codex | task_5e340a9d3685 | ctx_f0d1e746e489 | `~/orca/workspaces/TaskPilot/feat-ai-provider-ollama-ws3` (from 8932d7d) |
+| 4 | Claude Code | task_afaca2ad79be | ctx_fca68cec2e20 | `~/orca/workspaces/TaskPilot/feat-ai-provider-ollama-ws4` (from 8932d7d) |
 
 ## DECISION lines (lead)
 
