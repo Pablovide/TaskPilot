@@ -9,4 +9,6 @@ public static class AuthPolicies
     public const string RefreshRateLimit = "auth-refresh";
 
     public const string PasswordRateLimit = "auth-password";
+
+    public const string AiProviderTestRateLimit = "admin-ai-provider-test";
 }

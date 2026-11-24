@@ -220,6 +220,9 @@ public class LlmClientFactoryTests
         {
             ["ConnectionStrings:TaskPilot"] = "Server=.;Database=x;Trusted_Connection=True;TrustServerCertificate=True",
             ["RabbitMq:Host"] = "localhost",
+            // Since WS2 the secret protector refuses to start outside Development without a key (O7): give it a test key.
+            ["Secrets:EncryptionKey"] = Convert.ToBase64String(new byte[32]),
+            ["Secrets:KeyId"] = "test-1",
         }).Build();
         var services = new ServiceCollection();
         services.AddLogging();

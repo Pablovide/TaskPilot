@@ -14,6 +14,7 @@ using TaskPilot.Infrastructure.Persistence.Repositories.Identity;
 using TaskPilot.Infrastructure.Persistence.Repositories.Projects;
 using TaskPilot.Infrastructure.Persistence.Repositories.Tasks;
 using TaskPilot.Infrastructure.Queries;
+using TaskPilot.Infrastructure.Secrets;
 
 namespace TaskPilot.Infrastructure;
 
@@ -41,6 +42,7 @@ public static class InfrastructureServiceCollectionExtensions
             .AddTasksRepositories()
             .AddAgentsRepositories()
             .AddAi(configuration)
+            .AddAiSecretsAndPricing(configuration)
             .AddTaskPilotMessaging(configuration)
             .AddReadQueries();
     }
