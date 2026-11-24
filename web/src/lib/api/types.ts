@@ -216,6 +216,10 @@ export interface ActivityEntry {
   type: ActivityType;
   data: string;
   tokenUsage: TokenUsage | null;
+  /** R12: set only on agent entries written by an LLM stage; older payloads may omit it, so readers tolerate absence. */
+  model?: string | null;
+  /** R12: estimated USD (never billed); 0 for local inference; absent/null when unknown. */
+  estimatedCostUsd?: number | null;
   occurredAt: string;
   actorDisplayName: string;
 }
@@ -352,3 +356,34 @@ export interface ProjectMember {
 }
 
 export type ProjectMemberPage = CursorPage<ProjectMember>;
+
+// AI provider (docs/api/modules/admin.yaml: GetAiProvider, ConfigureAiProvider, TestAiProvider).
+export type ProviderKind = "Ollama" | "Commercial";
+
+export interface AiProvider {
+  kind: ProviderKind;
+  model: string;
+  endpoint: string | null;
+  hasApiKey: boolean;
+  maxTokensPerRun: number;
+  updatedBy: string;
+  updatedAt: string;
+}
+
+export interface ConfigureAiProviderRequest {
+  kind: ProviderKind;
+  model: string;
+  endpoint?: string | null;
+  /** Write-only; omitted keeps the stored key. */
+  apiKey?: string;
+  maxTokensPerRun: number;
+}
+
+export interface AiProviderTestResult {
+  ok: boolean;
+  kind: ProviderKind;
+  model: string;
+  latencyMs: number;
+  /** Fixed sanitized text; present only when `ok` is false. */
+  message?: string;
+}

@@ -1,10 +1,13 @@
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { allPages, request } from "./client";
+import { ApiError, allPages, request, requestWithStatus } from "./client";
 import { setAccessToken } from "./token";
 import type {
   AddTeamMemberRequest,
+  AiProvider,
+  AiProviderTestResult,
   ChangePasswordRequest,
   ChangeRoleRequest,
+  ConfigureAiProviderRequest,
   CreateProjectRequest,
   CreateTeamRequest,
   CreateUserRequest,
@@ -45,6 +48,25 @@ export const grantProjectAccess = (projectId: string, teamId: string) =>
 export const revokeProjectAccess = (projectId: string, teamId: string) =>
   request<void>(`/projects/${enc(projectId)}/access/${enc(teamId)}`, { method: "DELETE" }); // RevokeProjectAccess
 
+/** GetAiProvider. 404 `Agents.ProviderNotConfigured` is the empty state, not an error: resolves to null. */
+export async function getAiProvider(): Promise<AiProvider | null> {
+  try {
+    return await request<AiProvider>("/admin/ai-provider");
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return null;
+    throw error;
+  }
+} // GetAiProvider
+
+/** ConfigureAiProvider (upsert). `created` is true for 201 (first configuration), false for 200. */
+export async function configureAiProvider(body: ConfigureAiProviderRequest): Promise<{ provider: AiProvider; created: boolean }> {
+  const { data, status } = await requestWithStatus<AiProvider>("/admin/ai-provider", { method: "PUT", body: json(body) });
+  return { provider: data, created: status === 201 };
+} // ConfigureAiProvider
+
+/** TestAiProvider: tests the SAVED configuration (no body). A provider failure is a 200 with `ok: false`. */
+export const testAiProvider = () => request<AiProviderTestResult>("/admin/ai-provider/test", { method: "POST" }); // TestAiProvider
+
 export const changeMyPassword = (body: ChangePasswordRequest) => request<void>("/me/password", { method: "PUT", body: json(body) }); // ChangeMyPassword
 
 export const adminKeys = {
@@ -52,6 +74,7 @@ export const adminKeys = {
   teams: ["admin", "teams"] as const,
   projectAccess: (projectId: string) => ["admin", "project-access", projectId] as const,
   allProjectAccess: ["admin", "project-access"] as const,
+  aiProvider: ["admin", "ai-provider"] as const,
 };
 
 /** The sidebar and the Projects page share this key. */
@@ -59,6 +82,23 @@ const PROJECTS = ["projects"] as const;
 
 export const useUsers = () => useQuery({ queryKey: adminKeys.users, queryFn: listUsers });
 export const useTeams = () => useQuery({ queryKey: adminKeys.teams, queryFn: listTeams });
+
+export const useAiProvider = () => useQuery({ queryKey: adminKeys.aiProvider, queryFn: getAiProvider });
+
+/** Configure invalidates the provider query. Test is a plain mutation: its result is never cached. */
+export function useAiProviderMutations() {
+  const qc = useQueryClient();
+  return {
+    configure: useMutation({
+      mutationFn: configureAiProvider,
+      onSuccess: ({ provider }) => {
+        qc.setQueryData(adminKeys.aiProvider, provider);
+        return qc.invalidateQueries({ queryKey: adminKeys.aiProvider });
+      },
+    }),
+    test: useMutation({ mutationFn: testAiProvider }),
+  };
+}
 
 /** One ListProjectAccess per project (the contract has no bulk read). */
 export function useProjectAccessMap(projects: readonly Project[]) {

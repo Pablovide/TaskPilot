@@ -2,22 +2,22 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { AiProviderTab } from "@/components/admin/AiProviderTab";
 import { ProjectsTab } from "@/components/admin/ProjectsTab";
 import { TabBar, type TabSpec } from "@/components/admin/TabBar";
 import { TeamsTab } from "@/components/admin/TeamsTab";
 import { UsersTab } from "@/components/admin/UsersTab";
-import { LATER, PageHeader } from "@/components/shell/PageHeader";
+import { PageHeader } from "@/components/shell/PageHeader";
 import { useAuth } from "@/lib/auth/AuthProvider";
 
 const PREFIX = "admin";
-type TabId = "users" | "teams" | "projects"; // "ai-provider" is disabled and never selected
+type TabId = "users" | "teams" | "projects" | "ai-provider";
 
 const TABS: readonly TabSpec[] = [
   { id: "users", label: "Users" },
   { id: "teams", label: "Teams" },
   { id: "projects", label: "Projects" },
-  // Task 3.5 builds it: rendered disabled with the accessible description (U10).
-  { id: "ai-provider", label: "AI provider", disabled: true, description: LATER },
+  { id: "ai-provider", label: "AI provider" },
 ];
 
 export default function AdminPage() {
@@ -44,7 +44,7 @@ export default function AdminPage() {
       <PageHeader crumb="TaskPilot / Admin" title="Admin" />
       <TabBar tabs={TABS} selected={tab} onSelect={(id) => setTab(id as TabId)} idPrefix={PREFIX} label="Admin sections" />
       <div role="tabpanel" id={`${PREFIX}-panel-${tab}`} aria-labelledby={`${PREFIX}-tab-${tab}`} tabIndex={0} className="focus-ring">
-        {tab === "users" ? <UsersTab /> : tab === "teams" ? <TeamsTab /> : <ProjectsTab />}
+        {tab === "users" ? <UsersTab /> : tab === "teams" ? <TeamsTab /> : tab === "projects" ? <ProjectsTab /> : <AiProviderTab />}
       </div>
     </div>
   );
