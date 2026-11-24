@@ -13,7 +13,7 @@ every open point is a DECISION line below. Contract: `contract.md` (O1-O13 verba
 | Toolchain | .NET SDK 10.0.301, Node v26.0.0 |
 | Codex | probe OK: Codex CLI 0.161.0, approval `never`, sandbox `danger-full-access`, `dotnet --version` and the Release build ran (0 warnings); commit 9a5335d on its scratch branch with the configured identity and no attribution (M2) |
 | Packages (O12) | Microsoft.Extensions.AI 10.11.1, Microsoft.Extensions.AI.Abstractions 10.11.1, OllamaSharp 5.5.2, Microsoft.Extensions.Http 10.0.13; Infrastructure.Impl only (c27ed48, M1) |
-| Ollama | image `ollama/ollama:0.40.18`; `qwen2.5:0.5b` pre-pull into `taskpilot_taskpilot-ollama-data`: see M4 |
+| Ollama | image `ollama/ollama:0.40.18`; `qwen2.5:0.5b` pre-pulled into `taskpilot_taskpilot-ollama-data` (397 MB, `ollama list` OK; temporary container stopped) |
 | Base | `feat/ai-provider-ollama` from `main` @ dd7c718 (3.4 merged, PR #12) |
 
 ## Agents
@@ -63,7 +63,7 @@ every open point is a DECISION line below. Contract: `contract.md` (O1-O13 verba
   AES-GCM protector and edits two shared DI/limiter files. Rejected: both to Codex (security code from a first-time agent on this repo),
   none to Codex (the prompt asks to use it when available).
 - DECISION M4 (C2): the Ollama image is pinned to 0.40.18 (latest stable on 24/11/2026). The lead pulls the image and `qwen2.5:0.5b`
-  into `taskpilot_taskpilot-ollama-data` with a temporary container outside compose (result recorded below); compose may warn that the
+  into `taskpilot_taskpilot-ollama-data` with a temporary container outside compose (done: image pulled, model 397 MB listed); compose may warn that the
   volume was not created by it (WS3 decides how to declare it).
 - DECISION M5 (C4): schema catalogue, strict `LlmJson` options and the validator live in `Domain.Contracts/Agents/Llm/Schemas/`
   (System.Text.Json only): Infrastructure.Impl references only Domain.Contracts, and the 3.6 stages in Domain.Impl need the same
