@@ -90,3 +90,20 @@ every open point is a DECISION line below. Contract: `contract.md` (O1-O13 verba
   `db/init/010-schema.sql` regenerated idempotent (BOM/CRLF stripped); applied by db-init on a clean SQL Server and re-run once more
   without error; the columns and the constraint read back as expected; `schema.md` row updated. Checks: build 0 warnings, format clean,
   1448 Domain + 225 Api pass. Note: `docker compose down -v` WITHOUT the `ai` profile keeps the pre-pulled model volume (verified).
+- WS4 finished first (379cde9), WS3 (Codex) second (61a0c13); both held until WS1 and WS2 are in (merge order WS1, WS2, WS3, WS4).
+  WS4 DECISIONs accepted (cost 0 shows "local"; Commercial behind one constant; empty key not sent; Test enabled with unsaved edits,
+  the hint says it tests the saved config); `updatedBy` shown as a raw id is left for review 1. WS3 DECISIONs: separate `e2e-ai` CI job
+  accepted; the `external: true` model volume NOT accepted (a clean machine or CI fails the `ai` profile until a manual
+  `docker volume create`): the lead reverts it to a compose-managed named volume at integration (the existing pre-pulled volume has the
+  same name, so compose reuses it; the "not created by compose" warning on this one machine is acceptable). WS3's pricing example keys
+  (`Ai__Pricing__qwen2.5:3b__...`) cannot work: `:` is the configuration separator and Ollama model names contain it; WS2 told to bind
+  pricing as a list (`Ai__Pricing__Models__<n>__Model/InputPerMTokUsd/OutputPerMTokUsd`); the lead fixes `.env.example`.
+- DECISION M11: WS1 integrated (a6e77f1, no conflicts). Live run (qwen2.5:0.5b, CPU, Ollama 0.40.18): 9/9 (six contracts, probe,
+  unknown model -> `Llm.ModelNotAvailable`, unreachable -> `Llm.ProviderUnavailable` in ~2 s). Evaluation note: with a vague prompt the
+  0.5b model loops inside the free-form `patch` string until `num_predict` and ends `Llm.InvalidOutput`. Accepted DECISIONs: no prompt
+  or output logging at all (the adapter has no hosting environment; 3.6 owns run logging); zero token counts treated as missing and
+  estimated (Ollama omits `prompt_eval_count` for cached prompts); any 404 = `ModelNotAvailable`; message fallback only for untyped
+  `OllamaException`; adapter types public (no `InternalsVisibleTo`; the lead keeps them public rather than editing the csproj only for
+  visibility); bad endpoint/model -> a failing client with `Llm.InvalidRequest`; the Worker never reuses a stale client (cache key has
+  endpoint and model). WS1 ran ollama with `-p taskpilot` and a pinned-image override because its worktree compose still said `latest`.
+  Checks: build 0 warnings, format clean, 1448 Domain + 285 Api pass (9 live skipped).
