@@ -35,6 +35,33 @@ public class ActivityTypeTests
     }
 
     [Theory]
+    [InlineData(ActivityType.TaskCreated, 0)]
+    [InlineData(ActivityType.StatusChanged, 1)]
+    [InlineData(ActivityType.Assigned, 2)]
+    [InlineData(ActivityType.Reassigned, 3)]
+    [InlineData(ActivityType.Blocked, 4)]
+    [InlineData(ActivityType.Unblocked, 5)]
+    [InlineData(ActivityType.CommentAdded, 6)]
+    [InlineData(ActivityType.RefinementEvaluated, 7)]
+    [InlineData(ActivityType.AgentRunStarted, 8)]
+    [InlineData(ActivityType.AgentRunFinished, 9)]
+    [InlineData(ActivityType.DetailsEdited, 10)]
+    [InlineData(ActivityType.CommentEdited, 11)]
+    [InlineData(ActivityType.AttachmentAdded, 12)]
+    [InlineData(ActivityType.LinkAdded, 13)]
+    [InlineData(ActivityType.LinkRemoved, 14)]
+    public void EveryMemberKeepsItsStoredInteger(ActivityType type, int expected)
+    {
+        Assert.Equal(expected, (int)type);
+    }
+
+    [Fact]
+    public void ThereAreExactlyFifteenMembers()
+    {
+        Assert.Equal(15, Enum.GetValues<ActivityType>().Length);
+    }
+
+    [Theory]
     [MemberData(nameof(AllTypes))]
     public void EveryTypeCanBeRecorded(ActivityType type)
     {

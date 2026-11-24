@@ -7,12 +7,17 @@ namespace TaskPilot.Infrastructure.Persistence.Repositories.Projects;
 
 internal sealed class ProjectRepository(TaskPilotDbContext dbContext) : IProjectRepository
 {
+    // DECISION (task 3.4): an aggregate added in this unit of work and not yet saved is returned from the change tracker, so an
+    // in-process event handler running before SaveChanges (the seeder's TaskCreated) sees it; a query alone would miss it.
     public Task<Project?> GetByIdAsync(ProjectId id, CancellationToken cancellationToken = default) =>
-        dbContext.Set<Project>()
-            .Include(p => p.Accesses)
-            .Include(p => p.RepositoryLink)
-            .AsSplitQuery()
-            .FirstOrDefaultAsync(p => p.Id == id, cancellationToken);
+        dbContext.Set<Project>().Local.FirstOrDefault(p => p.Id == id) is { } added
+            && dbContext.Entry(added).State == EntityState.Added
+            ? Task.FromResult<Project?>(added)
+            : dbContext.Set<Project>()
+                .Include(p => p.Accesses)
+                .Include(p => p.RepositoryLink)
+                .AsSplitQuery()
+                .FirstOrDefaultAsync(p => p.Id == id, cancellationToken);
 
     public async Task AddAsync(Project project, CancellationToken cancellationToken = default) =>
         await dbContext.Set<Project>().AddAsync(project, cancellationToken);

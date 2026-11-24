@@ -13,4 +13,9 @@ public enum ActivityType
     RefinementEvaluated = 7,
     AgentRunStarted = 8,
     AgentRunFinished = 9,
+    DetailsEdited = 10,
+    CommentEdited = 11,
+    AttachmentAdded = 12,
+    LinkAdded = 13,
+    LinkRemoved = 14,
 }

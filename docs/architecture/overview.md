@@ -148,6 +148,21 @@ sequenceDiagram
   A-->>A: ToActionResult + ETag
 ```
 
+Since task 3.4 the save step also writes the task timeline: `EfUnitOfWork` hands the events the `TaskItem` command raised to the
+in-process `IDomainEventDispatcher` (ADR 0086), which awaits every `IDomainEventHandler` registered for the event type; the activity
+handlers (ADR 0089) add one `ActivityEntry` each, and that entry is committed by the SAME `SaveChanges` as the task, so a write and its
+timeline line are both saved or both lost. A handler's business failure is logged and ignored; a handler exception aborts the save.
+
+### Attachment upload and download (task 3.4)
+
+`UploadAttachment` (ADRs 0087, 0090) refuses an oversized body with 413 before buffering it, loads the task through the guard (404,
+409 archived) BEFORE reading the file, generates the attachment id, and streams the single `file` part to `IAttachmentStorage`
+(`LocalFileAttachmentStorage` under `Attachments:RootPath`, the compose volume `attachments` mounted only in the `api` service) with the
+key `<projectId>/<taskId>/<attachmentId>` (never a user-supplied path). Then `TaskItem.AddAttachment` and the save run as above; when
+the domain refuses or the save fails, the stored file is deleted (compensation). `DownloadAttachment` streams the file back with
+`Content-Disposition: attachment` (`filename` + `filename*=UTF-8''`), the stored content type, `X-Content-Type-Options: nosniff` and
+`Content-Length`; the web downloads it as a blob through the authenticated request wrapper.
+
 ### Client write path: optimistic board move (task 3.3)
 
 The web client is the other half of the flow above (ADR 0080, board drag and drop ADR 0082, task detail writes ADR 0084). Every task
@@ -225,4 +240,4 @@ Ports return TaskPilot-owned aggregates, IDs, value objects, and standard .NET t
 
 ## Where the detail lives
 
-AgentRun rules are in [agent-run.md](state-machines/agent-run.md). Task transitions and refinement are in [task-status.md](state-machines/task-status.md) and [refinement-round.md](state-machines/refinement-round.md). Structured LLM calls, outputs and the adapter plan are in [ai-layer.md](ai-layer.md). Dispatch, redelivery, the sweep and domain event dispatch are in [messaging.md](messaging.md). Implemented today: the `AgentRun` machine (`Interrupt`, `EscalationKind`), `TaskTransitions`, the LLM and messaging ports, and domain event dispatch in `EfUnitOfWork` (no handlers yet). Adapters and handlers are task 2.7 / 3.5.
+AgentRun rules are in [agent-run.md](state-machines/agent-run.md). Task transitions and refinement are in [task-status.md](state-machines/task-status.md) and [refinement-round.md](state-machines/refinement-round.md). Structured LLM calls, outputs and the adapter plan are in [ai-layer.md](ai-layer.md). Dispatch, redelivery, the sweep and domain event dispatch are in [messaging.md](messaging.md). Implemented today: the `AgentRun` machine (`Interrupt`, `EscalationKind`), `TaskTransitions`, the LLM and messaging ports, domain event dispatch in `EfUnitOfWork` with the in-process dispatcher and the activity handlers (task 3.4), and the local attachment storage. Agent adapters and agent handlers are task 3.5 / 3.6 / 3.7.

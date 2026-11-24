@@ -100,6 +100,15 @@ public static class TaskErrors
     public static readonly DomainError AttachmentTooLarge = DomainError.Validation(
         "Tasks.AttachmentTooLarge", "The attachment exceeds the maximum allowed size.");
 
+    public static readonly DomainError AttachmentNotFound = DomainError.NotFound(
+        "Tasks.AttachmentNotFound", "The task has no such attachment.");
+
+    public static readonly DomainError AttachmentContentMissing = DomainError.NotFound(
+        "Tasks.AttachmentContentMissing", "The attachment exists but its stored content is missing.");
+
+    public static readonly DomainError LinkTargetInvalid = DomainError.Validation(
+        "Tasks.LinkTargetInvalid", "The link target does not exist, is not accessible or belongs to another project.");
+
     public static readonly DomainError CheckpointNoteRequired = DomainError.Validation(
         "Tasks.CheckpointNoteRequired", "A checkpoint needs a non-empty note.");
 

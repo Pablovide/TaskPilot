@@ -53,7 +53,7 @@ internal static class TaskTestData
         AssertSuccess(task.PromoteToToDo(Ready(task.Id), actor, Now));
         if (status >= TaskStatus.Doing)
         {
-            AssertSuccess(task.Assign(assignee ?? actor, Now));
+            AssertSuccess(task.Assign(assignee ?? actor, assignee ?? actor, Now));
             AssertSuccess(task.StartDoing(actor, Now));
         }
 
@@ -76,7 +76,7 @@ internal static class TaskTestData
     {
         var task = NewTask();
         assignee = Human();
-        AssertSuccess(task.Assign(assignee, Now));
+        AssertSuccess(task.Assign(assignee, assignee, Now));
         task.ClearDomainEvents();
 
         return task;

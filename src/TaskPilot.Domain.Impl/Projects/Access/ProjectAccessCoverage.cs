@@ -24,6 +24,12 @@ public static class ProjectAccessCoverage
         ["AddComment"] = AccessEnforcement.Guard,
         ["EditComment"] = AccessEnforcement.Guard,
 
+        // 3.4: AttachmentCommands and LinkCommands run through TaskWriteGuard; the download opens the task through ProjectAccessGuard.
+        ["UploadAttachment"] = AccessEnforcement.Guard,
+        ["DownloadAttachment"] = AccessEnforcement.Guard,
+        ["AddLink"] = AccessEnforcement.Guard,
+        ["RemoveLink"] = AccessEnforcement.Guard,
+
         // 3.2 teams and projects: ProjectCommands / ProjectDetailQueries load the project through ProjectAccessGuard.
         ["GetProject"] = AccessEnforcement.Guard,
         ["ListProjectAccess"] = AccessEnforcement.Guard,
@@ -34,5 +40,6 @@ public static class ProjectAccessCoverage
         ["GetTask"] = AccessEnforcement.VisibilityFilter,
         ["ListComments"] = AccessEnforcement.VisibilityFilter,
         ["ListTaskActivity"] = AccessEnforcement.VisibilityFilter,
+        ["ListAttachments"] = AccessEnforcement.VisibilityFilter,
     };
 }

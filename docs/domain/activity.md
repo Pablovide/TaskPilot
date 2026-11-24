@@ -1,0 +1,82 @@
+# Activity entry data schema (v1)
+
+**Binding for WS1 (handlers write exactly this) and WS3 (`web/src/lib/activity.ts` parses exactly this).** A change needs a request to
+the lead, who updates this file, the handlers and the parser together. Decision record: [ADR 0088](../adr/0088-activity-data-schema-v1.md).
+
+## Purpose
+
+An `ActivityEntry` (R12, append-only) is one line of a task's timeline. Its columns say who (`Actor`), when (`OccurredAt`), what kind
+(`Type`) and, for agents, the cost (`TokenUsage`). The `Data` column (`nvarchar(max)`, so any size here fits; entries stay well under
+1 KB) holds the details of that line as compact JSON text. The API exposes it unchanged as the string `ActivityEntry.data`
+(`docs/api/modules/tasks.yaml`): clients parse it per `type`.
+
+The entry is written by one in-process handler per domain event, in the same transaction as the change (ADR 0086). It records what
+happened and links to things by id; it is not a copy of the content.
+
+## Serializer rules
+
+- A JSON **object** serialized with `System.Text.Json` (source generation or one shared `JsonSerializerOptions`): **camelCase** property
+  names, **no indentation**, no trailing whitespace, UTF-8 text as a normal .NET string (non-ASCII characters may be written as is or
+  escaped; clients parse JSON, they never compare text).
+- The first property is always **`v`**, the integer schema version, `1` today. A reader that sees another `v` renders the generic line.
+- **Optional fields are omitted when absent** (never written as `null`). Fields listed with `?` below are optional.
+- Ids are Guid strings in lowercase "D" format (`3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10`). Enums are written by **name** as strings
+  (`"ToDo"`, `"Blocks"`), never as integers. Numbers are plain integers.
+- **Never stored:** comment bodies, task descriptions, task titles, block reasons, file contents, instructions or context notes of a
+  reassignment, passwords, tokens, secrets. Allowed: ids, status names, the score, the file name, the file size, the link type, the
+  task key (`TP-n`), a user display name (see `ref` below), and field names.
+- Readers must **ignore unknown properties** and render a **generic line** for an unknown `type` or `v` (never crash). Writers only
+  add optional properties inside `v: 1`; a removal or a meaning change bumps `v`.
+- The actor of the entry is the actor of the event (`By`, `ChangedBy`, `Author`, `Editor`). `TokenUsage` stays null for human actions.
+
+## Shared shapes
+
+| Shape | Fields | Notes |
+|---|---|---|
+| `ref` (an actor) | `kind` (`"Human"` or `"Agent"`), `id?` (user id, humans only), `name?` (display name at the time of the event) | DECISION: a short display-name **snapshot** is stored for humans (`name`), because the timeline sentence "assigned to Ada" must not need one extra request per entry, and a display name is not sensitive. It is the name at the time of the event and is never updated. The agent has no `id` and no `name` (clients show the "AI Agent" label). `name` is omitted when the lookup fails; a handler never fails because of it. |
+| status name | `"Backlog"`, `"ToDo"`, `"Doing"`, `"Review"`, `"Done"` | The `TaskStatus` names. |
+| link type | `"RelatesTo"`, `"Blocks"`, `"DependsOn"` | The `LinkType` names. |
+
+## Types
+
+One row per `ActivityType`. The integer is the stored value (`ActivityType` enum, asserted by a test). The example is the exact JSON
+text of `data`.
+
+| # | Type | Written for event | Fields (`v: 1`) | Example `data` |
+|---|---|---|---|---|
+| 0 | `TaskCreated` | `TaskCreated` | `key` (string, `<ProjectKey>-<Number>`) | `{"v":1,"key":"TP-42"}` |
+| 1 | `StatusChanged` | `TaskStatusChanged` | `from` (status name), `to` (status name), `score?` (integer 1..N, present only when the move set the score: manual or refined promotion Backlog to ToDo) | `{"v":1,"from":"Backlog","to":"ToDo","score":5}` |
+| 2 | `Assigned` | `TaskAssigned` (first assignment) | `assignee` (`ref`) | `{"v":1,"assignee":{"kind":"Human","id":"3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10","name":"Priya Nair"}}` |
+| 3 | `Reassigned` | `TaskReassigned` | `from` (`ref`), `to` (`ref`) | `{"v":1,"from":{"kind":"Human","id":"3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10","name":"Priya Nair"},"to":{"kind":"Agent"}}` |
+| 4 | `Blocked` | `TaskBlocked` | none | `{"v":1}` |
+| 5 | `Unblocked` | `TaskUnblocked` | none | `{"v":1}` |
+| 6 | `CommentAdded` | `CommentAdded` | `commentId` (id), `replyTo?` (id of the parent comment) | `{"v":1,"commentId":"6a2d8f30-5e19-4b7c-9d04-e1c3a5b7f299"}` |
+| 7 | `RefinementEvaluated` | reserved for 3.6/3.7 | not written in this task | not written in this task |
+| 8 | `AgentRunStarted` | reserved for 3.6/3.7 | not written in this task | not written in this task |
+| 9 | `AgentRunFinished` | reserved for 3.6/3.7 | not written in this task | not written in this task |
+| 10 | `DetailsEdited` | `TaskDetailsEdited` | `fields` (array of the changed field names, in this order, at least one: `"title"`, `"description"`) | `{"v":1,"fields":["title","description"]}` |
+| 11 | `CommentEdited` | `CommentEdited` | `commentId` (id) | `{"v":1,"commentId":"6a2d8f30-5e19-4b7c-9d04-e1c3a5b7f299"}` |
+| 12 | `AttachmentAdded` | `AttachmentAdded` | `attachmentId` (id), `fileName` (string, the sanitised display name as stored on the attachment, at most 255 chars), `sizeBytes` (integer) | `{"v":1,"attachmentId":"1b4d7e92-0a68-4c3f-8e5b-d2f9a1c6b377","fileName":"design.pdf","sizeBytes":245760}` |
+| 13 | `LinkAdded` | `TaskLinkAdded` | `linkId` (id), `targetTaskId` (id), `targetKey?` (`<ProjectKey>-<Number>` of the target, omitted when it cannot be resolved), `linkType` (link type) | `{"v":1,"linkId":"0c9f2e41-8d37-4b5a-a6e0-3f1b7d9c5a44","targetTaskId":"7d1c4a90-2b6e-4f35-9a18-c0e5b3d2f711","targetKey":"TP-43","linkType":"Blocks"}` |
+| 14 | `LinkRemoved` | `TaskLinkRemoved` | same as `LinkAdded` | `{"v":1,"linkId":"0c9f2e41-8d37-4b5a-a6e0-3f1b7d9c5a44","targetTaskId":"7d1c4a90-2b6e-4f35-9a18-c0e5b3d2f711","targetKey":"TP-43","linkType":"Blocks"}` |
+
+Decisions behind the rows:
+
+- **`Blocked` stores no reason.** The block reason is free text written by a person and can hold anything (names, secrets pasted by
+  mistake), so it counts as sensitive free text. The task already shows the current reason (`blocked.text`); the timeline line is
+  "blocked the task". Rejected: storing the first N characters (still free text).
+- **`StatusChanged` carries the score** only when the move set it (`PromoteManually`, `PromoteToToDo`), so the line "set score 5 and
+  moved to ToDo" needs no second entry.
+- **`Assigned` exists only for the first assignment** (`TaskAssigned`); later changes are `Reassigned`.
+- **`DetailsEdited` names fields, not values**: the old and new text are not stored.
+- **Titles are not stored.** The `LinkAdded` and `AttachmentAdded` lines show a key and a file name, which are short labels the
+  attachments and links sections show anyway.
+- **Comment entries link to the comment by id** (`commentId`) so the UI can scroll to it; the body is never copied.
+- Agent types 7-9 are reserved: their schemas are defined by tasks 3.6 and 3.7, which add rows here.
+
+## Ordering and paging
+
+`ListTaskActivity` returns newest first by `OccurredAt`, ties broken by `Id` descending, cursor-paginated. Handlers use the event's
+`OccurredAt` as the entry time. Entries that share an instant (several events of one unit of work raised at the same `now`) have no
+defined order between them, because `Id` is a random Guid; no single command raises two task events today, and the demo seeder gives
+each step its own time. A sequence column is the fix if 3.6/3.7 raise several events per command (review 1 R1-03).

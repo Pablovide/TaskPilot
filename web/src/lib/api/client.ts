@@ -1,6 +1,9 @@
 import type {
   ActivityEntry,
   AddCommentRequest,
+  AddLinkRequest,
+  Attachment,
+  AttachmentList,
   AssignTaskRequest,
   AuthSession,
   Board,
@@ -13,6 +16,7 @@ import type {
   ProjectList,
   ProjectMember,
   Task,
+  TaskLink,
   TaskWithEtag,
   UpdateTaskRequest,
 } from "./types";
@@ -47,7 +51,7 @@ async function toApiError(res: Response): Promise<ApiError> {
 function send(path: string, init: RequestInit = {}, token: string | null = getAccessToken()) {
   const headers = new Headers(init.headers);
   headers.set("X-Requested-With", "TaskPilot");
-  headers.set("Accept", "application/json");
+  if (!headers.has("Accept")) headers.set("Accept", "application/json");
   // A caller-supplied Content-Type (merge patch) wins; every other body is JSON.
   if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
   if (token) headers.set("Authorization", `Bearer ${token}`);
@@ -104,6 +108,12 @@ async function execute(path: string, init: RequestInit): Promise<Response> {
   }
   if (!res.ok) throw await toApiError(res);
   return res;
+}
+
+/** Authenticated binary GET through the shared wrapper (bearer, 401 refresh + one retry, problem+json errors). */
+export async function requestBlob(path: string): Promise<{ blob: Blob; disposition: string | null }> {
+  const res = await execute(path, { headers: { Accept: "*/*" } });
+  return { blob: await res.blob(), disposition: res.headers.get("Content-Disposition") };
 }
 
 async function readBody<T>(res: Response): Promise<T> {
@@ -226,3 +236,102 @@ export const editComment = (taskId: string, commentId: string, body: EditComment
 /** Every page of members; inactive ones are included and flagged `isActive`. */
 export const listProjectMembers = (projectId: string) =>
   allPages<ProjectMember>(`/projects/${encodeURIComponent(projectId)}/members`); // ListProjectMembers
+
+// ---- Links (AddLink has no If-Match, RemoveLink requires the task ETag; ADR 0039) ----
+
+/** 201; append-only, no If-Match. The task version moves: callers refetch the task. */
+export const addLink = (taskId: string, body: AddLinkRequest) =>
+  request<TaskLink>(`${taskPath(taskId)}/links`, writeInit("POST", body)); // AddLink
+
+/** 204; If-Match required (the task ETag). */
+export const removeLink = (taskId: string, linkId: string, ifMatch: string) =>
+  request<void>(`${taskPath(taskId)}/links/${encodeURIComponent(linkId)}`, writeInit("DELETE", undefined, ifMatch)); // RemoveLink
+
+// ---- Attachments ----
+
+/** Oldest first; not paginated (`AttachmentList`). */
+export const listAttachments = async (taskId: string) =>
+  (await request<AttachmentList>(`${taskPath(taskId)}/attachments`)).items; // ListAttachments
+
+/** `filename*=UTF-8''...` wins over `filename="..."` (RFC 6266); null when the header carries neither. */
+export function fileNameFromDisposition(header: string | null): string | null {
+  if (!header) return null;
+  const star = /filename\*\s*=\s*(?:UTF-8|utf-8)''([^;]+)/.exec(header);
+  if (star?.[1]) {
+    try {
+      return decodeURIComponent(star[1].trim());
+    } catch {
+      /* fall through to the ASCII fallback */
+    }
+  }
+  const plain = /filename\s*=\s*"((?:[^"\\]|\\.)*)"/.exec(header) ?? /filename\s*=\s*([^;]+)/.exec(header);
+  return plain?.[1] ? plain[1].replace(/\\(.)/g, "$1").trim() : null;
+}
+
+/** The file as a Blob plus the name the server sent (null when the header is missing: the caller uses the list's name). */
+export async function downloadAttachment(taskId: string, attachmentId: string) {
+  const { blob, disposition } = await requestBlob(`${taskPath(taskId)}/attachments/${encodeURIComponent(attachmentId)}/content`); // DownloadAttachment
+  return { blob, fileName: fileNameFromDisposition(disposition) };
+}
+
+interface XhrResult {
+  status: number;
+  statusText: string;
+  text: string;
+}
+
+function xhrUpload(path: string, form: FormData, token: string | null, onProgress: (fraction: number) => void): Promise<XhrResult> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", `${API_BASE}${path}`);
+    xhr.setRequestHeader("X-Requested-With", "TaskPilot");
+    xhr.setRequestHeader("Accept", "application/json");
+    if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+    xhr.withCredentials = false; // same-origin proxy: cookies are sent anyway
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable && e.total > 0) onProgress(Math.min(1, e.loaded / e.total));
+    };
+    xhr.onload = () => resolve({ status: xhr.status, statusText: xhr.statusText, text: xhr.responseText });
+    // Same shape fetch uses for a network failure, so describeWriteError says "Could not reach the server".
+    xhr.onerror = () => reject(new TypeError("Network error"));
+    xhr.onabort = () => reject(new TypeError("Upload aborted"));
+    xhr.send(form);
+  });
+}
+
+function xhrToApiError(r: XhrResult): ApiError {
+  try {
+    const body = JSON.parse(r.text) as { title?: string; code?: string; detail?: string; errors?: Record<string, string[]> };
+    return new ApiError(r.status, body.code, body.title ?? r.statusText, body.detail, body.errors);
+  } catch {
+    return new ApiError(r.status, undefined, r.statusText || "Request failed");
+  }
+}
+
+/**
+ * UploadAttachment (multipart, one `file` part) over XHR, because fetch has no upload progress (ADR 0092). Same auth behaviour as
+ * `execute`: bearer token; on 401 one single-flight refresh and one retry (the FormData is reusable); else clear token + /login.
+ * `onProgress` gets 0..1 (restarts at 0 on the retry). No Content-Type header: the browser sets the multipart boundary.
+ */
+export async function uploadAttachment(taskId: string, file: File, onProgress: (fraction: number) => void = () => {}): Promise<Attachment> {
+  const path = `${taskPath(taskId)}/attachments`; // UploadAttachment
+  const form = new FormData();
+  form.append("file", file, file.name);
+  let res = await xhrUpload(path, form, getAccessToken(), onProgress);
+  if (res.status === 401) {
+    const session = await refreshSession();
+    if (!session) {
+      redirectToLogin();
+      throw new ApiError(401, undefined, "Session expired");
+    }
+    onProgress(0);
+    res = await xhrUpload(path, form, session.accessToken, onProgress);
+    if (res.status === 401) {
+      setAccessToken(null);
+      redirectToLogin();
+      throw new ApiError(401, undefined, "Session expired");
+    }
+  }
+  if (res.status < 200 || res.status >= 300) throw xhrToApiError(res);
+  return JSON.parse(res.text) as Attachment;
+}

@@ -8,10 +8,14 @@ namespace TaskPilot.Infrastructure.Persistence.Repositories.Identity;
 
 internal sealed class UserRepository(TaskPilotDbContext dbContext) : IUserRepository
 {
+    // DECISION (task 3.4): same as ProjectRepository: a user added in this unit of work is found before SaveChanges.
     public Task<User?> GetByIdAsync(UserId id, CancellationToken cancellationToken = default) =>
-        dbContext.Set<User>()
-            .Include(u => u.RefreshTokens)
-            .FirstOrDefaultAsync(u => u.Id == id, cancellationToken);
+        dbContext.Set<User>().Local.FirstOrDefault(u => u.Id == id) is { } added
+            && dbContext.Entry(added).State == EntityState.Added
+            ? Task.FromResult<User?>(added)
+            : dbContext.Set<User>()
+                .Include(u => u.RefreshTokens)
+                .FirstOrDefaultAsync(u => u.Id == id, cancellationToken);
 
     public async Task AddAsync(User user, CancellationToken cancellationToken = default) =>
         await dbContext.Set<User>().AddAsync(user, cancellationToken);

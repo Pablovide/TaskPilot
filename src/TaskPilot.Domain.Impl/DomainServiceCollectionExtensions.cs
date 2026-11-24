@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using TaskPilot.Domain.Common.Messaging;
 using TaskPilot.Domain.Identity.Auth;
 using TaskPilot.Domain.Identity.Users;
 using TaskPilot.Domain.Identity.Teams;
@@ -30,6 +31,9 @@ public static class DomainServiceCollectionExtensions
         services.AddScoped<TaskWriteGuard>();
         services.AddScoped<TaskCommands>();
         services.AddScoped<CommentCommands>();
+        services.AddScoped<AttachmentCommands>();
+        services.AddScoped<LinkCommands>();
+        services.AddDomainEventHandlers(typeof(DomainServiceCollectionExtensions).Assembly);
         return services;
     }
 }

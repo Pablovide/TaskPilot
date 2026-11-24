@@ -128,11 +128,15 @@ public sealed class TaskItem : AggregateRoot<TaskItemId>
         return Result.Success();
     }
 
-    // DECISION: no event is raised: domain-model.md plans none for detail edits (the activity timeline is task 3.4).
+    // DECISION: TaskDetailsEdited is raised only when a trimmed value actually changes (flags per field); an edit to identical
+    // text is a successful write that raises nothing. UpdatedAt is still set on a no-op: the optimistic version check of the
+    // service layer needs the root to be Modified (see EfUnitOfWork.SaveChangesAsync).
     // DECISION: title null/blank -> TitleRequired; over-long text is rejected, never truncated. The task is left
     // untouched when any check fails (both fields are validated before either is applied).
-    public Result EditDetails(string? title, string? description, DateTimeOffset now)
+    public Result EditDetails(string? title, string? description, Actor by, DateTimeOffset now)
     {
+        ArgumentNullException.ThrowIfNull(by);
+
         if (Status == TaskStatus.Done)
         {
             return Result.Failure(TaskErrors.TaskClosed);
@@ -155,9 +159,17 @@ public sealed class TaskItem : AggregateRoot<TaskItemId>
             return Result.Failure(TaskErrors.DescriptionTooLong);
         }
 
+        var titleChanged = newTitle != Title;
+        var descriptionChanged = newDescription != Description;
+
         Title = newTitle;
         Description = newDescription;
         UpdatedAt = now;
+
+        if (titleChanged || descriptionChanged)
+        {
+            Raise(new TaskDetailsEdited(Id, titleChanged, descriptionChanged, by, now));
+        }
 
         return Result.Success();
     }
@@ -184,7 +196,7 @@ public sealed class TaskItem : AggregateRoot<TaskItemId>
 
         Score = score;
 
-        return MoveTo(TaskStatus.ToDo, by, now);
+        return MoveTo(TaskStatus.ToDo, by, now, score);
     }
 
     public Result PromoteToToDo(ReadyRefinement ready, Actor by, DateTimeOffset now)
@@ -209,7 +221,7 @@ public sealed class TaskItem : AggregateRoot<TaskItemId>
 
         Score = ready.ConfirmedScore;
 
-        return MoveTo(TaskStatus.ToDo, by, now);
+        return MoveTo(TaskStatus.ToDo, by, now, ready.ConfirmedScore);
     }
 
     public Result StartDoing(Actor by, DateTimeOffset now)
@@ -291,9 +303,10 @@ public sealed class TaskItem : AggregateRoot<TaskItemId>
             : Result.Failure(TaskErrors.InvalidTransition);
     }
 
-    public Result Assign(Actor assignee, DateTimeOffset now)
+    public Result Assign(Actor assignee, Actor by, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(assignee);
+        ArgumentNullException.ThrowIfNull(by);
 
         if (Status == TaskStatus.Done)
         {
@@ -305,10 +318,11 @@ public sealed class TaskItem : AggregateRoot<TaskItemId>
             return Result.Failure(TaskErrors.AlreadyAssigned);
         }
 
-        // DECISION: a first assignment records no Reassignment and raises no event (A-6), so the activity
-        // log has no source for ActivityType.Assigned until the application layer decides how to record it.
+        // DECISION: a first assignment records no Reassignment (A-6) but raises TaskAssigned (task 3.4, closes gap G4 for the
+        // activity side): it is the source of ActivityType.Assigned.
         Assignee = assignee;
         UpdatedAt = now;
+        Raise(new TaskAssigned(Id, assignee, by, now));
 
         return Result.Success();
     }
@@ -458,16 +472,31 @@ public sealed class TaskItem : AggregateRoot<TaskItemId>
             return Result.Failure(TaskErrors.CommentBodyRequired);
         }
 
-        comment.Edit(body.Trim(), now);
+        // DECISION: an edit to an identical trimmed body is a successful write that changes nothing and raises nothing: the
+        // comment keeps its EditedAt (no false "edited" mark). UpdatedAt is still set so the version check applies, as in EditDetails.
+        var newBody = body.Trim();
+        var changed = newBody != comment.Body;
+        if (changed)
+        {
+            comment.Edit(newBody, now);
+        }
+
         UpdatedAt = now;
+
+        if (changed)
+        {
+            Raise(new CommentEdited(Id, comment.Id, editor, now));
+        }
 
         return Result.Success();
     }
 
     // DECISION: A-11.9 the target is not checked for project membership or dependency cycles; the domain
     // cannot load other tasks. Duplicate means same target and same type.
-    public Result<TaskLink> AddLink(TaskItemId target, DateTimeOffset now, LinkType linkType = LinkType.RelatesTo)
+    public Result<TaskLink> AddLink(TaskItemId target, Actor by, DateTimeOffset now, LinkType linkType = LinkType.RelatesTo)
     {
+        ArgumentNullException.ThrowIfNull(by);
+
         if (!Enum.IsDefined(linkType))
         {
             throw new ArgumentOutOfRangeException(nameof(linkType), linkType, "Unknown link type.");
@@ -486,12 +515,15 @@ public sealed class TaskItem : AggregateRoot<TaskItemId>
         var link = TaskLink.Create(target, linkType);
         _links.Add(link);
         UpdatedAt = now;
+        Raise(new TaskLinkAdded(Id, link.Id, target, linkType, by, now));
 
         return Result.Success(link);
     }
 
-    public Result RemoveLink(TaskLinkId linkId, DateTimeOffset now)
+    public Result RemoveLink(TaskLinkId linkId, Actor by, DateTimeOffset now)
     {
+        ArgumentNullException.ThrowIfNull(by);
+
         var link = _links.Find(l => l.Id == linkId);
         if (link is null)
         {
@@ -500,11 +532,13 @@ public sealed class TaskItem : AggregateRoot<TaskItemId>
 
         _links.Remove(link);
         UpdatedAt = now;
+        Raise(new TaskLinkRemoved(Id, link.Id, link.TargetTaskId, link.LinkType, by, now));
 
         return Result.Success();
     }
 
     public Result<Attachment> AddAttachment(
+        AttachmentId id,
         string? fileName,
         string? contentType,
         long sizeBytes,
@@ -526,9 +560,10 @@ public sealed class TaskItem : AggregateRoot<TaskItemId>
             return Result.Failure<Attachment>(TaskErrors.AttachmentTooLarge);
         }
 
-        var attachment = Attachment.Create(fileName.Trim(), contentType.Trim(), sizeBytes, storageKey.Trim(), uploadedBy, now);
+        var attachment = Attachment.Create(id, fileName.Trim(), contentType.Trim(), sizeBytes, storageKey.Trim(), uploadedBy, now);
         _attachments.Add(attachment);
         UpdatedAt = now;
+        Raise(new AttachmentAdded(Id, attachment.Id, attachment.FileName, sizeBytes, Actor.Human(uploadedBy), now));
 
         return Result.Success(attachment);
     }
@@ -575,12 +610,12 @@ public sealed class TaskItem : AggregateRoot<TaskItemId>
         return Result.Success(summary);
     }
 
-    private Result MoveTo(TaskStatus to, Actor by, DateTimeOffset now)
+    private Result MoveTo(TaskStatus to, Actor by, DateTimeOffset now, Score? score = null)
     {
         var from = Status;
         Status = to;
         UpdatedAt = now;
-        Raise(new TaskStatusChanged(Id, from, to, by, now));
+        Raise(new TaskStatusChanged(Id, from, to, by, now, score));
 
         return Result.Success();
     }

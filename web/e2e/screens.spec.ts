@@ -1,9 +1,16 @@
 import path from "node:path";
 import { expect, test } from "@playwright/test";
 import {
+  API,
+  apiAddLink,
   apiAssign,
   apiBlock,
   apiCreateTask,
+  apiGetTask,
+  apiPatch,
+  apiRemoveLink,
+  apiUpload,
+  as,
   apiMove,
   archiveProject,
   cardLink,
@@ -12,6 +19,7 @@ import {
   dragCard,
   gotoApp,
   kanbanSessions,
+  makeBuffer,
   openBoard,
   openProjectBoard,
   settleAfterDrag,
@@ -171,5 +179,147 @@ test.describe("kanban screenshots", () => {
     await expect(page.getByRole("alert").filter({ hasText: "Waiting for the storage bucket" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Clear block" })).toBeVisible();
     await page.screenshot({ path: path.join(kanbanDir, "task-blocked.png"), fullPage: true });
+  });
+});
+
+// Attachments, links and timeline screens (task 3.4, A10, ADR 0093): 1440x900 PNGs in docs/orchestration/attachments-activity/screens (or ATTACHMENTS_SCREENSHOT_DIR).
+// A project of its own with fixed titles, so a re-run produces the same pictures (apart from dates and the key).
+const attachmentsDir = process.env.ATTACHMENTS_SCREENSHOT_DIR
+  ? path.resolve(process.env.ATTACHMENTS_SCREENSHOT_DIR)
+  : path.resolve(__dirname, "../../docs/orchestration/attachments-activity/screens");
+
+test.describe("attachments and links screenshots", () => {
+  let s: KanbanSessions;
+  let project: ThrowawayProject;
+  const ids: Record<string, string> = {};
+  const MAIN = "Rework the login redirect";
+
+  test.beforeAll(async ({ playwright, baseURL }) => {
+    test.setTimeout(150_000);
+    const ctx = await playwright.request.newContext({ baseURL });
+    s = await kanbanSessions(ctx);
+    project = await createThrowawayProject(ctx, s.admin, [s.ada, s.grace]);
+    const make = async (title: string, description?: string) => {
+      const created = await apiCreateTask(ctx, s.admin, project.id, title, description);
+      ids[title] = created.task.id as string;
+      return created;
+    };
+    const main = await make(MAIN, "The redirect works locally but not behind the proxy.");
+    await make("Update the session cookie settings");
+    await make("Add redirect regression tests");
+    await make("Provision the staging proxy");
+    await make("Document the redirect rules");
+    await make("Fix the proxy header handling");
+    await make("Migrate the auth middleware");
+    await make("Draft the release notes");
+
+    // The main task: a rich history (create, edit, promote with score, assign, block and unblock, comment, uploads, links, one removed link).
+    let etag = (await apiPatch(ctx, s.admin, ids[MAIN], main.etag, { description: "The redirect works locally but not behind the reverse proxy." })).etag;
+    etag = (await apiMove(ctx, s.admin, ids[MAIN], etag, { to: "ToDo", score: 5 })).etag;
+    etag = (await apiAssign(ctx, s.admin, ids[MAIN], etag, s.ada.userId, { workingBranch: "fix/login-redirect" })).etag;
+    etag = (await apiBlock(ctx, s.admin, ids[MAIN], etag, "Waiting for the staging proxy.")).etag;
+    const unblock = await ctx.post(`${API}/tasks/${ids[MAIN]}/unblock`, { headers: as(s.admin, { "If-Match": etag }) });
+    expect(unblock.status(), await unblock.text()).toBe(200);
+    const comment = await ctx.post(`${API}/tasks/${ids[MAIN]}/comments`, { headers: as(s.ada), data: { body: "Repro steps are in the first comment." } });
+    expect(comment.status(), await comment.text()).toBe(201);
+    const up1 = await apiUpload(ctx, s.ada, ids[MAIN], { name: "redirect-trace.har", mimeType: "application/json", buffer: makeBuffer(245_760, 3) });
+    expect(up1.status(), await up1.text()).toBe(201);
+    const up2 = await apiUpload(ctx, s.grace, ids[MAIN], { name: "login-error.png", mimeType: "image/png", buffer: makeBuffer(48_213, 5) });
+    expect(up2.status(), await up2.text()).toBe(201);
+    const links: [string, string][] = [
+      ["Update the session cookie settings", "Blocks"],
+      ["Add redirect regression tests", "Blocks"],
+      ["Provision the staging proxy", "DependsOn"],
+      ["Document the redirect rules", "RelatesTo"],
+    ];
+    for (const [target, type] of links) {
+      const res = await apiAddLink(ctx, s.admin, ids[MAIN], ids[target], type);
+      expect(res.status(), await res.text()).toBe(201);
+    }
+    // Incoming links, and one link that was added and removed again (a LinkRemoved line in the timeline).
+    expect((await apiAddLink(ctx, s.admin, ids["Fix the proxy header handling"], ids[MAIN], "Blocks")).status()).toBe(201);
+    expect((await apiAddLink(ctx, s.admin, ids["Migrate the auth middleware"], ids[MAIN], "DependsOn")).status()).toBe(201);
+    const stray = (await (await apiAddLink(ctx, s.admin, ids[MAIN], ids["Draft the release notes"], "RelatesTo")).json()) as { id: string };
+    const removed = await apiRemoveLink(ctx, s.admin, ids[MAIN], stray.id, (await apiGetTask(ctx, s.admin, ids[MAIN])).etag);
+    expect(removed.status()).toBe(204);
+    await ctx.dispose();
+  });
+
+  test.afterAll(async ({ playwright, baseURL }) => {
+    const ctx = await playwright.request.newContext({ baseURL });
+    await archiveProject(ctx, s.admin, project.id);
+    await ctx.dispose();
+  });
+
+  test.beforeEach(async ({ page }) => {
+    await signIn(page);
+  });
+
+  test("task detail with links, attachments and a rich timeline", async ({ page }) => {
+    await gotoApp(page, `/projects/${project.id}/tasks/${ids[MAIN]}`);
+    await expect(page.getByRole("heading", { level: 1, name: MAIN })).toBeVisible();
+    const aside = page.getByRole("complementary", { name: "Task details" });
+    await expect(aside.getByRole("list", { name: "Blocks", exact: true }).getByRole("listitem")).toHaveCount(2);
+    await expect(aside.getByRole("list", { name: "Blocked by", exact: true })).toBeVisible();
+    await expect(aside.getByRole("list", { name: "Depended on by", exact: true })).toBeVisible();
+    const files = page.locator("section[aria-labelledby=attachments-heading]");
+    await expect(files.getByRole("button", { name: "Download redirect-trace.har" })).toBeVisible();
+    await expect(files.getByRole("button", { name: "Download login-error.png" })).toBeVisible();
+    // created, edited, promoted, assigned, blocked, unblocked, comment, 2 uploads, 5 links added (4 outgoing + the removed one), 1 removed.
+    await expect(page.locator("section").filter({ has: page.getByRole("heading", { level: 2, name: "Activity" }) }).locator("ol > li")).toHaveCount(15);
+    // DECISION: the page scrolls inside the app shell, so fullPage would still cut at 900 px; this one shot uses a taller viewport (same 1440 width)
+    // to show the links, both attachments and the whole timeline in one picture. Rejected: two shots of the same page.
+    await page.setViewportSize({ width: 1440, height: 1500 });
+    await expect(files.getByRole("button", { name: "Download login-error.png" })).toBeVisible();
+    await page.mouse.move(0, 0);
+    await page.screenshot({ path: path.join(attachmentsDir, "task-detail-links-attachments.png") });
+  });
+
+  test("link dialog with a search and the keyboard-active option", async ({ page }) => {
+    await gotoApp(page, `/projects/${project.id}/tasks/${ids["Draft the release notes"]}`);
+    await expect(page.getByRole("heading", { level: 1, name: "Draft the release notes" })).toBeVisible();
+    await page.getByRole("button", { name: "+ Link task" }).click();
+    const dialog = page.getByRole("dialog", { name: "Link a task" });
+    await expect(dialog).toBeVisible();
+    const search = dialog.getByRole("combobox", { name: "Search tasks" });
+    await search.fill("redirect");
+    await expect(dialog.getByRole("listbox", { name: "Matching tasks" }).getByRole("option")).toHaveCount(3);
+    await search.press("ArrowDown");
+    await search.press("ArrowDown");
+    await dialog.getByLabel("Link type").selectOption("Blocks");
+    await search.press("Enter");
+    await expect(dialog.getByText(/^Selected: /)).toBeVisible();
+    await page.mouse.move(0, 0);
+    await page.screenshot({ path: path.join(attachmentsDir, "link-dialog.png") });
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+  });
+
+  test("board with link indicators and Blocked by tags", async ({ page }) => {
+    await openProjectBoard(page, project.id);
+    const mainCard = column(page, "ToDo").locator("li[data-task-id]").filter({ hasText: MAIN });
+    await expect(mainCard.getByText("6 links", { exact: true })).toBeVisible();
+    const blocked = column(page, "Backlog").locator("li[data-task-id]").filter({ hasText: "Update the session cookie settings" });
+    await expect(blocked.getByText("Blocked by 1", { exact: true })).toBeVisible();
+    await page.mouse.move(0, 0);
+    await page.screenshot({ path: path.join(attachmentsDir, "board-link-indicators.png") });
+  });
+
+  test("attachments section while a file is dragged over it", async ({ page }) => {
+    await gotoApp(page, `/projects/${project.id}/tasks/${ids[MAIN]}`);
+    const files = page.locator("section[aria-labelledby=attachments-heading]");
+    await expect(files.getByRole("button", { name: "Download login-error.png" })).toBeVisible();
+    // Plain HTML drag events (A7): dispatch dragenter and dragover with a file in the data transfer, no mouse involved.
+    const dataTransfer = await page.evaluateHandle(() => {
+      const dt = new DataTransfer();
+      dt.items.add(new File(["x"], "notes.txt", { type: "text/plain" }));
+      return dt;
+    });
+    await files.dispatchEvent("dragenter", { dataTransfer });
+    await files.dispatchEvent("dragover", { dataTransfer });
+    await expect(files).toHaveAttribute("data-dragging", "");
+    await expect(files.getByText("Drop the file to upload it")).toBeVisible();
+    await files.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: path.join(attachmentsDir, "attachments-drop.png") });
+    await files.dispatchEvent("dragleave", { dataTransfer });
   });
 });

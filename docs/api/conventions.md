@@ -97,8 +97,9 @@ Api middleware, not mapped from `DomainError`. Concurrency is the exception sinc
 
 ### 2.3 Registry of every non-domain code
 
-Every code below is produced by the Api layer (middleware, authorization gate or application pre-checks); none comes from a
-`DomainError`. Clients branch on `code`, and each condition has exactly one code.
+Codes produced by the Api layer (middleware, authorization gate or application pre-checks), plus the domain codes whose HTTP mapping
+or meaning needs a note (Owner `Domain (...)`); the remaining `DomainError` codes follow section 2.2 by kind. Clients branch on `code`,
+and each condition has exactly one code.
 
 | Code | HTTP | Owner | Meaning |
 |---|---|---|---|
@@ -120,7 +121,7 @@ Every code below is produced by the Api layer (middleware, authorization gate or
 | `Refinement.AlreadyPromoted` | 409 | Application | `ConfirmRefinementScore` after the task left Backlog |
 | `Concurrency.PreconditionFailed` | 412 | Domain (`ErrorType.PreconditionFailed`) | `If-Match` does not match the current version, checked before any domain rule and again atomically by the conditional UPDATE (R8, ADR 0070) |
 | `Concurrency.PreconditionRequired` | 428 | Domain (`ErrorType.PreconditionRequired`) | `If-Match` missing on an operation that requires it (R8) |
-| `Concurrency.Conflict` | 409 | Domain (kind Conflict) | `CreateTask` or `AddComment` still lost the race after 3 attempts; retry later (ADR 0070) |
+| `Concurrency.Conflict` | 409 | Domain (kind Conflict) | An append-only write (`CreateTask`, `AddComment`, `UploadAttachment`, `AddLink`) still lost the race on the task row after 3 attempts; retry later (ADR 0070). An upload that loses stores nothing |
 | `Tasks.ScoreRequired` | 400 | Domain (kind Validation) | `MoveTask` Backlog to ToDo without `score` (ADR 0069) |
 | `Tasks.ScoreNotAllowed` | 400 | Domain (kind Validation) | `MoveTask` with `score` on any move other than Backlog to ToDo |
 | `Tasks.ManualPromotionRequiresHuman` | 403 | Domain (kind Forbidden) | Manual Backlog to ToDo by an agent actor; unreachable through the API (actor is always the caller) |
@@ -128,7 +129,14 @@ Every code below is produced by the Api layer (middleware, authorization gate or
 | `Tasks.TitleTooLong` | 400 | Domain (kind Validation) | Title over 200 characters after trimming (`CreateTask`, `UpdateTask`) |
 | `Tasks.DescriptionTooLong` | 400 | Domain (kind Validation) | Description over 20000 characters after trimming |
 | `Tasks.AssigneeNotAccessible` | 400 | Domain (kind Validation) | `AssignTask`: unknown, inactive or project-less user, one answer for all three (`errors.assignee`) |
-| `Tasks.AttachmentTooLarge` | 413 | Api middleware | Upload larger than 10 MiB (R13); a domain code (kind Validation) mapped to 413 |
+| `Tasks.AttachmentTooLarge` | 413 | Api middleware | Upload larger than 10 MiB (R13); a domain code (kind Validation) mapped to 413. Every way of crossing the limit answers it: declared length, chunked body crossing it mid-read, the domain check |
+| `Tasks.AttachmentInvalid` | 400 | Domain (kind Validation) | `UploadAttachment`: no `file` part, an empty file or a name that is empty after sanitising (`errors.file`) |
+| `Tasks.AttachmentNotFound` | 404 | Domain (kind NotFound) | `DownloadAttachment`: the attachment id is not on this task |
+| `Tasks.AttachmentContentMissing` | 404 | Domain (kind NotFound) | `DownloadAttachment`: the attachment row exists but its stored file is missing (logged as a warning) |
+| `Tasks.LinkTargetInvalid` | 400 | Domain (kind Validation) | `AddLink`: the target does not exist, is not visible to the caller or belongs to another project; one answer for all three (no enumeration) |
+| `Tasks.SelfLink` | 400 | Domain (kind Validation) | `AddLink` to the task itself |
+| `Tasks.DuplicateLink` | 409 | Domain (kind Conflict) | `AddLink`: the same target with the same `linkType` already exists |
+| `Tasks.LinkNotFound` | 404 | Domain (kind NotFound) | `RemoveLink`: the link id is not on this task |
 | `Http.UnsupportedMediaType` | 415 | Api middleware | Unsupported `Content-Type` |
 | `Http.TooManyRequests` | 429 | Rate limiter | With `Retry-After`; any operation can return it |
 | `Common.Unexpected` | 500 | Exception handler | Any unhandled exception or `ErrorType.Failure`; only `traceId` helps |

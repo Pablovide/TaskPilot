@@ -91,12 +91,61 @@ the persistent JSON contract. No RabbitMQ or EF types enter Domain.
 
 **Implemented in `EfUnitOfWork`** (lead, task 2.4): it collects events from tracked aggregate roots, calls `IDomainEventDispatcher`
 repeatedly until no new event appears (cap `MaxDispatchRounds = 10`, then `InvalidOperationException`), saves once, and only then clears the
-events. `NoOpDomainEventDispatcher` is the default registration (`TryAddScoped`) until handlers exist. If dispatch or save throws, events stay
-on the aggregates; the scoped `DbContext` of a failed unit of work must be discarded, because a retry would dispatch the same events again
-(handlers must be idempotent, ADR 0018).
+events. If dispatch or save throws, events stay on the aggregates; the scoped `DbContext` of a failed unit of work must be discarded,
+because a retry would dispatch the same events again. The loop never dispatches the same event instance twice (reference set across
+rounds), which is what makes handlers idempotent per event instance (ADR 0086, 0089).
 
 DECISION: integration messages are never published inside `SaveChangesAsync`. The caller publishes after it returns. A run queued by a
 handler (choreography row `TaskReassigned Human->Agent`) is not visible to the caller because `AgentRun.Queue` raises no event (gap G1 in
 [task-status.md](state-machines/task-status.md)); until task 2.7 decides (an `AgentRunQueued` event plus an after-commit hook, or a scoped
-pending-dispatch collection flushed after the save), such a run is published by the Queued-run sweep. No unit test covers the dispatch loop
-yet (Infrastructure has no test project); it is deferred to task 2.7.
+pending-dispatch collection flushed after the save), such a run is published by the Queued-run sweep.
+
+## In-process dispatcher and handlers (task 3.4, ADR 0086 and 0089)
+
+The dispatcher is real: `InProcessDomainEventDispatcher` (Infrastructure.Impl, scoped; `NoOpDomainEventDispatcher` is gone). For each
+event, in the order received, it resolves every `IDomainEventHandler<TEvent>` of the event's **runtime type** from the current DI
+scope and awaits them one after another. Handlers share the scope's `DbContext`, so what they add is saved by the same `SaveChanges`
+as the aggregate. `AddDomain` registers every concrete handler class of the Domain.Impl assembly by scan (`AddDomainEventHandlers`); a
+handler needs no DI line.
+
+**Ordering.** Events are handled in the order the unit of work collected them (aggregate order, then raise order inside an aggregate).
+Handlers of one event run in the ordinal order of their full type name. Activity entries take the event's `OccurredAt`.
+
+**Failure semantics.**
+
+| Handler outcome | Effect |
+|---|---|
+| `Result.Success()` | Next handler runs |
+| `Result.Failure(error)` (business) | Logged at Warning (event type, handler type, error code, never the payload) and ignored; the unit of work still saves |
+| Exception (infrastructure, bug) | Propagates; nothing is saved (`EfUnitOfWork` aborts before `SaveChanges`) |
+
+A handler never saves, never re-raises the event it handles and writes only what its contract says.
+
+### Activity handlers (Domain.Impl `Tasks/Activity`)
+
+One public sealed class per event, each writing exactly one `ActivityEntry` through `IActivityEntryRepository.AddAsync` with the
+event's actor and `OccurredAt` and `TokenUsage = null`. The `data` JSON is v1 of [`docs/domain/activity.md`](../domain/activity.md),
+built only by the internal `ActivityData` serializer (no content can be passed to it).
+
+| Event | Handler | `ActivityType` | Reads besides the event |
+|---|---|---|---|
+| `TaskCreated` | `TaskCreatedActivityHandler` | `TaskCreated` | project (key) |
+| `TaskStatusChanged` | `TaskStatusChangedActivityHandler` | `StatusChanged` | none |
+| `TaskAssigned` | `TaskAssignedActivityHandler` | `Assigned` | assignee user (display name) |
+| `TaskReassigned` | `TaskReassignedActivityHandler` | `Reassigned` | both users (display names) |
+| `TaskBlocked` | `TaskBlockedActivityHandler` | `Blocked` | none |
+| `TaskUnblocked` | `TaskUnblockedActivityHandler` | `Unblocked` | none |
+| `CommentAdded` | `CommentAddedActivityHandler` | `CommentAdded` | the task (reply-to of the comment) |
+| `CommentEdited` | `CommentEditedActivityHandler` | `CommentEdited` | none |
+| `TaskDetailsEdited` | `TaskDetailsEditedActivityHandler` | `DetailsEdited` | none |
+| `AttachmentAdded` | `AttachmentAddedActivityHandler` | `AttachmentAdded` | none |
+| `TaskLinkAdded` | `TaskLinkAddedActivityHandler` | `LinkAdded` | source and target task, project (target key) |
+| `TaskLinkRemoved` | `TaskLinkRemovedActivityHandler` | `LinkRemoved` | same as `TaskLinkAdded` |
+
+Lookups never fail a write except one: a `TaskCreated` whose project cannot be loaded returns a failed Result (no entry), because the
+schema requires `key`. A missing user name, comment or link target only omits the optional field. No handler exists for the agent
+activity types 7-9 (tasks 3.6 and 3.7 add them with their schema rows); a test asserts the set of handlers.
+
+Known limit: entries written in one unit of work for events with the same `OccurredAt` (for example a seeder that uses one clock
+reading for several steps) tie on time, and `ListTaskActivity` breaks ties by `Id` descending; `ActivityEntryId` is a random Guid, so
+that order is arbitrary. Real commands raise one event per call, so this shows only in bulk writers such as the demo seeder.

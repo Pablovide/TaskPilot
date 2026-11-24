@@ -23,6 +23,16 @@ The first API start creates the administrator from `Admin__Email` and `Admin__Pa
 
 RabbitMQ management credentials are `RABBITMQ_DEFAULT_USER` and `RABBITMQ_DEFAULT_PASS` from `.env`. Stop with `docker compose down`. To reset the database and broker, including the administrator and demo data, run `docker compose down -v` and start the stack again.
 
+## Attachment files
+
+Uploaded task attachments are stored as files, not in the database (ADR 0087). Under Compose they live on the named volume `attachments` (Docker names it `<project>_attachments`), mounted at `/var/lib/taskpilot/attachments` in the `api` service only; the path is the `Attachments__RootPath` setting. Files are stored as `{projectId}/{taskId}/{attachmentId}` with no file extension, and the original name is kept only in the database. The size limit is `Attachments__MaxSizeBytes` (default 10485760, 10 MiB).
+
+- Keep the files: `docker compose down` leaves the volume alone.
+- Wipe everything (database, broker, attachments): `docker compose down -v`.
+- Wipe only the attachment files: `docker compose down`, then `docker volume rm <project>_attachments` (list with `docker volume ls`), then start again. Attachment rows in the database then point to missing files and download answers 404 `Tasks.AttachmentContentMissing`.
+
+Without Docker, set `Attachments__RootPath` to any writable folder; when unset, the API uses a `taskpilot-attachments` folder under the system temp directory.
+
 ## Without Docker
 
 Install .NET 10, Node.js 24, SQL Server, and RabbitMQ. Apply `db/init/*.sql` to the local SQL Server, then set the connection string and `Messaging__RabbitMq__Host`, `Messaging__RabbitMq__Port`, `Messaging__RabbitMq__User`, and `Messaging__RabbitMq__Password` environment variables for both hosts. Configure `Jwt__Issuer`, `Jwt__Audience`, `Jwt__SigningKey`, `Admin__Email`, `Admin__Password`, and `Seed__DemoData` for the API.

@@ -22,13 +22,28 @@ public static class TaskDetailMappings
         task.ReportedAt,
         task.UpdatedAt,
         task.ResolvedAt,
-        task.Links.Select(link => new TaskLinkDto(link.Id, link.TargetTaskId, link.LinkType)).ToList(),
+        task.Links.Select(ToTaskLinkDto).ToList(),
+        (task.LinkedFrom ?? []).Select(link => new IncomingTaskLinkDto(
+            link.Id, link.SourceTaskId, link.SourceKey, link.SourceTitle, link.SourceStatus, link.LinkType)).ToList(),
         task.Reassignments.Select(r => new ReassignmentDto(r.Id, new ActorDto(r.FromKind, r.FromId), new ActorDto(r.ToKind, r.ToId),
             r.ContextNote, r.Instruction, r.Branch, new ActorDto(r.ByKind, r.ById), r.At)).ToList(),
         task.ProjectName,
         task.ProjectKey,
         task.ReporterDisplayName,
         task.AssigneeDisplayName);
+
+    public static TaskLinkDto ToTaskLinkDto(this TaskLinkReadModel link) => new(
+        link.Id, link.TargetTaskId, link.LinkType, link.TargetKey, link.TargetTitle, link.TargetStatus);
+
+    public static AttachmentDto ToAttachmentDto(this AttachmentReadModel attachment) => new(
+        attachment.Id,
+        attachment.TaskId,
+        attachment.FileName,
+        attachment.ContentType,
+        attachment.SizeBytes,
+        attachment.UploadedBy,
+        attachment.UploadedAt,
+        attachment.UploaderDisplayName);
 
     public static CommentDto ToCommentDto(this CommentReadModel comment) => new(
         comment.Id,

@@ -92,6 +92,7 @@ public sealed class TaskCommands(
                 var edited = task.EditDetails(
                     input.HasTitle ? input.Title : task.Title,
                     input.HasDescription ? input.Description : task.Description,
+                    user.Actor,
                     now);
                 if (edited.IsFailure)
                 {
@@ -212,7 +213,7 @@ public sealed class TaskCommands(
             {
                 // DECISION: a first assignment has nothing to carry a branch or a note (TaskItem.Assign takes only the
                 // assignee), so workingBranch / contextNote are ignored there.
-                return task.Assign(input.Assignee, now);
+                return task.Assign(input.Assignee, user.Actor, now);
             }
 
             if (task.Assignee == input.Assignee)

@@ -7,20 +7,24 @@ import { positionAt } from "../board/position";
 import { canDrop } from "../board/transitions";
 import {
   addComment,
+  addLink,
   assignTask,
   blockTask,
   createTask,
   editComment,
   etagFromVersion,
   moveTask,
+  removeLink,
   unblockTask,
   updateTask,
+  uploadAttachment,
   versionFromEtag,
 } from "./client";
 import { describeWriteError, type WriteError } from "./problem";
 import { boardKeys, invalidateTask, projectKeys, taskKeys } from "./tasks";
 import type {
   AddCommentRequest,
+  AddLinkRequest,
   AssignTaskRequest,
   Board,
   CreateTaskRequest,
@@ -171,7 +175,11 @@ export function useCreateTask(projectId: string) {
     mutationFn: (body: CreateTaskRequest) => createTask(projectId, body),
     onSuccess: (task) => {
       qc.setQueryData(taskKeys.detail(task.id), task);
-      return Promise.all([qc.invalidateQueries({ queryKey: boardKeys.detail(projectId) }), refreshProjects(qc)]);
+      return Promise.all([
+        qc.invalidateQueries({ queryKey: boardKeys.detail(projectId) }),
+        qc.invalidateQueries({ queryKey: taskKeys.activity(task.id) }),
+        refreshProjects(qc),
+      ]);
     },
   });
 }
@@ -231,4 +239,53 @@ export function useEditComment(projectId: string) {
       if (describeWriteError(err).kind === "precondition") void invalidateTask(qc, projectId, v.taskId);
     },
   });
+}
+
+// ---- Links and attachments (ADR 0092). Every one invalidates detail, comments, activity, attachments and the board via
+// `invalidateTask` (the board card shows linkCount / blockedByOpen), and the returned promise keeps the mutation pending until the
+// task was refetched, so the next If-Match write (RemoveLink) uses a fresh ETag. ----
+
+/** AddLink: append-only, no If-Match; the task version moves, so the detail is refetched. The OTHER task's detail changes too (its linkedFrom). */
+export function useAddLink(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { taskId: string } & AddLinkRequest) => addLink(v.taskId, { targetTaskId: v.targetTaskId, linkType: v.linkType }),
+    onSuccess: (_link, v) =>
+      Promise.all([
+        invalidateTask(qc, projectId, v.taskId),
+        qc.invalidateQueries({ queryKey: taskKeys.detail(v.targetTaskId) }),
+        qc.invalidateQueries({ queryKey: taskKeys.activity(v.targetTaskId) }),
+      ]),
+  });
+}
+
+/** RemoveLink: If-Match = the task ETag (ADR 0039). `targetTaskId` only exists to refresh the other side's cache. */
+export function useRemoveLink(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: TaskWrite & { linkId: string; targetTaskId?: string }) => removeLink(v.taskId, v.linkId, ifMatchFor(qc, v.taskId, v.etag)),
+    onSuccess: (_void, v) =>
+      Promise.all([
+        invalidateTask(qc, projectId, v.taskId),
+        v.targetTaskId ? qc.invalidateQueries({ queryKey: taskKeys.detail(v.targetTaskId) }) : undefined,
+      ]),
+    onError: (err, v) => {
+      if (describeWriteError(err).kind === "precondition") void invalidateTask(qc, projectId, v.taskId);
+    },
+  });
+}
+
+/** UploadAttachment with progress (0..1) in `progress`; it resets on every new upload. */
+export function useUploadAttachment(projectId: string) {
+  const qc = useQueryClient();
+  const [progress, setProgress] = useState<number | null>(null);
+  const mutation = useMutation({
+    mutationFn: (v: { taskId: string; file: File }) => {
+      setProgress(0);
+      return uploadAttachment(v.taskId, v.file, setProgress);
+    },
+    onSuccess: (_attachment, v) => invalidateTask(qc, projectId, v.taskId),
+    onSettled: () => setProgress(null),
+  });
+  return { ...mutation, progress };
 }

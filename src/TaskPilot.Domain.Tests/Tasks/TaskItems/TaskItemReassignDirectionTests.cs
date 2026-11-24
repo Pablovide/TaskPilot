@@ -10,7 +10,7 @@ public class TaskItemReassignDirectionTests
     {
         var task = TaskTestData.NewTask();
         agent = TaskTestData.Agent;
-        TaskTestData.AssertSuccess(task.Assign(agent, TaskTestData.Now));
+        TaskTestData.AssertSuccess(task.Assign(agent, agent, TaskTestData.Now));
         task.ClearDomainEvents();
 
         return task;

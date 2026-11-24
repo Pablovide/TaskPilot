@@ -8,6 +8,7 @@ public class DependencyConventionTests
     private const string ContractsAssembly = "TaskPilot.Domain.Contracts";
     private const string TaskCommandsNamespace = "TaskPilot.Domain.Tasks.Commands";
     private const string ProjectAccessNamespace = "TaskPilot.Domain.Projects.Access";
+    private const string TaskActivityNamespace = "TaskPilot.Domain.Tasks.Activity";
 
     private const BindingFlags AllMembers =
         BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
@@ -54,6 +55,9 @@ public class DependencyConventionTests
         {
             [TaskCommandsNamespace] = ["Tasks", "Projects", "Identity", "Agents"],
             [ProjectAccessNamespace] = ["Projects", "Identity", "Tasks"],
+            // DECISION (ADR 0089, task 3.4): the activity handlers are the third orchestrator namespace: an entry needs the project key
+            // (task key "TP-42") and the display name of a person, so they read the Projects and Identity ports, and nothing else.
+            [TaskActivityNamespace] = ["Tasks", "Projects", "Identity"],
         };
 
         foreach (var type in DomainAssembly.AllTypes)

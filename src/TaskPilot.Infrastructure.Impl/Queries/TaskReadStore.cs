@@ -48,9 +48,26 @@ internal sealed class TaskReadStore(TaskPilotDbContext db) : ITaskReadStore
                          }).SingleOrDefaultAsync(cancellationToken);
         if (row is null) return null;
 
-        var links = await db.Set<TaskLink>().AsNoTracking()
-            .Where(l => EF.Property<TaskItemId>(l, "SourceTaskId") == id)
-            .Select(l => new TaskLinkReadModel(l.Id.Value, l.TargetTaskId.Value, l.LinkType)).ToListAsync(cancellationToken);
+        // C9, A6: both directions come from one join each (target / source task), restricted to the task's own project, so a link
+        // that points outside the project (impossible through AddLink) never shows another project's key or title.
+        var outgoing = await (from link in db.Set<TaskLink>().AsNoTracking()
+                              where EF.Property<TaskItemId>(link, "SourceTaskId") == id
+                              join target in db.Set<TaskItem>().AsNoTracking() on link.TargetTaskId equals target.Id
+                              where target.ProjectId == row.ProjectId
+                              select new { link.Id, TargetId = target.Id, link.LinkType, Number = target.Number.Value, target.Title, target.Status })
+            .ToListAsync(cancellationToken);
+        // DECISION (lead fix, task 3.4 phase 5): ordered after materialisation: EF cannot translate an ORDER BY on the TaskNumber
+        // value object's member (GetTask answered 500 for every task); a task has few links, so sorting in memory is free.
+        var links = outgoing.OrderBy(l => l.Number).ThenBy(l => l.LinkType).Select(l => new TaskLinkReadModel(
+            l.Id.Value, l.TargetId.Value, l.LinkType, $"{row.ProjectKey}-{l.Number}", l.Title, l.Status)).ToList();
+        var incoming = await (from link in db.Set<TaskLink>().AsNoTracking()
+                              where link.TargetTaskId == id
+                              join source in db.Set<TaskItem>().AsNoTracking() on EF.Property<TaskItemId>(link, "SourceTaskId") equals source.Id
+                              where source.ProjectId == row.ProjectId
+                              select new { link.Id, SourceId = source.Id, link.LinkType, Number = source.Number.Value, source.Title, source.Status })
+            .ToListAsync(cancellationToken);
+        var linkedFrom = incoming.OrderBy(l => l.Number).ThenBy(l => l.LinkType).Select(l => new IncomingTaskLinkReadModel(
+            l.Id.Value, l.SourceId.Value, $"{row.ProjectKey}-{l.Number}", l.Title, l.Status, l.LinkType)).ToList();
         var reassignments = await db.Set<Reassignment>().AsNoTracking()
             .Where(r => EF.Property<TaskItemId>(r, "TaskItemId") == id)
             .OrderBy(r => r.At)
@@ -80,7 +97,8 @@ internal sealed class TaskReadStore(TaskPilotDbContext db) : ITaskReadStore
             row.Score, row.WorkingBranch, row.IsBlocked, row.BlockedReason, row.BlockedAt, row.ReportedAt, row.UpdatedAt,
             row.ResolvedAt, links,
             reassignments.Select(r => new ReassignmentReadModel(r.Id.Value, r.FromKind, r.FromUserId?.Value, r.ToKind,
-                r.ToUserId?.Value, r.ContextNote, r.Instruction, r.Branch, r.ByKind, r.ByUserId?.Value, r.At)).ToList());
+                r.ToUserId?.Value, r.ContextNote, r.Instruction, r.Branch, r.ByKind, r.ByUserId?.Value, r.At)).ToList(),
+            linkedFrom);
     }
 
     public async Task<IReadOnlyList<CommentReadModel>?> ListCommentsAsync(Guid taskId, Guid userId, bool isAdmin, int skip, int take,
@@ -116,6 +134,42 @@ internal sealed class TaskReadStore(TaskPilotDbContext db) : ITaskReadStore
         var names = await NamesAsync([row.UserId], cancellationToken);
         return new CommentReadModel(row.Id.Value, taskId, row.Kind, row.UserId?.Value,
             DisplayName(row.Kind, row.UserId, names), row.Body, row.CreatedAt, row.EditedAt, row.ReplyTo?.Value);
+    }
+
+    public async Task<IReadOnlyList<AttachmentReadModel>?> ListAttachmentsAsync(Guid taskId, Guid userId, bool isAdmin,
+        CancellationToken cancellationToken)
+    {
+        var id = new TaskItemId(taskId);
+        if (!await VisibleTasks(userId, isAdmin).AnyAsync(t => t.Id == id, cancellationToken)) return null;
+
+        return await AttachmentRowsAsync(id, null, cancellationToken);
+    }
+
+    public async Task<AttachmentReadModel?> GetAttachmentAsync(Guid taskId, Guid attachmentId, Guid userId, bool isAdmin,
+        CancellationToken cancellationToken)
+    {
+        var id = new TaskItemId(taskId);
+        if (!await VisibleTasks(userId, isAdmin).AnyAsync(t => t.Id == id, cancellationToken)) return null;
+
+        return (await AttachmentRowsAsync(id, new AttachmentId(attachmentId), cancellationToken)).SingleOrDefault();
+    }
+
+    // Oldest first (ties by id), the uploader's display name resolved like the comment author's.
+    private async Task<IReadOnlyList<AttachmentReadModel>> AttachmentRowsAsync(
+        TaskItemId taskId, AttachmentId? only, CancellationToken cancellationToken)
+    {
+        var query = db.Set<Attachment>().AsNoTracking().Where(a => EF.Property<TaskItemId>(a, "TaskItemId") == taskId);
+        if (only is { } wanted)
+        {
+            query = query.Where(a => a.Id == wanted);
+        }
+
+        var rows = await query.OrderBy(a => a.UploadedAt).ThenBy(a => a.Id)
+            .Select(a => new { a.Id, a.FileName, a.ContentType, a.SizeBytes, a.UploadedBy, a.UploadedAt })
+            .ToListAsync(cancellationToken);
+        var names = await NamesAsync(rows.Select(r => (UserId?)r.UploadedBy), cancellationToken);
+        return rows.Select(r => new AttachmentReadModel(r.Id.Value, taskId.Value, r.FileName, r.ContentType, r.SizeBytes,
+            r.UploadedBy.Value, DisplayName(ActorKind.Human, r.UploadedBy, names), r.UploadedAt)).ToList();
     }
 
     public async Task<IReadOnlyList<ActivityEntryReadModel>?> ListActivityAsync(Guid taskId, Guid userId, bool isAdmin, int skip,

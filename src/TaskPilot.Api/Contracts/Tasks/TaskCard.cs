@@ -19,4 +19,6 @@ public sealed record TaskCard(
     long Version,
     int CommentCount,
     int AttachmentCount,
+    int LinkCount,
+    int BlockedByOpen,
     string? AssigneeDisplayName = null);

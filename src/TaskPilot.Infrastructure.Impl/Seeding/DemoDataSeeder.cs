@@ -82,15 +82,19 @@ public sealed class DemoDataSeeder(
 
             var project = Must(Project.Create(Must(ProjectName.Create(spec.Name)), key, spec.Description, keyTaken: false, now));
             Must(project.GrantAccess(team.Id, admin.Id, Role.Admin, now));
+            await projects.AddAsync(project, cancellationToken);
 
             var position = 0m;
-            foreach (var taskSpec in spec.Tasks)
+            for (var i = 0; i < spec.Tasks.Length; i++)
             {
                 position += 1024m;
-                await AddTaskAsync(project, taskSpec, people, position, now, cancellationToken);
-            }
 
-            await projects.AddAsync(project, cancellationToken);
+                // DECISION (task 3.4, WS1 request): each task's history happens in the past, two hours apart per task and one
+                // minute per step, so its activity entries have distinct, increasing OccurredAt values (ListTaskActivity breaks
+                // ties by a random Guid). Users, team and project keep `now`.
+                var startedAt = now.AddHours(-(spec.Tasks.Length - i) * 2);
+                await AddTaskAsync(project, spec.Tasks[i], people, position, startedAt, cancellationToken);
+            }
         }
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
@@ -124,9 +128,13 @@ public sealed class DemoDataSeeder(
         DemoTask spec,
         Dictionary<string, Actor> people,
         decimal position,
-        DateTimeOffset now,
+        DateTimeOffset startedAt,
         CancellationToken cancellationToken)
     {
+        var step = 0;
+        DateTimeOffset Next() => startedAt.AddMinutes(step++);
+
+        var now = Next();
         var reporter = people["admin"];
         var task = Must(TaskItem.Create(
             project.Id, Must(project.ReserveTaskNumber()), spec.Title, spec.Description, reporter, position, now));
@@ -137,34 +145,34 @@ public sealed class DemoDataSeeder(
             var round = Must(RefinementRound.Create(task.Id, 0, RefinementRound.DefaultMaxRounds, score, [], now));
             Must(round.Evaluate(RefinementOutcome.Ready, now));
             await rounds.AddAsync(round, cancellationToken);
-            Must(task.PromoteToToDo(Must(round.ToReadyRefinement()), reporter, now));
+            Must(task.PromoteToToDo(Must(round.ToReadyRefinement()), reporter, Next()));
         }
 
         var assignee = spec.Assignee is null ? null : people[spec.Assignee];
         if (assignee is not null)
         {
-            Must(task.Assign(assignee, now));
+            Must(task.Assign(assignee, reporter, Next()));
         }
 
         var by = assignee ?? reporter;
         if (spec.Status >= TaskStatus.Doing)
         {
-            Must(task.StartDoing(by, now));
+            Must(task.StartDoing(by, Next()));
         }
 
         if (spec.Status >= TaskStatus.Review)
         {
-            Must(task.SendToReview(by, now));
+            Must(task.SendToReview(by, Next()));
         }
 
         if (spec.Status == TaskStatus.Done)
         {
-            Must(task.Complete(reporter, now));
+            Must(task.Complete(reporter, Next()));
         }
 
         if (spec.BlockedReason is not null)
         {
-            Must(task.FlagBlocked(spec.BlockedReason, by, now));
+            Must(task.FlagBlocked(spec.BlockedReason, by, Next()));
         }
 
         await tasks.AddAsync(task, cancellationToken);
