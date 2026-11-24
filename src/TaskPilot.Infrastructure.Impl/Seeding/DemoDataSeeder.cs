@@ -1,3 +1,4 @@
+using TaskPilot.Domain.Agents.Providers;
 using TaskPilot.Domain.Agents.Refinement;
 using TaskPilot.Domain.Common.Primitives;
 using TaskPilot.Domain.Common.Results;
@@ -25,6 +26,7 @@ public sealed class DemoDataSeeder(
     IProjectRepository projects,
     ITaskItemRepository tasks,
     IRefinementRoundRepository rounds,
+    IAiProviderConfigRepository aiProviders,
     IUnitOfWork unitOfWork,
     IPasswordHasher passwordHasher,
     TimeProvider clock) : IDemoDataSeeder
@@ -99,6 +101,32 @@ public sealed class DemoDataSeeder(
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return DemoSeedOutcome.Seeded;
+    }
+
+    // DECISION (task 3.5a, C13): the AI seed is independent of the demo-data gate (a database seeded before 3.5a still gets it) and
+    // idempotent: an existing configuration, whatever its kind, is never overwritten. Max tokens per run 50000 (a seed default; the
+    // admin changes it in the UI). No API key: Ollama does not use one, so no protector is involved.
+    public const int SeedMaxTokensPerRun = 50000;
+
+    public async Task<bool> SeedOllamaProviderAsync(
+        string adminEmail, string model, Uri endpoint, CancellationToken cancellationToken = default)
+    {
+        if (await aiProviders.GetAsync(cancellationToken) is not null)
+        {
+            return false;
+        }
+
+        var admin = await users.GetByEmailAsync(Must(Email.Create(adminEmail)), cancellationToken);
+        if (admin is null || admin.Role != Role.Admin)
+        {
+            return false;
+        }
+
+        var config = Must(AiProviderConfig.Configure(
+            ProviderKind.Ollama, model, endpoint, apiKey: null, SeedMaxTokensPerRun, admin.Id, Role.Admin, clock.GetUtcNow()));
+        await aiProviders.AddAsync(config, cancellationToken);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        return true;
     }
 
     private async Task<User> EnsureMemberAsync(

@@ -85,7 +85,23 @@ public sealed partial class BootstrapHostedService(
         // DECISION: demo members share the demo password (Seed:DemoPassword, default the administrator password).
         var outcome = await seeder.SeedAsync(email, configuration["Seed:DemoPassword"] ?? password, cancellationToken);
         DemoSeeded(outcome);
+
+        // Task 3.5a (O6, C13): Seed:AiProvider=ollama creates an Ollama provider config for the compose `ollama` service with
+        // OLLAMA_MODEL (default qwen2.5:3b). Off by default; never overwrites an existing configuration.
+        if (string.Equals(configuration["Seed:AiProvider"], "ollama", StringComparison.OrdinalIgnoreCase))
+        {
+            var model = configuration["OLLAMA_MODEL"] is { Length: > 0 } configured ? configured : DefaultSeedOllamaModel;
+            var created = await seeder.SeedOllamaProviderAsync(email, model, SeedOllamaEndpoint, cancellationToken);
+            AiProviderSeeded(created, model);
+        }
     }
+
+    private const string DefaultSeedOllamaModel = "qwen2.5:3b";
+
+    private static readonly Uri SeedOllamaEndpoint = new("http://ollama:11434");
+
+    [LoggerMessage(EventId = 7, Level = LogLevel.Information, Message = "AI provider seed (Ollama, model {Model}): created {Created}")]
+    private partial void AiProviderSeeded(bool created, string model);
 
     [LoggerMessage(EventId = 1, Level = LogLevel.Warning, Message = "Bootstrap attempt {Attempt}/{Max} failed (database not ready?); retrying in {DelaySeconds}s")]
     private partial void AttemptFailed(Exception exception, int attempt, int max, double delaySeconds);
