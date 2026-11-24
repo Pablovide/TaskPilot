@@ -20,6 +20,8 @@ public static class AuthServiceCollectionExtensions
 
     public const int DefaultPasswordPermitLimit = 5;
 
+    public const int DefaultAiProviderTestPermitLimit = 5;
+
     public static IServiceCollection AddTaskPilotAuth(this IServiceCollection services, IConfiguration configuration)
     {
         var jwt = configuration.GetSection(JwtOptions.SectionName).Get<JwtOptions>() ?? new JwtOptions();
@@ -80,6 +82,8 @@ public static class AuthServiceCollectionExtensions
             // Review 1 #3: ChangeMyPassword verifies the current password, so it must not be an unthrottled guessing oracle for a
             // holder of an access token. Partitioned by user (authentication runs before the limiter), IP when anonymous.
             options.AddPolicy(AuthPolicies.PasswordRateLimit, http => UserWindow(http, configuration, "Password", DefaultPasswordPermitLimit));
+            // TestAiProvider spends provider quota on every call: per administrator, 5 per minute (RateLimiting:AiProviderTest:*).
+            options.AddPolicy(AuthPolicies.AiProviderTestRateLimit, http => UserWindow(http, configuration, "AiProviderTest", DefaultAiProviderTestPermitLimit));
             options.OnRejected = async (context, cancellationToken) =>
             {
                 var http = context.HttpContext;
