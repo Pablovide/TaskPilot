@@ -1,0 +1,75 @@
+# AI provider (Ollama) orchestration status (task 3.5a, phase 1)
+
+Lead: Claude Code on `feat/ai-provider-ollama`. Resume with `/orchestration <phase>`. Pablo is not available: no question is asked,
+every open point is a DECISION line below. Contract: `contract.md` (O1-O13 verbatim + lead amendments C1-C18).
+
+## Environment
+
+| Item | State |
+|---|---|
+| Baseline | `dotnet build TaskPilot.slnx -c Release` 0 warnings; `dotnet format --verify-no-changes` clean; `dotnet test` 1355 Domain + 225 Api = 1580 passed; web `lint` / `typecheck` / `build` pass; implemented operations 43/64; Playwright 170/170 (3.4 final, clean stack) |
+| Orca CLI | 1.4.261, runtime reachable |
+| Docker | CLI 20.10.22, server 20.10.22 (daemon was stopped, started by the lead); runtimes `runc` only: no GPU exposed to Docker (CPU inference) |
+| Toolchain | .NET SDK 10.0.301, Node v26.0.0 |
+| Codex | probe OK: Codex CLI 0.161.0, approval `never`, sandbox `danger-full-access`, `dotnet --version` and the Release build ran (0 warnings); commit 9a5335d on its scratch branch with the configured identity and no attribution (M2) |
+| Packages (O12) | Microsoft.Extensions.AI 10.11.1, Microsoft.Extensions.AI.Abstractions 10.11.1, OllamaSharp 5.5.2, Microsoft.Extensions.Http 10.0.13; Infrastructure.Impl only (c27ed48, M1) |
+| Ollama | image `ollama/ollama:0.40.18`; `qwen2.5:0.5b` pre-pull into `taskpilot_taskpilot-ollama-data`: see M4 |
+| Base | `feat/ai-provider-ollama` from `main` @ dd7c718 (3.4 merged, PR #12) |
+
+## Agents
+
+| Worker | Agent | Why |
+|---|---|---|
+| WS0 Foundation | Claude Code | Claude-only in the prompt; on the critical path |
+| WS1 Ollama adapter | Claude Code | Claude-only in the prompt |
+| WS2 Secrets + admin backend | Claude Code | allowed for Codex, kept on Claude Code: security-critical (AES-GCM, key handling) and it touches two shared DI files (M3) |
+| WS3 Compose + docs | Codex | allowed for Codex; independent files (compose, .env.example, docs), no C#, no shared DI; runs in parallel with WS1/WS2/WS4 so the four phase-3 streams do not wait on one agent's capacity (M3) |
+| WS4 Admin UI | Claude Code | Claude-only in the prompt |
+| WS5 E2E + screenshots | Claude Code | Claude-only in the prompt |
+| review1 | Claude Code | prompt: Claude Code reviewer |
+
+## Phases
+
+| # | Phase | State |
+|---|---|---|
+| 1 | Ground (baseline, branch, Codex probe, packages, Ollama pre-pull, contract, status, 6 briefs) | done |
+| 2 | Dispatch WS0; integrate; O9 migration; checks | pending |
+| 3 | Dispatch WS1-WS4 in parallel; integrate WS1, WS2, WS3, WS4 | pending |
+| 4 | Lead changes (ADR index, coverage.md, parity, overview.md, SDK grep) | pending |
+| 5 | Dispatch WS5 against the compose stack with profile `ai`; integrate | pending |
+| 6 | Cross-review (max 2 cycles) | pending |
+| 7 | Verification + final summary | pending |
+
+## Dispatch
+
+| WS | Agent | Task | Dispatch | Worktree |
+|---|---|---|---|---|
+| codex-probe | Codex | task_a19eb965be3b | ctx_24c64c5c5247 | `~/orca/workspaces/TaskPilot/ai-provider-codex-probe` (scratch, base `scratch/codex-probe`) |
+
+## DECISION lines (lead)
+
+- DECISION M1 (O12, C1): Microsoft.Extensions.AI and .Abstractions 10.11.1, not the newest 11.0.1: on net10.0, MEAI 11 depends on
+  `Microsoft.Extensions.*` and `System.Text.Json` 11.0.0, which would drag the .NET 11 package line into a .NET 10 app with transitive
+  pinning on; 10.11.1 depends on exactly the 10.0.13 line already pinned. OllamaSharp 5.5.2 (latest) needs MEAI >= 10.8.0.
+  `Microsoft.Extensions.Http` 10.0.13 added because Infrastructure.Impl (no ASP.NET shared framework) had no `IHttpClientFactory`.
+  Only Infrastructure.Impl references them; the Domain lock files changed only in line endings. Restore + Release build 0 warnings.
+- DECISION M2 (section 0): the Codex probe succeeded, unlike tasks 2.5-3.4 ("Codex terminals cannot start processes"): Codex CLI
+  0.161.0 ran `dotnet` with approval `never` and sandbox `danger-full-access` and committed with the configured identity. Codex is
+  available for the workstreams the prompt allows.
+- DECISION M3 (agents): WS3 goes to Codex, WS2 stays with Claude Code. Why: no workstream marked "Claude Code or Codex" shortens the
+  critical path (WS1 is the long pole; all four phase-3 streams run in parallel anyway), so the choice is about risk: WS3 is
+  self-contained (compose, .env.example, running-locally.md, no C#) and is the safest first real Codex assignment; WS2 holds the
+  AES-GCM protector and edits two shared DI/limiter files. Rejected: both to Codex (security code from a first-time agent on this repo),
+  none to Codex (the prompt asks to use it when available).
+- DECISION M4 (C2): the Ollama image is pinned to 0.40.18 (latest stable on 24/11/2026). The lead pulls the image and `qwen2.5:0.5b`
+  into `taskpilot_taskpilot-ollama-data` with a temporary container outside compose (result recorded below); compose may warn that the
+  volume was not created by it (WS3 decides how to declare it).
+- DECISION M5 (C4): schema catalogue, strict `LlmJson` options and the validator live in `Domain.Contracts/Agents/Llm/Schemas/`
+  (System.Text.Json only): Infrastructure.Impl references only Domain.Contracts, and the 3.6 stages in Domain.Impl need the same
+  schemas, so Domain.Contracts is the only project both can see. Rejected: duplicating the options in Infrastructure (parse/schema
+  drift), adding a Domain.Impl reference to Infrastructure (breaks ADR 0066).
+- DECISION M6 (C5): `TokenUsage` keeps its shape (persisted in AgentRun and ActivityEntry); `LlmCompletion` carries `UsageEstimated`.
+- DECISION M7 (C11): WS2 may add its service registrations and exactly one limiter policy to the lead-only DI/limiter files (as 3.4
+  M5); WS1 may add one registration call to `AddInfrastructure`; WS2 likewise one call for its protector/pricing extension.
+- DECISION M8 (C13, C14): the AI seed key and the ci.yml change are applied by the lead (lead-only files) from WS3's report.
+- DECISION M9 (C18): ADR ranges unchanged (0093 last taken).
