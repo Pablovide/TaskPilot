@@ -32,6 +32,19 @@ public class DependencyConventionTests
     }
 
     [Fact]
+    public void NoDomainAssemblyReferencesAnLlmSdk()
+    {
+        // O2 (task 3.5a): Microsoft.Extensions.AI and OllamaSharp stay in Infrastructure.Impl; the ports are SDK neutral.
+        var sdkPrefixes = new[] { "Microsoft.Extensions.AI", "OllamaSharp" };
+
+        var offenders = DomainAssembly.Assemblies
+            .SelectMany(assembly => assembly.GetReferencedAssemblies().Select(reference => $"{assembly.GetName().Name} -> {reference.Name}"))
+            .Where(edge => sdkPrefixes.Any(prefix => edge.Split(" -> ")[1].StartsWith(prefix, StringComparison.Ordinal)));
+
+        Assert.Empty(offenders);
+    }
+
+    [Fact]
     public void InfrastructureContractsReferenceOnlyTheBclAndDomainContracts()
     {
         var infrastructureContracts = typeof(TaskPilot.Infrastructure.Health.IDependencyProbe).Assembly;

@@ -1,0 +1,35 @@
+{
+  "type": "object",
+  "properties": {
+    "questions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "proposedScore": {
+      "type": "integer",
+      "enum": [
+        1,
+        2,
+        3,
+        5,
+        8,
+        13
+      ]
+    },
+    "isReady": {
+      "type": "boolean"
+    },
+    "rationale": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "questions",
+    "proposedScore",
+    "isReady",
+    "rationale"
+  ],
+  "additionalProperties": false
+}

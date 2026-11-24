@@ -11,4 +11,6 @@ public sealed record ActivityEntryDto(
     string Data,
     TokenUsageDto? TokenUsage,
     DateTimeOffset OccurredAt,
-    string ActorDisplayName);
+    string ActorDisplayName,
+    string? Model,
+    decimal? EstimatedCostUsd);

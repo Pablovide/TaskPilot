@@ -21,6 +21,8 @@ public sealed class ActivityEntry : AggregateRoot<ActivityEntryId>
         ActivityType type,
         string data,
         TokenUsage? tokenUsage,
+        string? model,
+        decimal? estimatedCostUsd,
         DateTimeOffset occurredAt)
         : base(id)
     {
@@ -29,8 +31,16 @@ public sealed class ActivityEntry : AggregateRoot<ActivityEntryId>
         Type = type;
         Data = data;
         TokenUsage = tokenUsage;
+        Model = model;
+        EstimatedCostUsd = estimatedCostUsd;
         OccurredAt = occurredAt;
     }
+
+    /// <summary>Longest accepted model name (matches the column).</summary>
+    public const int ModelMaxLength = 200;
+
+    /// <summary>Largest accepted estimated cost: the range of decimal(18,6).</summary>
+    public const decimal EstimatedCostMax = 999_999_999_999.999999m;
 
     public TaskItemId TaskItemId { get; private set; }
 
@@ -42,6 +52,12 @@ public sealed class ActivityEntry : AggregateRoot<ActivityEntryId>
 
     public TokenUsage? TokenUsage { get; private set; }
 
+    /// <summary>The model that produced the entry (agent entries only); null for human and system entries.</summary>
+    public string? Model { get; private set; }
+
+    /// <summary>Estimated cost in US dollars (R12); null when unknown. Local inference stores 0.</summary>
+    public decimal? EstimatedCostUsd { get; private set; }
+
     public DateTimeOffset OccurredAt { get; private set; }
 
     public static Result<ActivityEntry> Create(
@@ -50,6 +66,18 @@ public sealed class ActivityEntry : AggregateRoot<ActivityEntryId>
         ActivityType type,
         string? data,
         TokenUsage? tokenUsage,
+        DateTimeOffset now) =>
+        Create(taskItemId, actor, type, data, tokenUsage, null, null, now);
+
+    /// <summary>Creates an entry that also records the model and the estimated cost (R12, ADR 0096).</summary>
+    public static Result<ActivityEntry> Create(
+        TaskItemId taskItemId,
+        Actor actor,
+        ActivityType type,
+        string? data,
+        TokenUsage? tokenUsage,
+        string? model,
+        decimal? estimatedCostUsd,
         DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(actor);
@@ -64,6 +92,17 @@ public sealed class ActivityEntry : AggregateRoot<ActivityEntryId>
             return Result.Failure<ActivityEntry>(TaskErrors.ActivityDataRequired);
         }
 
-        return Result.Success(new ActivityEntry(ActivityEntryId.New(), taskItemId, actor, type, data, tokenUsage, now));
+        if (model is not null && (string.IsNullOrWhiteSpace(model) || model.Length > ModelMaxLength))
+        {
+            return Result.Failure<ActivityEntry>(TaskErrors.ActivityModelInvalid);
+        }
+
+        if (estimatedCostUsd is < 0 or > EstimatedCostMax)
+        {
+            return Result.Failure<ActivityEntry>(TaskErrors.ActivityCostInvalid);
+        }
+
+        return Result.Success(new ActivityEntry(
+            ActivityEntryId.New(), taskItemId, actor, type, data, tokenUsage, model, estimatedCostUsd, now));
     }
 }

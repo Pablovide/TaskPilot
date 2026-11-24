@@ -188,6 +188,6 @@ public sealed class TaskQueriesTests
         private static ActivityEntryReadModel Entry(string data, int minute, ActorKind kind) => new(Guid.NewGuid(), TaskId, kind,
             kind == ActorKind.Human ? Guid.NewGuid() : null, kind == ActorKind.Human ? "Ada" : "AI Agent",
             ActivityType.CommentAdded, data, kind == ActorKind.Agent ? 7 : null, kind == ActorKind.Agent ? 9 : null,
-            Start.AddMinutes(minute));
+            Start.AddMinutes(minute), kind == ActorKind.Agent ? "qwen2.5:3b" : null, kind == ActorKind.Agent ? 0m : null);
     }
 }

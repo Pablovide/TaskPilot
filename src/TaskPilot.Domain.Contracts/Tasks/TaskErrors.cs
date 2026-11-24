@@ -117,4 +117,10 @@ public static class TaskErrors
 
     public static readonly DomainError ActivityDataRequired = DomainError.Validation(
         "Tasks.ActivityDataRequired", "An activity entry needs data.");
+
+    public static readonly DomainError ActivityModelInvalid = DomainError.Validation(
+        "Tasks.ActivityModelInvalid", "The model of an activity entry must be between 1 and 200 characters.");
+
+    public static readonly DomainError ActivityCostInvalid = DomainError.Validation(
+        "Tasks.ActivityCostInvalid", "The estimated cost of an activity entry cannot be negative.");
 }
