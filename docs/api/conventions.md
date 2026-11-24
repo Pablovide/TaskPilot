@@ -123,7 +123,7 @@ and each condition has exactly one code.
 | `Refinement.AlreadyPromoted` | 409 | Application | `ConfirmRefinementScore` after the task left Backlog |
 | `Concurrency.PreconditionFailed` | 412 | Domain (`ErrorType.PreconditionFailed`) | `If-Match` does not match the current version, checked before any domain rule and again atomically by the conditional UPDATE (R8, ADR 0070) |
 | `Concurrency.PreconditionRequired` | 428 | Domain (`ErrorType.PreconditionRequired`) | `If-Match` missing on an operation that requires it (R8) |
-| `Concurrency.Conflict` | 409 | Domain (kind Conflict) | An append-only write (`CreateTask`, `AddComment`, `UploadAttachment`, `AddLink`) still lost the race on the task row after 3 attempts; retry later (ADR 0070). An upload that loses stores nothing |
+| `Concurrency.Conflict` | 409 | Domain (kind Conflict) | An append-only write (`CreateTask`, `AddComment`, `UploadAttachment`, `AddLink`) or `ConfigureAiProvider` (two administrators saving at the same instant) still lost the race after 3 attempts; retry later (ADR 0070). An upload that loses stores nothing |
 | `Tasks.ScoreRequired` | 400 | Domain (kind Validation) | `MoveTask` Backlog to ToDo without `score` (ADR 0069) |
 | `Tasks.ScoreNotAllowed` | 400 | Domain (kind Validation) | `MoveTask` with `score` on any move other than Backlog to ToDo |
 | `Tasks.ManualPromotionRequiresHuman` | 403 | Domain (kind Forbidden) | Manual Backlog to ToDo by an agent actor; unreachable through the API (actor is always the caller) |

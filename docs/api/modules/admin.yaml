@@ -380,7 +380,8 @@ paths:
         has an adapter `TestAiProvider` answers `ok: false` with the "not supported yet" message. `apiKey` is write-only: when omitted on an update the
         stored key is kept (the application resolves the final value, domain DECISION A-8); on the first configuration of a
         Commercial provider it is required. A key cannot be cleared through the API (DECISION: the domain allows a null key
-        only for Ollama; switching to Ollama keeps the stored key unused). Raises `AiProviderConfigChanged`.
+        only for Ollama; switching to Ollama keeps the stored key unused). Raises `AiProviderConfigChanged`. 409
+        `Concurrency.Conflict` when two administrators save at the same instant and this save still loses after 3 attempts.
       x-authz: Administrator
       x-moscow: must
       x-domain-command: AiProviderConfig.Configure | AiProviderConfig.Update
@@ -445,6 +446,8 @@ paths:
           $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '403':
           $ref: '../components/common.yaml#/components/responses/AdminRequired'
+        '409':
+          $ref: '../components/common.yaml#/components/responses/Conflict'
         '429':
           $ref: '../components/common.yaml#/components/responses/TooManyRequests'
   /admin/ai-provider/test:

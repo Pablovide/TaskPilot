@@ -45,6 +45,7 @@ public sealed class AiProviderController(
     [ValidationProblemResponse]
     [ProblemResponse(StatusCodes.Status401Unauthorized)]
     [ProblemResponse(StatusCodes.Status403Forbidden)]
+    [ProblemResponse(StatusCodes.Status409Conflict)]
     [ProblemResponse(StatusCodes.Status429TooManyRequests)]
     public async Task<IActionResult> ConfigureAiProvider(
         [FromBody] ConfigureAiProviderRequest request, CancellationToken cancellationToken = default)

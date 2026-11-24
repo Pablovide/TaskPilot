@@ -557,7 +557,7 @@ paths:
       tags:
         - admin
       summary: Create or replace the AI provider configuration
-      description: 'Idempotent upsert of the singleton: `AiProviderConfig.Configure` the first time (201 with `Location` of `GetAiProvider`), `AiProviderConfig.Update` after that (200). Rules (a non-administrator is rejected earlier with 403 `Auth.AdminRequired`, so `Agents.NotAdmin` is unreachable), all 400: `Agents.ModelRequired`, `Agents.MaxTokensInvalid` (greater than zero), `Agents.EndpointInvalid` (absolute http/https), `Agents.ApiKeyRequired` (Commercial without a stored or given key), `Agents.EndpointRequired` (Ollama without endpoint). `Commercial` is accepted and stored, but until phase 2 of task 3.5a has an adapter `TestAiProvider` answers `ok: false` with the "not supported yet" message. `apiKey` is write-only: when omitted on an update the stored key is kept (the application resolves the final value, domain DECISION A-8); on the first configuration of a Commercial provider it is required. A key cannot be cleared through the API (DECISION: the domain allows a null key only for Ollama; switching to Ollama keeps the stored key unused). Raises `AiProviderConfigChanged`.'
+      description: 'Idempotent upsert of the singleton: `AiProviderConfig.Configure` the first time (201 with `Location` of `GetAiProvider`), `AiProviderConfig.Update` after that (200). Rules (a non-administrator is rejected earlier with 403 `Auth.AdminRequired`, so `Agents.NotAdmin` is unreachable), all 400: `Agents.ModelRequired`, `Agents.MaxTokensInvalid` (greater than zero), `Agents.EndpointInvalid` (absolute http/https), `Agents.ApiKeyRequired` (Commercial without a stored or given key), `Agents.EndpointRequired` (Ollama without endpoint). `Commercial` is accepted and stored, but until phase 2 of task 3.5a has an adapter `TestAiProvider` answers `ok: false` with the "not supported yet" message. `apiKey` is write-only: when omitted on an update the stored key is kept (the application resolves the final value, domain DECISION A-8); on the first configuration of a Commercial provider it is required. A key cannot be cleared through the API (DECISION: the domain allows a null key only for Ollama; switching to Ollama keeps the stored key unused). Raises `AiProviderConfigChanged`. 409 `Concurrency.Conflict` when two administrators save at the same instant and this save still loses after 3 attempts.'
       x-authz: Administrator
       x-moscow: must
       x-domain-command: AiProviderConfig.Configure | AiProviderConfig.Update
@@ -622,6 +622,8 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '403':
           $ref: '#/components/responses/AdminRequired'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '429':
           $ref: '#/components/responses/TooManyRequests'
   /admin/ai-provider/test:
@@ -5194,6 +5196,12 @@ components:
                 status: 404
                 code: Agents.ProviderNotConfigured
                 traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+    Conflict:
+      description: State or rule conflict (`ErrorType.Conflict`), for example an invalid transition.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
     CreateProjectBadRequest:
       description: Validation failure. `code` is `Projects.NameInvalid`, `Projects.KeyInvalid` or `Projects.DescriptionTooLong`.
       content:
@@ -5461,12 +5469,6 @@ components:
                 traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
     NotFound:
       description: Resource does not exist, or the caller has no access to it (R4, no enumeration).
-      content:
-        application/problem+json:
-          schema:
-            $ref: '#/components/schemas/Problem'
-    Conflict:
-      description: State or rule conflict (`ErrorType.Conflict`), for example an invalid transition.
       content:
         application/problem+json:
           schema:
