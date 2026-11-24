@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using TaskPilot.Domain.Agents.Providers;
 using TaskPilot.Domain.Common.Messaging;
 using TaskPilot.Domain.Identity.Auth;
 using TaskPilot.Domain.Identity.Users;
@@ -33,6 +34,9 @@ public static class DomainServiceCollectionExtensions
         services.AddScoped<CommentCommands>();
         services.AddScoped<AttachmentCommands>();
         services.AddScoped<LinkCommands>();
+        services.AddScoped<AiProviderQueries>();
+        services.AddScoped<AiProviderCommands>();
+        services.AddScoped<AiProviderTester>();
         services.AddDomainEventHandlers(typeof(DomainServiceCollectionExtensions).Assembly);
         return services;
     }
