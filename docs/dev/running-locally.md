@@ -13,6 +13,28 @@ docker compose up --build
 
 The first API start creates the administrator from `Admin__Email` and `Admin__Password`. The sample `.env` values are development-only. Demo data is loaded when `Seed__DemoData=true`.
 
+### Optional local AI provider
+
+Ollama is optional and stays out of the default stack. Copy `.env.example` as above, then start the full stack with its AI profile:
+
+```bash
+docker compose --profile ai up --build
+```
+
+Compose starts Ollama on `127.0.0.1:11434` and the one-shot `ollama-pull` service downloads `OLLAMA_MODEL` (default `qwen2.5:3b`) before exiting. The first pull depends on your connection and commonly takes several minutes; plan for roughly 2 GB of model storage for `qwen2.5:3b` and 0.4 GB for `qwen2.5:0.5b` (397 MB in the local check below). CPU inference is the default and needs several GB of available RAM; larger models need proportionally more. The CI/E2E model is `OLLAMA_TEST_MODEL=qwen2.5:0.5b` to keep downloads smaller. These are approximate model-file/disk and runtime-memory expectations.
+
+For NVIDIA GPU acceleration, merge the optional override into the command:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.gpu.yml --profile ai up --build
+```
+
+To pull a different model for one run, set `OLLAMA_MODEL` for `ollama-pull` (for example `OLLAMA_MODEL=llama3.2:1b docker compose --profile ai run --rm ollama-pull`), or pull it from the running service with `docker compose exec ollama ollama pull llama3.2:1b`. Configure the provider in the administrator UI with endpoint `http://ollama:11434` and the model name, or set `Seed__AiProvider=ollama` to let enabled demo seeding create the initial config using `OLLAMA_MODEL`. An empty `Seed__AiProvider` disables this seed path.
+
+The model files live in `taskpilot_taskpilot-ollama-data`. To wipe only Ollama models, remove the stopped Ollama containers and then remove the volume with `docker compose --profile ai rm -sf ollama ollama-pull` followed by `docker volume rm taskpilot_taskpilot-ollama-data`; the next AI-profile startup will pull the configured model again. The compose declaration treats the lead's pre-created volume as external, so a fresh environment must create it first with `docker volume create taskpilot_taskpilot-ollama-data`.
+
+If Ollama is stopped or unreachable, the API and worker continue running. `TestAiProvider` reports the connection failure; application startup does not depend on Ollama.
+
 | Service | URL |
 | --- | --- |
 | Web app | http://localhost:3000 |
