@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using TaskPilot.Domain.Common.Messaging;
 using TaskPilot.Domain.Common.Primitives;
 using TaskPilot.Domain.Common.Storage;
+using TaskPilot.Infrastructure.Ai;
 using TaskPilot.Infrastructure.Attachments;
 using TaskPilot.Infrastructure.Identity;
 using TaskPilot.Infrastructure.Messaging;
@@ -39,6 +40,7 @@ public static class InfrastructureServiceCollectionExtensions
             .AddProjectsRepositories()
             .AddTasksRepositories()
             .AddAgentsRepositories()
+            .AddAi(configuration)
             .AddTaskPilotMessaging(configuration)
             .AddReadQueries();
     }
