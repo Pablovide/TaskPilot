@@ -16,6 +16,33 @@ export interface ActivityView {
   known: boolean;
 }
 
+export interface ActivityMetaInput {
+  tokenUsage?: { input: number; output: number; total: number } | null;
+  model?: unknown;
+  estimatedCostUsd?: unknown;
+}
+
+/**
+ * Cost for the chip. DECISION: 0 -> "local" (Ollama inference is free; "$0.0000" would read as a priced call); a positive value shows
+ * 4 decimals ("$0.0123") and anything below that precision "<$0.0001"; null, absent, negative, NaN or non-number -> undefined (nothing).
+ */
+export function formatEstimatedCost(cost: unknown): string | undefined {
+  if (typeof cost !== "number" || !Number.isFinite(cost) || cost < 0) return undefined;
+  if (cost === 0) return "local";
+  if (cost < 0.0001) return "<$0.0001";
+  return `$${cost.toFixed(4)}`;
+}
+
+/**
+ * The agent chip text of a timeline entry (O9): "<model> · <n> tokens · <cost>", each part only when present, so a 3.4 entry
+ * (tokens only) keeps "<n> tokens". Tolerant: a blank or non-string model and a bad cost are skipped. Empty string = no chip.
+ */
+export function describeActivityChip(entry: ActivityMetaInput): string {
+  const model = typeof entry.model === "string" && entry.model.trim() !== "" ? entry.model.trim() : undefined;
+  const tokens = entry.tokenUsage ? `${entry.tokenUsage.total} tokens` : undefined;
+  return [model, tokens, formatEstimatedCost(entry.estimatedCostUsd)].filter(Boolean).join(" · ");
+}
+
 export const GENERIC_SENTENCE = "recorded an activity";
 
 const LINK_TYPE_LABEL: Record<string, string> = { RelatesTo: "relates to", Blocks: "blocks", DependsOn: "depends on" };

@@ -131,6 +131,12 @@ export async function requestWithEtag<T>(path: string, init: RequestInit = {}): 
   return { data: await readBody<T>(res), etag: res.headers.get("ETag") ?? "" };
 }
 
+/** Same as `request`, plus the HTTP status (ConfigureAiProvider: 201 created vs 200 updated). */
+export async function requestWithStatus<T>(path: string, init: RequestInit = {}): Promise<{ data: T; status: number }> {
+  const res = await execute(path, init);
+  return { data: await readBody<T>(res), status: res.status };
+}
+
 // ETag <-> board card `version` (ADR 0080, C3). The server's ETag is the quoted task version ("42"); a weak prefix is tolerated.
 /** `"42"` or `W/"42"` -> 42; null when the text is not a version. */
 export function versionFromEtag(etag: string | null | undefined): number | null {

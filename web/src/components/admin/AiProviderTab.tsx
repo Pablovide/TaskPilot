@@ -1,0 +1,259 @@
+"use client";
+
+import { useState, type FormEvent } from "react";
+import { Button, Input } from "@/components/ui";
+import { FormMessage } from "@/components/common/FormMessage";
+import { Select } from "@/components/common/Select";
+import { useStatusMessage } from "@/components/common/StatusMessage";
+import { formatAbsoluteTime } from "@/lib/activity";
+import { useAiProvider, useAiProviderMutations } from "@/lib/api/admin";
+import { ApiError } from "@/lib/api/client";
+import { describeWriteError, toProblemView } from "@/lib/api/problem";
+import type { AiProvider, AiProviderTestResult, ProviderKind } from "@/lib/api/types";
+
+export const DEFAULT_OLLAMA_ENDPOINT = "http://ollama:11434";
+/** Same text as the server's `Agents.EndpointInvalid`. */
+export const ENDPOINT_INVALID = "The endpoint must be an absolute http or https URL.";
+export const MAX_TOKENS_INVALID = "Max tokens per run must be greater than zero.";
+export const MODEL_REQUIRED = "The model name cannot be empty.";
+export const COMMERCIAL_LATER = "Available in a later iteration";
+
+// DECISION: phase 1 flag. Phase 2 of task 3.5a flips this to true; the Commercial path (API key field) is already built behind the kind.
+const COMMERCIAL_ENABLED = false;
+
+/** Absolute http/https only (the same rule as the server). */
+export function isValidEndpoint(value: string): boolean {
+  try {
+    const url = new URL(value.trim());
+    return url.protocol === "http:" || url.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+interface Values {
+  kind: ProviderKind;
+  model: string;
+  endpoint: string;
+  maxTokens: string;
+  apiKey: string;
+}
+
+const FIELDS = ["kind", "model", "endpoint", "apiKey", "maxTokensPerRun"] as const;
+
+function initialValues(provider: AiProvider | null): Values {
+  if (!provider) return { kind: "Ollama", model: "", endpoint: DEFAULT_OLLAMA_ENDPOINT, maxTokens: "100000", apiKey: "" };
+  return {
+    kind: provider.kind,
+    model: provider.model,
+    endpoint: provider.endpoint ?? (provider.kind === "Ollama" ? DEFAULT_OLLAMA_ENDPOINT : ""),
+    maxTokens: String(provider.maxTokensPerRun),
+    apiKey: "",
+  };
+}
+
+function validate(v: Values): Record<string, string> {
+  const errors: Record<string, string> = {};
+  if (v.model.trim() === "") errors.model = MODEL_REQUIRED;
+  const tokens = Number(v.maxTokens);
+  if (v.maxTokens.trim() === "" || !Number.isInteger(tokens) || tokens <= 0) errors.maxTokensPerRun = MAX_TOKENS_INVALID;
+  if (v.kind === "Ollama" && v.endpoint.trim() === "") errors.endpoint = ENDPOINT_INVALID;
+  else if (v.endpoint.trim() !== "" && !isValidEndpoint(v.endpoint)) errors.endpoint = ENDPOINT_INVALID;
+  return errors;
+}
+
+function TestResult({ result, error }: { result?: AiProviderTestResult; error?: string }) {
+  if (error) return <p className="text-body-md text-text-danger">{error}</p>;
+  if (!result) return null;
+  return result.ok ? (
+    <p className="text-body-md text-text-success">
+      Connected to {result.model} in {result.latencyMs} ms
+    </p>
+  ) : (
+    <p className="text-body-md text-text-danger">{result.message ?? "The connection test failed."}</p>
+  );
+}
+
+function ProviderForm({ provider }: { provider: AiProvider | null }) {
+  const { configure, test } = useAiProviderMutations();
+  const status = useStatusMessage();
+  const [values, setValues] = useState<Values>(() => initialValues(provider));
+  const [clientErrors, setClientErrors] = useState<Record<string, string>>({});
+  const set = <K extends keyof Values>(key: K, value: Values[K]) => setValues((v) => ({ ...v, [key]: value }));
+
+  const serverProblem = configure.isError ? toProblemView(configure.error, FIELDS) : undefined;
+  const fieldError = (name: string) => clientErrors[name] ?? serverProblem?.fields[name];
+  const isOllama = values.kind === "Ollama";
+  const keyStored = provider?.hasApiKey === true;
+
+  function onSubmit(event: FormEvent) {
+    event.preventDefault();
+    const errors = validate(values);
+    setClientErrors(errors);
+    if (Object.keys(errors).length > 0) return;
+    const endpoint = values.endpoint.trim();
+    configure.mutate(
+      {
+        kind: values.kind,
+        model: values.model.trim(),
+        endpoint: endpoint === "" ? null : endpoint,
+        // Write-only: an empty field means "keep the stored key" (not sent). Never sent for Ollama.
+        ...(!isOllama && values.apiKey !== "" ? { apiKey: values.apiKey } : {}),
+        maxTokensPerRun: Number(values.maxTokens),
+      },
+      {
+        onSuccess: ({ created }) => {
+          test.reset();
+          set("apiKey", "");
+          status.show(created ? "AI provider configured." : "AI provider updated.", { tone: "success" });
+        },
+        onError: (error) => {
+          const w = describeWriteError(error);
+          if (w.kind !== "validation") status.show(w.message, { tone: "danger" });
+        },
+      },
+    );
+  }
+
+  const testError = test.isError
+    ? test.error instanceof ApiError && test.error.status === 429
+      ? test.error.title
+      : describeWriteError(test.error).message
+    : undefined;
+
+  return (
+    <div className="flex max-w-xl flex-col gap-6">
+      <form onSubmit={onSubmit} noValidate className="flex flex-col gap-4" aria-label="AI provider settings">
+        {provider ? (
+          <p className="text-caption text-text-muted">
+            Last saved {formatAbsoluteTime(provider.updatedAt)} by {provider.updatedBy}.
+          </p>
+        ) : (
+          <p className="text-body-md text-text-muted">No provider configured yet</p>
+        )}
+        <Select
+          label="Provider"
+          name="kind"
+          className="max-w-md"
+          value={values.kind}
+          onChange={(e) => set("kind", e.target.value as ProviderKind)}
+          error={fieldError("kind")}
+          hint={COMMERCIAL_ENABLED ? undefined : `Commercial: ${COMMERCIAL_LATER}.`}
+        >
+          <option value="Ollama">Ollama (local)</option>
+          <option value="Commercial" disabled={!COMMERCIAL_ENABLED && values.kind !== "Commercial"}>
+            {COMMERCIAL_ENABLED || values.kind === "Commercial" ? "Commercial" : `Commercial (${COMMERCIAL_LATER})`}
+          </option>
+        </Select>
+        <Input
+          label="Model"
+          name="model"
+          autoComplete="off"
+          required
+          maxLength={200}
+          className="w-full max-w-md"
+          value={values.model}
+          onChange={(e) => set("model", e.target.value)}
+          error={fieldError("model")}
+          hint="The model name on the provider, for example qwen2.5:3b, qwen2.5:0.5b or llama3.2:3b. It must already be pulled on the server."
+        />
+        <Input
+          label={isOllama ? "Endpoint" : "Endpoint (optional)"}
+          name="endpoint"
+          type="url"
+          autoComplete="off"
+          required={isOllama}
+          maxLength={2048}
+          className="w-full max-w-md"
+          value={values.endpoint}
+          onChange={(e) => set("endpoint", e.target.value)}
+          error={fieldError("endpoint")}
+          hint={isOllama ? "Absolute http or https URL of the Ollama server. In Docker Compose: http://ollama:11434." : undefined}
+        />
+        {isOllama ? null : (
+          <Input
+            label="API key"
+            name="apiKey"
+            type="password"
+            autoComplete="new-password"
+            maxLength={2000}
+            className="w-full max-w-md"
+            value={values.apiKey}
+            onChange={(e) => set("apiKey", e.target.value)}
+            error={fieldError("apiKey")}
+            hint={
+              keyStored
+                ? "A key is stored. Leave this empty to keep it, or type a new one to replace it."
+                : "Required the first time. Stored encrypted and never shown again."
+            }
+          />
+        )}
+        <Input
+          label="Max tokens per run"
+          name="maxTokensPerRun"
+          type="number"
+          inputMode="numeric"
+          min={1}
+          step={1}
+          required
+          className="w-full max-w-md"
+          value={values.maxTokens}
+          onChange={(e) => set("maxTokens", e.target.value)}
+          error={fieldError("maxTokensPerRun")}
+          hint="Token budget of a single agent run. Must be greater than zero."
+        />
+        <FormMessage message={serverProblem?.form} />
+        <div>
+          <Button type="submit" disabled={configure.isPending}>
+            {configure.isPending ? "Saving…" : "Save"}
+          </Button>
+        </div>
+      </form>
+
+      <section aria-labelledby="ai-provider-test-heading" className="flex flex-col gap-2 border-t border-border-default pt-4">
+        <h3 id="ai-provider-test-heading" className="text-heading-sm text-text-primary">
+          Test connection
+        </h3>
+        <p id="ai-provider-test-hint" className="text-caption text-text-muted">
+          Tests the saved configuration, not unsaved edits. Save first. A local model can take up to a minute to answer.
+        </p>
+        <div>
+          <Button variant="secondary" aria-describedby="ai-provider-test-hint" disabled={!provider || test.isPending} onClick={() => test.mutate()}>
+            {test.isPending ? "Testing…" : "Test connection"}
+          </Button>
+        </div>
+        <div role="status" aria-live="polite" aria-atomic="true" className="min-h-6">
+          {test.isPending ? (
+            <p className="text-body-md text-text-muted">Testing the connection. A local model can take up to a minute, please wait…</p>
+          ) : (
+            <TestResult result={test.data} error={testError} />
+          )}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+/** Admin "AI provider" tab (O10): configure the installation-wide provider and test the saved configuration. */
+export function AiProviderTab() {
+  const { data, isPending, error, refetch } = useAiProvider();
+  if (isPending) {
+    return (
+      <p role="status" className="text-body-md text-text-muted">
+        Loading AI provider…
+      </p>
+    );
+  }
+  if (error) {
+    return (
+      <div role="alert" className="flex items-center gap-3 text-body-md text-text-danger">
+        <span>Could not load the AI provider.</span>
+        <Button variant="secondary" onClick={() => void refetch()}>
+          Retry
+        </Button>
+      </div>
+    );
+  }
+  // Keyed by the saved timestamp so the form resets to the stored values after each successful save.
+  return <ProviderForm key={data?.updatedAt ?? "none"} provider={data} />;
+}
