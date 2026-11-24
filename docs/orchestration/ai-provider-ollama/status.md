@@ -33,7 +33,7 @@ every open point is a DECISION line below. Contract: `contract.md` (O1-O13 verba
 | # | Phase | State |
 |---|---|---|
 | 1 | Ground (baseline, branch, Codex probe, packages, Ollama pre-pull, contract, status, 6 briefs) | done |
-| 2 | Dispatch WS0; integrate; O9 migration; checks | pending |
+| 2 | Dispatch WS0; integrate; O9 migration; checks | WS0 dispatched |
 | 3 | Dispatch WS1-WS4 in parallel; integrate WS1, WS2, WS3, WS4 | pending |
 | 4 | Lead changes (ADR index, coverage.md, parity, overview.md, SDK grep) | pending |
 | 5 | Dispatch WS5 against the compose stack with profile `ai`; integrate | pending |
@@ -45,6 +45,7 @@ every open point is a DECISION line below. Contract: `contract.md` (O1-O13 verba
 | WS | Agent | Task | Dispatch | Worktree |
 |---|---|---|---|---|
 | codex-probe | Codex | task_a19eb965be3b | ctx_24c64c5c5247 | `~/orca/workspaces/TaskPilot/ai-provider-codex-probe` (scratch, base `scratch/codex-probe`) |
+| 0 | Claude Code | task_42a14a73aadc | ctx_6ebef3feef6a | `~/orca/workspaces/TaskPilot/feat-ai-provider-ollama-ws0` (run_abd04012c1e4) |
 
 ## DECISION lines (lead)
 
@@ -73,3 +74,4 @@ every open point is a DECISION line below. Contract: `contract.md` (O1-O13 verba
   M5); WS1 may add one registration call to `AddInfrastructure`; WS2 likewise one call for its protector/pricing extension.
 - DECISION M8 (C13, C14): the AI seed key and the ci.yml change are applied by the lead (lead-only files) from WS3's report.
 - DECISION M9 (C18): ADR ranges unchanged (0093 last taken).
+- Probe cleanup: its Orca worktree removed and `scratch/codex-probe` deleted (both created by the lead); branch `Pablovide/ai-provider-codex-probe` (commit 9a5335d, unmerged) kept: deleting it needs a forced delete, which the safety limits forbid.
