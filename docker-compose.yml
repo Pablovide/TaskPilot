@@ -184,7 +184,6 @@ volumes:
   attachments:
   taskpilot-sql-data:
   taskpilot-rabbitmq-data:
-  # DECISION: use the lead's pre-created volume as external to avoid Compose's ownership warning.
+  # Compose-managed (lead fix of the WS3 `external: true`: a clean host or CI would fail the `ai` profile until a manual
+  # `docker volume create`). Removed by `docker compose --profile ai down -v`; a plain `down -v` without the profile keeps it.
   taskpilot-ollama-data:
-    name: taskpilot_taskpilot-ollama-data
-    external: true
