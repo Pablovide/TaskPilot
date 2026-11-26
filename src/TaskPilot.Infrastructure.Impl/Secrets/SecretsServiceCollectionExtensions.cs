@@ -9,6 +9,9 @@ namespace TaskPilot.Infrastructure.Secrets;
 
 public static class SecretsServiceCollectionExtensions
 {
+    /// <summary>The placeholder committed in <c>.env.example</c>. It is public, so it is only accepted as the active key in Development.</summary>
+    public const string PublicPlaceholderKey = "lGlTK3BNNt0cOqZX2CYGlD6B7Go/VbIo6fe5x4nBl5Y=";
+
     /// <summary>
     /// Registers <see cref="AesGcmSecretProtector"/>. The key is validated here, at startup: outside Development a missing or invalid
     /// <c>Secrets:EncryptionKey</c> throws with a message that names the setting, never its value (task 3.5a C12, ADR 0099).
@@ -67,6 +70,14 @@ public static class SecretsServiceCollectionExtensions
         else
         {
             key = ParseKey(options.EncryptionKey, "Secrets:EncryptionKey");
+
+            // Compared as bytes, so another base64 spelling of the same key is refused too.
+            if (!isDevelopment && key.AsSpan().SequenceEqual(Convert.FromBase64String(PublicPlaceholderKey)))
+            {
+                throw new InvalidOperationException(
+                    "Secrets:EncryptionKey is the public placeholder of .env.example, which is only allowed in Development: "
+                    + "generate your own key (openssl rand -base64 32) and set it in Secrets__EncryptionKey.");
+            }
         }
 
         var retired = new Dictionary<string, byte[]>(StringComparer.Ordinal);

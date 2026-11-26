@@ -100,6 +100,47 @@ public sealed class SecretsStartupTests
         Assert.DoesNotContain(key, ex.Message, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("Production")]
+    [InlineData("Staging")]
+    [InlineData(null)]
+    public void ThePublicPlaceholderKeyFailsFastOutsideDevelopmentWithoutEchoingIt(string? environment)
+    {
+        var ex = Assert.Throws<InvalidOperationException>(() => Build(Config(
+            ("environment", environment), ("Secrets:EncryptionKey", SecretsServiceCollectionExtensions.PublicPlaceholderKey))));
+
+        Assert.Contains("Secrets__EncryptionKey", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("generate", ex.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(SecretsServiceCollectionExtensions.PublicPlaceholderKey, ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ThePublicPlaceholderKeyWorksInDevelopment()
+    {
+        using var provider = Build(Config(
+            ("environment", "Development"), ("Secrets:EncryptionKey", SecretsServiceCollectionExtensions.PublicPlaceholderKey)));
+
+        var protector = provider.GetRequiredService<ISecretProtector>();
+
+        Assert.Equal("x", protector.Unprotect(protector.Protect("x").Value).Value);
+    }
+
+    // So a changed example value cannot silently escape the refusal.
+    [Fact]
+    public void TheRefusedPlaceholderIsTheOneInTheEnvExample()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, ".env.example")))
+        {
+            directory = directory.Parent;
+        }
+
+        Assert.NotNull(directory);
+        Assert.Contains(
+            "Secrets__EncryptionKey=" + SecretsServiceCollectionExtensions.PublicPlaceholderKey,
+            File.ReadAllLines(Path.Combine(directory.FullName, ".env.example")));
+    }
+
     [Fact]
     public void InvalidKeyIdFailsFast()
     {

@@ -52,7 +52,8 @@ public static class LlmOutputParser
             }
             catch (JsonException exception)
             {
-                return LlmParseResult.Fail<T>(new LlmSchemaViolation(exception.Path ?? "$", "the output could not be bound to the contract."));
+                return LlmParseResult.Fail<T>(new LlmSchemaViolation(
+                    LlmSchemaValidator.DeclaredPath(schema.JsonSchema, exception.Path), "the output could not be bound to the contract."));
             }
         }
     }

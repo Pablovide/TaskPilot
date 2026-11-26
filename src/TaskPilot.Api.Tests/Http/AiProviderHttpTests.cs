@@ -189,6 +189,75 @@ public sealed class AiProviderHttpTests : IAsyncLifetime
         Assert.Null(_h.Repository.Stored);
     }
 
+    [Theory]
+    [InlineData("""{"kind":"Ollama","model":"m","endpoint":"http://svc:URLPASSWORD@h:1","maxTokensPerRun":10}""", "Agents.EndpointInvalid", "endpoint")]
+    [InlineData("""{"kind":"Ollama","model":"m","endpoint":"http://h/p?key=QUERYTOKEN","maxTokensPerRun":10}""", "Agents.EndpointInvalid", "endpoint")]
+    [InlineData("""{"kind":"Ollama","model":"m","endpoint":"http://h/p#FRAGMENT","maxTokensPerRun":10}""", "Agents.EndpointInvalid", "endpoint")]
+    [InlineData("""{"kind":"Ollama","model":"m","endpoint":"http://h/a\nb","maxTokensPerRun":10}""", "Agents.EndpointInvalid", "endpoint")]
+    [InlineData("""{"kind":"Ollama","model":"x\nfail: forged log line","endpoint":"http://h","maxTokensPerRun":10}""", "Agents.ModelInvalid", "model")]
+    public async Task SecretsInTheEndpointAndControlCharactersAre400(string request, string code, string field)
+    {
+        var (response, body) = await Send(HttpMethod.Put, "admin/ai-provider", Admin, request);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var json = Json(body);
+        Assert.Equal(code, json.GetProperty("code").GetString());
+        Assert.True(json.GetProperty("errors").TryGetProperty(field, out _));
+        Assert.Null(_h.Repository.Stored);
+    }
+
+    [Fact]
+    public async Task AnEscapedEndpointPathRoundTripsAsTyped()
+    {
+        const string Endpoint = "http://ollama:11434/a%23b%20c";
+
+        var (_, putBody) = await Send(HttpMethod.Put, "admin/ai-provider", Admin, OllamaBody.Replace("http://ollama:11434", Endpoint, StringComparison.Ordinal));
+        var (_, getBody) = await Send(HttpMethod.Get, "admin/ai-provider", Admin);
+
+        Assert.Equal(Endpoint, Json(putBody).GetProperty("endpoint").GetString());
+        Assert.Equal(Endpoint, Json(getBody).GetProperty("endpoint").GetString());
+    }
+
+    private static string CommercialBody(string apiKey) =>
+        JsonSerializer.Serialize(new { kind = "Commercial", model = "m", apiKey, maxTokensPerRun = 10 });
+
+    [Fact]
+    public async Task AnApiKeyOf2000PrintableAsciiCharactersIs201Then200()
+    {
+        // Every allowed character, repeated up to the limit.
+        var key = string.Concat(Enumerable.Range(0, 2000).Select(i => (char)(0x21 + (i % 94))));
+
+        var (first, _) = await Send(HttpMethod.Put, "admin/ai-provider", Admin, CommercialBody(key));
+        var (second, _) = await Send(HttpMethod.Put, "admin/ai-provider", Admin, CommercialBody(key));
+
+        Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, second.StatusCode);
+        Assert.Equal(key, _h.Protector.Unprotect(_h.Repository.Stored!.ApiKey!).Value);
+        Assert.InRange(_h.Repository.Stored.ApiKey!.Ciphertext.Length, 1, 4000);
+    }
+
+    [Theory]
+    [InlineData("\u20ac", 2000)]
+    [InlineData("\u20ac", 1100)]
+    [InlineData("\u00e9", 1)]
+    [InlineData("a b", 1)]
+    [InlineData(" sk-leading-space", 1)]
+    [InlineData("sk-trailing-newline\n", 1)]
+    [InlineData("sk\u007f", 1)]
+    [InlineData("a", 2001)]
+    public async Task AnApiKeyOutsidePrintableAsciiOrTooLongIs400OnTheApiKeyField(string unit, int count)
+    {
+        var key = string.Concat(Enumerable.Repeat(unit, count));
+
+        var (response, body) = await Send(HttpMethod.Put, "admin/ai-provider", Admin, CommercialBody(key));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var errors = Json(body).GetProperty("errors");
+        Assert.True(errors.TryGetProperty("apiKey", out var messages), body);
+        Assert.DoesNotContain("sk-", messages.GetRawText(), StringComparison.Ordinal);
+        Assert.Null(_h.Repository.Stored);
+    }
+
     [Fact]
     public async Task MissingBodyOrRequiredPropertyIs400()
     {

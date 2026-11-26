@@ -95,7 +95,8 @@ public static class LlmSchemaValidator
             }
             else if (schema.TryGetProperty("additionalProperties", out var additional) && additional.ValueKind == JsonValueKind.False)
             {
-                return new LlmSchemaViolation(Member(path, property.Name), "the property is not allowed.");
+                // The name is model text and violations are safe to log, so only the parent is reported.
+                return new LlmSchemaViolation(path, "an undeclared property is not allowed.");
             }
         }
 
@@ -153,6 +154,53 @@ public static class LlmSchemaValidator
         JsonValueKind.Number => instance.TryGetDecimal(out var number) && number != decimal.Truncate(number) ? "a non-integer number" : "number",
         _ => instance.ValueKind.ToString().ToLower(CultureInfo.InvariantCulture),
     };
+
+    /// <summary>
+    /// The longest prefix of <paramref name="path"/> made only of names the schema declares and of array indexes. A serializer path can
+    /// carry a property name chosen by the model, which must never reach a violation.
+    /// </summary>
+    internal static string DeclaredPath(string jsonSchema, string? path)
+    {
+        if (path is null || !path.StartsWith('$'))
+        {
+            return "$";
+        }
+
+        using var document = JsonDocument.Parse(jsonSchema);
+        var schema = document.RootElement;
+        var position = 1;
+        while (position < path.Length && schema.ValueKind == JsonValueKind.Object)
+        {
+            if (path[position] == '.' && schema.TryGetProperty("properties", out var properties))
+            {
+                var end = path.IndexOfAny(['.', '['], position + 1);
+                end = end < 0 ? path.Length : end;
+                if (!properties.TryGetProperty(path[(position + 1)..end], out var member))
+                {
+                    break;
+                }
+
+                (schema, position) = (member, end);
+            }
+            else if (path[position] == '[' && schema.TryGetProperty("items", out var items))
+            {
+                var close = path.IndexOf(']', position);
+                if (close < 0
+                    || !int.TryParse(path.AsSpan(position + 1, close - position - 1), NumberStyles.None, CultureInfo.InvariantCulture, out _))
+                {
+                    break;
+                }
+
+                (schema, position) = (items, close + 1);
+            }
+            else
+            {
+                break;
+            }
+        }
+
+        return path[..position];
+    }
 
     private static string Member(string path, string name) => $"{path}.{name}";
 }

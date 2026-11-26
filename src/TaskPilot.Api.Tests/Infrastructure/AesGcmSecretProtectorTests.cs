@@ -14,6 +14,15 @@ public sealed class AesGcmSecretProtectorTests
 
     private static string Stored(AesGcmSecretProtector protector, string text = Secret) => protector.Protect(text).Value.Ciphertext;
 
+    // The API allows 2000 printable ASCII characters and a key id has at most 64: the column (nvarchar(4000)) always holds the result.
+    [Fact]
+    public void TheLongestAllowedApiKeyWithTheLongestKeyIdFitsTheColumn()
+    {
+        var stored = Stored(Protector(new string('k', 64)), new string('~', 2000));
+
+        Assert.InRange(stored.Length, 1, 4000);
+    }
+
     private static EncryptedSecret Wrap(string stored) => EncryptedSecret.Create(stored).Value;
 
     [Fact]

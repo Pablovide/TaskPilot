@@ -14,7 +14,9 @@ public sealed record ConfigureAiProviderRequest
     [StringLength(2048)]
     public string? Endpoint { get; init; }
 
+    // Printable ASCII only (real keys are): one byte per character, so the base64 ciphertext of 2000 characters fits its column.
     [StringLength(2000, MinimumLength = 1)]
+    [RegularExpression("^[!-~]+$", ErrorMessage = "The API key can only contain printable ASCII characters, without spaces.")]
     public string? ApiKey { get; init; }
 
     [Range(1, int.MaxValue)]
