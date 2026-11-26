@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { Board, TaskCard, TaskStatus } from "../src/lib/api/types";
 import { moveCardInBoard, replaceCardVersion } from "../src/lib/board/cache";
 import { MIN_GAP, fullIndexFromVisible, positionAt } from "../src/lib/board/position";
-import { GENERIC_SENTENCE, describeActivity, formatAbsoluteTime, formatBytes, formatDateUtc, formatRelativeTime, parseActivityData } from "../src/lib/activity";
+import { GENERIC_SENTENCE, describeActivity, describeActivityChip, formatAbsoluteTime, formatEstimatedCost, formatBytes, formatDateUtc, formatRelativeTime, parseActivityData } from "../src/lib/activity";
 import { COLUMN_ORDER, REASON_BLOCKED, REASON_DONE, REASON_NOT_ALLOWED, canDrop, isForward } from "../src/lib/board/transitions";
 
 // DECISION: the pure board modules (C6) are imported straight from src/ and run under the Playwright runner without a page
@@ -362,5 +362,53 @@ test.describe("activity time formatting", () => {
     expect(formatAbsoluteTime("garbage")).toBe("");
     expect(formatDateUtc("2026-10-12T23:59:00Z")).toBe("12 Oct 2026");
     expect(formatDateUtc("garbage")).toBe("");
+  });
+});
+
+// The timeline chip of task 3.5a O9: "<model> · <n> tokens · <cost>", each part only when present (cases listed in ws4-report.md).
+test.describe("activity.describeActivityChip and formatEstimatedCost", () => {
+  const tokenUsage = { input: 1000, output: 200, total: 1200 };
+
+  test("tokens only (a 3.4 entry)", () => {
+    expect(describeActivityChip({ tokenUsage })).toBe("1200 tokens");
+    expect(describeActivityChip({ tokenUsage, model: null, estimatedCostUsd: null })).toBe("1200 tokens");
+  });
+
+  test("model, tokens and cost: 0 reads as local, a priced call shows four decimals", () => {
+    expect(describeActivityChip({ tokenUsage, model: "qwen2.5:3b", estimatedCostUsd: 0 })).toBe("qwen2.5:3b · 1200 tokens · local");
+    expect(describeActivityChip({ tokenUsage, model: "m", estimatedCostUsd: 0.0123 })).toBe("m · 1200 tokens · $0.0123");
+    expect(describeActivityChip({ tokenUsage, model: "m", estimatedCostUsd: 0.00001 })).toBe("m · 1200 tokens · <$0.0001");
+  });
+
+  const costs: [unknown, string | undefined][] = [
+    [0, "local"],
+    [0.0001, "$0.0001"],
+    [0.00001, "<$0.0001"],
+    [0.0123, "$0.0123"],
+    [12.5, "$12.5000"],
+    [null, undefined],
+    [undefined, undefined],
+    [-1, undefined],
+    [Number.NaN, undefined],
+    [Number.POSITIVE_INFINITY, undefined],
+    ["0.5", undefined],
+  ];
+  for (const [cost, expected] of costs) {
+    test(`cost ${typeof cost === "string" ? `"${cost}"` : String(cost)} -> ${expected ?? "no cost part"}`, () => {
+      expect(formatEstimatedCost(cost)).toBe(expected);
+      expect(describeActivityChip({ tokenUsage, estimatedCostUsd: cost })).toBe(expected ? `1200 tokens · ${expected}` : "1200 tokens");
+    });
+  }
+
+  test("a null, blank or non-string model is skipped and a padded one is trimmed", () => {
+    for (const model of [null, undefined, "", "   ", 42, {}]) expect(describeActivityChip({ tokenUsage, model })).toBe("1200 tokens");
+    expect(describeActivityChip({ tokenUsage, model: "  llama3.2:3b " })).toBe("llama3.2:3b · 1200 tokens");
+  });
+
+  test("a model without token usage still gives a chip; nothing at all gives none", () => {
+    expect(describeActivityChip({ model: "qwen2.5:3b" })).toBe("qwen2.5:3b");
+    expect(describeActivityChip({ tokenUsage: null, model: "qwen2.5:3b", estimatedCostUsd: 0 })).toBe("qwen2.5:3b · local");
+    expect(describeActivityChip({})).toBe("");
+    expect(describeActivityChip({ tokenUsage: null, model: null, estimatedCostUsd: null })).toBe("");
   });
 });

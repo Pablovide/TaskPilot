@@ -417,3 +417,43 @@ export async function apiActivity(request: APIRequestContext, s: ApiSession, tas
 export async function currentEtag(request: APIRequestContext, s: ApiSession, taskId: string): Promise<string> {
   return (await apiGetTask(request, s, taskId)).etag;
 }
+
+// ---- AI provider helpers (api-ai-provider.spec.ts, admin-ai-provider.spec.ts, task 3.5a, ADR 0102) ----
+// DECISION: the AI specs are opt-in through E2E_AI=1 (compose profile `ai`). Without it they skip, so the rest of the suite stays
+// green without Ollama; with it an unreachable Ollama fails the run instead of hiding behind a skip. Rejected: probing with
+// TestAiProvider at the start, which has to write the singleton config on a stack without Ollama and spends the limiter budget.
+export const AI_ENABLED = process.env.E2E_AI === "1";
+export const AI_SKIP_REASON = "AI provider specs need the compose profile `ai`: set E2E_AI=1 to run them (ADR 0102)";
+export const AI_MODEL = process.env.E2E_OLLAMA_MODEL || process.env.OLLAMA_TEST_MODEL || "qwen2.5:0.5b";
+/** The Ollama address as the Api sees it (inside the compose network). */
+export const AI_ENDPOINT = process.env.E2E_OLLAMA_ENDPOINT || "http://ollama:11434";
+export const AI_WRONG_MODEL = "taskpilot-e2e-no-such-model:1b";
+export const AI_PROVIDER_PATH = `${API}/admin/ai-provider`;
+export const workingOllama = () => ({ kind: "Ollama", model: AI_MODEL, endpoint: AI_ENDPOINT, maxTokensPerRun: 100_000 });
+
+export type ThrowawayAdmin = { email: string; password: string; session: ApiSession };
+
+/**
+ * An administrator of its own. TestAiProvider is rate limited per administrator (5 per minute), so a spec that calls it never
+ * shares a window with another spec, an earlier run or a retry. Take it out with `deactivateUser` after the run.
+ */
+export async function createThrowawayAdmin(request: APIRequestContext, admin: ApiSession, label: string): Promise<ThrowawayAdmin> {
+  const s = sfx();
+  const email = `ai.${s}@taskpilot.example`;
+  const password = `Passw0rd-${s}-long`;
+  const created = await request.post(`${API}/admin/users`, { headers: admin.headers, data: { email, displayName: `${label} ${s}`, password, role: "Admin" } });
+  expect(created.status(), await created.text()).toBe(201);
+  return { email, password, session: await apiLogin(request, email, password) };
+}
+
+export async function deactivateUser(request: APIRequestContext, admin: ApiSession, userId: string) {
+  const res = await request.post(`${API}/admin/users/${userId}/deactivation`, { headers: admin.headers });
+  expect(res.status(), await res.text()).toBe(200);
+}
+
+/** PUT the singleton configuration; 201 the very first time on a stack, 200 afterwards. */
+export async function putAiProvider(request: APIRequestContext, s: ApiSession, data: Json): Promise<APIResponse> {
+  const res = await request.put(AI_PROVIDER_PATH, { headers: s.headers, data });
+  expect([200, 201], await res.text()).toContain(res.status());
+  return res;
+}
