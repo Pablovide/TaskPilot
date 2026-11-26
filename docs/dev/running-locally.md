@@ -82,6 +82,9 @@ npm run dev
 - If a host port is occupied, stop the conflicting process before starting Compose.
 - If bootstrap credentials need to change, edit `.env`; existing SQL data keeps the already created administrator. Use `docker compose down -v` to initialize a fresh database.
 - For schema startup failures, inspect `docker compose logs db-init sqlserver`.
+- If the API or Worker exits at startup with `Secrets:EncryptionKey is required outside Development`, your `.env` predates the AI
+  provider (task 3.5a): copy the `Secrets__KeyId` and `Secrets__EncryptionKey` lines (and the other new keys) from `.env.example`.
+  Development hosts outside Compose use an ephemeral key instead and log a warning.
 - OpenAPI/Swagger is available at http://localhost:8080/swagger in Development.
 
 ## End-to-end tests (Playwright)
