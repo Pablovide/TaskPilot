@@ -34,9 +34,9 @@ every open point is a DECISION line below. Contract: `contract.md` (O1-O13 verba
 |---|---|---|
 | 1 | Ground (baseline, branch, Codex probe, packages, Ollama pre-pull, contract, status, 6 briefs) | done |
 | 2 | Dispatch WS0; integrate; O9 migration; checks | done: WS0 merged d3b7d30; migration `ActivityModelAndCost` (M10) |
-| 3 | Dispatch WS1-WS4 in parallel; integrate WS1, WS2, WS3, WS4 | dispatched from 8932d7d |
-| 4 | Lead changes (ADR index, coverage.md, parity, overview.md, SDK grep) | pending |
-| 5 | Dispatch WS5 against the compose stack with profile `ai`; integrate | pending |
+| 3 | Dispatch WS1-WS4 in parallel; integrate WS1, WS2, WS3, WS4 | done: WS1 a6e77f1, WS2 2a2418d, WS3 f488903 (+ lead fix 459e367), WS4 6a24b45; seed af98041, 409 contract 99f6ef0 |
+| 4 | Lead changes (ADR index, coverage.md, parity, overview.md, SDK grep) | done: 9475c09 (recorded afterwards, M12) |
+| 5 | Dispatch WS5 against the compose stack with profile `ai`; integrate | in progress on `feat/ai-provider-ollama-verify` (M13) |
 | 6 | Cross-review (max 2 cycles) | pending |
 | 7 | Verification + final summary | pending |
 
@@ -107,3 +107,13 @@ every open point is a DECISION line below. Contract: `contract.md` (O1-O13 verba
   visibility); bad endpoint/model -> a failing client with `Llm.InvalidRequest`; the Worker never reuses a stale client (cache key has
   endpoint and model). WS1 ran ollama with `-p taskpilot` and a pinned-image override because its worktree compose still said `latest`.
   Checks: build 0 warnings, format clean, 1448 Domain + 285 Api pass (9 live skipped).
+- DECISION M12 (record gap): phases 3 and 4 were completed in git (merges above, 9475c09 ADR index 0094-0101 / coverage / overview)
+  and `feat/ai-provider-ollama` was merged into `main` by PR #13 (6496758) before phases 5-7 ran and before this file was updated.
+  Recorded here from the git history; WS2-WS4 DECISIONs as in their reports (pricing as a list, external volume reverted by 459e367,
+  C14 `e2e-ai` CI job NOT yet applied: it waits for WS5's spec names).
+- DECISION M13 (resume, 26/11/2026): phases 5-7 resume on `feat/ai-provider-ollama-verify` from `main` @ 6496758 (the 3.5a branch is
+  merged; a new branch keeps the PR history readable). Rejected: committing to `main`; fast-forwarding the merged branch.
+- Finding L1 (setup): a `.env` written before 3.5a has no `Secrets__EncryptionKey`; with `ASPNETCORE_ENVIRONMENT` not Development the
+  api and worker exit at startup (worker exit 139 observed, `Secrets:EncryptionKey is required outside Development`). Fail-fast is the
+  intended O7 behaviour; the lead runs the stack with the `.env.example` dev keys exported in the shell (local `.env` not edited) and
+  adds an upgrade note to running-locally.md.
