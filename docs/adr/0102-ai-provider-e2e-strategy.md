@@ -36,10 +36,10 @@ itself.
 - **Bounded time.** A closed port and an unroutable address must answer in under 15 s: the connect timeout is 5 s with one
   attempt, and 15 s is still far from the 60 s cap and the 300 s request timeout. The unroutable address is what exercises the
   connect timeout.
-- **Product bugs are `test.fixme`** with a finding in `ws5-report.md` (ADR 0093). The fixme for the proxy timeout starts a server
-  that never answers on the Docker host (`E2E_HOST_FROM_API`, default `host.docker.internal`; `E2E_HANG_BIND`, default
-  `127.0.0.1`, suits Docker Desktop). A Linux runner needs an `extra_hosts: host-gateway` entry and a bind address reachable
-  from the containers before that test is enabled.
+- **Product bugs are `test.fixme`** with a finding in `ws5-report.md` (ADR 0093); F1-F3 were fixed by the lead and their tests
+  enabled (status M14). The proxy-timeout test starts a server that never answers on the Docker host (`E2E_HOST_FROM_API`, default
+  `host.docker.internal`; `E2E_HANG_BIND`, default `127.0.0.1`, suits Docker Desktop). A Linux runner loads
+  `docker-compose.host-gateway.yml` and sets `E2E_HANG_BIND=0.0.0.0` (the CI `e2e-ai` job does both).
 
 ## Consequences
 

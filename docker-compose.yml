@@ -92,9 +92,6 @@ services:
       Attachments__RootPath: ${Attachments__RootPath:-/var/lib/taskpilot/attachments}
     volumes:
       - attachments:/var/lib/taskpilot/attachments
-    # Linux hosts (CI) need this to reach a server on the host; Docker Desktop provides it already. Used by the AI proxy-timeout E2E (F1).
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
     depends_on:
       sqlserver:
         condition: service_healthy
@@ -115,6 +112,8 @@ services:
       dockerfile: TaskPilot.Worker/Dockerfile
     environment:
       ConnectionStrings__TaskPilot: Server=sqlserver,1433;Database=TaskPilot;User Id=sa;Password=${MSSQL_SA_PASSWORD};TrustServerCertificate=True
+      # Same environment as the api (review 1, R1-04): without it the worker always ran as Production.
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT}
       ASPNETCORE_URLS: http://+:8081
       Messaging__RabbitMq__Host: rabbitmq
       Messaging__RabbitMq__Port: 5672

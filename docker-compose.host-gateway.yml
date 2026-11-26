@@ -1,0 +1,8 @@
+# Optional override (review 1, R1-12): gives the api a route to services on the Docker host through `host.docker.internal`.
+# Docker Desktop already provides that name; Linux hosts (the CI `e2e-ai` job) need this file for the AI proxy-timeout E2E (WS5 F1),
+# whose never-answering provider runs on the host. Not part of the default stack: on Linux it widens what the api can reach.
+#   docker compose -f docker-compose.yml -f docker-compose.host-gateway.yml --profile ai up -d
+services:
+  api:
+    extra_hosts:
+      - "host.docker.internal:host-gateway"

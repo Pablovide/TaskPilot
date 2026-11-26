@@ -123,7 +123,8 @@ jobs:
           OLLAMA_MODEL: qwen2.5:0.5b
           RateLimiting__Login__PermitLimit: "200"
           RateLimiting__Refresh__PermitLimit: "600"
-        run: docker compose --profile ai up --build -d --wait sqlserver rabbitmq api worker web ollama
+        # host-gateway override: the F1 test's hanging provider runs on the runner (review 1, R1-12).
+        run: docker compose -f docker-compose.yml -f docker-compose.host-gateway.yml --profile ai up --build -d --wait sqlserver rabbitmq api worker web ollama
       - name: Pull the AI test model
         env:
           OLLAMA_MODEL: qwen2.5:0.5b
@@ -153,4 +154,4 @@ jobs:
           if-no-files-found: ignore
       - name: Tear down compose stack
         if: always()
-        run: docker compose --profile ai down -v
+        run: docker compose -f docker-compose.yml -f docker-compose.host-gateway.yml --profile ai down -v

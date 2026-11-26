@@ -71,5 +71,11 @@ The model is matched exactly, ignoring case; the first entry wins. Ollama always
 - Losing `Secrets:EncryptionKey` makes the stored key unreadable (`Secrets.UnknownKey` / `Secrets.Tampered`); the administrator enters it
   again. Phase 2's commercial adapter will call `Unprotect` and treat a failure as `Llm.ProviderUnavailable` with a log line.
 - Compose and `.env.example` must pass `Secrets__EncryptionKey` and `Secrets__KeyId` to `api` and `worker` (WS3); the worker also validates it.
+- **Endpoint residual risk (review 1, R1-02), admin-trusted by design.** An administrator can point the api at any http(s) host:
+  loopback, compose services, link-local/metadata addresses and (with `host.docker.internal`) the Docker host. Mitigations after
+  review 1: redirects are not followed (a 3xx is "unreachable"), endpoints with user-info, query or fragment are refused, the endpoint
+  is never logged, and the only feedback is one of the fixed messages. Still open: the distinct messages (model not available vs
+  unreachable) are a coarse status oracle, the response size has no cap, and DNS is not pinned. Acceptable because only
+  administrators configure it; task 3.5b's repository URLs, which members configure, get an allow-list and an address filter.
 - Rejected: a Data Protection key ring (a package, a key store to persist and share between api and worker); a plain `IConfiguration` secret
   per environment (no rotation story, no tamper detection).

@@ -1,5 +1,6 @@
 import path from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { formatAbsoluteTime } from "../src/lib/activity";
 import {
   AI_ENABLED,
   AI_ENDPOINT,
@@ -65,7 +66,8 @@ async function saveAndWait(page: Page, status: 200 | 201, save: () => Promise<un
   expect(put.status()).toBe(status);
   expect(read.status()).toBe(200);
   const stored = (await put.json()) as Json;
-  await expect(page.getByText(/^Last saved .* UTC by /)).toContainText(stored.updatedBy);
+  // R1-15: the line names no author (no display name in the contract), only the stored time.
+  await expect(page.getByText(`Last saved ${formatAbsoluteTime(stored.updatedAt)}.`, { exact: true })).toBeVisible();
   await expect(form(page).model).toHaveValue(stored.model);
   return stored;
 }
@@ -220,11 +222,14 @@ test.describe("AI provider admin UI", () => {
     expect(saved).toMatchObject({ model: AI_MODEL, endpoint: AI_ENDPOINT, maxTokensPerRun: 90_000 });
     await expect(f.maxTokens).toHaveValue("90000");
 
-    // From the tab again (focus does not survive the save, finding F3 below): through the form to "Test connection".
+    // From the tab again: through the form to "Test connection".
     await tab.focus();
     await tabInto(page, [page.getByRole("tabpanel"), f.provider, f.model, f.endpoint, f.maxTokens, f.save, c.button]);
     await page.keyboard.press("Enter");
+    // R1-07: focus stays on the button while testing and after the result.
+    await expect(c.button).toBeFocused();
     await expectTestResult(c.result, CONNECTED);
+    await expect(c.button).toBeFocused();
   });
 
   // FINDING F2 (ws5-report.md, fixed by the lead, M14): a successful save never showed "AI provider configured." / "AI provider updated.". The mutation
@@ -247,5 +252,24 @@ test.describe("AI provider admin UI", () => {
     await f.save.focus();
     await saveAndWait(page, 200, () => page.keyboard.press("Enter"));
     await expect(f.save).toBeFocused();
+  });
+
+  // R1-06 (review 1): reopening the tab after another admin saved must show the stored values, not the stale cached ones (the form
+  // is first built from the cache, then the stale query refetches on mount). Staleness (30 s) is reached with the page clock. The
+  // dirty-form branch ("changed elsewhere" + Reload) has no browser trigger here: the app does not refetch on focus.
+  test("reopening the tab after a change elsewhere shows the stored values", async ({ page, request }) => {
+    await page.clock.install();
+    await signIn(page, own.email, own.password);
+    await openAiProviderTab(page);
+    const f = form(page);
+    await expect(f.maxTokens).not.toHaveValue("77777");
+    await page.getByRole("tab", { name: "Users" }).click();
+    await putAiProvider(request, admin, { ...workingOllama(), maxTokensPerRun: 77_777 });
+    await page.clock.fastForward("00:45");
+    const refetch = page.waitForResponse((r) => r.url().endsWith(AI_PROVIDER_PATH) && r.request().method() === "GET");
+    await page.getByRole("tab", { name: "AI provider" }).click();
+    expect((await refetch).status()).toBe(200);
+    await expect(f.maxTokens).toHaveValue("77777");
+    await expect(f.root.getByRole("alert")).toHaveCount(0);
   });
 });
