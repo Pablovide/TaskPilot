@@ -51,6 +51,7 @@ every open point is a DECISION line below. Contract: `contract.md` (O1-O13 verba
 | 3 | Codex | task_5e340a9d3685 | ctx_f0d1e746e489 | `~/orca/workspaces/TaskPilot/feat-ai-provider-ollama-ws3` (from 8932d7d) |
 | 4 | Claude Code | task_afaca2ad79be | ctx_fca68cec2e20 | `~/orca/workspaces/TaskPilot/feat-ai-provider-ollama-ws4` (from 8932d7d) |
 | 5 | Claude Code | task_660e05c944f3 | ctx_fc46630e073a | `~/orca/workspaces/TaskPilot/feat-ai-provider-ollama-ws5` (from 0106535, stack `--profile ai` healthy, qwen2.5:0.5b) |
+| review1 | Claude Code | task_707565fb3d0c | ctx_8bd709fad3fc | `~/orca/workspaces/TaskPilot/feat-ai-provider-ollama-review1` (from a8bc222) |
 
 ## DECISION lines (lead)
 
