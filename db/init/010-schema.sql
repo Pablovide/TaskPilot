@@ -895,3 +895,40 @@ END;
 COMMIT;
 GO
 
+BEGIN TRANSACTION;
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261124172851_ActivityModelAndCost'
+)
+BEGIN
+    ALTER TABLE [tasks].[ActivityEntries] ADD [EstimatedCostUsd] decimal(18,6) NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261124172851_ActivityModelAndCost'
+)
+BEGIN
+    ALTER TABLE [tasks].[ActivityEntries] ADD [Model] nvarchar(200) NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261124172851_ActivityModelAndCost'
+)
+BEGIN
+    EXEC(N'ALTER TABLE [tasks].[ActivityEntries] ADD CONSTRAINT [CK_ActivityEntries_EstimatedCostUsd] CHECK ([EstimatedCostUsd] IS NULL OR [EstimatedCostUsd] >= 0)');
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261124172851_ActivityModelAndCost'
+)
+BEGIN
+    INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+    VALUES (N'20261124172851_ActivityModelAndCost', N'10.0.13');
+END;
+
+COMMIT;
+GO
+

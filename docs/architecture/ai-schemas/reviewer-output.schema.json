@@ -1,0 +1,34 @@
+{
+  "type": "object",
+  "properties": {
+    "outcome": {
+      "type": "string",
+      "enum": [
+        "pass",
+        "bounce",
+        "blocked"
+      ]
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "design",
+          "pattern",
+          "other"
+        ]
+      },
+      "uniqueItems": true
+    },
+    "rationale": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "outcome",
+    "findings",
+    "rationale"
+  ],
+  "additionalProperties": false
+}

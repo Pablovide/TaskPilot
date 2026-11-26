@@ -111,3 +111,11 @@ Status is `Accepted`, `Proposed` (awaiting confirmation by Pablo) or `Superseded
 | [0091](0091-task-links.md) | Task links: same-project rule, directionality and read fields | Accepted |
 | [0092](0092-web-attachments-links-timeline.md) | Web: attachments, links and the activity timeline | Accepted |
 | [0093](0093-attachments-links-activity-e2e-strategy.md) | Attachments, links and activity E2E strategy | Accepted |
+| [0094](0094-provider-neutral-llm-client-contract.md) | Provider-neutral LLM client contract | Accepted |
+| [0095](0095-structured-output-schemas.md) | Structured output schemas | Accepted |
+| [0096](0096-activity-model-cost-and-pricing-port.md) | R12 activity model and cost, and the pricing port | Accepted |
+| [0097](0097-meai-llm-client-and-provider-factory.md) | Microsoft.Extensions.AI LLM client and provider factory | Accepted |
+| [0098](0098-ollama-provider.md) | Ollama provider | Accepted |
+| [0099](0099-secret-protection-and-ai-provider-admin-operations.md) | Secret protection and the AI provider admin operations | Accepted |
+| [0100](0100-ollama-compose-runtime.md) | Ollama compose runtime | Accepted |
+| [0101](0101-admin-ai-provider-tab.md) | Admin AI provider tab | Accepted |

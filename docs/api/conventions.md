@@ -114,14 +114,16 @@ and each condition has exactly one code.
 | `Projects.CursorInvalid` | 400 | Projects application | Malformed `cursor` on `ListProjectMembers` (`errors.cursor`) |
 | `Common.NotFound` | 404 | Application | Missing or invisible resource that has no own not-found code, today a team (R4). Resources with their own code answer it instead, with the same 404 for missing and inaccessible: `Projects.NotFound` (project, board), `Tasks.NotFound` (task and below), `Identity.UserNotFound` (user, ADR 0033) |
 | `Identity.UserNotFound` | 404 | Application | Unknown user id (`GetUser`, admin operations, `AddTeamMember` body) |
-| `Agents.ProviderNotConfigured` | 404 on `GetAiProvider` / `TestAiProvider`, 409 on `QueueAnalystRun` | Application | The AI provider singleton was never configured |
+| `Agents.ProviderNotConfigured` | 404 on `GetAiProvider` / `TestAiProvider`, 409 on `QueueAnalystRun` | Domain (kind NotFound) | The AI provider singleton was never configured (task 3.5a; `AgentErrors.ProviderNotConfigured`) |
+| `Llm.InvalidOutput`, `Llm.ProviderUnavailable`, `Llm.RateLimited`, `Llm.ModelNotAvailable`, `Llm.ContextTooLarge`, `Llm.ProviderNotSupportedYet`, `Llm.InvalidRequest` | none | Domain (`LlmErrors`) | Never a response code: they are internal to the provider layer. `TestAiProvider` turns them into `200` with `ok: false` and one fixed `message` (see `AiProviderTestResult`); the agent stages (3.6) record them on the run |
+| `Tasks.ActivityModelInvalid`, `Tasks.ActivityCostInvalid` | none | Domain (kind Validation) | Writing an activity entry with a model of 0 or over 200 characters, or a negative cost; internal, no endpoint writes activity (R12) |
 | `Agents.ProposalNotFound` | 404 | Application | The run has no proposal (request for a domain error) |
 | `Agents.ProposalAlreadyApproved` | 409 | Application | The proposal was already approved (request) |
 | `Agents.RunAlreadyActive` | 409 | Application | A Queued or Running run exists for the task (request) |
 | `Refinement.AlreadyPromoted` | 409 | Application | `ConfirmRefinementScore` after the task left Backlog |
 | `Concurrency.PreconditionFailed` | 412 | Domain (`ErrorType.PreconditionFailed`) | `If-Match` does not match the current version, checked before any domain rule and again atomically by the conditional UPDATE (R8, ADR 0070) |
 | `Concurrency.PreconditionRequired` | 428 | Domain (`ErrorType.PreconditionRequired`) | `If-Match` missing on an operation that requires it (R8) |
-| `Concurrency.Conflict` | 409 | Domain (kind Conflict) | An append-only write (`CreateTask`, `AddComment`, `UploadAttachment`, `AddLink`) still lost the race on the task row after 3 attempts; retry later (ADR 0070). An upload that loses stores nothing |
+| `Concurrency.Conflict` | 409 | Domain (kind Conflict) | An append-only write (`CreateTask`, `AddComment`, `UploadAttachment`, `AddLink`) or `ConfigureAiProvider` (two administrators saving at the same instant) still lost the race after 3 attempts; retry later (ADR 0070). An upload that loses stores nothing |
 | `Tasks.ScoreRequired` | 400 | Domain (kind Validation) | `MoveTask` Backlog to ToDo without `score` (ADR 0069) |
 | `Tasks.ScoreNotAllowed` | 400 | Domain (kind Validation) | `MoveTask` with `score` on any move other than Backlog to ToDo |
 | `Tasks.ManualPromotionRequiresHuman` | 403 | Domain (kind Forbidden) | Manual Backlog to ToDo by an agent actor; unreachable through the API (actor is always the caller) |

@@ -1467,7 +1467,7 @@ components:
     ActivityEntry:
       type: object
       additionalProperties: false
-      required: [id, taskId, actor, type, data, tokenUsage, occurredAt, actorDisplayName]
+      required: [id, taskId, actor, type, data, tokenUsage, model, estimatedCostUsd, occurredAt, actorDisplayName]
       properties:
         id:
           $ref: '../components/common.yaml#/components/schemas/Id'
@@ -1487,6 +1487,18 @@ components:
           oneOf:
             - $ref: '../components/common.yaml#/components/schemas/TokenUsage'
             - type: 'null'
+        model:
+          type: [string, 'null']
+          maxLength: 200
+          description: >-
+            Model that produced the entry (R12), set only on agent entries written by an LLM stage (tasks 3.6 and 3.7); null for
+            every entry of task 3.4.
+        estimatedCostUsd:
+          type: [number, 'null']
+          minimum: 0
+          description: >-
+            Estimated cost in US dollars (R12, six decimals), null when unknown. Local (Ollama) inference is 0. An estimate from the
+            configured price per million tokens, never a billed amount.
         occurredAt:
           $ref: '../components/common.yaml#/components/schemas/Timestamp'
         actorDisplayName:
@@ -1745,6 +1757,8 @@ components:
             type: AgentRunFinished
             data: '{"v":1,"summary":"Pipeline run succeeded, patch proposed."}'
             tokenUsage: {input: 18250, output: 4120, total: 22370}
+            model: qwen2.5:3b
+            estimatedCostUsd: 0
             occurredAt: '2026-10-22T10:40:00Z'
             actorDisplayName: AI Agent
           - id: 9e1b3d57-2c84-4a06-8f7d-b5a0c2e4d611
@@ -1753,6 +1767,8 @@ components:
             type: Reassigned
             data: '{"v":1,"from":{"kind":"Human","id":"3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10"},"to":{"kind":"Agent"}}'
             tokenUsage: null
+            model: null
+            estimatedCostUsd: null
             occurredAt: '2026-10-22T10:00:00Z'
             actorDisplayName: Priya Nair
         nextCursor: null

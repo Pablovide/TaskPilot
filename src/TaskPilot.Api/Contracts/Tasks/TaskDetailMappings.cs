@@ -65,5 +65,7 @@ public static class TaskDetailMappings
             ? null
             : new TokenUsageDto(entry.TokensIn.Value, entry.TokensOut.Value, entry.TokensIn.Value + entry.TokensOut.Value),
         entry.OccurredAt,
-        entry.ActorDisplayName);
+        entry.ActorDisplayName,
+        entry.Model,
+        entry.EstimatedCostUsd);
 }

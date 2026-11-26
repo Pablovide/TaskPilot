@@ -53,7 +53,7 @@ Derived from `src/TaskPilot.Domain`. Source of truth is the EF Core Fluent API i
 | Reassignments | Id, TaskItemId, From (FromKind, FromUserId), To (ToKind, ToUserId), ContextNote nvarchar(4000), Instruction nvarchar(4000) NULL, Branch nvarchar(255), By (ByKind, ByUserId), At | FK TaskItemId CASCADE; IX TaskItemId, FromUserId, ToUserId, ByUserId; CK From, To, By |
 | Checkpoints | Id, TaskItemId, Kind tinyint, Note nvarchar(4000), Author (AuthorKind, AuthorUserId), At | FK TaskItemId CASCADE; IX TaskItemId, AuthorUserId; CK Kind, Author |
 | TaskSummaries | Id, TaskItemId, Author (AuthorKind, AuthorUserId), Body nvarchar(max), Outcome tinyint, At | FK TaskItemId CASCADE; IX TaskItemId, AuthorUserId; CK Outcome, Author |
-| **ActivityEntries** R (append-only) | Id, TaskItemId, Actor (ActorKind, ActorUserId), Type tinyint, Data nvarchar(max), TokensIn bigint NULL, TokensOut bigint NULL, OccurredAt | FK TaskItemId -> TaskItems NO ACTION; IX (TaskItemId, OccurredAt DESC); IX ActorUserId; CK Type (0..14: ActivityType, migration `ActivityTypeAppend`, task 3.4), Actor; CK tokens both NULL or both set |
+| **ActivityEntries** R (append-only) | Id, TaskItemId, Actor (ActorKind, ActorUserId), Type tinyint, Data nvarchar(max), TokensIn bigint NULL, TokensOut bigint NULL, Model nvarchar(200) NULL, EstimatedCostUsd decimal(18,6) NULL (R12, task 3.5a), OccurredAt | FK TaskItemId -> TaskItems NO ACTION; IX (TaskItemId, OccurredAt DESC); IX ActorUserId; CK Type (0..14: ActivityType, migration `ActivityTypeAppend`, task 3.4), Actor; CK tokens both NULL or both set; CK EstimatedCostUsd NULL or >= 0 |
 
 ### agents (6)
 

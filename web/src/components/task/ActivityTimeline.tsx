@@ -1,7 +1,7 @@
 "use client";
 
 import { Avatar, Badge, Button } from "@/components/ui";
-import { describeActivity, formatAbsoluteTime, formatRelativeTime } from "@/lib/activity";
+import { describeActivity, describeActivityChip, formatAbsoluteTime, formatRelativeTime } from "@/lib/activity";
 import { useTaskActivity } from "@/lib/api/tasks";
 import type { ActivityEntry } from "@/lib/api/types";
 import { initialsOf } from "@/lib/auth/AuthProvider";
@@ -12,6 +12,7 @@ function Entry({ entry }: { entry: ActivityEntry }) {
   const view = describeActivity(entry);
   const absolute = formatAbsoluteTime(entry.occurredAt);
   const usage = entry.tokenUsage;
+  const chip = describeActivityChip(entry);
   return (
     <li className="flex items-start gap-3 text-body-md">
       <Avatar kind={agent ? "agent" : "human"} initials={agent ? undefined : initialsOf(name)} label={name} />
@@ -25,11 +26,11 @@ function Entry({ entry }: { entry: ActivityEntry }) {
           ) : (
             view.sentence
           )}
-          {usage ? (
+          {chip ? (
             <>
               {" "}
-              <Badge tone="agent" title={`${usage.input} in, ${usage.output} out`}>
-                {usage.total} tokens
+              <Badge tone="agent" title={usage ? `${usage.input} in, ${usage.output} out` : undefined}>
+                {chip}
               </Badge>
             </>
           ) : null}

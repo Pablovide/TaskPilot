@@ -86,10 +86,10 @@ Domain command to operationId matrix. Public domain commands with no operation a
 `x-domain-command` may list alternatives (`A | B`); each alternative is a covered command. `MoveTask` is the `TaskTransitions.ForDrag` policy and runs `StartDoing`, `SendToReview`, `ReturnToDoing`, `Complete` or `ReturnToBacklog`.
 Requirements source: no document with MoSCoW priorities exists in the repository, so `x-moscow` was only checked for internal consistency.
 
-## Implementation status (runtime, after task 3.4)
+## Implementation status (runtime, after task 3.5a phase 1)
 
 Derived from the controllers: an operation is implemented when its action no longer returns `NotImplementedYet()` (501
-`Common.NotImplemented`). 43 of 64 operations are implemented (38 after 3.2 + the five of 3.4).
+`Common.NotImplemented`). 46 of 64 operations are implemented (38 after 3.2, + 5 in 3.4, + 3 in 3.5a phase 1).
 
 | Status | Operations |
 |---|---|
@@ -100,7 +100,8 @@ Derived from the controllers: an operation is implemented when its action no lon
 | Implemented in 3.4 (attachments, links, activity) | `UploadAttachment` (streamed multipart, 10 MiB, 413 before buffering, ADR 0090), `ListAttachments`, `DownloadAttachment` (always `attachment`, `nosniff`), `AddLink` (same-project target, `Tasks.LinkTargetInvalid`, ADR 0091), `RemoveLink` (If-Match). `ListTaskActivity` (since 2.7) now returns entries written by the in-process handlers (ADRs 0086, 0089) |
 | Still 501, tasks 3.6 / 3.7 (agents) | `ListRefinementRounds`, `GetRefinementRound`, `QueueAnalystRun`, `AnswerRefinementQuestion`, `ConfirmRefinementScore` (3.6); `ListTaskAgentRuns`, `GetAgentRun`, `CancelAgentRun`, `GetAgentRunProposal`, `ApproveAgentRunProposal`, `ListTaskCheckpoints`, `AddTaskCheckpoint`, `ListTaskSummaries`, `AddTaskSummary` (3.7) |
 | Implemented in 3.2 (users, RBAC) | `ChangeMyPassword`, `CreateUser`, `ListUsers`, `GetUser` (with teams, ADR 0075), `ChangeUserRole`, `DeactivateUser`, `ReactivateUser`, `CreateProject`, `GetProject`, `ArchiveProject`, `UnarchiveProject`, `ListProjectAccess`, `GrantProjectAccess`, `RevokeProjectAccess`, `ListProjectMembers`, `ListTeams`, `CreateTeam`, `GetTeam`, `AddTeamMember`, `RemoveTeamMember`. Every action's authorization level is pinned to `x-authz` by `AuthorizationParityTests` (ADR 0072) |
-| Still 501, task 3.5 | `GetAiProvider`, `ConfigureAiProvider`, `TestAiProvider`, `GetProjectRepository`, `LinkProjectRepository`, `UpdateProjectRepository`, `UnlinkProjectRepository` |
+| Implemented in 3.5a phase 1 (AI provider, Ollama) | `GetAiProvider` (404 `Agents.ProviderNotConfigured` until configured), `ConfigureAiProvider` (upsert 201/200, write-only AES-GCM-protected `apiKey`, 409 after lost save races), `TestAiProvider` (real structured completion through `ILlmClient`, fixed sanitized messages, 5 per minute per administrator). Commercial is stored but answers "not supported yet" until phase 2 (Anthropic API) |
+| Still 501, task 3.5b (Git repository access) | `GetProjectRepository`, `LinkProjectRepository`, `UpdateProjectRepository`, `UnlinkProjectRepository` |
 | Not built (Won't for the MVP) | task deletion, comment deletion: neither the domain nor the contract has them |
 
 ### Used by the web UI (task 3.3)
@@ -142,9 +143,9 @@ The 3.1 task operations now have a client in `web/` (ADRs 0080, 0082, 0084). `If
 
 Not edited in this task; see each `ws<N>-report.md` and `review1-coverage-notes.md`.
 
-- **Gap against R12 (blocking, moved to task 3.5):** model name and cost on `ActivityEntry`; only token usage exists. Not closed in 3.4: the AI layer of 3.5 knows models and prices.
+- (Closed in 3.5a phase 1: R12, `ActivityEntry.Model` and `EstimatedCostUsd` with the `ILlmPricing` port; entries are written by the agents of 3.6/3.7.)
 - **Gap against R11:** the analyst `rationale` is not persisted on `RefinementRound`.
-- `ErrorType.Unauthenticated` (or confirm the Api owns 401), `IdentityErrors.InvalidCredentials`, `AgentErrors.ProviderNotConfigured`, single-token revoke. (Closed in 3.2: `IdentityErrors.UserNotFound`; refresh tokens revoked on password and role change, ADR 0073.)
+- `ErrorType.Unauthenticated` (or confirm the Api owns 401), `IdentityErrors.InvalidCredentials`, single-token revoke (closed in 3.5a: `AgentErrors.ProviderNotConfigured`). (Closed in 3.2: `IdentityErrors.UserNotFound`; refresh tokens revoked on password and role change, ADR 0073.)
 - `Project.UpdateRepositoryLink` option to keep the credential; project edit method (Won't in 3.2: project rename/edit, team rename/delete, user hard delete, self-registration).
 - `TaskItem.Edit(title, description, now)`; `TaskErrors.TaskNotFound`. (Closed in 3.4: `TaskErrors.AttachmentNotFound`, plus `AttachmentContentMissing` and `LinkTargetInvalid`.)
 - `AgentErrors.RunAlreadyActive`, `ProposalNotFound`, `ProposalAlreadyApproved`, `AgentRun.ApproveProposal`.

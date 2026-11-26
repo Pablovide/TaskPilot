@@ -5,6 +5,7 @@ namespace TaskPilot.Api.Contracts.Admin;
 
 public sealed record ConfigureAiProviderRequest
 {
+    [EnumDataType(typeof(ProviderKind))]
     public required ProviderKind Kind { get; init; }
 
     [StringLength(200, MinimumLength = 1)]

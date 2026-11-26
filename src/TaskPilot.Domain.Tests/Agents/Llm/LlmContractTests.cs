@@ -28,7 +28,7 @@ public sealed class LlmContractTests
         var schema = LlmOutputSchema.Create("{}", typeof(PlannerOutput)).Value;
         var request = new LlmRequest("system", [new LlmMessage(LlmMessageRole.User, "plan")], schema, 100, 0.2f);
         var client = new FakeClient();
-        Assert.Equal("plan", (await client.CompleteAsync<PlannerOutput>(request, CancellationToken.None)).Value.Value.Plan);
+        Assert.Equal("plan", (await client.CompleteAsync<PlannerOutput>(request, CancellationToken.None)).Completion.Value.Plan);
         Assert.IsType<FakeClient>(new FakeFactory().Create(null!));
         var protector = new FakeProtector();
         Assert.Equal("secret", protector.Unprotect(protector.Protect("secret").Value).Value);
@@ -39,11 +39,11 @@ public sealed class LlmContractTests
 
     private sealed class FakeClient : ILlmClient
     {
-        public Task<Result<LlmCompletion<T>>> CompleteAsync<T>(LlmRequest request, CancellationToken cancellationToken)
+        public Task<LlmResult<T>> CompleteAsync<T>(LlmRequest request, CancellationToken cancellationToken)
         {
             var value = (T)(object)new PlannerOutput("plan");
             var usage = TokenUsage.Create(2, 3).Value;
-            return Task.FromResult(Result.Success(new LlmCompletion<T>(value, "{\"plan\":\"plan\"}", usage, "fake")));
+            return Task.FromResult(LlmResult.Success(new LlmCompletion<T>(value, "{\"plan\":\"plan\"}", usage, "fake")));
         }
     }
 

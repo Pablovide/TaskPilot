@@ -20,7 +20,33 @@ public class DemoDataSeederTests
 
     private BootstrapAdminService Bootstrap() => new(_users, _unitOfWork, _hasher);
 
-    private DemoDataSeeder Seeder() => new(_users, _teams, _projects, _tasks, _rounds, _unitOfWork, _hasher, _clock);
+    private readonly TaskPilot.Api.Tests.Http.AiProviderHarness.InMemoryConfigRepository _aiProviders = new();
+
+    private DemoDataSeeder Seeder() => new(_users, _teams, _projects, _tasks, _rounds, _aiProviders, _unitOfWork, _hasher, _clock);
+
+    [Fact]
+    public async Task AiProviderSeedCreatesAnOllamaConfigOnceAndNeverOverwrites()
+    {
+        await Bootstrap().EnsureAdminAsync("admin@example.com", "pw", _clock.Now);
+
+        var created = await Seeder().SeedOllamaProviderAsync("admin@example.com", "qwen2.5:0.5b", new Uri("http://ollama:11434"));
+        var again = await Seeder().SeedOllamaProviderAsync("admin@example.com", "other:1b", new Uri("http://elsewhere:11434"));
+
+        Assert.True(created);
+        Assert.False(again);
+        var stored = Assert.IsType<TaskPilot.Domain.Agents.Providers.AiProviderConfig>(_aiProviders.Stored);
+        Assert.Equal(TaskPilot.Domain.Agents.Providers.ProviderKind.Ollama, stored.Kind);
+        Assert.Equal("qwen2.5:0.5b", stored.Model);
+        Assert.Equal(new Uri("http://ollama:11434"), stored.Endpoint);
+        Assert.Null(stored.ApiKey);
+    }
+
+    [Fact]
+    public async Task AiProviderSeedNeedsTheAdministrator()
+    {
+        Assert.False(await Seeder().SeedOllamaProviderAsync("nobody@example.com", "qwen2.5:0.5b", new Uri("http://ollama:11434")));
+        Assert.Null(_aiProviders.Stored);
+    }
 
     [Fact]
     public async Task SeedWithoutTheAdminDoesNothing()
