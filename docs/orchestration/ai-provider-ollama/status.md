@@ -37,8 +37,8 @@ every open point is a DECISION line below. Contract: `contract.md` (O1-O13 verba
 | 3 | Dispatch WS1-WS4 in parallel; integrate WS1, WS2, WS3, WS4 | done: WS1 a6e77f1, WS2 2a2418d, WS3 f488903 (+ lead fix 459e367), WS4 6a24b45; seed af98041, 409 contract 99f6ef0 |
 | 4 | Lead changes (ADR index, coverage.md, parity, overview.md, SDK grep) | done: 9475c09 (recorded afterwards, M12) |
 | 5 | Dispatch WS5 against the compose stack with profile `ai`; integrate | done: WS5 merged b87d6fb; F1-F3 fixed, C14 CI job, ADR 0102 indexed (M14) |
-| 6 | Cross-review (max 2 cycles) | dispatched |
-| 7 | Verification + final summary | pending |
+| 6 | Cross-review (max 2 cycles) | done: 1 cycle, 15 findings (0 high, 7 med, 8 low), all fixed (M15) |
+| 7 | Verification + final summary | done (M16, final summary below) |
 
 ## Dispatch
 
@@ -51,6 +51,7 @@ every open point is a DECISION line below. Contract: `contract.md` (O1-O13 verba
 | 3 | Codex | task_5e340a9d3685 | ctx_f0d1e746e489 | `~/orca/workspaces/TaskPilot/feat-ai-provider-ollama-ws3` (from 8932d7d) |
 | 4 | Claude Code | task_afaca2ad79be | ctx_fca68cec2e20 | `~/orca/workspaces/TaskPilot/feat-ai-provider-ollama-ws4` (from 8932d7d) |
 | 5 | Claude Code | task_660e05c944f3 | ctx_fc46630e073a | `~/orca/workspaces/TaskPilot/feat-ai-provider-ollama-ws5` (from 0106535, stack `--profile ai` healthy, qwen2.5:0.5b) |
+| review1-fix | Claude Code | task_1514256a4dc4 | ctx_f67927784e53 | `~/orca/workspaces/TaskPilot/feat-ai-provider-ollama-review1-fix` (backend findings) |
 | review1 | Claude Code | task_707565fb3d0c | ctx_8bd709fad3fc | `~/orca/workspaces/TaskPilot/feat-ai-provider-ollama-review1` (from a8bc222) |
 
 ## DECISION lines (lead)
@@ -131,3 +132,64 @@ every open point is a DECISION line below. Contract: `contract.md` (O1-O13 verba
   deleted), intercepted 404 for the empty screenshot, 15 s unreachable bound. Checks: web lint/typecheck/build pass; AI specs 18/18
   with F1 (~60 s) and 6/6 UI; full suite `E2E_AI=1` 202 passed, 1 skipped (clean-stack 404), 0 failed, 2.3 min; screenshots retaken
   (the saved screen now shows "AI provider updated."); earlier tasks' screenshots restored.
+- DECISION M15 (review 1, one cycle, no second cycle needed): `review1.md` merged; 15 findings, every one fixed, none accepted as is.
+  Backend by a fix worker (merged, `review1-fix-report.md`): R1-01 endpoints with user-info / query / fragment refused
+  (`Agents.EndpointInvalid`, new text), named client `taskpilot-ollama-<hash>` + Warning filter; R1-02 `AllowAutoRedirect = false`, 3xx
+  is unreachable; R1-03 `apiKey` printable ASCII (0x21-0x7E); R1-04 the `.env.example` key refused outside Development (still usable as a
+  retired key); R1-08 "invalid model name" is model-not-available, other `OllamaException` is `Llm.InvalidRequest`; R1-09 undeclared
+  properties reported on the parent path; R1-10 new `Agents.ModelInvalid` for control characters; R1-14 endpoint stored as typed
+  (`OriginalString`). Lead: R1-04 worker gets `ASPNETCORE_ENVIRONMENT`, troubleshooting says to generate a key; R1-05 override snippet
+  for prices / retired keys; R1-06 form resets from a newer stored config when clean, "changed elsewhere" + Reload when dirty, fields
+  read-only while saving; R1-07 Test button `aria-disabled`; R1-11 focus first invalid field, one failure announcement, `aria-disabled:`
+  Button styles; R1-12 `extra_hosts` moved to the opt-in `docker-compose.host-gateway.yml` (CI `e2e-ai` loads it); R1-13 ADRs 0095-0099,
+  0101, 0102 and ai-layer.md aligned (Figma `2:618` comparison recorded in 0101); R1-15 "Last saved <time>." without the raw user id.
+  UI validators mirror the new server rules on the raw text.
+- DECISION M16 (phase 7 finding): with `ASPNETCORE_ENVIRONMENT=Development` (R1-04) the Worker crashed (exit 139): the Development host
+  validates the DI graph at build, and `AddDomain` registers the Api's request services (ICurrentUser, IAccessTokenIssuer,
+  AttachmentLimits...) that the Worker cannot satisfy and never resolves. The Worker now keeps `ValidateOnBuild = false` (what it always
+  had as Production) and `ValidateScopes` in Development. Rejected: stubbing each Api-only dependency in the Worker (whack-a-mole; a stub
+  `ICurrentUser` alone was tried and the next missing service appeared); splitting `AddDomain` (a 3.6 refactor, when the Worker gets its
+  own stages).
+
+## Final summary (task 3.5a phase 1)
+
+**What works.** Provider-neutral `ILlmClient` (one attempt, strict JSON, schema validation before binding, golden schemas for the six
+agent outputs + the probe); Ollama adapter over Microsoft.Extensions.AI / OllamaSharp (timeouts, typed error mapping, no redirects,
+endpoint never logged); AES-GCM `ISecretProtector` with key ids, retired keys and fail-fast; admin GetAiProvider / ConfigureAiProvider /
+TestAiProvider (admin-only, limiter 5/min, fixed sanitized messages, 60 s cap); R12 model + estimated cost on activity entries and the
+timeline chip; Ollama compose profile `ai` (pinned 0.40.18, `qwen2.5:3b` default, `qwen2.5:0.5b` for tests/CI); admin "AI provider"
+tab; optional AI seed; E2E (API + UI) with screenshots; CI `e2e-ai` job.
+
+**Agents.** Claude Code for WS0, WS1, WS2, WS4, WS5, review 1 and the review fixes; Codex for WS3 (probe OK: Codex CLI 0.161.0,
+approval `never`, sandbox `danger-full-access`, M2/M3).
+
+**Verification on `feat/ai-provider-ollama-verify` (26/11/2026).**
+
+| Check | Result |
+|---|---|
+| `dotnet build TaskPilot.slnx -c Release` | 0 warnings, 0 errors |
+| `dotnet format --verify-no-changes` | clean |
+| `dotnet test -c Release` | 1527 Domain + 409 Api passed, 10 live skipped (baseline 1355 + 225 = 1580; now 1936) |
+| Live Ollama tests (`TASKPILOT_OLLAMA_URL=http://localhost:11434`) | 10/10 |
+| redocly lint / bundle | valid; bundle unchanged; fixture up to date (Api tests) |
+| web `lint` / `typecheck` / `build`, raw-colour grep | pass / 0 hits |
+| Clean stack WITHOUT profile `ai` (`down -v`, `up --build --wait`) | all services healthy (after M16); Playwright 185 passed, 19 skipped (AI specs), 0 failed, 1.1 min |
+| Same stack + profile `ai`, `E2E_AI=1` | Playwright 203 passed, 1 skipped (clean-stack 404 test: the UI spec configured first), 0 failed, 2.2 min (baseline 170) |
+| Restart api + worker | healthy; provider config kept (`qwen2.5:0.5b`, `hasApiKey` true); TestAiProvider ok in 1026 ms |
+| Log scan (api) | 0 endpoint occurrences, 0 fake-key occurrences |
+| CI `e2e-ai` job | NOT RUN (nothing pushed) |
+
+**New ADRs.** 0094-0102 (0102: AI provider E2E strategy, indexed).
+
+**Deviations.** The admin tab is the only AI provider UI (Figma has only a read-only low-fi panel in screen 06, `2:618`; installation-wide
+provider, ADR 0101). Commercial provider: phase 2 (Anthropic API). A stored API key cannot be cleared (contract). "Last saved" shows no
+author until the contract carries a display name.
+
+**What phase 2 / 3.6 must know.** `ILlmClientFactory.Create(AiProviderConfig)` then `ILlmClient.CompleteAsync<T>(LlmRequest)` returns
+`LlmResult<T>` (no exceptions for provider failures; caller cancellation propagates). The client cache key has no API key and the Worker
+cache is not invalidated by `AiProviderConfigChanged` (review 1 phase-2 note): the commercial adapter must not capture a key in a cached
+client. The Worker registers the Api's request services through `AddDomain` (M16): give the Worker its own registration when 3.6 adds
+its stages. Open-ended config keys (prices, retired keys) need a compose override (running-locally.md).
+
+**For Pablo to review afterwards.** PR from `feat/ai-provider-ollama-verify`; the local `.env` predates 3.5a (L1: add a generated
+`Secrets__EncryptionKey`); the first real run of the CI `e2e-ai` job (cold model download, Linux host-gateway).
