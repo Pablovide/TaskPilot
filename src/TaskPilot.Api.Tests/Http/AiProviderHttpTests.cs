@@ -30,7 +30,7 @@ public sealed class AiProviderHttpTests : IAsyncLifetime
         return (response, await response.Content.ReadAsStringAsync());
     }
 
-    private static JsonElement Json(string body) => JsonDocument.Parse(body).RootElement;
+    private static JsonElement Json(string body) => JsonElement.Parse(body);
 
     // ---- authorization ------------------------------------------------------------------------------------------------
 
