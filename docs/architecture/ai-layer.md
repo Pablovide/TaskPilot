@@ -75,7 +75,7 @@ Usage comes from the response (`prompt_eval_count` / `eval_count` as `UsageDetai
 
 ### Factory and cache
 
-`ILlmClientFactory.Create(AiProviderConfig)` selects by `ProviderKind`. The Ollama clients are cached per (kind, endpoint, model) over one named `HttpClient` per endpoint (`IHttpClientFactory`, connect timeout 5 s, request timeout `Ai__Ollama__RequestTimeoutSeconds`, default 300). `AiProviderConfigChanged` is handled in process by an Infrastructure handler that drops the cache; the Worker, a separate process, picks the change up on its next run. `ProviderKind.Commercial` returns a client whose every call fails with `Llm.ProviderNotSupportedYet` until phase 2.
+`ILlmClientFactory.Create(AiProviderConfig)` selects by `ProviderKind`. The Ollama clients are cached per (kind, endpoint, model) over one named `HttpClient` per endpoint (`IHttpClientFactory`, named by a hash of the endpoint so the URI never reaches a log category, no redirects followed, connect timeout 5 s, request timeout `Ai__Ollama__RequestTimeoutSeconds`, default 300). `AiProviderConfigChanged` is handled in process by an Infrastructure handler that drops the cache; the Worker, a separate process, picks the change up on its next run. `ProviderKind.Commercial` returns a client whose every call fails with `Llm.ProviderNotSupportedYet` until phase 2.
 
 ### Result and failure metadata (ADR 0094)
 

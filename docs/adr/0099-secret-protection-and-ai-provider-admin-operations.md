@@ -77,5 +77,9 @@ The model is matched exactly, ignoring case; the first entry wins. Ollama always
   is never logged, and the only feedback is one of the fixed messages. Still open: the distinct messages (model not available vs
   unreachable) are a coarse status oracle, the response size has no cap, and DNS is not pinned. Acceptable because only
   administrators configure it; task 3.5b's repository URLs, which members configure, get an allow-list and an address filter.
+- **Key and secret rules after review 1.** `apiKey` is printable ASCII without spaces (0x21-0x7E, max 2000; 400 `errors.apiKey`), so its
+  ciphertext always fits the column (R1-03). The committed `.env.example` key is refused outside Development (fail fast, the key is
+  never echoed) and accepted only under `Secrets:RetiredKeys` for decryption (R1-04); compose passes `ASPNETCORE_ENVIRONMENT` to the
+  worker as well.
 - Rejected: a Data Protection key ring (a package, a key store to persist and share between api and worker); a plain `IConfiguration` secret
   per environment (no rotation story, no tamper detection).

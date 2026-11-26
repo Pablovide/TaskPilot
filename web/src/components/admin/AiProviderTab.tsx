@@ -12,8 +12,13 @@ import { describeWriteError, toProblemView } from "@/lib/api/problem";
 import type { AiProvider, AiProviderTestResult, ProviderKind } from "@/lib/api/types";
 
 export const DEFAULT_OLLAMA_ENDPOINT = "http://ollama:11434";
-/** Same text as the server's `Agents.EndpointInvalid`. */
-export const ENDPOINT_INVALID = "The endpoint must be an absolute http or https URL.";
+/** Same text as the server's `Agents.EndpointInvalid` (review 1, R1-01). */
+export const ENDPOINT_INVALID = "The endpoint must be an absolute http or https URL without credentials, query or fragment.";
+/** Same text as the server's `Agents.ModelInvalid` (R1-10). */
+export const MODEL_INVALID = "The model name cannot contain control characters.";
+
+// C0/C1 controls, DEL and the line/paragraph separators (the server refuses the same set).
+const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
 export const MAX_TOKENS_INVALID = "Max tokens per run must be greater than zero.";
 export const MODEL_REQUIRED = "The model name cannot be empty.";
 export const COMMERCIAL_LATER = "Available in a later iteration";
@@ -23,8 +28,12 @@ const COMMERCIAL_ENABLED = false;
 
 /** Absolute http/https only (the same rule as the server). */
 export function isValidEndpoint(value: string): boolean {
+  const raw = value.trim();
+  // Checked on the raw text: `new URL` drops tabs/newlines and an empty `?` or `#` (R1-01).
+  if (CONTROL_CHARS.test(raw) || raw.includes("?") || raw.includes("#")) return false;
   try {
-    const url = new URL(value.trim());
+    const url = new URL(raw);
+    if (url.username !== "" || url.password !== "") return false;
     return url.protocol === "http:" || url.protocol === "https:";
   } catch {
     return false;
@@ -55,6 +64,7 @@ function initialValues(provider: AiProvider | null): Values {
 function validate(v: Values): Record<string, string> {
   const errors: Record<string, string> = {};
   if (v.model.trim() === "") errors.model = MODEL_REQUIRED;
+  else if (CONTROL_CHARS.test(v.model)) errors.model = MODEL_INVALID;
   const tokens = Number(v.maxTokens);
   if (v.maxTokens.trim() === "" || !Number.isInteger(tokens) || tokens <= 0) errors.maxTokensPerRun = MAX_TOKENS_INVALID;
   if (v.kind === "Ollama" && v.endpoint.trim() === "") errors.endpoint = ENDPOINT_INVALID;

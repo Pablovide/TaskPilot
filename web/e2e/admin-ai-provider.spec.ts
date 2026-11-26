@@ -190,7 +190,13 @@ test.describe("AI provider admin UI", () => {
     await f.maxTokens.fill("0");
     await f.save.click();
     await expect(f.root.getByText("The model name cannot be empty.")).toBeVisible();
-    await expect(f.root.getByText("The endpoint must be an absolute http or https URL.")).toBeVisible();
+    await expect(
+      f.root.getByText("The endpoint must be an absolute http or https URL without credentials, query or fragment."),
+    ).toBeVisible();
+    // R1-01: credentials in the endpoint are refused before any request.
+    await f.endpoint.fill("http://user:secret@ollama:11434");
+    await f.save.click();
+    await expect(f.endpoint).toHaveAttribute("aria-invalid", "true");
     await expect(f.root.getByText("Max tokens per run must be greater than zero.")).toBeVisible();
     for (const field of [f.model, f.endpoint, f.maxTokens]) await expect(field).toHaveAttribute("aria-invalid", "true");
     expect(writes).toEqual([]);
