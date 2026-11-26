@@ -201,11 +201,11 @@ test.describe("AI provider API", () => {
     }
   });
 
-  // FINDING F1 (ws5-report.md): the web origin proxies /api with Next's default 30 s proxy timeout, shorter than the 60 s cap of
+  // FINDING F1 (ws5-report.md, fixed by the lead, M14: proxyTimeout 70 s): the web origin proxies /api with Next's default 30 s proxy timeout, shorter than the 60 s cap of
   // TestAiProvider. A provider that takes over 30 s (a cold or large model on CPU, a hanging server) gives the browser a plain-text
   // 500 instead of the 200 result. Fix (lead-only file): `experimental.proxyTimeout` above the cap in web/next.config.ts.
   // The hanging provider is a server of this test on the Docker host (E2E_HOST_FROM_API, Docker Desktop: host.docker.internal).
-  test.fixme("TestAiProvider through the web origin answers ok false when the provider hangs past 30 s", async ({ request }) => {
+  test("TestAiProvider through the web origin answers ok false when the provider hangs past 30 s", async ({ request }) => {
     const hanging = createServer(() => {});
     await new Promise<void>((resolve) => hanging.listen(0, process.env.E2E_HANG_BIND || "127.0.0.1", resolve));
     try {

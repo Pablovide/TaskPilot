@@ -88,6 +88,7 @@ function ProviderForm({ provider }: { provider: AiProvider | null }) {
 
   function onSubmit(event: FormEvent) {
     event.preventDefault();
+    if (configure.isPending) return;
     const errors = validate(values);
     setClientErrors(errors);
     if (Object.keys(errors).length > 0) return;
@@ -102,9 +103,11 @@ function ProviderForm({ provider }: { provider: AiProvider | null }) {
         maxTokensPerRun: Number(values.maxTokens),
       },
       {
-        onSuccess: ({ created }) => {
+        onSuccess: ({ created, provider: saved }) => {
           test.reset();
-          set("apiKey", "");
+          // The form stays mounted (focus and this callback survive the save, F2/F3): reset it to the stored values here.
+          setValues(initialValues(saved));
+          setClientErrors({});
           status.show(created ? "AI provider configured." : "AI provider updated.", { tone: "success" });
         },
         onError: (error) => {
@@ -204,7 +207,8 @@ function ProviderForm({ provider }: { provider: AiProvider | null }) {
         />
         <FormMessage message={serverProblem?.form} />
         <div>
-          <Button type="submit" disabled={configure.isPending}>
+          {/* aria-disabled, not disabled: a disabled button loses keyboard focus while saving (F3); onSubmit ignores repeats. */}
+          <Button type="submit" aria-disabled={configure.isPending}>
             {configure.isPending ? "Saving…" : "Save"}
           </Button>
         </div>
@@ -254,6 +258,6 @@ export function AiProviderTab() {
       </div>
     );
   }
-  // Keyed by the saved timestamp so the form resets to the stored values after each successful save.
-  return <ProviderForm key={data?.updatedAt ?? "none"} provider={data} />;
+  // Not keyed by the saved timestamp: a remount on save dropped the success message and the focus (review of WS5, F2/F3).
+  return <ProviderForm provider={data} />;
 }

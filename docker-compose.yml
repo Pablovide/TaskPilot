@@ -92,6 +92,9 @@ services:
       Attachments__RootPath: ${Attachments__RootPath:-/var/lib/taskpilot/attachments}
     volumes:
       - attachments:/var/lib/taskpilot/attachments
+    # Linux hosts (CI) need this to reach a server on the host; Docker Desktop provides it already. Used by the AI proxy-timeout E2E (F1).
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       sqlserver:
         condition: service_healthy

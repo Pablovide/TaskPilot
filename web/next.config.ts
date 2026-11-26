@@ -11,6 +11,9 @@ const nextConfig: NextConfig = {
     // 10 MiB file plus multipart framing. 10 MiB + 128 KiB stays above the Api's own request limit (10 MiB + 64 KiB), so the Api
     // always sees the whole body and answers 413 `Tasks.AttachmentTooLarge` itself.
     proxyClientMaxBodySize: 10 * 1024 * 1024 + 128 * 1024,
+    // TestAiProvider waits up to 60 s for the provider (O8); the proxy's default 30 s turned slower answers into a plain 500 (WS5 F1).
+    // Above the Api's own cap, so the Api always answers first.
+    proxyTimeout: 70_000,
   },
   async redirects() {
     return [{ source: "/", destination: "/projects", permanent: false }];

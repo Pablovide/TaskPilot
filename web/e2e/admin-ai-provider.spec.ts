@@ -57,7 +57,7 @@ async function openAiProviderTab(page: Page) {
 
 /**
  * Saves and waits for the PUT and the refetch that follows it, after which the form shows the stored values and is stable. The
- * success toast is not awaited: it is never shown today (finding F2, the fixme below).
+ * success toast is not awaited here; its own test below covers it (finding F2, fixed by the lead, M14).
  */
 async function saveAndWait(page: Page, status: 200 | 201, save: () => Promise<unknown>) {
   const exchange = (method: string) => page.waitForResponse((r) => r.url().endsWith(AI_PROVIDER_PATH) && r.request().method() === method);
@@ -227,20 +227,20 @@ test.describe("AI provider admin UI", () => {
     await expectTestResult(c.result, CONNECTED);
   });
 
-  // FINDING F2 (ws5-report.md): a successful save never shows "AI provider configured." / "AI provider updated.". The mutation
+  // FINDING F2 (ws5-report.md, fixed by the lead, M14): a successful save never showed "AI provider configured." / "AI provider updated.". The mutation
   // puts the saved provider into the query cache, `key={data.updatedAt}` remounts ProviderForm, and the `onSuccess` passed to
   // `configure.mutate` is not called for an unmounted component, so `status.show` never runs. Fix: show the message from a
   // callback that survives the remount (hook-level onSuccess, or `mutateAsync`), or stop remounting the form.
-  test.fixme("a successful save shows the success message", async ({ page }) => {
+  test("a successful save shows the success message", async ({ page }) => {
     await signIn(page, own.email, own.password);
     await openAiProviderTab(page);
     await saveAndWait(page, 200, () => form(page).save.click());
     await expect(page.getByText("AI provider updated.", { exact: true })).toBeVisible();
   });
 
-  // FINDING F3 (ws5-report.md): the same remount destroys the focused Save button, so keyboard focus falls back to <body> after a
+  // FINDING F3 (ws5-report.md, fixed by the lead, M14): the same remount destroys the focused Save button, so keyboard focus falls back to <body> after a
   // save. Fix: keep the form mounted and reset its values from the saved configuration, or move focus back to Save.
-  test.fixme("keyboard focus stays on Save after a successful save", async ({ page }) => {
+  test("keyboard focus stays on Save after a successful save", async ({ page }) => {
     await signIn(page, own.email, own.password);
     await openAiProviderTab(page);
     const f = form(page);

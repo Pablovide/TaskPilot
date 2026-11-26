@@ -119,3 +119,4 @@ Status is `Accepted`, `Proposed` (awaiting confirmation by Pablo) or `Superseded
 | [0099](0099-secret-protection-and-ai-provider-admin-operations.md) | Secret protection and the AI provider admin operations | Accepted |
 | [0100](0100-ollama-compose-runtime.md) | Ollama compose runtime | Accepted |
 | [0101](0101-admin-ai-provider-tab.md) | Admin AI provider tab | Accepted |
+| [0102](0102-ai-provider-e2e-strategy.md) | AI provider E2E strategy | Accepted |

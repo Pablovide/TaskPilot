@@ -36,8 +36,8 @@ every open point is a DECISION line below. Contract: `contract.md` (O1-O13 verba
 | 2 | Dispatch WS0; integrate; O9 migration; checks | done: WS0 merged d3b7d30; migration `ActivityModelAndCost` (M10) |
 | 3 | Dispatch WS1-WS4 in parallel; integrate WS1, WS2, WS3, WS4 | done: WS1 a6e77f1, WS2 2a2418d, WS3 f488903 (+ lead fix 459e367), WS4 6a24b45; seed af98041, 409 contract 99f6ef0 |
 | 4 | Lead changes (ADR index, coverage.md, parity, overview.md, SDK grep) | done: 9475c09 (recorded afterwards, M12) |
-| 5 | Dispatch WS5 against the compose stack with profile `ai`; integrate | in progress on `feat/ai-provider-ollama-verify` (M13) |
-| 6 | Cross-review (max 2 cycles) | pending |
+| 5 | Dispatch WS5 against the compose stack with profile `ai`; integrate | done: WS5 merged b87d6fb; F1-F3 fixed, C14 CI job, ADR 0102 indexed (M14) |
+| 6 | Cross-review (max 2 cycles) | dispatched |
 | 7 | Verification + final summary | pending |
 
 ## Dispatch
@@ -118,3 +118,15 @@ every open point is a DECISION line below. Contract: `contract.md` (O1-O13 verba
   api and worker exit at startup (worker exit 139 observed, `Secrets:EncryptionKey is required outside Development`). Fail-fast is the
   intended O7 behaviour; the lead runs the stack with the `.env.example` dev keys exported in the shell (local `.env` not edited) and
   adds an upgrade note to running-locally.md.
+- DECISION M14: WS5 integrated (b87d6fb, no conflicts; 33 new E2E cases, ADR 0102). Its three product findings are fixed by the lead
+  and their `test.fixme` removed: F1 `experimental.proxyTimeout: 70_000` in `web/next.config.ts` (above the Api's 60 s test cap, so the
+  Api always answers; measured before: 500 after 30 s through :3000); F2 `ProviderForm` is no longer keyed by `updatedAt` (the remount
+  dropped the `mutate` onSuccess), the success callback resets the form from the saved provider; F3 the remount AND the `disabled`
+  Save button both dropped focus: Save uses `aria-disabled` while saving and `onSubmit` ignores repeats. C14 `e2e-ai` CI job applied
+  from WS3's report plus WS5's `E2E_AI: "1"` (without it the job passes by skipping) and `E2E_HANG_BIND: 0.0.0.0`; `api` gets
+  `extra_hosts: host.docker.internal:host-gateway` so the F1 test reaches the hanging server on Linux runners (Docker Desktop already
+  provides the name). Rejected: keeping F1 as a fixme (the bug is in the shipped tab's main use case: a slow CPU model). Accepted WS5
+  DECISIONs: opt-in `E2E_AI=1`, throwaway administrators per limiter window, conditional clean-stack facts (singleton cannot be
+  deleted), intercepted 404 for the empty screenshot, 15 s unreachable bound. Checks: web lint/typecheck/build pass; AI specs 18/18
+  with F1 (~60 s) and 6/6 UI; full suite `E2E_AI=1` 202 passed, 1 skipped (clean-stack 404), 0 failed, 2.3 min; screenshots retaken
+  (the saved screen now shows "AI provider updated."); earlier tasks' screenshots restored.
