@@ -54,7 +54,7 @@ public class LlmClientFactoryTests
     }
 
     [Fact]
-    public void OneHttpClientNamePerEndpointAndTheNameCarriesTheNormalizedEndpoint()
+    public void OneHttpClientNamePerEndpointAndTheNameNeverCarriesTheEndpoint()
     {
         var (factory, http) = Build();
 
@@ -62,10 +62,9 @@ public class LlmClientFactoryTests
         factory.Create(AiTestSupport.Config(ProviderKind.Ollama, "http://ollama:11434/", "m2"));
         factory.Create(AiTestSupport.Config(ProviderKind.Ollama, "http://other:11434", "m1"));
 
-        Assert.Equal(
-            ["taskpilot-ollama|http://ollama:11434/", "taskpilot-ollama|http://ollama:11434/", "taskpilot-ollama|http://other:11434/"],
-            http.Names);
+        Assert.Equal(http.Names[0], http.Names[1]);
         Assert.Equal(2, http.Names.Distinct().Count());
+        Assert.All(http.Names, name => Assert.Matches("^taskpilot-ollama-[0-9a-f]{32}$", name));
     }
 
     [Fact]

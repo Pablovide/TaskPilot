@@ -98,10 +98,10 @@ internal sealed class FakeHttpClientFactory(Func<string, HttpMessageHandler> han
     public HttpClient CreateClient(string name)
     {
         Names.Add(name);
-        var prefix = TaskPilot.Infrastructure.Ai.OllamaHttpClientConfigurator.NamePrefix;
+        Assert.True(TaskPilot.Infrastructure.Ai.OllamaHttpClientConfigurator.TryGetEndpoint(name, out var endpoint));
         return new HttpClient(handlerFor(name), disposeHandler: false)
         {
-            BaseAddress = new Uri(name[prefix.Length..]),
+            BaseAddress = endpoint,
             Timeout = Timeout.InfiniteTimeSpan,
         };
     }

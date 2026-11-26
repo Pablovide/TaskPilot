@@ -7,7 +7,7 @@ internal static class AiProviderErrorFields
 {
     public static string? For(DomainError error) => error.Code switch
     {
-        "Agents.ModelRequired" => "model",
+        "Agents.ModelRequired" or "Agents.ModelInvalid" => "model",
         "Agents.MaxTokensInvalid" => "maxTokensPerRun",
         "Agents.EndpointRequired" or "Agents.EndpointInvalid" => "endpoint",
         "Agents.ApiKeyRequired" => "apiKey",

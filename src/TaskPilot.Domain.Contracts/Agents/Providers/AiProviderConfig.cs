@@ -120,12 +120,18 @@ public sealed class AiProviderConfig : AggregateRoot<AiProviderConfigId>
             return Result.Failure(AgentErrors.ModelRequired);
         }
 
+        // The model is logged (ILlmClient failures), so a line break in it could forge a log line.
+        if (HasControlCharacter(model.Trim()))
+        {
+            return Result.Failure(AgentErrors.ModelInvalid);
+        }
+
         if (maxTokensPerRun <= 0)
         {
             return Result.Failure(AgentErrors.MaxTokensInvalid);
         }
 
-        if (endpoint is not null && !IsHttpUrl(endpoint))
+        if (endpoint is not null && !IsAllowedEndpoint(endpoint))
         {
             return Result.Failure(AgentErrors.EndpointInvalid);
         }
@@ -139,6 +145,16 @@ public sealed class AiProviderConfig : AggregateRoot<AiProviderConfigId>
         };
     }
 
-    private static bool IsHttpUrl(Uri uri) =>
-        uri.IsAbsoluteUri && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
+    // The endpoint is stored in plain text and returned by the API, so it must not carry a secret: no user-info, query or fragment
+    // (a lone "?" or "#" counts). OriginalString is what gets stored, so it is the text checked for control characters.
+    private static bool IsAllowedEndpoint(Uri uri) =>
+        uri.IsAbsoluteUri
+        && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
+        && uri.UserInfo.Length == 0
+        && uri.Query.Length == 0
+        && uri.Fragment.Length == 0
+        && !HasControlCharacter(uri.OriginalString);
+
+    // U+2028 and U+2029 are not "control" characters, but log viewers break lines on them.
+    private static bool HasControlCharacter(string text) => text.Any(c => char.IsControl(c) || c is '\u2028' or '\u2029');
 }

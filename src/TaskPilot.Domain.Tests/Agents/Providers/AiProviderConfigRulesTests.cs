@@ -101,6 +101,63 @@ public sealed class AiProviderConfigRulesTests
         Assert.Equal(ProviderKind.Commercial, config.Kind);
     }
 
+    [Theory]
+    [InlineData("http://user:pass@ollama:11434")]
+    [InlineData("http://user@ollama:11434")]
+    [InlineData("http://ollama:11434?key=token")]
+    [InlineData("http://ollama:11434/path?")]
+    [InlineData("http://ollama:11434/#fragment")]
+    [InlineData("http://ollama:11434/#")]
+    [InlineData("http://ollama:11434/a\nb")]
+    [InlineData("http://ollama:11434/a\tb")]
+    [InlineData("http://ollama:11434/a\u0000b")]
+    [InlineData("http://ollama:11434/a\u2028b")]
+    public void AnEndpointThatCouldCarryASecretOrBreakALineIsInvalid(string endpoint)
+    {
+        var result = AiProviderConfig.Configure(ProviderKind.Ollama, "m", new Uri(endpoint), null, 10, Admin, Role.Admin, Now);
+
+        Assert.Equal(AgentErrors.EndpointInvalid, result.Error);
+    }
+
+    [Theory]
+    [InlineData("http://ollama:11434")]
+    [InlineData("https://host.example:8443/ollama/a%23b%20c/")]
+    [InlineData("http://[::1]:11434")]
+    public void APlainHttpEndpointWithAPathIsAccepted(string endpoint)
+    {
+        var result = AiProviderConfig.Configure(ProviderKind.Ollama, "m", new Uri(endpoint), null, 10, Admin, Role.Admin, Now);
+
+        Assert.True(result.IsSuccess);
+    }
+
+    [Theory]
+    [InlineData("x\nfail: forged log line")]
+    [InlineData("a\rb")]
+    [InlineData("a\tb")]
+    [InlineData("a\u0000")]
+    [InlineData("a\u001bb")]
+    [InlineData("a\u0085b")]
+    [InlineData("a\u2028b")]
+    [InlineData("a\u2029b")]
+    public void AModelWithAControlCharacterOrLineSeparatorIsRefusedOnConfigureAndUpdate(string model)
+    {
+        var configured = AiProviderConfig.Configure(ProviderKind.Ollama, model, OllamaUrl, null, 10, Admin, Role.Admin, Now);
+        var config = Commercial();
+        var updated = config.Update(ProviderKind.Commercial, model, null, Key(), 10, Admin, Role.Admin, Now);
+
+        Assert.Equal(AgentErrors.ModelInvalid, configured.Error);
+        Assert.Equal(AgentErrors.ModelInvalid, updated.Error);
+        Assert.Equal("model", config.Model);
+    }
+
+    [Fact]
+    public void SurroundingNewLinesAreTrimmedFromTheModel()
+    {
+        var result = AiProviderConfig.Configure(ProviderKind.Ollama, " llama3.1:8b\r\n", OllamaUrl, null, 10, Admin, Role.Admin, Now);
+
+        Assert.Equal("llama3.1:8b", result.Value.Model);
+    }
+
     [Fact]
     public void ConfigurationIsASingletonIdentity()
     {

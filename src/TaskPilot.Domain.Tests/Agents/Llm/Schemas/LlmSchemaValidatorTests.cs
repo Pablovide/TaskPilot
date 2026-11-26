@@ -61,7 +61,7 @@ public sealed class LlmSchemaValidatorTests
     {
         Assert.Equal("$.inner.flag", Check(Valid.Replace("\"flag\":true", "\"flag\":\"yes\"", StringComparison.Ordinal))!.Path);
         Assert.Equal("$.inner.flag", Check(Valid.Replace("\"flag\":true", string.Empty, StringComparison.Ordinal))!.Path);
-        Assert.Equal("$.inner.extra", Check(Valid.Replace("\"flag\":true", "\"flag\":true,\"extra\":1", StringComparison.Ordinal))!.Path);
+        Assert.Equal("$.inner", Check(Valid.Replace("\"flag\":true", "\"flag\":true,\"extra\":1", StringComparison.Ordinal))!.Path);
     }
 
     [Fact]
@@ -85,7 +85,7 @@ public sealed class LlmSchemaValidatorTests
     {
         var violation = Check(Valid[..^1] + ",\"surprise\":1}");
 
-        Assert.Equal("$.surprise", violation!.Path);
+        Assert.Equal("$", violation!.Path);
     }
 
     [Theory]
