@@ -118,6 +118,13 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - name: Prepare development environment
         run: cp .env.example .env
+      # The Ollama image (3.4 GB compressed) on top of the stack filled the runner disk. These preinstalled toolchains
+      # are unused here: .NET builds inside Docker.
+      - name: Free runner disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
       - name: Start compose stack with the AI test model
         env:
           OLLAMA_MODEL: qwen2.5:0.5b
