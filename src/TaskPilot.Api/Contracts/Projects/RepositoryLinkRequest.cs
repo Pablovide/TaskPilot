@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json;
 
 namespace TaskPilot.Api.Contracts.Projects;
 
@@ -11,6 +12,6 @@ public sealed record RepositoryLinkRequest
     [StringLength(255, MinimumLength = 1)]
     public required string DefaultBranch { get; init; }
 
-    [StringLength(1024, MinimumLength = 1)]
-    public string? Credentials { get; init; }
+    [StringLength(1024)]
+    public JsonElement Credentials { get; init; }
 }

@@ -7,6 +7,7 @@ using TaskPilot.Domain.Identity.Teams;
 using TaskPilot.Domain.Projects.Commands;
 using TaskPilot.Domain.Projects.Access;
 using TaskPilot.Domain.Projects.Queries;
+using TaskPilot.Domain.Projects.Repositories;
 using TaskPilot.Domain.Tasks.Commands;
 using TaskPilot.Domain.Tasks.Queries;
 
@@ -29,6 +30,7 @@ public static class DomainServiceCollectionExtensions
         services.AddScoped<BoardQueries>();
         services.AddScoped<TaskQueries>();
         services.AddScoped<ProjectAccessGuard>();
+        services.AddScoped<ProjectRepositoryService>();
         services.AddScoped<TaskWriteGuard>();
         services.AddScoped<TaskCommands>();
         services.AddScoped<CommentCommands>();

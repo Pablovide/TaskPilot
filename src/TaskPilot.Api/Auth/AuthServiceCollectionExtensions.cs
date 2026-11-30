@@ -22,6 +22,8 @@ public static class AuthServiceCollectionExtensions
 
     public const int DefaultAiProviderTestPermitLimit = 5;
 
+    public const int DefaultRepositorySyncPermitLimit = 6;
+
     public static IServiceCollection AddTaskPilotAuth(this IServiceCollection services, IConfiguration configuration)
     {
         var jwt = configuration.GetSection(JwtOptions.SectionName).Get<JwtOptions>() ?? new JwtOptions();
@@ -84,6 +86,9 @@ public static class AuthServiceCollectionExtensions
             options.AddPolicy(AuthPolicies.PasswordRateLimit, http => UserWindow(http, configuration, "Password", DefaultPasswordPermitLimit));
             // TestAiProvider spends provider quota on every call: per administrator, 5 per minute (RateLimiting:AiProviderTest:*).
             options.AddPolicy(AuthPolicies.AiProviderTestRateLimit, http => UserWindow(http, configuration, "AiProviderTest", DefaultAiProviderTestPermitLimit));
+            options.AddPolicy(AuthPolicies.RepositorySyncRateLimit, http => RateLimitPartition.GetFixedWindowLimiter(
+                $"RepositorySync:{http.Request.RouteValues["projectId"]}", _ => new FixedWindowRateLimiterOptions
+                { PermitLimit = DefaultRepositorySyncPermitLimit, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
             options.OnRejected = async (context, cancellationToken) =>
             {
                 var http = context.HttpContext;

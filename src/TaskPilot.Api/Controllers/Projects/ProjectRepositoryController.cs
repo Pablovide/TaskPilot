@@ -1,10 +1,17 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using TaskPilot.Api.Contracts.Common;
 using TaskPilot.Api.Contracts.Projects;
+using TaskPilot.Api.Http;
+using TaskPilot.Api.Auth;
+using TaskPilot.Domain.Common.Ids;
+using TaskPilot.Domain.Identity.Auth;
+using TaskPilot.Domain.Projects.Repositories;
+using TaskPilot.Domain.Projects.Projects;
 
 namespace TaskPilot.Api.Controllers.Projects;
 
-public sealed class ProjectRepositoryController : ApiControllerBase
+public sealed class ProjectRepositoryController(ProjectRepositoryService repositories, ICurrentUser currentUser, TimeProvider clock) : ApiControllerBase
 {
     /// <summary>Get the repository link of a project.</summary>
     /// <remarks>moscow: must; command: query; authz: ProjectAccess</remarks>
@@ -13,9 +20,8 @@ public sealed class ProjectRepositoryController : ApiControllerBase
     [ProblemResponse(StatusCodes.Status401Unauthorized)]
     [ProblemResponse(StatusCodes.Status404NotFound)]
     [ProblemResponse(StatusCodes.Status429TooManyRequests)]
-    [ProblemResponse(StatusCodes.Status501NotImplemented)]
-    public ActionResult<RepositoryLinkDto> GetProjectRepository(Guid projectId) =>
-        NotImplementedYet();
+    public async Task<IActionResult> GetProjectRepository(Guid projectId, CancellationToken cancellationToken = default) =>
+        (await repositories.GetAsync(new ProjectId(projectId), cancellationToken)).ToActionResult(HttpContext, value => Ok(value.ToDto()));
 
     /// <summary>Link a repository to a project. Response header: Location.</summary>
     /// <remarks>moscow: must; command: Project.LinkRepository; authz: ProjectAccess</remarks>
@@ -26,9 +32,13 @@ public sealed class ProjectRepositoryController : ApiControllerBase
     [ProblemResponse(StatusCodes.Status404NotFound)]
     [ProblemResponse(StatusCodes.Status409Conflict)]
     [ProblemResponse(StatusCodes.Status429TooManyRequests)]
-    [ProblemResponse(StatusCodes.Status501NotImplemented)]
-    public ActionResult<RepositoryLinkDto> LinkProjectRepository(Guid projectId, [FromBody] RepositoryLinkRequest request) =>
-        NotImplementedYet();
+    public async Task<IActionResult> LinkProjectRepository(Guid projectId, [FromBody] RepositoryLinkRequest request, CancellationToken cancellationToken = default)
+    {
+        var credential = CredentialText(request.Credentials);
+        var result = await repositories.LinkAsync(new ProjectId(projectId), request.Url, request.DefaultBranch, credential,
+            currentUser.Role, [], clock.GetUtcNow(), cancellationToken);
+        return result.ToActionResult(HttpContext, value => CreatedAtRoute("GetProjectRepository", new { projectId }, value.ToDto()), "url");
+    }
 
     /// <summary>Replace the repository link of a project.</summary>
     /// <remarks>moscow: should; command: Project.UpdateRepositoryLink; authz: ProjectAccess</remarks>
@@ -38,9 +48,13 @@ public sealed class ProjectRepositoryController : ApiControllerBase
     [ProblemResponse(StatusCodes.Status401Unauthorized)]
     [ProblemResponse(StatusCodes.Status404NotFound)]
     [ProblemResponse(StatusCodes.Status429TooManyRequests)]
-    [ProblemResponse(StatusCodes.Status501NotImplemented)]
-    public ActionResult<RepositoryLinkDto> UpdateProjectRepository(Guid projectId, [FromBody] RepositoryLinkRequest request) =>
-        NotImplementedYet();
+    public async Task<IActionResult> UpdateProjectRepository(Guid projectId, [FromBody] RepositoryLinkRequest request, CancellationToken cancellationToken = default)
+    {
+        var credential = CredentialUpdate(request.Credentials);
+        var result = await repositories.UpdateAsync(new ProjectId(projectId), request.Url, request.DefaultBranch, credential,
+            currentUser.Role, [], clock.GetUtcNow(), cancellationToken);
+        return result.ToActionResult(HttpContext, value => Ok(value.ToDto()), "url");
+    }
 
     /// <summary>Unlink the repository of a project.</summary>
     /// <remarks>moscow: should; command: Project.UnlinkRepository; authz: ProjectAccess</remarks>
@@ -49,9 +63,8 @@ public sealed class ProjectRepositoryController : ApiControllerBase
     [ProblemResponse(StatusCodes.Status401Unauthorized)]
     [ProblemResponse(StatusCodes.Status404NotFound)]
     [ProblemResponse(StatusCodes.Status429TooManyRequests)]
-    [ProblemResponse(StatusCodes.Status501NotImplemented)]
-    public IActionResult UnlinkProjectRepository(Guid projectId) =>
-        NotImplementedYet();
+    public async Task<IActionResult> UnlinkProjectRepository(Guid projectId, CancellationToken cancellationToken = default) =>
+        (await repositories.UnlinkAsync(new ProjectId(projectId), currentUser.Role, [], cancellationToken)).ToActionResult(HttpContext, NoContent);
 
     /// <summary>Request a sync of the linked repository. Response header: Location.</summary>
     /// <remarks>moscow: should; command: Project.MarkSyncQueued; authz: ProjectAccess</remarks>
@@ -61,9 +74,12 @@ public sealed class ProjectRepositoryController : ApiControllerBase
     [ProblemResponse(StatusCodes.Status404NotFound)]
     [ProblemResponse(StatusCodes.Status409Conflict)]
     [ProblemResponse(StatusCodes.Status429TooManyRequests)]
-    [ProblemResponse(StatusCodes.Status501NotImplemented)]
-    public ActionResult<RepositoryLinkDto> SyncProjectRepository(Guid projectId) =>
-        NotImplementedYet();
+    [EnableRateLimiting(AuthPolicies.RepositorySyncRateLimit)]
+    public async Task<IActionResult> SyncProjectRepository(Guid projectId, CancellationToken cancellationToken = default)
+    {
+        var result = await repositories.SyncAsync(new ProjectId(projectId), clock.GetUtcNow(), cancellationToken);
+        return result.ToActionResult(HttpContext, value => AcceptedAtRoute("GetProjectRepository", new { projectId }, value.ToDto()));
+    }
 
     /// <summary>List the branches of the linked repository as of the last successful sync.</summary>
     /// <remarks>moscow: should; command: query; authz: ProjectAccess</remarks>
@@ -73,7 +89,39 @@ public sealed class ProjectRepositoryController : ApiControllerBase
     [ProblemResponse(StatusCodes.Status404NotFound)]
     [ProblemResponse(StatusCodes.Status409Conflict)]
     [ProblemResponse(StatusCodes.Status429TooManyRequests)]
-    [ProblemResponse(StatusCodes.Status501NotImplemented)]
-    public ActionResult<RepositoryBranchList> ListProjectRepositoryBranches(Guid projectId) =>
-        NotImplementedYet();
+    public async Task<IActionResult> ListProjectRepositoryBranches(Guid projectId, CancellationToken cancellationToken = default)
+    {
+        var result = await repositories.ListBranchesAsync(new ProjectId(projectId), cancellationToken);
+        return result.ToActionResult(HttpContext, items => Ok(new RepositoryBranchList
+        {
+            Items = items.Select(b => new RepositoryBranchDto
+            { Name = b.Name, HeadCommit = b.HeadCommit, LastCommitAt = b.LastCommitAt, IsDefault = b.IsDefault }).ToList()
+        }));
+    }
+
+    private static string? CredentialText(System.Text.Json.JsonElement value) =>
+        value.ValueKind == System.Text.Json.JsonValueKind.String ? value.GetString() : null;
+
+    private static CredentialInput CredentialUpdate(System.Text.Json.JsonElement value) => value.ValueKind switch
+    {
+        System.Text.Json.JsonValueKind.Undefined => CredentialInput.Keep,
+        System.Text.Json.JsonValueKind.String when !string.IsNullOrEmpty(value.GetString()) => new CredentialInput.ReplaceInput(value.GetString()!),
+        _ => CredentialInput.Clear,
+    };
+}
+
+internal static class ProjectRepositoryDtoMapping
+{
+    public static RepositoryLinkDto ToDto(this ProjectRepositorySnapshot value) => new()
+    {
+        Id = value.Id,
+        Url = value.Url,
+        DefaultBranch = value.DefaultBranch,
+        HasCredentials = value.HasCredentials,
+        LastSyncedAt = value.LastSyncedAt,
+        SyncStatus = value.SyncStatus.ToString(),
+        LastSyncError = value.LastSyncError,
+        HeadCommit = value.HeadCommit,
+        RepositorySizeBytes = value.RepositorySizeBytes,
+    };
 }

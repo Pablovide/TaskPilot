@@ -13,6 +13,8 @@ public class ProjectAccessCoverageTests
             "GetBoard", "GetTask", "ListComments", "ListTaskActivity",
             "UploadAttachment", "ListAttachments", "DownloadAttachment", "AddLink", "RemoveLink",
             "GetProject", "ListProjectAccess", "ListProjectMembers",
+            "GetProjectRepository", "LinkProjectRepository", "UpdateProjectRepository", "UnlinkProjectRepository",
+            "SyncProjectRepository", "ListProjectRepositoryBranches",
         ];
 
         Assert.Equal(expected.Order(), ProjectAccessCoverage.Operations.Keys.Order());

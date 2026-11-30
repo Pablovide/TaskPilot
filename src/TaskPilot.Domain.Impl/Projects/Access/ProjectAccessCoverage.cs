@@ -34,6 +34,12 @@ public static class ProjectAccessCoverage
         ["GetProject"] = AccessEnforcement.Guard,
         ["ListProjectAccess"] = AccessEnforcement.Guard,
         ["ListProjectMembers"] = AccessEnforcement.Guard,
+        ["GetProjectRepository"] = AccessEnforcement.Guard,
+        ["LinkProjectRepository"] = AccessEnforcement.Guard,
+        ["UpdateProjectRepository"] = AccessEnforcement.Guard,
+        ["UnlinkProjectRepository"] = AccessEnforcement.Guard,
+        ["SyncProjectRepository"] = AccessEnforcement.Guard,
+        ["ListProjectRepositoryBranches"] = AccessEnforcement.Guard,
 
         // Reads: the stores apply ProjectVisibility in SQL; the truth table is pinned to the guard by a test (B4).
         ["GetBoard"] = AccessEnforcement.VisibilityFilter,
