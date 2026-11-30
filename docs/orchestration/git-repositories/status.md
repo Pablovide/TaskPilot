@@ -48,7 +48,7 @@ run). 3.5a phase 7 has since finished and was merged (PR #14, `main` @ 185bcc9);
 | 3 | Dispatch WS1-WS5 in parallel; integrate WS2, WS3, WS1, WS4, WS5 (rebased) | done: WS2 126ea5f, WS3 bfce96e, WS1 fdccc28, WS4 5f08461, WS5 0311808; lead fixes 0e1932b (M2) |
 | 4 | Lead changes (ADR index, coverage.md 66, parity, overview.md, LibGit2Sharp/Process.Start grep) | done (M3) |
 | 5 | Dispatch WS6 against the compose stack (fresh volumes); integrate | done: WS6 merged a36e606; F1 and O2 fixed (M4) |
-| 6 | Cross-review (max 2 cycles) | review 1 merged (13 findings: 2 high, 5 med, 6 low); fixes dispatched from d1fd8dd (M5) |
+| 6 | Cross-review (max 2 cycles) | review 1 merged (13 findings: 2 high, 5 med, 6 low); fixes merged 017df5c (M6); review 2 dispatched from 2ecc9da |
 | 7 | Verification + final summary | pending |
 
 ## Dispatch
@@ -65,6 +65,7 @@ run). 3.5a phase 7 has since finished and was merged (PR #14, `main` @ 185bcc9);
 | 6 | Claude Code | task_2b552b88d200 | ctx_7be9d661bca1 | `~/orca/workspaces/TaskPilot/feat-git-repositories-ws6` (from 06888c9; stack `taskpilot` from the lead checkout, fresh volumes) |
 | review1 | Claude Code | task_616a8935895c | ctx_895a7c73e6ff | `~/orca/workspaces/TaskPilot/feat-git-repositories-review1` (from 4028faa; stack without `ai`, default allow-list) |
 | review1-fix | Claude Code | task_125d18cde53d | ctx_6d5031f370bf | `~/orca/workspaces/TaskPilot/feat-git-repositories-review1-fix` (from d1fd8dd) |
+| review2 | Claude Code | task_a2bc83c60d8b | ctx_3cb13934cf9a | `~/orca/workspaces/TaskPilot/feat-git-repositories-review2` (from 2ecc9da; scope `d1fd8dd..76453fb`) |
 
 ## DECISION lines (lead)
 
@@ -187,3 +188,10 @@ run). 3.5a phase 7 has since finished and was merged (PR #14, `main` @ 185bcc9);
   docs part of R1-10 (conventions.md rows `Projects.RepositoryNotLinked` 404 and `Projects.RepositoryAlreadyLinked` 409;
   messaging.md diagram with the DLX `taskpilot.agents.dlx`, `repository-sync` and its DLQ). The review's probe projects and the
   two `repository-sync.dlq` messages stay on the stack; phase 7 recreates the volumes.
+- DECISION M6 (review 1 fixes): merged 017df5c (no conflicts). All findings fixed as decided in M5 (fix report): new migration
+  `RepositorySyncConcurrency` (`SyncStateChangedAt`, `Version` rowversion) and the computed response field `syncStale`;
+  `Git:SyncTimeoutSeconds` > 1500 fails startup; the consumer resubscribes on channel shutdown. Lead docs after the merge: schema.md,
+  domain-model.md, flows/repository-link.md, running-locally.md (`host:port`), git.md (1500 s cap, resubscribe), ADR 0111
+  amendment. Checks: build 0 warnings, format clean, 1693 Domain + 739 Api passed (14 opt-in skipped). Stack recreated on fresh
+  volumes (`down -v`, `up --build`): all healthy, `Git library loaded`. A second review cycle (the prompt allows 2) is run on the
+  fix diff only, because the fixes changed concurrency, the consumer and the credential rule; the reviewer gets no new scope.
