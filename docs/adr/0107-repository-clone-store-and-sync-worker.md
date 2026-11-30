@@ -71,3 +71,6 @@ The Worker keeps a read-only clone of each linked repository (G4, G5, C5, C7, C9
   can still pass it. The channel is then closed, the consumer subscribes again and the message is delivered again.
 - **Declarations (R1-11).** `RabbitMqConnection` declares the topology on a local channel and publishes it to its field only
   after every declaration succeeded; on failure it disposes the channel.
+- **One delivery at a time (review 2, R2-01).** Each new channel has its own dispatcher, so after a resubscribe a redelivery could
+  run beside the handler of the lost channel. The consumer holds one per-process gate for the whole handling of a delivery and skips
+  a delivery whose channel closed while it waited (the broker delivers it again).

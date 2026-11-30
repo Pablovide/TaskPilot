@@ -34,8 +34,10 @@ and manual acknowledgements. The two contracts share the queue; the AMQP `type` 
 
 Link, update (when URL, branch, or credential changes), and explicit sync requests save their unit of work before publishing.
 Business failures are persisted as a fixed sanitized status and acknowledged; transient infrastructure failures use the normal
-retry policy and eventually the DLQ. Unlike agent runs, there is no periodic repository-sync sweep; ADR 0104 records the
-recovery requirement for a publish lost after commit.
+retry policy and eventually the DLQ. Unlike agent runs, there is no periodic repository-sync sweep; a publish lost after commit is
+recovered by the stale rule instead (ADR 0103 amendment): a `Queued` or `Syncing` state older than the sync timeout plus a margin is
+reported as `syncStale` and the next Sync queues again. The consumer handles one delivery at a time per process, also across
+resubscriptions (review 2 R2-01).
 
 ## Dispatch sequence
 

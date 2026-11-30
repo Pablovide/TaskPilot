@@ -232,7 +232,8 @@ one rule:
 
 - AI provider API key (`ConfigureAiProvider`): omitted keeps the stored key; required only on the first Commercial configuration.
 - Repository credentials (`UpdateProjectRepository`, ADR 0103, which supersedes ADR 0036): omitting `credentials` keeps the stored
-  token; an explicit `null` or empty string removes it; any other value replaces it. `UnlinkProjectRepository` discards it.
+  token, except when the URL's host or port changes, which drops it (review 1 R1-03); an explicit `null`, an empty or a blank
+  string removes it; any other string replaces it; any other JSON kind is 400. `UnlinkProjectRepository` discards it.
 
 ## 9. Files (R13)
 

@@ -32,7 +32,7 @@ sequenceDiagram
     end
 
     Web->>Api: UpdateProjectRepository { url, defaultBranch, credentials? }
-    Note over Api,Domain: credentials omitted = keep, null or empty = clear, value = replace
+    Note over Api,Domain: credentials omitted = keep (dropped on a host or port change), null or blank = clear, string = replace
     Api->>Domain: Project.UpdateRepositoryLink(url, defaultBranch, credentialUpdate, role, teams)
     alt not linked
         Api-->>Web: 404 Projects.RepositoryNotLinked
@@ -66,7 +66,7 @@ sequenceDiagram
     Web->>Api: SyncProjectRepository
     alt project archived
         Api-->>Web: 409 Projects.Archived
-    else already Queued or Syncing
+    else already Queued or Syncing and not stale (syncStale false)
         Api-->>Web: 202 current RepositoryLink
     else
         Api->>SQL: MarkSyncQueued, save
