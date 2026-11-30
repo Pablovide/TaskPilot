@@ -123,3 +123,9 @@ Status is `Accepted`, `Proposed` (awaiting confirmation by Pablo) or `Superseded
 | [0103](0103-repository-link-rules-and-sync-state.md) | Repository link rules and sync state | Accepted |
 | [0104](0104-repository-sync-queue-and-messages.md) | Repository sync queue and messages | Accepted |
 | [0105](0105-repository-access-ports.md) | Repository access ports | Accepted |
+| [0106](0106-repository-api-operations.md) | Repository API operations | Accepted |
+| [0107](0107-repository-clone-store-and-sync-worker.md) | Repository clone store and sync worker | Accepted |
+| [0108](0108-repository-network-safety.md) | Repository network safety | Accepted |
+| [0109](0109-repository-context-provider.md) | Repository context provider | Accepted |
+| [0110](0110-git-clone-runtime-and-security.md) | Git clone runtime and security | Accepted |
+| [0111](0111-web-project-settings-and-repository-ui.md) | Web project settings and repository UI | Accepted |

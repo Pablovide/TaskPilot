@@ -88,10 +88,10 @@ Domain command to operationId matrix. Public domain commands with no operation a
 `x-domain-command` may list alternatives (`A | B`); each alternative is a covered command. `MoveTask` is the `TaskTransitions.ForDrag` policy and runs `StartDoing`, `SendToReview`, `ReturnToDoing`, `Complete` or `ReturnToBacklog`.
 Requirements source: no document with MoSCoW priorities exists in the repository, so `x-moscow` was only checked for internal consistency.
 
-## Implementation status (runtime, after task 3.5a phase 1)
+## Implementation status (runtime, after task 3.5b)
 
 Derived from the controllers: an operation is implemented when its action no longer returns `NotImplementedYet()` (501
-`Common.NotImplemented`). 46 of 66 operations are implemented (38 after 3.2, + 5 in 3.4, + 3 in 3.5a phase 1).
+`Common.NotImplemented`). 52 of 66 operations are implemented (38 after 3.2, + 5 in 3.4, + 3 in 3.5a phase 1, + 6 in 3.5b).
 
 | Status | Operations |
 |---|---|
@@ -103,7 +103,7 @@ Derived from the controllers: an operation is implemented when its action no lon
 | Still 501, tasks 3.6 / 3.7 (agents) | `ListRefinementRounds`, `GetRefinementRound`, `QueueAnalystRun`, `AnswerRefinementQuestion`, `ConfirmRefinementScore` (3.6); `ListTaskAgentRuns`, `GetAgentRun`, `CancelAgentRun`, `GetAgentRunProposal`, `ApproveAgentRunProposal`, `ListTaskCheckpoints`, `AddTaskCheckpoint`, `ListTaskSummaries`, `AddTaskSummary` (3.7) |
 | Implemented in 3.2 (users, RBAC) | `ChangeMyPassword`, `CreateUser`, `ListUsers`, `GetUser` (with teams, ADR 0075), `ChangeUserRole`, `DeactivateUser`, `ReactivateUser`, `CreateProject`, `GetProject`, `ArchiveProject`, `UnarchiveProject`, `ListProjectAccess`, `GrantProjectAccess`, `RevokeProjectAccess`, `ListProjectMembers`, `ListTeams`, `CreateTeam`, `GetTeam`, `AddTeamMember`, `RemoveTeamMember`. Every action's authorization level is pinned to `x-authz` by `AuthorizationParityTests` (ADR 0072) |
 | Implemented in 3.5a phase 1 (AI provider, Ollama) | `GetAiProvider` (404 `Agents.ProviderNotConfigured` until configured), `ConfigureAiProvider` (upsert 201/200, write-only AES-GCM-protected `apiKey`, 409 after lost save races), `TestAiProvider` (real structured completion through `ILlmClient`, fixed sanitized messages, 5 per minute per administrator). Commercial is stored but answers "not supported yet" until phase 2 (Anthropic API) |
-| Still 501, task 3.5b (Git repository access) | `GetProjectRepository`, `LinkProjectRepository`, `UpdateProjectRepository`, `UnlinkProjectRepository`, `SyncProjectRepository`, `ListProjectRepositoryBranches` |
+| Implemented in 3.5b (Git repository access; ADRs 0103-0111) | `GetProjectRepository`, `LinkProjectRepository`, `UpdateProjectRepository`, `UnlinkProjectRepository`, `SyncProjectRepository`, `ListProjectRepositoryBranches` |
 | Not built (Won't for the MVP) | task deletion, comment deletion: neither the domain nor the contract has them |
 
 ### Used by the web UI (task 3.3)

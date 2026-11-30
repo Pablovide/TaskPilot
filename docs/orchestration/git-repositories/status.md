@@ -45,8 +45,8 @@ run). 3.5a phase 7 has since finished and was merged (PR #14, `main` @ 185bcc9);
 |---|---|---|
 | 1 | Ground (precondition, baseline, branch, Codex probe, LibGit2Sharp + native proof, contract, status, 7 briefs) | done |
 | 2 | Dispatch WS0; integrate; migration RepositoryLink sync fields + RepositoryBranches; db/init; checks | done: WS0 merged 4b1e341; migration `RepositorySync` (M1) |
-| 3 | Dispatch WS1-WS5 in parallel; integrate WS2, WS3, WS1, WS4, WS5 (rebased) | dispatched from b4d621c |
-| 4 | Lead changes (ADR index, coverage.md 66, parity, overview.md, LibGit2Sharp/Process.Start grep) | pending |
+| 3 | Dispatch WS1-WS5 in parallel; integrate WS2, WS3, WS1, WS4, WS5 (rebased) | done: WS2 126ea5f, WS3 bfce96e, WS1 fdccc28, WS4 5f08461, WS5 0311808; lead fixes 0e1932b (M2) |
+| 4 | Lead changes (ADR index, coverage.md 66, parity, overview.md, LibGit2Sharp/Process.Start grep) | done (M3) |
 | 5 | Dispatch WS6 against the compose stack (fresh volumes); integrate | pending |
 | 6 | Cross-review (max 2 cycles) | pending |
 | 7 | Verification + final summary | pending |
@@ -128,3 +128,22 @@ run). 3.5a phase 7 has since finished and was merged (PR #14, `main` @ 185bcc9);
   field mapping. 1644 Domain + 437 Api passed. Accepted; note for the review: the tests are coarse (several scenarios per test),
   which makes a failure harder to read but loses no coverage. No runtime-generated OpenAPI parity test exists (the fixture
   parity test covers the 66 operations). Held until WS2 and WS3 are merged.
+- DECISION M2 (phase 3): merged in the prompt's order WS2, WS3, WS1, WS4, WS5. One conflict (`DomainServiceCollectionExtensions.cs`
+  usings of WS1 and WS2, both kept); WS4 and WS5 merged cleanly (WS5 needed no rebase). Accepted every worker DECISION as reported
+  (ws<N>-report.md); the ones that shape the system: WS2 syncs as a fresh depth-1 bare clone into `<linkId>.new` swapped in (the
+  only shallow path; C3 resolved), its own pinned `https` `SmartSubtransport` (connection pinned to the checked address, so the
+  DNS-rebinding risk of G2 is closed instead of recorded), same-host redirects followed only on the first request, no proxy, no
+  machine git config, per-host token user names, 3 in-process attempts then dead-letter with "Network error" recorded first (the
+  link never stays `Syncing`); WS1 refuses trailing-dot hosts (exact allow-list) and recovers a failed publish by recording
+  `Failed(NetworkError)`; WS3 registers the context provider in the Worker only. Requests applied by the lead: WS5's
+  `/admin?tab=projects` deep link (Suspense + `useSearchParams`, as the login page) and the `screens.spec.ts` Settings assertion
+  (now enabled); `IRepositoryUrlPolicy` is in `AddInfrastructure` (WS1), so the Worker resolves the handler (WS2 request 1).
+  Checks after the backend merges: build 0 warnings, format clean, 1667 Domain + 685 Api passed (13 live skipped); after WS4/WS5
+  and the fixes: web lint, typecheck, build pass.
+- DECISION M3 (phase 4): ADR index 0106-0111; `docs/architecture/README.md` row for git.md; coverage.md "after task 3.5b",
+  52 of 66 implemented, the six repository operations moved to "Implemented in 3.5b"; overview.md (Git adapter flow, Worker
+  consumes `repository-sync`, `repos` volume worker-only); ai-layer.md "Repository context" section. Authorization parity (66,
+  the six covered by ProjectAccess) and the contract-fixture parity test pass (WS1); there is no runtime-generated OpenAPI parity
+  test in this repository (WS1 report), so "runtime-vs-contract parity" is the fixture + authorization parity tests. Greps: no
+  `LibGit2Sharp` in Domain.Contracts / Domain.Impl sources or projects (the convention test also checks it); no `Process.Start`,
+  `ProcessStartInfo` or `"git"` invocation anywhere under `src/`.
