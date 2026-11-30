@@ -13,8 +13,8 @@ run). 3.5a phase 7 has since finished and was merged (PR #14, `main` @ 185bcc9);
 | Precondition | met: `docs/orchestration/ai-provider-ollama/status.md` phase 7 `done`; 3.5a merged into `main` (185bcc9) |
 | Base | `feat/git-repositories` = merge of `main` @ 185bcc9 into the branch of the first attempt (3e2f890) (P3) |
 | Baseline backend | `dotnet build TaskPilot.slnx -c Release` 0 warnings; `dotnet format --verify-no-changes` clean; `dotnet test` 1527 Domain + 409 Api passed (10 live skipped) = 1936 |
-| Baseline web | recorded after the phase 1 commit (below) |
-| Baseline Playwright | without profile `ai`: recorded after the phase 1 commit (below); with profile `ai` + `E2E_AI=1`: 203 passed, 1 skipped, 0 failed (3.5a phase 7, same code, C14) |
+| Baseline web | `lint`, `typecheck`, `build` pass |
+| Baseline Playwright | without profile `ai`: 185 passed, 19 skipped (AI specs), 0 failed, 1.2 min (stack from `main` code, existing volumes); with profile `ai` + `E2E_AI=1`: 203 passed, 1 skipped, 0 failed (3.5a phase 7, same code, C14) |
 | Operations | 46 of 64 implemented (coverage.md); the four repository operations answer 501 |
 | Orca CLI | 1.4.261 |
 | Docker | CLI/server 20.10.22 (daemon was stopped, started by the lead) |
@@ -44,7 +44,7 @@ run). 3.5a phase 7 has since finished and was merged (PR #14, `main` @ 185bcc9);
 | # | Phase | State |
 |---|---|---|
 | 1 | Ground (precondition, baseline, branch, Codex probe, LibGit2Sharp + native proof, contract, status, 7 briefs) | done |
-| 2 | Dispatch WS0; integrate; migration RepositoryLink sync fields + RepositoryBranches; db/init; checks | pending |
+| 2 | Dispatch WS0; integrate; migration RepositoryLink sync fields + RepositoryBranches; db/init; checks | dispatched from 5ce5997 |
 | 3 | Dispatch WS1-WS5 in parallel; integrate WS2, WS3, WS1, WS4, WS5 (rebased) | pending |
 | 4 | Lead changes (ADR index, coverage.md 66, parity, overview.md, LibGit2Sharp/Process.Start grep) | pending |
 | 5 | Dispatch WS6 against the compose stack (fresh volumes); integrate | pending |
@@ -56,6 +56,7 @@ run). 3.5a phase 7 has since finished and was merged (PR #14, `main` @ 185bcc9);
 | WS | Agent | Task | Dispatch | Worktree |
 |---|---|---|---|---|
 | codex-probe | Codex | task_2357fc7bc9db | ctx_8f9351c9a146 | `~/orca/workspaces/TaskPilot/git-repos-codex-probe` (removed after the probe; run_abd04012c1e4) |
+| 0 | Claude Code | task_8a245605c517 | ctx_2844d7366185 | `~/orca/workspaces/TaskPilot/feat-git-repositories-ws0` (from 5ce5997) |
 
 ## DECISION lines (lead)
 
@@ -79,3 +80,7 @@ run). 3.5a phase 7 has since finished and was merged (PR #14, `main` @ 185bcc9);
   thin adapter); WS0 also gets the RabbitMQ publisher and the queue declaration so the Api resolves `IRepositorySyncDispatcher` as
   soon as WS1 lands (Development validates the DI graph at build, 3.5a M16).
 - DECISION P7 (baseline Playwright with profile `ai`): not rerun in phase 1; taken from 3.5a phase 7 (C14). Rerun in phase 7.
+- Finding L1 (environment, not code): the first baseline `docker compose up --build -d --wait` right after Docker Desktop started
+  failed in `db-init` ("Cannot open database \"TaskPilot\" ... Login failed for user 'sa'") while SQL Server was still recovering
+  the existing database although its health check was green; a plain `docker compose up -d --wait` a minute later succeeded. Not
+  related to 3.5b; noted for phase 7 (fresh volumes avoid it).
