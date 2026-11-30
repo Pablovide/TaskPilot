@@ -75,7 +75,7 @@ channel is closed. The API and the Worker must use the same value: a sync still 
 counts as stale, and **Sync now** queues it again.
 
 Only `github.com`, `gitlab.com`, and `bitbucket.org` are allowed by default. To permit another public Git host, add its exact
-hostname to `Git__AllowedHosts` in `.env`, comma-separated (for example `Git__AllowedHosts=github.com,git.example.org`), then
+hostname to `Git__AllowedHosts` in `.env`, comma-separated (for example `Git__AllowedHosts=github.com,git.example.org`; a non-default port must be listed as `host:port`, for example `git.example.org:8443`), then
 recreate the API and Worker with `docker compose up -d --force-recreate api worker`. The API and Worker must use the same list.
 The runtime address filter still refuses loopback, private, link-local, and other non-public addresses even when the hostname is
 allow-listed. This is intentional: allowing a hostname that resolves to localhost or a private address could let a project

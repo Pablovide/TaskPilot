@@ -38,3 +38,8 @@ link; the contract offers no member email or role, no agent settings, and the AI
 
 No new package, token or UI primitive. The page has no unit tests (the web app has no unit test runner); WS6 covers it end to end.
 `/admin?tab=projects` opens the Projects tab only once the admin page reads the `tab` query parameter; until then it opens Users.
+
+## Amendment (review 1)
+
+"Sync now" is a secondary button (Figma `2:485`, R1-13) and is enabled again when the server reports `syncStale` (R1-02). The edit
+form tells the user that the stored token is removed when the host changes (R1-03).

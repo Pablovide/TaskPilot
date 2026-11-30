@@ -591,7 +591,11 @@ classDiagram
 **Repository link (task 3.5b, ADR 0103).** `RepositoryUrl` accepts only an absolute `https` URL with a host and no user
 information, query or fragment; which hosts are allowed is the `IRepositoryUrlPolicy` port. `UpdateRepositoryLink` takes a
 `RepositoryCredentialUpdate` (`Keep`, `Clear`, `Replace`) and returns whether the URL, the default branch or the credential
-changed. A new URL drops everything the last sync reported; a new default branch drops `HeadCommit` only.
+changed. A new URL drops everything the last sync reported; a new default branch drops `HeadCommit` only. `Keep` becomes `Clear`
+when the URL's authority (IDN host and effective port) changes, so a stored token never follows the URL to another host (review 1
+R1-03, narrows G3). `MarkSyncQueued` / `MarkSyncStarted` take `now` and set `SyncStateChangedAt`; `IsSyncStale(now, staleAfter)`
+is true for a `Queued` / `Syncing` state older than the sync timeout plus a margin, and Sync then queues again (R1-02). The link
+carries a `rowversion` concurrency token (R1-05).
 
 | Command | Applies when | Effect |
 |---|---|---|

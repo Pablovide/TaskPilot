@@ -87,3 +87,9 @@ sequenceDiagram
 ```
 
 `MarkSyncStarted` and the two `RecordSync*` commands are called only by the Worker and have no endpoint. Nothing ever writes to the remote (ADR 0009).
+
+Review 1 (3.5b) additions: a `Queued` or `Syncing` state older than `Git:SyncTimeoutSeconds` plus a margin is stale
+(`syncStale: true` in the response); Sync then queues again instead of answering with the stranded state, and the UI enables
+"Sync now". The message is published and a publish failure compensated with an own timeout, never the request's cancellation.
+A lost save on the link is `409 Concurrency.Conflict` for Link / Update / Unlink and a 202 with the stored state for Sync. An
+update that changes the URL's host or port without `credentials` drops the stored token.

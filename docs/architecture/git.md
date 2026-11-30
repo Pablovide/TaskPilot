@@ -51,7 +51,8 @@ mounting the clone volume.
   same-host redirects on the first request are followed; any other redirect is "Host not allowed".
 - Access is read-only: the implementation fetches remote refs only. It does not check out files, run hooks, recurse into
   submodules, use LFS filters, invoke Git as a subprocess, or execute repository content.
-- Syncs time out after `Git__SyncTimeoutSeconds` (300 by default). A fetched repository over `Git__MaxRepositorySizeMB`
+- Syncs time out after `Git__SyncTimeoutSeconds` (300 by default, at most 1500 so it stays under RabbitMQ's 30 minute consumer
+  timeout; a larger value fails startup). The consumer subscribes again on a new channel when its channel shuts down. A fetched repository over `Git__MaxRepositorySizeMB`
   (500 MiB by default) is discarded. Repository context excludes binary, secret-looking, oversized, generated, and vendored
   files and stays within the caller's token budget. Repository text is data, delimited per file; it is not promoted to
   instructions. Read-only access limits what injected text can cause the system to do.
