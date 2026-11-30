@@ -45,7 +45,7 @@ run). 3.5a phase 7 has since finished and was merged (PR #14, `main` @ 185bcc9);
 |---|---|---|
 | 1 | Ground (precondition, baseline, branch, Codex probe, LibGit2Sharp + native proof, contract, status, 7 briefs) | done |
 | 2 | Dispatch WS0; integrate; migration RepositoryLink sync fields + RepositoryBranches; db/init; checks | done: WS0 merged 4b1e341; migration `RepositorySync` (M1) |
-| 3 | Dispatch WS1-WS5 in parallel; integrate WS2, WS3, WS1, WS4, WS5 (rebased) | pending |
+| 3 | Dispatch WS1-WS5 in parallel; integrate WS2, WS3, WS1, WS4, WS5 (rebased) | dispatched from b4d621c |
 | 4 | Lead changes (ADR index, coverage.md 66, parity, overview.md, LibGit2Sharp/Process.Start grep) | pending |
 | 5 | Dispatch WS6 against the compose stack (fresh volumes); integrate | pending |
 | 6 | Cross-review (max 2 cycles) | pending |
@@ -57,6 +57,11 @@ run). 3.5a phase 7 has since finished and was merged (PR #14, `main` @ 185bcc9);
 |---|---|---|---|---|
 | codex-probe | Codex | task_2357fc7bc9db | ctx_8f9351c9a146 | `~/orca/workspaces/TaskPilot/git-repos-codex-probe` (removed after the probe; run_abd04012c1e4) |
 | 0 | Claude Code | task_8a245605c517 | ctx_2844d7366185 | `~/orca/workspaces/TaskPilot/feat-git-repositories-ws0` (from 5ce5997) |
+| 1 | Codex | task_8b4862e3f6b5 | ctx_0a1068d67cba | `~/orca/workspaces/TaskPilot/feat-git-repositories-ws1` (from b4d621c) |
+| 2 | Claude Code | task_218f18cd763b | ctx_b550c0ae14f5 | `~/orca/workspaces/TaskPilot/feat-git-repositories-ws2` (from b4d621c) |
+| 3 | Claude Code | task_529c4f3fe52a | ctx_d031dc23f30e | `~/orca/workspaces/TaskPilot/feat-git-repositories-ws3` (from b4d621c) |
+| 4 | Codex | task_97882d335cac | ctx_2a8b9e41e8cb | `~/orca/workspaces/TaskPilot/feat-git-repositories-ws4` (from b4d621c) |
+| 5 | Claude Code | task_21c27eabbdd1 | ctx_bd8423c107c1 | `~/orca/workspaces/TaskPilot/feat-git-repositories-ws5` (from b4d621c) |
 
 ## DECISION lines (lead)
 
