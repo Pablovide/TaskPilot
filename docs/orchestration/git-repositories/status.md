@@ -122,3 +122,9 @@ run). 3.5a phase 7 has since finished and was merged (PR #14, `main` @ 185bcc9);
   passed, LiveGit context on octocat/Hello-World passed; fixture tokens 1856 / 7834 / 25123 at budgets 2k / 8k / 32k. Requests:
   Worker DI with WS2's locator, ADR index, ai-layer.md note, delete-vs-read lock question (to WS2's design at integration). Held
   until WS2 is merged (merge order).
+- WS1 follow-up done (62a5e50): 7 service tests + 4 HTTP tests (one parameterised) covering every item of the follow-up list
+  (error branches, protect before domain, save-before-publish order, idempotent sync, dispatcher-failure recovery, statuses and
+  Location, field mapping, no token in bodies, keep/clear, 429); it also fixed the JSON credential length check and the branch
+  field mapping. 1644 Domain + 437 Api passed. Accepted; note for the review: the tests are coarse (several scenarios per test),
+  which makes a failure harder to read but loses no coverage. No runtime-generated OpenAPI parity test exists (the fixture
+  parity test covers the 66 operations). Held until WS2 and WS3 are merged.
