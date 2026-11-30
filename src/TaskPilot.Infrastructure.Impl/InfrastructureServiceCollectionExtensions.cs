@@ -48,6 +48,7 @@ public static class InfrastructureServiceCollectionExtensions
             .AddAiSecretsAndPricing(configuration)
             .AddTaskPilotMessaging(configuration)
             .AddGitOptions(configuration)
+            .AddRepositorySyncTiming()
             .AddRepositoryCloneStore()
             .AddReadQueries();
     }

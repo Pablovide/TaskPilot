@@ -92,7 +92,7 @@ public static class AuthServiceCollectionExtensions
             // (no second message while Queued/Syncing) still bounds the work per project. Rejected: limiting inside the service after
             // the access guard (a second limiter mechanism beside the ASP.NET one).
             options.AddPolicy(AuthPolicies.RepositorySyncRateLimit, http => RateLimitPartition.GetFixedWindowLimiter(
-                $"RepositorySync:{http.Request.RouteValues["projectId"]}:{http.User.FindFirst(AuthClaims.Subject)?.Value ?? "ip:" + http.Connection.RemoteIpAddress}",
+                $"RepositorySync:{ProjectPartition(http)}:{http.User.FindFirst(AuthClaims.Subject)?.Value ?? "ip:" + http.Connection.RemoteIpAddress}",
                 _ => new FixedWindowRateLimiterOptions
                 { PermitLimit = DefaultRepositorySyncPermitLimit, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
             options.OnRejected = async (context, cancellationToken) =>
@@ -133,6 +133,11 @@ public static class AuthServiceCollectionExtensions
         app.UseRateLimiter();
         return app;
     }
+
+    // DECISION (3.5b review 1 R1-06): the route value as typed has many spellings (letter case, braces, no dashes) and each one
+    // had a quota of its own. One canonical form per project; whatever is not an id shares one bucket.
+    private static string ProjectPartition(HttpContext http) =>
+        Guid.TryParse(http.Request.RouteValues["projectId"]?.ToString(), out var projectId) ? projectId.ToString("D") : "unknown";
 
     // Partitioned by the authenticated user (the JWT subject), falling back to the client IP.
     private static RateLimitPartition<string> UserWindow(HttpContext http, IConfiguration configuration, string name, int defaultPermit) =>

@@ -27,24 +27,41 @@ public sealed class RabbitMqConnection(IOptions<RabbitMqOptions> options) : IAsy
                 AutomaticRecoveryEnabled = true,
             };
             connection ??= await factory.CreateConnectionAsync(cancellationToken);
-            channel = await connection.CreateChannelAsync(new CreateChannelOptions(
+            // The field is set only once the whole topology is declared (review 1 R1-11): the fast path above hands it to
+            // publishers without the gate, and a publish before its binding exists is returned as unroutable.
+            var candidate = await connection.CreateChannelAsync(new CreateChannelOptions(
                 publisherConfirmationsEnabled: true,
                 publisherConfirmationTrackingEnabled: true), cancellationToken);
-            await channel.ExchangeDeclareAsync(AgentMessaging.Exchange, ExchangeType.Direct, durable: true, cancellationToken: cancellationToken);
-            await channel.ExchangeDeclareAsync(AgentMessaging.Exchange + ".dlx", ExchangeType.Direct, durable: true, cancellationToken: cancellationToken);
-            await channel.QueueDeclareAsync(AgentMessaging.DeadLetterQueue, durable: true, exclusive: false, autoDelete: false, cancellationToken: cancellationToken);
-            await channel.QueueBindAsync(AgentMessaging.DeadLetterQueue, AgentMessaging.Exchange + ".dlx", AgentMessaging.RoutingKey, cancellationToken: cancellationToken);
-            await channel.QueueDeclareAsync(AgentMessaging.Queue, durable: true, exclusive: false, autoDelete: false,
-                arguments: new Dictionary<string, object?> { ["x-dead-letter-exchange"] = AgentMessaging.Exchange + ".dlx", ["x-dead-letter-routing-key"] = AgentMessaging.RoutingKey }, cancellationToken: cancellationToken);
-            await channel.QueueBindAsync(AgentMessaging.Queue, AgentMessaging.Exchange, AgentMessaging.RoutingKey, cancellationToken: cancellationToken);
-            await channel.QueueDeclareAsync(RepositoryMessaging.DeadLetterQueue, durable: true, exclusive: false, autoDelete: false, cancellationToken: cancellationToken);
-            await channel.QueueBindAsync(RepositoryMessaging.DeadLetterQueue, RepositoryMessaging.Exchange + ".dlx", RepositoryMessaging.RoutingKey, cancellationToken: cancellationToken);
-            await channel.QueueDeclareAsync(RepositoryMessaging.Queue, durable: true, exclusive: false, autoDelete: false,
-                arguments: new Dictionary<string, object?> { ["x-dead-letter-exchange"] = RepositoryMessaging.Exchange + ".dlx", ["x-dead-letter-routing-key"] = RepositoryMessaging.RoutingKey }, cancellationToken: cancellationToken);
-            await channel.QueueBindAsync(RepositoryMessaging.Queue, RepositoryMessaging.Exchange, RepositoryMessaging.RoutingKey, cancellationToken: cancellationToken);
+            try
+            {
+                await DeclareTopologyAsync(candidate, cancellationToken);
+            }
+            catch
+            {
+                await candidate.DisposeAsync();
+                throw;
+            }
+
+            channel = candidate;
             return channel;
         }
         finally { gate.Release(); }
+    }
+
+    private static async Task DeclareTopologyAsync(IChannel channel, CancellationToken cancellationToken)
+    {
+        await channel.ExchangeDeclareAsync(AgentMessaging.Exchange, ExchangeType.Direct, durable: true, cancellationToken: cancellationToken);
+        await channel.ExchangeDeclareAsync(AgentMessaging.Exchange + ".dlx", ExchangeType.Direct, durable: true, cancellationToken: cancellationToken);
+        await channel.QueueDeclareAsync(AgentMessaging.DeadLetterQueue, durable: true, exclusive: false, autoDelete: false, cancellationToken: cancellationToken);
+        await channel.QueueBindAsync(AgentMessaging.DeadLetterQueue, AgentMessaging.Exchange + ".dlx", AgentMessaging.RoutingKey, cancellationToken: cancellationToken);
+        await channel.QueueDeclareAsync(AgentMessaging.Queue, durable: true, exclusive: false, autoDelete: false,
+            arguments: new Dictionary<string, object?> { ["x-dead-letter-exchange"] = AgentMessaging.Exchange + ".dlx", ["x-dead-letter-routing-key"] = AgentMessaging.RoutingKey }, cancellationToken: cancellationToken);
+        await channel.QueueBindAsync(AgentMessaging.Queue, AgentMessaging.Exchange, AgentMessaging.RoutingKey, cancellationToken: cancellationToken);
+        await channel.QueueDeclareAsync(RepositoryMessaging.DeadLetterQueue, durable: true, exclusive: false, autoDelete: false, cancellationToken: cancellationToken);
+        await channel.QueueBindAsync(RepositoryMessaging.DeadLetterQueue, RepositoryMessaging.Exchange + ".dlx", RepositoryMessaging.RoutingKey, cancellationToken: cancellationToken);
+        await channel.QueueDeclareAsync(RepositoryMessaging.Queue, durable: true, exclusive: false, autoDelete: false,
+            arguments: new Dictionary<string, object?> { ["x-dead-letter-exchange"] = RepositoryMessaging.Exchange + ".dlx", ["x-dead-letter-routing-key"] = RepositoryMessaging.RoutingKey }, cancellationToken: cancellationToken);
+        await channel.QueueBindAsync(RepositoryMessaging.Queue, RepositoryMessaging.Exchange, RepositoryMessaging.RoutingKey, cancellationToken: cancellationToken);
     }
 
     /// <summary>

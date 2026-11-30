@@ -161,7 +161,8 @@ public sealed class Project : AggregateRoot<ProjectId>
     /// <summary>
     /// Replaces URL and default branch and keeps, replaces or clears the credential. The value is true when any of the three
     /// changed: the caller must then call <see cref="MarkSyncQueued"/> (which also makes a running sync's report stale) and
-    /// request a sync.
+    /// request a sync. <see cref="RepositoryCredentialUpdate.Keep"/> drops the stored credential when the URL's host or port
+    /// changes.
     /// </summary>
     public Result<bool> UpdateRepositoryLink(
         RepositoryUrl url,
@@ -205,25 +206,25 @@ public sealed class Project : AggregateRoot<ProjectId>
 
     // Sync commands (3.5b G4): called by the application and the worker, no actor. Each one names the link it is about, so a
     // message for a link that was removed or replaced changes nothing (SyncTransition.Stale).
-    public SyncTransition MarkSyncQueued(RepositoryLinkId linkId)
+    public SyncTransition MarkSyncQueued(RepositoryLinkId linkId, DateTimeOffset now)
     {
         if (CurrentLink(linkId) is not { } link)
         {
             return SyncTransition.Stale;
         }
 
-        link.MarkSyncQueued();
+        link.MarkSyncQueued(now);
         return SyncTransition.Applied;
     }
 
-    public SyncTransition MarkSyncStarted(RepositoryLinkId linkId)
+    public SyncTransition MarkSyncStarted(RepositoryLinkId linkId, DateTimeOffset now)
     {
         if (CurrentLink(linkId) is not { } link)
         {
             return SyncTransition.Stale;
         }
 
-        link.MarkSyncStarted();
+        link.MarkSyncStarted(now);
         return SyncTransition.Applied;
     }
 

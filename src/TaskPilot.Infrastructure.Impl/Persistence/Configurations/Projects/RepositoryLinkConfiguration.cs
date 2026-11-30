@@ -35,6 +35,10 @@ internal sealed class RepositoryLinkConfiguration : IEntityTypeConfiguration<Rep
             .HasConversion(sha => sha!.Value, value => CommitSha.Create(value).Value)
             .HasMaxLength(CommitSha.Length);
         builder.Property(l => l.RepositorySizeBytes);
+        builder.Property(l => l.SyncStateChangedAt);
+        // DECISION (review 1 R1-05, ADR 0103): the link has its own rowversion, because a change to it does not bump the
+        // project's. The Api and the Worker both write it.
+        builder.Property<byte[]>(AggregateRootConvention.VersionPropertyName).IsRowVersion();
         builder.Ignore(l => l.HasSuccessfulSync);
 
         // Owned, so every load of the link brings the snapshot with it: replacing it on a sync then deletes the old rows too.

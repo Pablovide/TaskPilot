@@ -35,17 +35,31 @@ public sealed class GitOptionsTests
         Assert.Equal(["git.example.com", "localhost"], options.AllowedHostList);
     }
 
+    [Fact]
+    public void HostAndPortEntriesAndTheLongestTimeoutAreValid()
+    {
+        var options = Bind(("AllowedHosts", "git.example.com:8443,[2606:4700::1111]:8443,github.com"), ("SyncTimeoutSeconds", "1500"));
+
+        Assert.Equal(3, options.AllowedHostList.Count);
+        Assert.Equal(TimeSpan.FromSeconds(1500), options.SyncTimeout);
+    }
+
     [Theory]
     [InlineData("AllowedHosts", "")]
     [InlineData("AllowedHosts", " , ")]
     [InlineData("AllowedHosts", "https://github.com")]
-    [InlineData("AllowedHosts", "github.com:443")]
+    [InlineData("AllowedHosts", "github.com:0")]
+    [InlineData("AllowedHosts", "github.com:65536")]
+    [InlineData("AllowedHosts", "github.com:")]
+    [InlineData("AllowedHosts", "github.com:+443")]
+    [InlineData("AllowedHosts", "github.com:443/path")]
+    [InlineData("AllowedHosts", ":443")]
     [InlineData("AllowedHosts", "*.github.com")]
     [InlineData("AllowedHosts", "github.com;gitlab.com")]
     [InlineData("ClonesRoot", "")]
     [InlineData("ClonesRoot", "relative/repos")]
     [InlineData("SyncTimeoutSeconds", "0")]
-    [InlineData("SyncTimeoutSeconds", "3601")]
+    [InlineData("SyncTimeoutSeconds", "1501")]
     [InlineData("MaxRepositorySizeMB", "0")]
     public void AnInvalidValueIsRefused(string key, string value) =>
         Assert.Throws<OptionsValidationException>(() => Bind((key, value)));

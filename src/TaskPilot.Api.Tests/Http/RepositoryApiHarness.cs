@@ -51,7 +51,7 @@ internal sealed class RepositoryApiHarness : IAsyncDisposable
             ["Jwt:Issuer"] = AiProviderHarness.Issuer,
             ["Jwt:Audience"] = AiProviderHarness.Audience,
             ["Jwt:SigningKey"] = AiProviderHarness.SigningKey,
-            ["Git:AllowedHosts"] = "github.com",
+            ["Git:AllowedHosts"] = "github.com,gitlab.com",
         };
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
@@ -67,6 +67,7 @@ internal sealed class RepositoryApiHarness : IAsyncDisposable
         builder.Services.AddSingleton<IRepositoryCredentialProtector, FakeCredentialProtector>();
         builder.Services.Configure<GitOptions>(builder.Configuration.GetSection(GitOptions.SectionName));
         builder.Services.AddSingleton<IRepositoryUrlPolicy, RepositoryUrlPolicy>();
+        builder.Services.AddRepositorySyncTiming();
         builder.Services.AddScoped<ProjectAccessGuard>();
         builder.Services.AddScoped<ProjectRepositoryService>();
         builder.Services.AddSingleton(TimeProvider.System);

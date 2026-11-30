@@ -38,3 +38,22 @@ persist state before dispatch, and return bounded metadata without exposing ciph
 - The allow-list is checked by both Api and Worker; DNS/address checks remain the Worker clone store's responsibility.
 - Integration messages are never published from the unit of work.
 - A caller cannot retrieve a credential after linking it.
+
+## Amendment (3.5b review 1)
+
+- **After the request (R1-02).** The commit that a message follows, the publish and the save that records a failed publish do
+  not use the request token. Each has its own 10 s limit, so a client that disconnects cannot leave a stored state without its
+  message. The commit is included because a cancellation that arrives while the database commits would do the same. This applies
+  to Link, Update, Sync and Unlink. A publish that fails or times out is recorded as `Failed`; if that save fails too, the stale
+  rule of ADR 0103 recovers the link.
+- **Stale state (R1-02).** Sync queues again when the pending state is stale. The responses carry `syncStale`, computed by the
+  server, so the settings page can enable "Sync now". Rejected: exposing the start time and computing it in the browser, which
+  does not know the configured timeout and has its own clock.
+- **Lost saves (R1-05).** Sync discards its changes, reloads and answers 202 with the stored state without publishing. Link,
+  Update and Unlink answer 409 `Concurrency.Conflict`. When the save that records a failed publish loses, the response is the
+  stored state.
+- **Credential values (R1-04).** `credentials` is absent, null or a string; any other JSON kind is 400 `Validation.Failed`. A
+  blank string means no token on Link and clear on Update. An omitted value keeps the token only on the same host and port
+  (ADR 0103).
+- **Limiter key (R1-06).** The project part is the parsed id in its `D` form, so another spelling (letter case, braces, no
+  dashes) has no quota of its own. Values that are not an id share one bucket.

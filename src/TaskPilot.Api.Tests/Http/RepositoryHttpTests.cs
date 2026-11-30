@@ -126,6 +126,79 @@ public sealed class RepositoryHttpTests : IAsyncLifetime
         }
     }
 
+    [Theory]
+    [InlineData("123")]
+    [InlineData("true")]
+    [InlineData("{\"a\":1}")]
+    [InlineData("[\"x\"]")]
+    public async Task ANonStringCredentialIsRefusedAndTheStoredTokenStays(string credentials)
+    {
+        var body = "{\"url\":\"https://github.com/org/repo.git\",\"defaultBranch\":\"main\",\"credentials\":" + credentials + "}";
+        var (refusedLink, refusedLinkBody) = await Send(HttpMethod.Post, "", body);
+        AssertInvalidCredentials(refusedLink, refusedLinkBody);
+
+        await Send(HttpMethod.Post, "", WithCredentials("https://github.com/org/repo.git", "fake-token"));
+        var (refusedUpdate, refusedUpdateBody) = await Send(HttpMethod.Put, "", body);
+        AssertInvalidCredentials(refusedUpdate, refusedUpdateBody);
+
+        var (_, stored) = await Send(HttpMethod.Get, "");
+        Assert.True(Parse(stored).GetProperty("hasCredentials").GetBoolean());
+
+        static void AssertInvalidCredentials(HttpResponseMessage response, string problem)
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Equal("Validation.Failed", Parse(problem).GetProperty("code").GetString());
+            Assert.True(Parse(problem).GetProperty("errors").TryGetProperty("credentials", out _), problem);
+        }
+    }
+
+    [Fact]
+    public async Task ABlankCredentialMeansNoTokenOnLinkAndClearOnUpdate()
+    {
+        const string url = "https://github.com/org/repo.git";
+        var (link, linked) = await Send(HttpMethod.Post, "", WithCredentials(url, "   "));
+        Assert.Equal(HttpStatusCode.Created, link.StatusCode);
+        Assert.False(Parse(linked).GetProperty("hasCredentials").GetBoolean());
+
+        var (_, replaced) = await Send(HttpMethod.Put, "", WithCredentials(url, "fake-token"));
+        Assert.True(Parse(replaced).GetProperty("hasCredentials").GetBoolean());
+        var (update, blank) = await Send(HttpMethod.Put, "", WithCredentials(url, "   "));
+        Assert.Equal(HttpStatusCode.OK, update.StatusCode);
+        Assert.False(Parse(blank).GetProperty("hasCredentials").GetBoolean());
+    }
+
+    [Theory]
+    [InlineData("https://github.com/org/other.git", true)]
+    [InlineData("https://GITHUB.COM:443/org/repo.git", true)]
+    [InlineData("https://gitlab.com/org/repo.git", false)]
+    public async Task AnOmittedCredentialIsKeptOnlyWhileTheAuthorityStays(string newUrl, bool kept)
+    {
+        await Send(HttpMethod.Post, "", WithCredentials("https://github.com/org/repo.git", "fake-token"));
+
+        var (update, body) = await Send(HttpMethod.Put, "", JsonSerializer.Serialize(new { url = newUrl, defaultBranch = "main" }));
+
+        Assert.Equal(HttpStatusCode.OK, update.StatusCode);
+        Assert.Equal(kept, Parse(body).GetProperty("hasCredentials").GetBoolean());
+        Assert.False(Parse(body).GetProperty("syncStale").GetBoolean());
+    }
+
+    private static string WithCredentials(string url, string credentials) =>
+        JsonSerializer.Serialize(new { url, defaultBranch = "main", credentials });
+
+    [Fact]
+    public async Task AnotherSpellingOfTheProjectIdDoesNotGiveANewSyncQuota()
+    {
+        await Send(HttpMethod.Post, "", """{"url":"https://github.com/org/repo.git","defaultBranch":"main"}""");
+        for (var i = 0; i < 6; i++) await Send(HttpMethod.Post, "/sync");
+
+        foreach (var spelling in new[] { ProjectId.ToString("D").ToUpperInvariant(), ProjectId.ToString("N"), ProjectId.ToString("B") })
+        {
+            var response = await _h.Client.SendAsync(
+                AiProviderHarness.Request(HttpMethod.Post, $"projects/{spelling}/repository/sync", Admin, null));
+            Assert.Equal(HttpStatusCode.TooManyRequests, response.StatusCode);
+        }
+    }
+
     [Fact]
     public async Task SyncIsLimitedToSixRequestsPerProjectWithRetryAfter()
     {

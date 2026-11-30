@@ -1,3 +1,4 @@
+using TaskPilot.Domain.Common;
 using TaskPilot.Domain.Common.Ids;
 using TaskPilot.Domain.Common.Messaging;
 using TaskPilot.Domain.Common.Primitives;
@@ -32,7 +33,7 @@ public class RepositorySyncHandlerTests
         policy = new Policy(log);
         projects = new FakeProjects(log, project);
         unitOfWork = new UnitOfWork(log, () => project.RepositoryLink?.SyncStatus);
-        project.MarkSyncQueued(LinkId);
+        project.MarkSyncQueued(LinkId, Now);
     }
 
     private RepositoryLinkId LinkId => project.RepositoryLink!.Id;
@@ -166,7 +167,7 @@ public class RepositorySyncHandlerTests
     {
         store.Result = () =>
         {
-            project.MarkSyncQueued(LinkId);
+            project.MarkSyncQueued(LinkId, Now);
             return Result.Success(Outcome);
         };
 
@@ -212,7 +213,7 @@ public class RepositorySyncHandlerTests
     {
         if (status == SyncStatus.Syncing)
         {
-            project.MarkSyncStarted(LinkId);
+            project.MarkSyncStarted(LinkId, Now);
         }
 
         var handled = await Sut.AbandonAsync(Message(), Finished);
@@ -232,6 +233,59 @@ public class RepositorySyncHandlerTests
 
         Assert.Equal(RepositorySyncHandling.Stale, await Sut.AbandonAsync(Message(), Finished));
         Assert.Equal(SyncStatus.Succeeded, project.RepositoryLink!.SyncStatus);
+    }
+
+    [Fact]
+    public async Task ALostFirstSaveIsRetriedOnceOnReloadedData()
+    {
+        unitOfWork.Conflicts[1] = null;
+
+        var handled = await Sut.HandleAsync(Message(), Finished);
+
+        Assert.Equal(RepositorySyncHandling.Succeeded, handled);
+        Assert.Equal(
+            ["load", "save:Syncing", "discard", "load", "save:Syncing", "policy", "store", "discard", "load", "save:Succeeded"], log);
+    }
+
+    [Fact]
+    public async Task ASaveLostTwiceIsStaleAndTheCloneIsNotTouched()
+    {
+        unitOfWork.Conflicts[1] = null;
+        unitOfWork.Conflicts[2] = null;
+
+        var handled = await Sut.HandleAsync(Message(), Finished);
+
+        Assert.Equal(RepositorySyncHandling.Stale, handled);
+        Assert.Empty(store.Targets);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AReportThatLosesItsSaveToANewRequestIsDroppedAfterTheReload(bool succeeded)
+    {
+        store.Result = () => succeeded
+            ? Result.Success(Outcome)
+            : Result.Failure<RepositorySyncOutcome>(RepositorySyncFailures.ToError(RepositorySyncFailure.NetworkError));
+        // The second save is the report; the writer that beat it queued the link again.
+        unitOfWork.Conflicts[2] = () => project.MarkSyncQueued(LinkId, Now);
+
+        var handled = await Sut.HandleAsync(Message(), Finished);
+
+        Assert.Equal(RepositorySyncHandling.Stale, handled);
+        Assert.Equal(SyncStatus.Queued, project.RepositoryLink!.SyncStatus);
+        Assert.Equal(["discard", "load"], log[^2..]);
+    }
+
+    [Fact]
+    public async Task ANewMessageTakesOverAStaleSyncingLink()
+    {
+        project.MarkSyncStarted(LinkId, Now.AddHours(-1));
+
+        var handled = await Sut.HandleAsync(Message(), Finished);
+
+        Assert.Equal(RepositorySyncHandling.Succeeded, handled);
+        Assert.Single(store.Targets);
     }
 
     private sealed class Store(List<string> log) : IRepositoryCloneStore
@@ -304,7 +358,22 @@ public class RepositorySyncHandlerTests
             AggregateRoot<TId> aggregate, long expectedVersion, CancellationToken cancellationToken = default)
             where TId : notnull => throw new NotSupportedException();
 
-        public Task<Result> SaveCheckedAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        /// <summary>Which saves (1-based) are lost to a concurrent writer, and what that writer did.</summary>
+        public Dictionary<int, Action?> Conflicts { get; } = [];
+
+        private int saves;
+
+        public async Task<Result> SaveCheckedAsync(CancellationToken cancellationToken = default)
+        {
+            await SaveChangesAsync(cancellationToken);
+            if (!Conflicts.TryGetValue(++saves, out var writer))
+            {
+                return Result.Success();
+            }
+
+            writer?.Invoke();
+            return Result.Failure(ConcurrencyErrors.PreconditionFailed);
+        }
 
         public void DiscardChanges() => log.Add("discard");
     }

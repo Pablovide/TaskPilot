@@ -78,7 +78,7 @@ async function problem(request: APIRequestContext, who: ApiSession, method: Meth
   return { res, body };
 }
 
-const LINK_KEYS = ["defaultBranch", "hasCredentials", "headCommit", "id", "lastSyncError", "lastSyncedAt", "repositorySizeBytes", "syncStatus", "url"];
+const LINK_KEYS = ["defaultBranch", "hasCredentials", "headCommit", "id", "lastSyncError", "lastSyncedAt", "repositorySizeBytes", "syncStale", "syncStatus", "url"];
 
 /** The response is exactly the contract's RepositoryLink: no property that could carry a credential. */
 function expectLinkShape(body: Json) {

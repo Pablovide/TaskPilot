@@ -17,7 +17,9 @@ internal static class RepositoryExclusions
     public const int BinaryProbeBytes = 8 * 1024;
 
     private static readonly FrozenSet<string> ExcludedDirectories = Names(
-        "node_modules", "bin", "obj", "dist", "build", ".git", "vendor");
+        "node_modules", "bin", "obj", "dist", "build", ".git", "vendor",
+        // Folders that hold credentials of cloud, container and ssh tools (review 1 R1-08).
+        ".aws", ".docker", ".kube", ".ssh", ".gnupg");
 
     // DECISION (3.5b): the contract's list ends in "...", so the lock files of other common package managers are included.
     private static readonly FrozenSet<string> LockFiles = Names(
@@ -30,7 +32,11 @@ internal static class RepositoryExclusions
     // too (package manager and netrc credentials, the other default ssh key names, secrets.json, Terraform state). Excluding too
     // much only costs context; including a credential sends it to a model provider.
     private static readonly FrozenSet<string> SecretFiles = Names(
-        ".npmrc", ".netrc", "_netrc", ".pypirc", ".git-credentials", ".htpasswd", "secrets.json", "secrets.yml", "secrets.yaml");
+        ".npmrc", ".netrc", "_netrc", ".pypirc", ".git-credentials", ".htpasswd", ".pgpass", "kubeconfig",
+        "credentials", "credentials.json");
+
+    // "<prefix>*.json": downloaded OAuth clients and cloud service account keys.
+    private static readonly string[] SecretJsonPrefixes = ["client_secret", "service-account"];
 
     private static readonly FrozenSet<string> SecretExtensions = Names(
         ".pem", ".key", ".pfx", ".p12", ".jks", ".keystore", ".ppk", ".env", ".tfstate", ".tfvars");
@@ -61,6 +67,10 @@ internal static class RepositoryExclusions
             || SecretExtensions.Contains(extension)
             || BinaryExtensions.Contains(extension)
             || SecretPrefixes.Any(prefix => name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            // "secrets.*": it also leaves out a source file of that name, which only costs context.
+            || name.StartsWith("secrets.", StringComparison.OrdinalIgnoreCase)
+            || (name.EndsWith(".json", StringComparison.OrdinalIgnoreCase)
+                && SecretJsonPrefixes.Any(prefix => name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
             || name.Contains(".min.", StringComparison.OrdinalIgnoreCase)
             || name.Contains(".secrets.", StringComparison.OrdinalIgnoreCase)
             || (name.StartsWith("appsettings.Production", StringComparison.OrdinalIgnoreCase)

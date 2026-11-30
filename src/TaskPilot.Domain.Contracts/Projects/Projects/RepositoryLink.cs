@@ -35,6 +35,12 @@ public sealed class RepositoryLink : Entity<RepositoryLinkId>
 
     public SyncStatus SyncStatus { get; private set; }
 
+    /// <summary>
+    /// When the current <c>Queued</c> or <c>Syncing</c> state began (each queue request and each sync attempt restarts it); null
+    /// in every other state. Used to tell a stranded sync from a running one (<see cref="IsSyncStale"/>).
+    /// </summary>
+    public DateTimeOffset? SyncStateChangedAt { get; private set; }
+
     /// <summary>Time of the last successful sync; null while no sync of the current URL has succeeded.</summary>
     public DateTimeOffset? LastSyncedAt { get; private set; }
 
@@ -52,12 +58,26 @@ public sealed class RepositoryLink : Entity<RepositoryLinkId>
     /// <summary>True when a clone and a branch snapshot of this URL exist; a later failed sync keeps them (C7).</summary>
     public bool HasSuccessfulSync => LastSyncedAt is not null;
 
+    /// <summary>
+    /// True when the link has been <c>Queued</c> or <c>Syncing</c> for longer than <paramref name="staleAfter"/>: its message
+    /// was lost or its worker died, so a sync may be requested again.
+    /// </summary>
+    // DECISION (3.5b review 1 R1-02, ADR 0103): a pending state without a start time (a row from before the column) is stale.
+    public bool IsSyncStale(DateTimeOffset now, TimeSpan staleAfter) =>
+        SyncStatus is SyncStatus.Queued or SyncStatus.Syncing
+        && (SyncStateChangedAt is not { } since || now - since > staleAfter);
+
     internal static RepositoryLink Create(RepositoryUrl url, BranchName defaultBranch, EncryptedSecret? credential) =>
         new(url, defaultBranch, credential);
 
     internal bool Update(RepositoryUrl url, BranchName defaultBranch, RepositoryCredentialUpdate credentialUpdate)
     {
-        var credential = credentialUpdate.ApplyTo(Credential);
+        // DECISION (3.5b review 1 R1-03, narrows G3, ADR 0103): a stored token never follows the link to another authority
+        // (host or port): whoever may edit the link cannot read the token, so must not be able to choose where it is sent.
+        // Keep then means Clear. A change of path only keeps it.
+        var credential = credentialUpdate == RepositoryCredentialUpdate.Keep && !url.HasSameAuthority(Url)
+            ? null
+            : credentialUpdate.ApplyTo(Credential);
         var urlChanged = url != Url;
         var branchChanged = defaultBranch != DefaultBranch;
         var changed = urlChanged || branchChanged || credential != Credential;
@@ -68,6 +88,7 @@ public sealed class RepositoryLink : Entity<RepositoryLinkId>
         if (urlChanged)
         {
             SyncStatus = SyncStatus.NeverSynced;
+            SyncStateChangedAt = null;
             LastSyncedAt = null;
             LastSyncError = null;
             HeadCommit = null;
@@ -85,16 +106,19 @@ public sealed class RepositoryLink : Entity<RepositoryLinkId>
         return changed;
     }
 
-    internal void MarkSyncQueued()
+    internal void MarkSyncQueued(DateTimeOffset now)
     {
         SyncStatus = SyncStatus.Queued;
+        SyncStateChangedAt = now;
         LastSyncError = null;
     }
 
     // Allowed from every state: a redelivery finds Syncing, a duplicate delivery finds a final state, and syncing again is safe.
-    internal void MarkSyncStarted()
+    // So a new message also takes over a stale Syncing link (and a fresh one: after a crash the redelivery resumes at once).
+    internal void MarkSyncStarted(DateTimeOffset now)
     {
         SyncStatus = SyncStatus.Syncing;
+        SyncStateChangedAt = now;
         LastSyncError = null;
     }
 
@@ -107,6 +131,7 @@ public sealed class RepositoryLink : Entity<RepositoryLinkId>
         }
 
         SyncStatus = SyncStatus.Succeeded;
+        SyncStateChangedAt = null;
         LastSyncedAt = now;
         LastSyncError = null;
         HeadCommit = headCommit;
@@ -125,6 +150,7 @@ public sealed class RepositoryLink : Entity<RepositoryLinkId>
 
         // The head, size, snapshot and LastSyncedAt of the last success stay (C7).
         SyncStatus = SyncStatus.Failed;
+        SyncStateChangedAt = null;
         LastSyncError = message;
         return SyncTransition.Applied;
     }

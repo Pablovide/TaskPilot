@@ -30,7 +30,7 @@ function validate(v: Values): Partial<Record<Field, string>> {
   return errors;
 }
 
-/** An empty token is not sent: on update that keeps the stored one. `null` removes it (projects.yaml). */
+/** An empty token is not sent: on update that keeps the stored one while the host stays. `null` removes it (projects.yaml). */
 function toRequest(v: Values, editing: boolean): RepositoryLinkRequest {
   const base = { url: v.url.trim(), defaultBranch: v.defaultBranch.trim() };
   if (editing && v.removeToken) return { ...base, credentials: null };
@@ -89,15 +89,15 @@ export function RepositoryForm({ link, pending, error, onSubmit, onCancel }: Rep
   const typed = checkRepositoryUrl(values.url);
   const host = typed.ok ? typed.host : undefined;
   const stored = link ? checkRepositoryUrl(link.url) : undefined;
-  // A kept token goes to whatever host the new URL names: say so before Save.
-  const tokenMovesTo =
+  // The server removes the stored token when the host or port changes (it is never sent elsewhere): say so before Save.
+  const tokenRemovedFor =
     link?.hasCredentials && !values.removeToken && values.token.trim() === "" && host && stored?.ok && stored.host !== host
       ? host
       : undefined;
-  const tokenHint = tokenMovesTo
-    ? `The stored token will be sent to ${tokenMovesTo}. Type another token or tick Remove token if it must not be.`
+  const tokenHint = tokenRemovedFor
+    ? `The stored token will be removed because the host changes. Enter a token for ${tokenRemovedFor} if the repository needs one.`
     : link?.hasCredentials
-      ? `A token is stored. Leave this empty to keep it, or type a new one to replace it. ${TOKEN_NOTE}`
+      ? `A token is stored. Leave this empty to keep it, or type a new one to replace it. Changing the host removes it. ${TOKEN_NOTE}`
       : `${TOKEN_NOTE} Leave empty for a public repository.`;
 
   function focusField(name: string | undefined) {

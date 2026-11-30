@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
+using TaskPilot.Domain.Common.Ids;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using TaskPilot.Domain.Common.ValueObjects;
 using TaskPilot.Domain.Projects.Projects;
@@ -37,6 +38,20 @@ public sealed class RepositoryLinkMappingTests
     }
 
     [Fact]
+    public void TheLinkHasItsOwnRowVersionAndKeepsWhenItsSyncStateBegan()
+    {
+        using var context = Context();
+        var link = context.GetService<IDesignTimeModel>().Model.FindEntityType(typeof(RepositoryLink))!;
+
+        var version = link.FindProperty("Version")!;
+
+        Assert.True(version.IsConcurrencyToken);
+        Assert.Equal(ValueGenerated.OnAddOrUpdate, version.ValueGenerated);
+        Assert.Equal("rowversion", version.GetColumnType());
+        Assert.NotNull(link.FindProperty(nameof(RepositoryLink.SyncStateChangedAt)));
+    }
+
+    [Fact]
     public void BranchesBelongToTheLinkAndAreDeletedWithIt()
     {
         using var context = Context();
@@ -71,7 +86,7 @@ public sealed class RepositoryLinkMappingTests
 
         void Sync(Project target, params RepositoryBranch[] branches)
         {
-            target.MarkSyncStarted(linkId);
+            target.MarkSyncStarted(linkId, Now);
             target.RecordSyncSucceeded(linkId, branches[0].HeadCommit, 1, branches, Now);
         }
     }

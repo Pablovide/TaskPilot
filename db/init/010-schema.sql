@@ -1000,3 +1000,32 @@ END;
 COMMIT;
 GO
 
+BEGIN TRANSACTION;
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261130185746_RepositorySyncConcurrency'
+)
+BEGIN
+    ALTER TABLE [projects].[RepositoryLinks] ADD [SyncStateChangedAt] datetimeoffset(3) NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261130185746_RepositorySyncConcurrency'
+)
+BEGIN
+    ALTER TABLE [projects].[RepositoryLinks] ADD [Version] rowversion NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261130185746_RepositorySyncConcurrency'
+)
+BEGIN
+    INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+    VALUES (N'20261130185746_RepositorySyncConcurrency', N'10.0.13');
+END;
+
+COMMIT;
+GO
+

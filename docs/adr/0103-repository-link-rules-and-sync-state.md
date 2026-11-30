@@ -45,3 +45,22 @@ the Worker-only clone volume (C7). This supersedes ADR 0036.
   recover (ADR 0104).
 - Every load of a project brings up to 500 branch rows with it.
 - The migration adds `SyncStatus` (0 for existing rows), three nullable columns and the branch table.
+
+## Amendment (3.5b review 1)
+
+- **Credential and authority (R1-03, narrows G3).** `Keep` becomes `Clear` when the new URL has another authority: IDN host
+  (any case) or effective port. A change of path keeps the token. Whoever may edit a link cannot read its token, so must not be
+  able to choose which server receives it. Rejected: answering 400 until `credentials` is sent, which makes every client
+  handle one more error to reach the same state.
+- **Sync state start (R1-02).** `SyncStateChangedAt` is set by every `MarkSyncQueued` and `MarkSyncStarted` (so each attempt
+  restarts it) and is null in every other state. A `Queued` or `Syncing` link is stale when it is older than
+  `Git:SyncTimeoutSeconds` plus 120 s (`RepositorySyncTiming`), or has no start time (a row from before the column). A stale
+  link may be queued again. This is how a lost message or a dead worker recovers, without a sweep. `MarkSyncStarted` still
+  applies in every state, so a new message takes over a stale `Syncing` link; a fresh one is not protected from it, because a
+  redelivery after a crash must resume at once. Rejected: a startup and periodic sweep (another moving part that needs the
+  broker and the database), and separate requested and started columns (one start time answers the question).
+- A long queue can make a healthy `Queued` link stale. Requesting it again then publishes a second message, which only syncs the
+  repository once more.
+- **Concurrency (R1-05).** `RepositoryLinks` has a `rowversion` of its own (migration `RepositorySyncConcurrency`). This
+  replaces the consequence above that a write between the Worker's reload and its save is not detected. Rejected: a conditional
+  update of the status alone, which would not protect the URL, the credential or the Worker's report.
