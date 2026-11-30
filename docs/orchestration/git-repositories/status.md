@@ -118,3 +118,7 @@ run). 3.5a phase 7 has since finished and was merged (PR #14, `main` @ 185bcc9);
   datalist; web checks pass; mocked-API browser run 32/32; real API NOT RUN (backend not in its base). Requests for the lead:
   `admin/page.tsx` must read `?tab=projects` and `e2e/screens.spec.ts` lines 47-49 must expect Settings enabled. Held: merged last
   (after WS2, WS3, WS1, WS4), rebased if needed.
+- WS3 (Claude Code) finished (1c713a1, dfb6b8d): context provider (Worker-only registration), ADR 0109; 1637 Domain + 548 Api
+  passed, LiveGit context on octocat/Hello-World passed; fixture tokens 1856 / 7834 / 25123 at budgets 2k / 8k / 32k. Requests:
+  Worker DI with WS2's locator, ADR index, ai-layer.md note, delete-vs-read lock question (to WS2's design at integration). Held
+  until WS2 is merged (merge order).
