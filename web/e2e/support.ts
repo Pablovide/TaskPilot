@@ -457,3 +457,29 @@ export async function putAiProvider(request: APIRequestContext, s: ApiSession, d
   expect([200, 201], await res.text()).toContain(res.status());
   return res;
 }
+
+// ---- Git repository helpers (api-repository.spec.ts, project-settings.spec.ts, task 3.5b, ADR 0112) ----
+/** A tiny public repository, read without credentials. Default branch `master`; it also has the branches below. */
+export const PUBLIC_REPO_URL = "https://github.com/octocat/Hello-World";
+export const PUBLIC_REPO_BRANCHES = ["master", "octocat-patch-1", "test"] as const;
+/** GitHub answers 401 for a repository that does not exist, so its sync ends as "Authentication failed." (WS2). */
+export const MISSING_REPO_URL = "https://github.com/octocat/taskpilot-e2e-no-such-repository";
+export const SYNC_TIMEOUT_MS = 120_000;
+
+/** A made-up token in the shape of a GitHub one, so a leak is easy to search for. Never a real credential. */
+export const fakeRepositoryToken = () => `ghp_E2eFake${sfx()}${letters(12)}`;
+
+export const repositoryPath = (projectId: string) => `${API}/projects/${projectId}/repository`;
+
+/**
+ * Why a sync of a public repository cannot work from here, or null when it can. Probed from the test host, not from the Worker:
+ * a Worker without network on a host with network fails the run, so a broken stack never hides behind a skip (ADR 0112).
+ */
+export async function outboundSkipReason(request: APIRequestContext): Promise<string | null> {
+  try {
+    const res = await request.get(`${PUBLIC_REPO_URL}.git/info/refs?service=git-upload-pack`, { timeout: 15_000 });
+    return res.ok() ? null : `no outbound access to ${PUBLIC_REPO_URL} (HTTP ${res.status()})`;
+  } catch (error) {
+    return `no outbound network to ${PUBLIC_REPO_URL}: ${(error as Error).message.split("\n")[0]}`;
+  }
+}
