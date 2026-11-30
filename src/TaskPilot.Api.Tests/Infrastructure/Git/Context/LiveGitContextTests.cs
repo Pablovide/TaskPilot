@@ -1,4 +1,4 @@
-using LibGit2Sharp;
+using TaskPilot.Infrastructure.Git;
 using Xunit.Abstractions;
 using static TaskPilot.Api.Tests.Infrastructure.Git.Context.ContextTestSupport;
 
@@ -23,20 +23,26 @@ public sealed class LiveGitContextTests(ITestOutputHelper output)
     // A tiny public repository, fetched anonymously into the bare layout of the clone store. Its default branch is "master".
     private const string Url = "https://github.com/octocat/Hello-World";
 
+    // DECISION (lead, phase 7): the clone comes from the real clone store (pinned transport, address filter), as in production. A
+    // direct LibGit2Sharp fetch fails with "No fetch session" once the store has registered its https subtransport in the same
+    // process (fail closed: no unpinned fetch), which made this test fail whenever it ran after LiveGitTests.
     [LiveGitContextFact]
-    public void AContextIsBuiltFromAPublicRepository()
+    public async Task AContextIsBuiltFromAPublicRepository()
     {
-        using var clone = new BareRepositoryFixture();
-        using (var repository = new Repository(clone.Path))
-        {
-            // A remote of the temp repository only; nothing is ever pushed.
-            repository.Network.Remotes.Add("origin", Url);
-            Commands.Fetch(repository, "origin", ["+refs/heads/*:refs/remotes/origin/*"], new FetchOptions(), logMessage: null);
-        }
+        using var harness = new CloneStoreHarness();
+        var store = new RepositoryCloneStore(
+            Microsoft.Extensions.Options.Options.Create(new GitOptions { ClonesRoot = harness.ClonesRoot }),
+            harness.Protector,
+            new DnsHostAddressResolver(),
+            harness.Logger);
+        var target = harness.Target(url: Url, branch: "master");
+        var synced = await store.SyncAsync(target, CancellationToken.None);
+        Assert.True(synced.IsSuccess, synced.IsFailure ? synced.Error.Description : null);
+        Assert.True(store.TryGetClonePath(target.ProjectId, target.RepositoryLinkId, out var clonePath));
 
         var result = Success(new TaskPilot.Infrastructure.Git.Context.RepositoryContextBuilder(
                 new TaskPilot.Domain.Agents.Llm.CharacterTokenEstimator())
-            .Build(clone.Path, Source("master"), Request("hello world readme", 2000), CancellationToken.None));
+            .Build(clonePath, Source("master"), Request("hello world readme", 2000), CancellationToken.None));
 
         output.WriteLine(result.Context);
         Assert.Equal(40, result.Commit.Length);
