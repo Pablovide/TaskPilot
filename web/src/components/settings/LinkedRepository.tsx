@@ -8,6 +8,7 @@ import { isSyncInProgress, useRepositoryBranches } from "@/lib/api/repository";
 import type { RepositoryLink, RepositorySyncStatus } from "@/lib/api/types";
 
 export const ARCHIVED_NOTE = "This project is archived, so it cannot be synced.";
+export const STALE_NOTE = "This sync is taking longer than expected. Select Sync now to request it again.";
 
 const SYNC_STATUS: Record<RepositorySyncStatus, { label: string; tone: BadgeTone }> = {
   NeverSynced: { label: "Never synced", tone: "neutral" },
@@ -108,7 +109,8 @@ export interface LinkedRepositoryProps {
 /** The linked state of the Repository section: settings, state of the read-only clone, actions and branches (G11). */
 export function LinkedRepository({ projectId, link, archived, syncPending, syncError, onSync, onEdit, onUnlink }: LinkedRepositoryProps) {
   const status = SYNC_STATUS[link.syncStatus];
-  const syncBlocked = archived || syncPending || isSyncInProgress(link.syncStatus);
+  // A stale sync (its message or its worker was lost) can be requested again.
+  const syncBlocked = archived || syncPending || (isSyncInProgress(link.syncStatus) && !link.syncStale);
   return (
     <div className="flex flex-col gap-4">
       <dl className="flex flex-col gap-2">
@@ -131,8 +133,9 @@ export function LinkedRepository({ projectId, link, archived, syncPending, syncE
         <p className="mr-auto text-caption text-text-muted">Read-only clone. TaskPilot never writes to the repository.</p>
         {/* aria-disabled keeps keyboard focus on the button while the sync it started is queued or running. */}
         <Button
+          variant="secondary"
           aria-disabled={syncBlocked}
-          aria-describedby={archived ? "repository-archived-note" : undefined}
+          aria-describedby={archived ? "repository-archived-note" : link.syncStale ? "repository-stale-note" : undefined}
           onClick={() => {
             if (!syncBlocked) onSync();
           }}
@@ -149,6 +152,11 @@ export function LinkedRepository({ projectId, link, archived, syncPending, syncE
       {archived ? (
         <p id="repository-archived-note" className="text-caption text-text-muted">
           {ARCHIVED_NOTE}
+        </p>
+      ) : null}
+      {link.syncStale && !archived ? (
+        <p id="repository-stale-note" className="text-caption text-text-muted">
+          {STALE_NOTE}
         </p>
       ) : null}
       <FormMessage message={syncError} />

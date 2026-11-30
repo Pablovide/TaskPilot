@@ -21,7 +21,8 @@ public sealed class ProjectRepositoryController(ProjectRepositoryService reposit
     [ProblemResponse(StatusCodes.Status404NotFound)]
     [ProblemResponse(StatusCodes.Status429TooManyRequests)]
     public async Task<IActionResult> GetProjectRepository(Guid projectId, CancellationToken cancellationToken = default) =>
-        (await repositories.GetAsync(new ProjectId(projectId), cancellationToken)).ToActionResult(HttpContext, value => Ok(value.ToDto()));
+        (await repositories.GetAsync(new ProjectId(projectId), clock.GetUtcNow(), cancellationToken))
+            .ToActionResult(HttpContext, value => Ok(value.ToDto()));
 
     /// <summary>Link a repository to a project. Response header: Location.</summary>
     /// <remarks>moscow: must; command: Project.LinkRepository; authz: ProjectAccess</remarks>
@@ -47,6 +48,7 @@ public sealed class ProjectRepositoryController(ProjectRepositoryService reposit
     [ValidationProblemResponse]
     [ProblemResponse(StatusCodes.Status401Unauthorized)]
     [ProblemResponse(StatusCodes.Status404NotFound)]
+    [ProblemResponse(StatusCodes.Status409Conflict)]
     [ProblemResponse(StatusCodes.Status429TooManyRequests)]
     public async Task<IActionResult> UpdateProjectRepository(Guid projectId, [FromBody] RepositoryLinkRequest request, CancellationToken cancellationToken = default)
     {
@@ -62,6 +64,7 @@ public sealed class ProjectRepositoryController(ProjectRepositoryService reposit
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProblemResponse(StatusCodes.Status401Unauthorized)]
     [ProblemResponse(StatusCodes.Status404NotFound)]
+    [ProblemResponse(StatusCodes.Status409Conflict)]
     [ProblemResponse(StatusCodes.Status429TooManyRequests)]
     public async Task<IActionResult> UnlinkProjectRepository(Guid projectId, CancellationToken cancellationToken = default) =>
         (await repositories.UnlinkAsync(new ProjectId(projectId), currentUser.Role, [], cancellationToken)).ToActionResult(HttpContext, NoContent);
@@ -99,13 +102,15 @@ public sealed class ProjectRepositoryController(ProjectRepositoryService reposit
         }));
     }
 
+    // The request's validation attribute lets only an absent value, null or a string through (review 1 R1-04). In both
+    // operations a blank string means "no token": nothing stored on Link, cleared on Update.
     private static string? CredentialText(System.Text.Json.JsonElement value) =>
         value.ValueKind == System.Text.Json.JsonValueKind.String ? value.GetString() : null;
 
     private static CredentialInput CredentialUpdate(System.Text.Json.JsonElement value) => value.ValueKind switch
     {
         System.Text.Json.JsonValueKind.Undefined => CredentialInput.Keep,
-        System.Text.Json.JsonValueKind.String when !string.IsNullOrEmpty(value.GetString()) => new CredentialInput.ReplaceInput(value.GetString()!),
+        System.Text.Json.JsonValueKind.String when !string.IsNullOrWhiteSpace(value.GetString()) => new CredentialInput.ReplaceInput(value.GetString()!),
         _ => CredentialInput.Clear,
     };
 
@@ -126,5 +131,6 @@ internal static class ProjectRepositoryDtoMapping
         LastSyncError = value.LastSyncError,
         HeadCommit = value.HeadCommit,
         RepositorySizeBytes = value.RepositorySizeBytes,
+        SyncStale = value.SyncStale,
     };
 }

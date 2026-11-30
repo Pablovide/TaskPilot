@@ -1,5 +1,8 @@
+using System.Globalization;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using TaskPilot.Domain.Projects.Repositories;
 
 namespace TaskPilot.Infrastructure.Git;
 
@@ -15,11 +18,18 @@ public sealed class GitOptions
 
     public const int DefaultSyncTimeoutSeconds = 300;
 
-    public const int MaxSyncTimeoutSeconds = 3600;
+    /// <summary>
+    /// DECISION (review 1 R1-12, ADR 0107): below RabbitMQ's default consumer timeout (30 minutes), after which the broker
+    /// closes the channel of an unacknowledged delivery.
+    /// </summary>
+    public const int MaxSyncTimeoutSeconds = 1500;
 
     public const int DefaultMaxRepositorySizeMB = 500;
 
-    /// <summary>Comma-separated host names, matched exactly and case-insensitively by the URL policy.</summary>
+    /// <summary>
+    /// Comma-separated <c>host</c> or <c>host:port</c> entries, matched exactly and case-insensitively by the URL policy. A bare
+    /// host allows the default https port only.
+    /// </summary>
     public string AllowedHosts { get; set; } = DefaultAllowedHosts;
 
     /// <summary>
@@ -44,7 +54,8 @@ public static class GitOptionsServiceCollectionExtensions
 {
     /// <summary>Binds and validates <see cref="GitOptions"/>; the host refuses to start on an invalid value.</summary>
     // DECISION: an invalid value fails startup instead of falling back to a default, so a typo never silently changes the
-    // allow-list or a limit. A host entry is a bare name: no scheme, port, path, user or wildcard.
+    // allow-list or a limit. An entry is a host name, optionally with ":port" (review 1 R1-09; an IPv6 literal then needs its
+    // brackets): no scheme, path, user or wildcard.
     public static IServiceCollection AddGitOptions(this IServiceCollection services, IConfiguration configuration)
     {
         ArgumentNullException.ThrowIfNull(services);
@@ -54,15 +65,42 @@ public static class GitOptionsServiceCollectionExtensions
         services.AddOptions<GitOptions>()
             .Validate(
                 options => options.AllowedHostList is { Count: > 0 } hosts
-                    && hosts.All(host => Uri.CheckHostName(host) != UriHostNameType.Unknown),
-                "Git:AllowedHosts must be a comma-separated list of host names (no scheme, port, path or wildcard).")
+                    && hosts.All(IsAllowedHostEntry),
+                "Git:AllowedHosts must be a comma-separated list of host or host:port entries (no scheme, path or wildcard).")
             .Validate(options => Path.IsPathFullyQualified(options.ClonesRoot ?? string.Empty), "Git:ClonesRoot must be an absolute path.")
             .Validate(
                 options => options.SyncTimeoutSeconds is > 0 and <= GitOptions.MaxSyncTimeoutSeconds,
-                "Git:SyncTimeoutSeconds must be between 1 and 3600.")
+                "Git:SyncTimeoutSeconds must be between 1 and 1500.")
             .Validate(options => options.MaxRepositorySizeMB > 0, "Git:MaxRepositorySizeMB must be greater than 0.")
             .ValidateOnStart();
 
         return services;
+    }
+
+    /// <summary>How long a sync may take as the domain sees it, from the same <c>Git</c> options in the Api and the Worker.</summary>
+    public static IServiceCollection AddRepositorySyncTiming(this IServiceCollection services) =>
+        services.AddSingleton(provider => new RepositorySyncTiming(
+            provider.GetRequiredService<IOptions<GitOptions>>().Value.SyncTimeout + RepositorySyncTiming.StaleMargin,
+            RepositorySyncTiming.DefaultAfterRequestTimeout));
+
+    private static bool IsAllowedHostEntry(string entry)
+    {
+        if (Uri.CheckHostName(entry) != UriHostNameType.Unknown)
+        {
+            return true;
+        }
+
+        var separator = entry.LastIndexOf(':');
+        if (separator <= 0
+            || !int.TryParse(entry.AsSpan(separator + 1), NumberStyles.None, CultureInfo.InvariantCulture, out var port)
+            || port is < 1 or > 65535)
+        {
+            return false;
+        }
+
+        var host = entry[..separator];
+        var kind = Uri.CheckHostName(host);
+        // "::1:8443" is ambiguous, so an IPv6 address with a port needs brackets.
+        return kind != UriHostNameType.Unknown && (kind != UriHostNameType.IPv6 || host.StartsWith('['));
     }
 }

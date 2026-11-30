@@ -618,8 +618,16 @@ namespace TaskPilot.Infrastructure.Persistence.Migrations
                     b.Property<long?>("RepositorySizeBytes")
                         .HasColumnType("bigint");
 
+                    b.Property<DateTimeOffset?>("SyncStateChangedAt")
+                        .HasColumnType("datetimeoffset(3)");
+
                     b.Property<byte>("SyncStatus")
                         .HasColumnType("tinyint");
+
+                    b.Property<byte[]>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
 
                     b.ComplexProperty(typeof(Dictionary<string, object>), "Credential", "TaskPilot.Domain.Projects.Projects.RepositoryLink.Credential#EncryptedSecret", b1 =>
                         {

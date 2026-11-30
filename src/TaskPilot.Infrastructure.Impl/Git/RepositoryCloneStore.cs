@@ -296,14 +296,13 @@ internal sealed partial class RepositoryCloneStore(
         foreach (var reference in repository.Refs.FromGlob(RemoteBranchPrefix + "*"))
         {
             // origin/HEAD is symbolic and is not a branch; a name the domain refuses (or over 255 characters) is skipped.
-            if (reference is not DirectReference { Target: Commit tip }
-                || BranchName.Create(reference.CanonicalName[RemoteBranchPrefix.Length..]) is not { IsSuccess: true } name)
+            if (BranchName.Create(reference.CanonicalName[RemoteBranchPrefix.Length..]) is not { IsSuccess: true } name
+                || ReadTip(reference) is not var (sha, committedAt))
             {
                 continue;
             }
 
-            var sha = CommitSha.Create(tip.Sha).Value;
-            branches.Add(new RepositoryBranch(name.Value, sha, tip.Committer.When));
+            branches.Add(new RepositoryBranch(name.Value, sha, committedAt));
             if (name.Value == defaultBranch)
             {
                 head = sha;
@@ -325,6 +324,35 @@ internal sealed partial class RepositoryCloneStore(
             .ThenBy(branch => branch.Name.Value, StringComparer.Ordinal)
             .ToList();
         return (head, kept);
+    }
+
+    // DECISION (review 1 R1-01): whoever can push one branch controls its commit, so nothing in it may fail the sync of the
+    // others. A tip libgit2 cannot read drops that branch only (without the default branch the sync then says so).
+    private static (CommitSha Sha, DateTimeOffset CommittedAt)? ReadTip(Reference reference)
+    {
+        try
+        {
+            return reference is DirectReference { Target: Commit tip }
+                ? (CommitSha.Create(tip.Sha).Value, CommitTime(tip))
+                : null;
+        }
+        catch (LibGit2SharpException)
+        {
+            return null;
+        }
+    }
+
+    // A committer date or time zone offset that .NET cannot represent becomes the Unix epoch: the branch sorts as the oldest.
+    private static DateTimeOffset CommitTime(Commit tip)
+    {
+        try
+        {
+            return tip.Committer.When;
+        }
+        catch (ArgumentException)
+        {
+            return DateTimeOffset.UnixEpoch;
+        }
     }
 
     // C12: covers a delete message that was lost. Only folders named after another link id are touched, and a busy one is left

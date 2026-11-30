@@ -49,3 +49,10 @@ member for it).
   github.com (`TASKPILOT_LIVE_GIT=1`).
 - Not tested against a real private repository: no real token is used in tests. The challenge and header are covered with a fake
   one.
+
+## Amendment (3.5b review 1)
+
+- **Ports (R1-09).** An allow-list entry is `host` or `host:port` (`[address]:port` for an IPv6 literal). A bare host allows
+  port 443 only; another port needs the entry that names it. The Api and the Worker apply the same rule, so a stored link on a
+  port that is not listed now fails with "Host not allowed". Rejected: accepting any port on an allowed host, which lets a
+  project member make the Worker connect to any service of that host.

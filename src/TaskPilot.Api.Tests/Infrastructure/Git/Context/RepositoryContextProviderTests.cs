@@ -49,7 +49,7 @@ public sealed class RepositoryContextProviderTests : IDisposable
     {
         _repository.Commit("main", ("order.txt", "order\n"));
         var linkId = Link();
-        _project.MarkSyncStarted(linkId);
+        _project.MarkSyncStarted(linkId, Now);
         _project.RecordSyncFailed(linkId, RepositorySyncFailure.NetworkError, Now);
 
         Assert.Equal(ProjectErrors.RepositoryNotSynced, (await Get()).Error);
@@ -72,7 +72,7 @@ public sealed class RepositoryContextProviderTests : IDisposable
         var sha = _repository.Commit("main", ("order.txt", "order\n"));
         var linkId = Link();
         Sync(linkId, sha);
-        _project.MarkSyncStarted(linkId);
+        _project.MarkSyncStarted(linkId, Now);
         _project.RecordSyncFailed(linkId, RepositorySyncFailure.NetworkError, Now);
 
         Assert.True((await Get()).IsSuccess);
@@ -125,7 +125,7 @@ public sealed class RepositoryContextProviderTests : IDisposable
 
     private void Sync(RepositoryLinkId linkId, string head)
     {
-        _project.MarkSyncStarted(linkId);
+        _project.MarkSyncStarted(linkId, Now);
         var commit = CommitSha.Create(head).Value;
         _project.RecordSyncSucceeded(
             linkId, commit, 1, [new RepositoryBranch(BranchName.Create("main").Value, commit, Now)], Now);

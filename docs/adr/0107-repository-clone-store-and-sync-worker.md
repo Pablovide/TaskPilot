@@ -53,3 +53,21 @@ The Worker keeps a read-only clone of each linked repository (G4, G5, C5, C7, C9
   the sync reports "Network error". The default root is short enough. Linux is not affected.
 - libgit2 does not say whether an error was local or remote, so another local write error inside the clone call can also be
   reported as "Network error".
+
+## Amendment (3.5b review 1)
+
+- **Commit dates (R1-01).** A committer date that .NET cannot represent becomes the Unix epoch for that branch, which then sorts
+  as the oldest. A branch whose tip cannot be read is left out. One branch never fails the sync; without a readable default
+  branch it reports "Default branch not found". libgit2 itself replaces a time zone offset it finds invalid. Rejected: leaving
+  out every branch with an odd date, which would fail the sync when it is the default branch.
+- **Handler (R1-05).** Every save of the handler checks the link's `rowversion`. A lost save is applied once more to reloaded
+  data, where the state rules judge it again; if it no longer applies or loses again, the message is stale and is acknowledged.
+  A link left pending that way recovers through the stale rule (ADR 0103).
+- **Consumer (R1-12).** When its channel shuts down or the broker cancels the consumer, it closes the channel and subscribes
+  again on a new one. Rejected: stopping the process so that the host restarts it, which also stops the agent run consumer. This
+  replaces the consequence above that the consumer does not reopen such a channel.
+- **Timeout cap (R1-12).** `Git:SyncTimeoutSeconds` is at most 1500, below the broker's default consumer timeout of 30 minutes.
+  The three in-process attempts of one delivery share that broker timeout: three attempts that each run close to a long timeout
+  can still pass it. The channel is then closed, the consumer subscribes again and the message is delivered again.
+- **Declarations (R1-11).** `RabbitMqConnection` declares the topology on a local channel and publishes it to its field only
+  after every declaration succeeded; on failure it disposes the channel.

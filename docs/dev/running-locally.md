@@ -68,6 +68,12 @@ optional and is stored encrypted; it is never shown again. Linking queues a read
 named `repos` volume mounted at `/var/lib/taskpilot/repos` only in that service. The defaults are `Git__SyncTimeoutSeconds=300`
 and `Git__MaxRepositorySizeMB=500`.
 
+`Git__SyncTimeoutSeconds` accepts 1 to 1500; a larger value stops the API and the Worker at startup. The limit stays below
+RabbitMQ's default consumer timeout (30 minutes), after which the broker closes the channel of an unacknowledged message. If a
+broker is configured with a shorter `consumer_timeout`, keep the value well below it; the Worker subscribes again when its
+channel is closed. The API and the Worker must use the same value: a sync still `Queued` or `Syncing` 120 seconds after it
+counts as stale, and **Sync now** queues it again.
+
 Only `github.com`, `gitlab.com`, and `bitbucket.org` are allowed by default. To permit another public Git host, add its exact
 hostname to `Git__AllowedHosts` in `.env`, comma-separated (for example `Git__AllowedHosts=github.com,git.example.org`), then
 recreate the API and Worker with `docker compose up -d --force-recreate api worker`. The API and Worker must use the same list.

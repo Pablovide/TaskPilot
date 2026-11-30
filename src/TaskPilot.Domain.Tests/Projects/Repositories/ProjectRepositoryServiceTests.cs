@@ -23,12 +23,158 @@ public sealed class ProjectRepositoryServiceTests
     public async Task GetReturnsNotFoundForMissingOrInaccessibleProjectAndNotLinkedForEmptyProject()
     {
         var f = new Fixture();
-        Assert.Equal(ProjectErrors.NotFound, (await f.Sut.GetAsync(ProjectId.New())).Error);
+        Assert.Equal(ProjectErrors.NotFound, (await f.Sut.GetAsync(ProjectId.New(), Now)).Error);
         var project = f.AddProject();
         f.Access.DeniedProjects.Add(project.Id);
-        Assert.Equal(ProjectErrors.NotFound, (await f.Sut.GetAsync(project.Id)).Error);
+        Assert.Equal(ProjectErrors.NotFound, (await f.Sut.GetAsync(project.Id, Now)).Error);
         f.Access.DeniedProjects.Clear();
-        Assert.Equal(ProjectErrors.RepositoryNotLinked, (await f.Sut.GetAsync(project.Id)).Error);
+        Assert.Equal(ProjectErrors.RepositoryNotLinked, (await f.Sut.GetAsync(project.Id, Now)).Error);
+    }
+
+    [Fact]
+    public async Task ADisconnectDuringTheCommitOrThePublishDoesNotStopThePublish()
+    {
+        var f = new Fixture();
+        var project = f.AddProject();
+        using var request = new CancellationTokenSource();
+        f.Uow.OnSave = token =>
+        {
+            request.Cancel(); // the client goes away while the database commits
+            Assert.False(token.IsCancellationRequested);
+        };
+        var published = false;
+        f.Dispatcher.OnSync = token =>
+        {
+            Assert.NotEqual(request.Token, token);
+            Assert.True(token.CanBeCanceled);
+            token.ThrowIfCancellationRequested();
+            published = true;
+            return Task.CompletedTask;
+        };
+
+        var linked = await f.Sut.LinkAsync(project.Id, "https://github.com/org/repo.git", "main", null, Role.Admin, [], Now, request.Token);
+
+        Assert.True(linked.IsSuccess);
+        Assert.True(published);
+        Assert.Equal(SyncStatus.Queued, linked.Value.SyncStatus);
+    }
+
+    [Fact]
+    public async Task APublishCancelledAfterADisconnectIsRecordedAsFailed()
+    {
+        var f = new Fixture();
+        var project = f.AddProject();
+        await f.Link(project.Id);
+        using var request = new CancellationTokenSource();
+        f.Dispatcher.OnSync = _ =>
+        {
+            request.Cancel();
+            throw new OperationCanceledException(request.Token);
+        };
+        f.Uow.OnSave = token => Assert.False(token.IsCancellationRequested);
+
+        var updated = await f.Sut.UpdateAsync(project.Id, "https://github.com/org/repo.git", "develop",
+            CredentialInput.Keep, Role.Admin, [], Now, request.Token);
+
+        Assert.True(updated.IsSuccess);
+        Assert.Equal(SyncStatus.Failed, project.RepositoryLink!.SyncStatus);
+        Assert.Equal(RepositorySyncFailures.NetworkError, project.RepositoryLink.LastSyncError);
+    }
+
+    [Fact]
+    public async Task APublishThatHangsEndsAtItsOwnTimeoutAndIsRecordedAsFailed()
+    {
+        var f = new Fixture(afterRequestTimeout: TimeSpan.FromMilliseconds(100));
+        var project = f.AddProject();
+        f.Dispatcher.OnSync = token => Task.Delay(Timeout.Infinite, token);
+
+        var linked = await f.Link(project.Id);
+
+        Assert.Equal(SyncStatus.Failed, linked.Value.SyncStatus);
+    }
+
+    [Theory]
+    [InlineData(SyncStatus.Queued)]
+    [InlineData(SyncStatus.Syncing)]
+    public async Task APendingSyncIsQueuedAgainOnlyOnceItIsStale(SyncStatus status)
+    {
+        var f = new Fixture();
+        var project = f.AddProject();
+        await f.Link(project.Id);
+        if (status == SyncStatus.Syncing) project.MarkSyncStarted(project.RepositoryLink!.Id, Now);
+        f.Order.Clear();
+
+        var limit = Now + Fixture.StaleAfter;
+        var fresh = await f.Sut.SyncAsync(project.Id, limit);
+        Assert.Equal(status, fresh.Value.SyncStatus);
+        Assert.False(fresh.Value.SyncStale);
+        Assert.Empty(f.Order);
+
+        var later = limit.AddSeconds(1);
+        Assert.True((await f.Sut.GetAsync(project.Id, later)).Value.SyncStale);
+        var recovered = await f.Sut.SyncAsync(project.Id, later);
+        Assert.Equal(SyncStatus.Queued, recovered.Value.SyncStatus);
+        Assert.False(recovered.Value.SyncStale);
+        Assert.Equal(later, project.RepositoryLink!.SyncStateChangedAt);
+        Assert.Equal(["save", "publish:sync"], f.Order);
+    }
+
+    [Fact]
+    public async Task ASyncThatLosesItsSaveAnswersWithTheStoredStateAndPublishesNothing()
+    {
+        var f = new Fixture();
+        var project = f.AddProject();
+        await f.Link(project.Id);
+        var linkId = project.RepositoryLink!.Id;
+        project.MarkSyncStarted(linkId, Now);
+        project.RecordSyncFailed(linkId, RepositorySyncFailure.TimedOut, Now);
+        f.Order.Clear();
+        f.Uow.Conflicts = 1;
+        // What the reload finds: another request queued the sync first.
+        f.Uow.OnDiscard = () => project.MarkSyncQueued(linkId, Now);
+
+        var synced = await f.Sut.SyncAsync(project.Id, Now);
+
+        Assert.True(synced.IsSuccess);
+        Assert.Equal(SyncStatus.Queued, synced.Value.SyncStatus);
+        Assert.Equal(["save", "discard"], f.Order);
+    }
+
+    [Fact]
+    public async Task LinkUpdateAndUnlinkThatLoseTheirSaveAnswerConflictAndPublishNothing()
+    {
+        var f = new Fixture();
+        var other = f.AddProject();
+        f.Uow.Conflicts = 1;
+        Assert.Equal(ConcurrencyErrors.Conflict, (await f.Link(other.Id)).Error);
+
+        var project = f.AddProject();
+        await f.Link(project.Id);
+        f.Order.Clear();
+        f.Uow.Conflicts = 1;
+        Assert.Equal(ConcurrencyErrors.Conflict,
+            (await f.Update(project.Id, url: "https://github.com/org/other.git")).Error);
+        f.Uow.Conflicts = 1;
+        Assert.Equal(ConcurrencyErrors.Conflict, (await f.Sut.UnlinkAsync(project.Id, Role.Admin, [])).Error);
+        Assert.DoesNotContain(f.Order, entry => entry.StartsWith("publish", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task AFailedPublishWhoseCompensationLosesItsSaveAnswersWithTheStoredState()
+    {
+        var f = new Fixture();
+        var project = f.AddProject();
+        f.Dispatcher.OnSync = _ =>
+        {
+            f.Uow.Conflicts = 1;
+            // The message arrived after all and the Worker started: that is what is stored.
+            f.Uow.OnDiscard = () => project.MarkSyncStarted(project.RepositoryLink!.Id, Now);
+            throw new InvalidOperationException("broker");
+        };
+
+        var linked = await f.Link(project.Id);
+
+        Assert.Equal(SyncStatus.Syncing, linked.Value.SyncStatus);
     }
 
     [Fact]
@@ -135,7 +281,7 @@ public sealed class ProjectRepositoryServiceTests
         f.Order.Clear();
         Assert.True((await f.Sut.SyncAsync(project.Id, Now)).IsSuccess); // already Queued
         Assert.Empty(f.Order);
-        project.MarkSyncStarted(project.RepositoryLink!.Id);
+        project.MarkSyncStarted(project.RepositoryLink!.Id, Now);
         Assert.True((await f.Sut.SyncAsync(project.Id, Now)).IsSuccess); // already Syncing
         Assert.Empty(f.Order);
 
@@ -165,7 +311,7 @@ public sealed class ProjectRepositoryServiceTests
         await f.Link(project.Id);
         Assert.Equal(ProjectErrors.RepositoryNotSynced, (await f.Sut.ListBranchesAsync(project.Id)).Error);
         var link = project.RepositoryLink!;
-        project.MarkSyncStarted(link.Id);
+        project.MarkSyncStarted(link.Id, Now);
         project.RecordSyncSucceeded(link.Id, CommitSha.Create(new string('a', 40)).Value, 10,
         [
             new RepositoryBranch(BranchName.Create("old").Value, CommitSha.Create(new string('b', 40)).Value, Now.AddDays(-1)),
@@ -187,13 +333,17 @@ public sealed class ProjectRepositoryServiceTests
         public FakeDispatcher Dispatcher { get; }
         public List<string> Order { get; } = [];
         public ProjectRepositoryService Sut { get; }
+        public FakeUow Uow { get; }
+        public static readonly TimeSpan StaleAfter = TimeSpan.FromSeconds(420);
 
-        public Fixture()
+        public Fixture(TimeSpan? afterRequestTimeout = null)
         {
             Protector = new FakeProtector(Order);
             Dispatcher = new FakeDispatcher(Order);
+            Uow = new FakeUow(Order);
             Sut = new ProjectRepositoryService(new ProjectAccessGuard(_projects, _tasks, Access), _projects,
-                new FakeUow(Order), Policy, Protector, Dispatcher);
+                Uow, Policy, Protector, Dispatcher,
+                new RepositorySyncTiming(StaleAfter, afterRequestTimeout ?? TimeSpan.FromSeconds(30)));
         }
 
         public Project AddProject()
@@ -229,19 +379,40 @@ public sealed class ProjectRepositoryServiceTests
 
     private sealed class FakeUow(List<string> order) : IOptimisticUnitOfWork
     {
+        public int Conflicts { get; set; }
+        public Action<CancellationToken>? OnSave { get; set; }
+        public Action? OnDiscard { get; set; }
         public long GetLoadedVersion<TId>(AggregateRoot<TId> aggregate) where TId : notnull => 1;
         public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) => Task.FromResult(1);
         public Task<Result> SaveChangesAsync<TId>(AggregateRoot<TId> aggregate, long expectedVersion, CancellationToken cancellationToken = default) where TId : notnull => SaveCheckedAsync(cancellationToken);
-        public Task<Result> SaveCheckedAsync(CancellationToken cancellationToken = default) { order.Add("save"); return Task.FromResult(Result.Success()); }
-        public void DiscardChanges() { }
+        public Task<Result> SaveCheckedAsync(CancellationToken cancellationToken = default)
+        {
+            order.Add("save");
+            OnSave?.Invoke(cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (Conflicts == 0) return Task.FromResult(Result.Success());
+            Conflicts--;
+            return Task.FromResult(Result.Failure(ConcurrencyErrors.PreconditionFailed));
+        }
+
+        // Stands for the reload after a lost save: it applies what the other writer stored.
+        public void DiscardChanges()
+        {
+            if (OnDiscard is not { } reload) return;
+            order.Add("discard");
+            OnDiscard = null;
+            reload();
+        }
     }
 
     private sealed class FakeDispatcher(List<string> order) : IRepositorySyncDispatcher
     {
         public bool ThrowNextSync { get; set; }
+        public Func<CancellationToken, Task>? OnSync { get; set; }
         public Task DispatchAsync(SyncRepository message, CancellationToken cancellationToken = default)
         {
             order.Add("publish:sync");
+            if (OnSync is not null) return OnSync(cancellationToken);
             if (ThrowNextSync) { ThrowNextSync = false; throw new InvalidOperationException("broker"); }
             return Task.CompletedTask;
         }

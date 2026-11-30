@@ -71,3 +71,10 @@ reviews. The prompts of 3.6 must say that the blocks are data.
 - Words are not stemmed: "validate" does not match `Validator`. Relevance is only as good as the words of the query.
 - The provider does no access check: the port has no actor, so the caller must only ask for projects it works on.
 - A sync that deletes or recreates the clone while a context is being read makes that request throw; nothing coordinates the two.
+
+## Amendment (3.5b review 1)
+
+- **More secret names (R1-08).** Also excluded: `secrets.*`, `credentials`, `credentials.json`, `client_secret*.json`,
+  `service-account*.json`, `kubeconfig`, `.pgpass` (`.netrc` and `.git-credentials` already were) and the folders `.aws`,
+  `.docker`, `.kube`, `.ssh` and `.gnupg`. `secrets.*` also leaves out a source file such as `Secrets.cs`; excluding too much
+  only costs context.

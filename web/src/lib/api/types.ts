@@ -398,6 +398,8 @@ export interface RepositoryLink {
   defaultBranch: string;
   hasCredentials: boolean;
   syncStatus: RepositorySyncStatus;
+  /** True while a `Queued` / `Syncing` state has lasted longer than one sync may take: it can be requested again. */
+  syncStale: boolean;
   /** Last successful sync of the current URL. */
   lastSyncedAt: string | null;
   /** One of the server's fixed messages; set only while `syncStatus` is `Failed`. */
@@ -409,7 +411,10 @@ export interface RepositoryLink {
 export interface RepositoryLinkRequest {
   url: string;
   defaultBranch: string;
-  /** Link: omitted = none. Update: omitted keeps the stored token, `null` removes it, a value replaces it. */
+  /**
+   * Link: omitted = none. Update: omitted keeps the stored token unless the URL's host or port changes, `null` removes it, a
+   * value replaces it.
+   */
   credentials?: string | null;
 }
 

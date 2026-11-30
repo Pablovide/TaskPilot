@@ -23,8 +23,8 @@ public class ProjectRepositorySyncTests
     private static (Project Project, RepositoryLinkId LinkId) Syncing()
     {
         var (project, linkId) = Linked();
-        project.MarkSyncQueued(linkId);
-        project.MarkSyncStarted(linkId);
+        project.MarkSyncQueued(linkId, Now);
+        project.MarkSyncStarted(linkId, Now);
         return (project, linkId);
     }
 
@@ -37,8 +37,8 @@ public class ProjectRepositorySyncTests
 
     private static void ResyncSucceeds(Project project, RepositoryLinkId linkId, params RepositoryBranch[] branches)
     {
-        project.MarkSyncQueued(linkId);
-        project.MarkSyncStarted(linkId);
+        project.MarkSyncQueued(linkId, Now);
+        project.MarkSyncStarted(linkId, Now);
         Assert.Equal(SyncTransition.Applied, project.RecordSyncSucceeded(linkId, Head, 1, branches, Now));
     }
 
@@ -61,9 +61,9 @@ public class ProjectRepositorySyncTests
     {
         var (project, linkId) = Linked();
 
-        Assert.Equal(SyncTransition.Applied, project.MarkSyncQueued(linkId));
+        Assert.Equal(SyncTransition.Applied, project.MarkSyncQueued(linkId, Now));
         Assert.Equal(SyncStatus.Queued, project.RepositoryLink!.SyncStatus);
-        Assert.Equal(SyncTransition.Applied, project.MarkSyncStarted(linkId));
+        Assert.Equal(SyncTransition.Applied, project.MarkSyncStarted(linkId, Now));
         Assert.Equal(SyncStatus.Syncing, project.RepositoryLink.SyncStatus);
     }
 
@@ -85,8 +85,8 @@ public class ProjectRepositorySyncTests
     public void FailureStoresTheFixedMessageAndKeepsTheLastSuccess()
     {
         var (project, linkId) = Synced();
-        project.MarkSyncQueued(linkId);
-        project.MarkSyncStarted(linkId);
+        project.MarkSyncQueued(linkId, Now);
+        project.MarkSyncStarted(linkId, Now);
 
         var transition = project.RecordSyncFailed(linkId, RepositorySyncFailure.AuthenticationFailed, Now.AddHours(1));
 
@@ -119,7 +119,7 @@ public class ProjectRepositorySyncTests
         var (project, linkId) = Syncing();
         project.RecordSyncFailed(linkId, RepositorySyncFailure.NetworkError, Now);
 
-        _ = start ? project.MarkSyncStarted(linkId) : project.MarkSyncQueued(linkId);
+        _ = start ? project.MarkSyncStarted(linkId, Now) : project.MarkSyncQueued(linkId, Now);
 
         Assert.Null(project.RepositoryLink!.LastSyncError);
     }
@@ -136,8 +136,8 @@ public class ProjectRepositorySyncTests
         var (queued, queuedLink) = In(from);
         var (started, startedLink) = In(from);
 
-        Assert.Equal(SyncTransition.Applied, queued.MarkSyncQueued(queuedLink));
-        Assert.Equal(SyncTransition.Applied, started.MarkSyncStarted(startedLink));
+        Assert.Equal(SyncTransition.Applied, queued.MarkSyncQueued(queuedLink, Now));
+        Assert.Equal(SyncTransition.Applied, started.MarkSyncStarted(startedLink, Now));
         Assert.Equal(SyncStatus.Queued, queued.RepositoryLink!.SyncStatus);
         Assert.Equal(SyncStatus.Syncing, started.RepositoryLink!.SyncStatus);
     }
@@ -190,7 +190,7 @@ public class ProjectRepositorySyncTests
     {
         var (project, linkId) = Syncing();
         project.UpdateRepositoryLink(Url(), Branch("develop"), RepositoryCredentialUpdate.Keep, Role.Admin, []);
-        project.MarkSyncQueued(linkId);
+        project.MarkSyncQueued(linkId, Now);
 
         var transition = project.RecordSyncSucceeded(linkId, Head, 1, [Remote("main")], Now);
 
@@ -307,11 +307,11 @@ public class ProjectRepositorySyncTests
 
         if (status == SyncStatus.Queued)
         {
-            project.MarkSyncQueued(linkId);
+            project.MarkSyncQueued(linkId, Now);
         }
         else if (status == SyncStatus.Failed)
         {
-            project.MarkSyncStarted(linkId);
+            project.MarkSyncStarted(linkId, Now);
             project.RecordSyncFailed(linkId, RepositorySyncFailure.NetworkError, Now);
         }
 
@@ -328,8 +328,8 @@ public class ProjectRepositorySyncTests
     {
         var before = State(project);
 
-        Assert.Equal(SyncTransition.Stale, project.MarkSyncQueued(linkId));
-        Assert.Equal(SyncTransition.Stale, project.MarkSyncStarted(linkId));
+        Assert.Equal(SyncTransition.Stale, project.MarkSyncQueued(linkId, Now));
+        Assert.Equal(SyncTransition.Stale, project.MarkSyncStarted(linkId, Now));
         Assert.Equal(SyncTransition.Stale, project.RecordSyncSucceeded(linkId, Head, 1, [Remote("main")], Now));
         Assert.Equal(SyncTransition.Stale, project.RecordSyncFailed(linkId, RepositorySyncFailure.TimedOut, Now));
         Assert.Equal(before, State(project));

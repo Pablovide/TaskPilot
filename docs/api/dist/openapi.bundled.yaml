@@ -1083,7 +1083,8 @@ paths:
       description: |
         Query over `Project.RepositoryLink` (P-10, P-13). Credentials are write-only (R10): the response carries
         `hasCredentials`, never the secret. It also carries the state of the Worker's read-only clone; clients poll this
-        operation while `syncStatus` is `Queued` or `Syncing`. Errors: `Projects.RepositoryNotLinked` (404).
+        operation while `syncStatus` is `Queued` or `Syncing`. `syncStale` becomes true when such a state has lasted longer than
+        one sync may take; `SyncProjectRepository` then queues again. Errors: `Projects.RepositoryNotLinked` (404).
       x-authz: ProjectAccess
       x-moscow: must
       x-domain-command: query
@@ -1102,6 +1103,7 @@ paths:
                     defaultBranch: main
                     hasCredentials: true
                     syncStatus: Succeeded
+                    syncStale: false
                     lastSyncedAt: '2026-10-21T18:00:00Z'
                     lastSyncError: null
                     headCommit: 7fd1a60b01f91b314f59955a4e4d4e80d8edf11d
@@ -1113,6 +1115,7 @@ paths:
                     defaultBranch: main
                     hasCredentials: true
                     syncStatus: Failed
+                    syncStale: false
                     lastSyncedAt: null
                     lastSyncError: Authentication failed.
                     headCommit: null
@@ -1133,11 +1136,13 @@ paths:
         may both configure the repository (R4); a caller without access sees 404 (the domain's
         `Projects.NoAccess` is masked by R4). Access to the repository is read-only (ADR 0009). One link per
         project (`Projects.RepositoryAlreadyLinked`, 409). Allowed on an archived project (P-09).
-        The URL must be `https` without user information, query or fragment, on a host the installation allows. An omitted,
-        null or empty `credentials` links without one. After the link is saved a sync is queued (`Project.MarkSyncQueued`, then
-        the `SyncRepository` message), so the response normally says `syncStatus: Queued`.
+        The URL must be `https` without user information, query or fragment, on a host the installation allows. A port other
+        than 443 is refused with `Projects.RepositoryHostNotAllowed` unless the allow-list names that exact `host:port`. An
+        omitted, null, empty or whitespace-only `credentials` links without one. After the link is saved a sync is queued
+        (`Project.MarkSyncQueued`, then the `SyncRepository` message), so the response normally says `syncStatus: Queued`.
         Errors: `Projects.RepositoryUrlInvalid`, `Projects.RepositoryUrlSchemeNotAllowed`,
-        `Projects.RepositoryHostNotAllowed`, `Common.BranchNameInvalid` (400).
+        `Projects.RepositoryHostNotAllowed`, `Common.BranchNameInvalid` (400), `Projects.RepositoryAlreadyLinked`,
+        `Concurrency.Conflict` (409, a parallel request linked the project first).
       x-authz: ProjectAccess
       x-moscow: must
       x-domain-command: Project.LinkRepository
@@ -1175,6 +1180,7 @@ paths:
                     defaultBranch: main
                     hasCredentials: true
                     syncStatus: Queued
+                    syncStale: false
                     lastSyncedAt: null
                     lastSyncError: null
                     headCommit: null
@@ -1186,7 +1192,7 @@ paths:
         '404':
           $ref: '#/components/responses/ProjectNotFound'
         '409':
-          $ref: '#/components/responses/RepositoryAlreadyLinked'
+          $ref: '#/components/responses/RepositoryLinkConflict'
         '429':
           $ref: '#/components/responses/TooManyRequests'
     put:
@@ -1200,8 +1206,13 @@ paths:
         (`syncStatus`, `lastSyncedAt`, `headCommit`, size, branches); a different default branch drops `headCommit` and keeps
         the branch list. When the URL, the branch or the credential changed, a new sync is queued. Members and administrators
         may both call it (R4). The URL and host rules are those of `LinkProjectRepository`.
+        **Keep or clear:** omitting `credentials` keeps the stored token only while the URL keeps its host and effective port;
+        when either changes, the stored token is removed (`hasCredentials: false`), so a stored token is never sent to another
+        server. `null`, an empty or a whitespace-only string removes it; another string replaces it; any other JSON type is
+        400 `Validation.Failed`.
         Errors: `Projects.RepositoryNotLinked` (404), `Projects.RepositoryUrlInvalid`,
-        `Projects.RepositoryUrlSchemeNotAllowed`, `Projects.RepositoryHostNotAllowed`, `Common.BranchNameInvalid` (400).
+        `Projects.RepositoryUrlSchemeNotAllowed`, `Projects.RepositoryHostNotAllowed`, `Common.BranchNameInvalid` (400),
+        `Concurrency.Conflict` (409, the link changed while the request was applied; nothing was saved).
       x-authz: ProjectAccess
       x-moscow: should
       x-domain-command: Project.UpdateRepositoryLink
@@ -1241,6 +1252,7 @@ paths:
                     defaultBranch: develop
                     hasCredentials: true
                     syncStatus: Queued
+                    syncStale: false
                     lastSyncedAt: '2026-10-21T18:00:00Z'
                     lastSyncError: null
                     headCommit: null
@@ -1251,6 +1263,8 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '404':
           $ref: '#/components/responses/RepositoryNotLinked'
+        '409':
+          $ref: '#/components/responses/RepositoryConcurrencyConflict'
         '429':
           $ref: '#/components/responses/TooManyRequests'
     delete:
@@ -1261,7 +1275,8 @@ paths:
       description: |
         Domain command `Project.UnlinkRepository` (P-12). Members and administrators may both call it (R4).
         The stored credential is discarded, the branch list is deleted and the Worker is asked to remove its clone
-        (`DeleteRepositoryClone`). Nothing is written to the remote. Errors: `Projects.RepositoryNotLinked` (404).
+        (`DeleteRepositoryClone`). Nothing is written to the remote. Errors: `Projects.RepositoryNotLinked` (404),
+        `Concurrency.Conflict` (409, the link changed while the request was applied; it is still there).
       x-authz: ProjectAccess
       x-moscow: should
       x-domain-command: Project.UnlinkRepository
@@ -1272,6 +1287,8 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '404':
           $ref: '#/components/responses/RepositoryNotLinked'
+        '409':
+          $ref: '#/components/responses/RepositoryConcurrencyConflict'
         '429':
           $ref: '#/components/responses/TooManyRequests'
   /projects/{projectId}/repository/sync:
@@ -1286,7 +1303,10 @@ paths:
         Domain command `Project.MarkSyncQueued`, then the `SyncRepository` message (ADR 0104). The Worker fetches the
         repository read-only. The response is the link as it is now; poll `GetProjectRepository` (the `Location`) until
         `syncStatus` is `Succeeded` or `Failed`. While a sync is already `Queued` or `Syncing` nothing is queued again and the
-        current state is returned, also with 202. Members and administrators may both call it (R4).
+        current state is returned, also with 202, unless that state is stale (`syncStale`: older than the sync timeout plus
+        two minutes, so its message was lost or its worker died); then it is queued again. A request that loses against a
+        parallel change of the link queues nothing and answers 202 with the stored state. Members and administrators may both
+        call it (R4).
         Rate limited per project and caller (6 per minute for each caller on each project, 429 with `Retry-After`): the limiter
         runs before authorization, so callers without access cannot spend a member's quota (3.5b WS6 F1).
         Errors: `Projects.RepositoryNotLinked` (404), `Projects.Archived` (409).
@@ -1311,6 +1331,7 @@ paths:
                     defaultBranch: main
                     hasCredentials: true
                     syncStatus: Queued
+                    syncStale: false
                     lastSyncedAt: '2026-10-21T18:00:00Z'
                     lastSyncError: null
                     headCommit: 7fd1a60b01f91b314f59955a4e4d4e80d8edf11d
@@ -3805,6 +3826,7 @@ components:
         - defaultBranch
         - hasCredentials
         - syncStatus
+        - syncStale
         - lastSyncedAt
         - lastSyncError
         - headCommit
@@ -3824,6 +3846,9 @@ components:
           type: boolean
         syncStatus:
           $ref: '#/components/schemas/RepositorySyncStatus'
+        syncStale:
+          type: boolean
+          description: 'True while `syncStatus` is `Queued` or `Syncing` and that state has lasted longer than the sync timeout plus two minutes: `SyncProjectRepository` queues the sync again. False otherwise.'
         lastSyncedAt:
           description: Time of the last successful sync; null until one of the current URL succeeds.
           oneOf:
@@ -3864,6 +3889,7 @@ components:
           defaultBranch: main
           hasCredentials: true
           syncStatus: NeverSynced
+          syncStale: false
           lastSyncedAt: null
           lastSyncError: null
           headCommit: null
@@ -3879,7 +3905,7 @@ components:
           type: string
           format: uri
           maxLength: 2048
-          description: Absolute https URL without user information, query or fragment, on a host the installation allows. http, ssh, git and scp-like addresses (`git@host:org/repo.git`) are rejected.
+          description: Absolute https URL without user information, query or fragment, on a host the installation allows (another port than 443 only when the allow-list names that `host:port`). http, ssh, git and scp-like addresses (`git@host:org/repo.git`) are rejected.
         defaultBranch:
           type: string
           minLength: 1
@@ -3891,7 +3917,7 @@ components:
             - 'null'
           writeOnly: true
           maxLength: 1024
-          description: Optional access token. Write-only; encrypted before storage (ADR 0022). On `LinkProjectRepository`, omit it (or send null or an empty string) for a public repository. On `UpdateProjectRepository`, OMIT it to keep the stored token, send null or an empty string to remove it, send a value to replace it.
+          description: Optional access token. Write-only; encrypted before storage (ADR 0022). On `LinkProjectRepository`, omit it (or send null or a blank string) for a public repository. On `UpdateProjectRepository`, OMIT it to keep the stored token (it is removed anyway when the URL's host or port changes), send null or a blank string to remove it, send a value to replace it. A blank string is empty or whitespace only.
       examples:
         - url: https://github.com/Pablovide/TaskPilot.git
           defaultBranch: main
@@ -5555,7 +5581,7 @@ components:
                 code: Projects.RepositoryNotLinked
                 traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
     RepositoryBadRequest:
-      description: Validation failure. `code` is `Projects.RepositoryUrlInvalid`, `Projects.RepositoryUrlSchemeNotAllowed`, `Projects.RepositoryHostNotAllowed`, `Common.BranchNameInvalid` or `Validation.Failed` (shape of the body, such as a credential over 1024 characters).
+      description: Validation failure. `code` is `Projects.RepositoryUrlInvalid`, `Projects.RepositoryUrlSchemeNotAllowed`, `Projects.RepositoryHostNotAllowed`, `Common.BranchNameInvalid` or `Validation.Failed` (shape of the body, such as a credential over 1024 characters or one that is neither a string nor null).
       content:
         application/problem+json:
           schema:
@@ -5594,8 +5620,23 @@ components:
                 errors:
                   url:
                     - The repository host is not allowed on this installation.
-    RepositoryAlreadyLinked:
-      description: The project already has a repository (`Projects.RepositoryAlreadyLinked`).
+    RepositoryConcurrencyConflict:
+      description: The link changed while the request was applied (`Concurrency.Conflict`); nothing was saved.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            concurrent:
+              value:
+                type: about:blank
+                title: Conflict
+                status: 409
+                detail: The resource kept changing while the request was applied. Try again.
+                code: Concurrency.Conflict
+                traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+    RepositoryLinkConflict:
+      description: The project already has a repository (`Projects.RepositoryAlreadyLinked`), or a parallel request changed it while this one was applied (`Concurrency.Conflict`).
       content:
         application/problem+json:
           schema:
@@ -5608,6 +5649,14 @@ components:
                 status: 409
                 detail: The project already has a linked repository.
                 code: Projects.RepositoryAlreadyLinked
+                traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+            concurrent:
+              value:
+                type: about:blank
+                title: Conflict
+                status: 409
+                detail: The resource kept changing while the request was applied. Try again.
+                code: Concurrency.Conflict
                 traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
     RepositorySyncArchived:
       description: The project is archived, so no sync can be requested (`Projects.Archived`).

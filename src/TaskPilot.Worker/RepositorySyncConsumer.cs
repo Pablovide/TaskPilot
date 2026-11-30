@@ -50,17 +50,37 @@ public sealed partial class RepositorySyncConsumer(
                 try
                 {
                     channel = await connection.CreateConsumerChannelAsync(stoppingToken);
+                    // DECISION (review 1 R1-12, ADR 0107): the consumer subscribes again on a new channel when its channel shuts
+                    // down (the broker's consumer timeout, a protocol error, a lost connection) or the broker cancels it.
+                    // Rejected: exiting so that the host restarts, which would also stop the agent run consumer of this process.
+                    var lost = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    Task SubscriptionLost()
+                    {
+                        lost.TrySetResult();
+                        return Task.CompletedTask;
+                    }
+
+                    channel.ChannelShutdownAsync += (_, _) => SubscriptionLost();
                     await channel.BasicQosAsync(0, 1, global: false, stoppingToken);
                     var consumer = new AsyncEventingBasicConsumer(channel);
                     consumer.ReceivedAsync += HandleDeliveryAsync;
+                    consumer.UnregisteredAsync += (_, _) => SubscriptionLost();
                     await channel.BasicConsumeAsync(RepositoryMessaging.Queue, autoAck: false, consumer, stoppingToken);
-                    await Task.Delay(Timeout.Infinite, stoppingToken);
+                    delay = TimeSpan.FromSeconds(1);
+                    await lost.Task.WaitAsync(stoppingToken);
+
+                    LogSubscriptionLost();
+                    // Closing the channel also takes it out of the connection's automatic recovery: there is never a second
+                    // consumer of this queue in this process.
+                    await DisposeQuietlyAsync(channel);
+                    channel = null;
+                    await Task.Delay(delay, stoppingToken);
                 }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
                 catch (Exception exception)
                 {
                     LogBrokerRetry(exception, delay);
-                    if (channel is not null) await channel.DisposeAsync();
+                    if (channel is not null) await DisposeQuietlyAsync(channel);
                     channel = null;
                     try { await Task.Delay(delay, stoppingToken); }
                     catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
@@ -70,7 +90,7 @@ public sealed partial class RepositorySyncConsumer(
         }
         finally
         {
-            if (channel is not null) await channel.DisposeAsync();
+            if (channel is not null) await DisposeQuietlyAsync(channel);
         }
 
         async Task HandleDeliveryAsync(object sender, BasicDeliverEventArgs delivery)
@@ -148,7 +168,21 @@ public sealed partial class RepositorySyncConsumer(
         }
     }
 
-    // Best effort: when the database is what failed, the link stays Syncing and the dead-letter queue is the record.
+    // A channel the broker or a lost connection already closed may fail to close again; that must not end the consumer.
+    private async Task DisposeQuietlyAsync(IChannel channel)
+    {
+        try
+        {
+            await channel.DisposeAsync();
+        }
+        catch (Exception exception)
+        {
+            LogChannelDisposeFailed(exception.GetType().Name);
+        }
+    }
+
+    // Best effort: when the database is what failed, the link stays Syncing and the dead-letter queue is the record; Sync
+    // queues it again once the state is stale (ADR 0103).
     private async Task RecordAbandonedAsync(SyncRepository message, CancellationToken cancellationToken)
     {
         try
@@ -174,6 +208,12 @@ public sealed partial class RepositorySyncConsumer(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Worker broker connection failed; retrying in {Delay}")]
     private partial void LogBrokerRetry(Exception exception, TimeSpan delay);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The repository queue subscription was lost; subscribing again")]
+    private partial void LogSubscriptionLost();
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Could not close a repository consumer channel ({ExceptionType})")]
+    private partial void LogChannelDisposeFailed(string exceptionType);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Rejecting poison repository message {DeliveryTag}")]
     private partial void LogPoisonMessage(Exception exception, ulong deliveryTag);

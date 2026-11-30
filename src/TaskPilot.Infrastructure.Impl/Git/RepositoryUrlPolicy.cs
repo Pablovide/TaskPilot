@@ -19,9 +19,17 @@ public sealed class RepositoryUrlPolicy(IOptions<GitOptions> options) : IReposit
             return Result.Failure(ProjectErrors.RepositoryHostNotAllowed);
         }
 
+        // DECISION (review 1 R1-09): a bare entry allows the default https port only; another port needs an entry that names
+        // exactly this "host:port" ("[address]:port" for an IPv6 literal).
+        var withPort = url.Value.HostNameType == UriHostNameType.IPv6
+            ? $"[{host.Trim('[', ']')}]:{url.Value.Port}"
+            : $"{host}:{url.Value.Port}";
         return options.Value.AllowedHostList.Any(allowed =>
-            string.Equals(allowed.Trim().TrimEnd('.'), host, StringComparison.OrdinalIgnoreCase))
+            (url.Value.IsDefaultPort && Matches(allowed, host)) || Matches(allowed, withPort))
             ? Result.Success()
             : Result.Failure(ProjectErrors.RepositoryHostNotAllowed);
     }
+
+    private static bool Matches(string allowed, string candidate) =>
+        string.Equals(allowed.Trim().TrimEnd('.'), candidate, StringComparison.OrdinalIgnoreCase);
 }

@@ -24,16 +24,17 @@ public sealed class RepositorySyncHandler(
         ArgumentNullException.ThrowIfNull(message);
         ArgumentNullException.ThrowIfNull(now);
 
-        var project = await projects.GetByIdAsync(message.ProjectId, cancellationToken);
-        if (project is null || project.MarkSyncStarted(message.LinkId) == SyncTransition.Stale)
+        var project = await ApplyAndSaveAsync(
+            message.ProjectId, current => current.MarkSyncStarted(message.LinkId, now()) == SyncTransition.Applied,
+            reload: false, cancellationToken);
+        if (project is null)
         {
             return RepositorySyncHandling.Stale;
         }
 
-        // Taken before the save and the long call: this is the repository this sync is about.
+        // Taken before the long call: this is the repository this sync is about.
         var link = project.RepositoryLink!;
         var target = new RepositorySyncTarget(project.Id, link.Id, link.Url, link.DefaultBranch, link.Credential);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
 
         // The allow-list may have changed since the link was saved (C9).
         if (urlPolicy.EnsureAllowed(target.Url).IsFailure)
@@ -49,16 +50,13 @@ public sealed class RepositorySyncHandler(
                 : throw new InvalidOperationException($"The clone store returned an unknown error code '{synced.Error.Code}'.");
         }
 
-        var current = await ReloadAsync(message.ProjectId, cancellationToken);
         var outcome = synced.Value;
-        if (current is null || current.RecordSyncSucceeded(
-                message.LinkId, outcome.HeadCommit, outcome.SizeBytes, outcome.Branches, now()) == SyncTransition.Stale)
-        {
-            return RepositorySyncHandling.Stale;
-        }
-
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        return RepositorySyncHandling.Succeeded;
+        var recorded = await ApplyAndSaveAsync(
+            message.ProjectId,
+            current => current.RecordSyncSucceeded(
+                message.LinkId, outcome.HeadCommit, outcome.SizeBytes, outcome.Branches, now()) == SyncTransition.Applied,
+            reload: true, cancellationToken);
+        return recorded is null ? RepositorySyncHandling.Stale : RepositorySyncHandling.Succeeded;
     }
 
     public async Task<RepositorySyncHandling> HandleAsync(DeleteRepositoryClone message, CancellationToken cancellationToken = default)
@@ -88,37 +86,63 @@ public sealed class RepositorySyncHandler(
         ArgumentNullException.ThrowIfNull(message);
         ArgumentNullException.ThrowIfNull(now);
 
-        var project = await ReloadAsync(message.ProjectId, cancellationToken);
-        if (project?.RepositoryLink is not { } link || link.Id != message.LinkId
-            || link.SyncStatus is not (SyncStatus.Queued or SyncStatus.Syncing))
-        {
-            return RepositorySyncHandling.Stale;
-        }
+        var recorded = await ApplyAndSaveAsync(
+            message.ProjectId,
+            project =>
+            {
+                if (project.RepositoryLink is not { } link || link.Id != message.LinkId
+                    || link.SyncStatus is not (SyncStatus.Queued or SyncStatus.Syncing))
+                {
+                    return false;
+                }
 
-        // The domain accepts a failure only while Syncing; the first attempt may not have got that far.
-        project.MarkSyncStarted(link.Id);
-        project.RecordSyncFailed(link.Id, RepositorySyncFailure.NetworkError, now());
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        return RepositorySyncHandling.Failed;
+                // The domain accepts a failure only while Syncing; the first attempt may not have got that far.
+                var at = now();
+                project.MarkSyncStarted(link.Id, at);
+                project.RecordSyncFailed(link.Id, RepositorySyncFailure.NetworkError, at);
+                return true;
+            },
+            reload: true, cancellationToken);
+        return recorded is null ? RepositorySyncHandling.Stale : RepositorySyncHandling.Failed;
     }
 
     private async Task<RepositorySyncHandling> RecordFailureAsync(
         SyncRepository message, RepositorySyncFailure reason, Func<DateTimeOffset> now, CancellationToken cancellationToken)
     {
-        var current = await ReloadAsync(message.ProjectId, cancellationToken);
-        if (current is null || current.RecordSyncFailed(message.LinkId, reason, now()) == SyncTransition.Stale)
-        {
-            return RepositorySyncHandling.Stale;
-        }
-
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        return RepositorySyncHandling.Failed;
+        var recorded = await ApplyAndSaveAsync(
+            message.ProjectId,
+            current => current.RecordSyncFailed(message.LinkId, reason, now()) == SyncTransition.Applied,
+            reload: true, cancellationToken);
+        return recorded is null ? RepositorySyncHandling.Stale : RepositorySyncHandling.Failed;
     }
 
-    // The stale guard of the domain only works on current data, and the link has no concurrency token (ADR 0103).
-    private Task<Project?> ReloadAsync(ProjectId projectId, CancellationToken cancellationToken)
+    // The stale guard of the domain only works on current data, so a report reloads first (reload: true). The link's
+    // concurrency token catches a write made between that load and the save (review 1 R1-05): the change is applied once more
+    // to freshly loaded data, where the guard judges it again. Null means stale: it no longer applies, or the save was lost
+    // twice. The message is then acknowledged; a link left Queued or Syncing recovers through the stale rule (ADR 0103).
+    private async Task<Project?> ApplyAndSaveAsync(
+        ProjectId projectId, Func<Project, bool> apply, bool reload, CancellationToken cancellationToken)
     {
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            if (reload || attempt > 0)
+            {
+                unitOfWork.DiscardChanges();
+            }
+
+            var project = await projects.GetByIdAsync(projectId, cancellationToken);
+            if (project is null || !apply(project))
+            {
+                return null;
+            }
+
+            if ((await unitOfWork.SaveCheckedAsync(cancellationToken)).IsSuccess)
+            {
+                return project;
+            }
+        }
+
         unitOfWork.DiscardChanges();
-        return projects.GetByIdAsync(projectId, cancellationToken);
+        return null;
     }
 }

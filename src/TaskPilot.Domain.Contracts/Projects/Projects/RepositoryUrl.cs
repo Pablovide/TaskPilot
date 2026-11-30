@@ -52,6 +52,14 @@ public sealed partial record RepositoryUrl
                 : Result.Success(new RepositoryUrl(uri));
     }
 
+    /// <summary>True when both addresses name the same server: the same host (IDN form, any case) and effective port.</summary>
+    public bool HasSameAuthority(RepositoryUrl other)
+    {
+        ArgumentNullException.ThrowIfNull(other);
+        return Value.Port == other.Value.Port
+            && string.Equals(Value.IdnHost, other.Value.IdnHost, StringComparison.OrdinalIgnoreCase);
+    }
+
     public override string ToString() => Value.ToString();
 
     [GeneratedRegex(@"^\s*[A-Za-z0-9._-]+@[A-Za-z0-9._\[\]-]+:")]
