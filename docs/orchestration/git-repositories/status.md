@@ -48,7 +48,7 @@ run). 3.5a phase 7 has since finished and was merged (PR #14, `main` @ 185bcc9);
 | 3 | Dispatch WS1-WS5 in parallel; integrate WS2, WS3, WS1, WS4, WS5 (rebased) | done: WS2 126ea5f, WS3 bfce96e, WS1 fdccc28, WS4 5f08461, WS5 0311808; lead fixes 0e1932b (M2) |
 | 4 | Lead changes (ADR index, coverage.md 66, parity, overview.md, LibGit2Sharp/Process.Start grep) | done (M3) |
 | 5 | Dispatch WS6 against the compose stack (fresh volumes); integrate | done: WS6 merged a36e606; F1 and O2 fixed (M4) |
-| 6 | Cross-review (max 2 cycles) | pending |
+| 6 | Cross-review (max 2 cycles) | dispatched from 4028faa |
 | 7 | Verification + final summary | pending |
 
 ## Dispatch
@@ -63,6 +63,7 @@ run). 3.5a phase 7 has since finished and was merged (PR #14, `main` @ 185bcc9);
 | 4 | Codex | task_97882d335cac | ctx_2a8b9e41e8cb | `~/orca/workspaces/TaskPilot/feat-git-repositories-ws4` (from b4d621c) |
 | 5 | Claude Code | task_21c27eabbdd1 | ctx_bd8423c107c1 | `~/orca/workspaces/TaskPilot/feat-git-repositories-ws5` (from b4d621c) |
 | 6 | Claude Code | task_2b552b88d200 | ctx_7be9d661bca1 | `~/orca/workspaces/TaskPilot/feat-git-repositories-ws6` (from 06888c9; stack `taskpilot` from the lead checkout, fresh volumes) |
+| review1 | Claude Code | task_616a8935895c | ctx_895a7c73e6ff | `~/orca/workspaces/TaskPilot/feat-git-repositories-review1` (from 4028faa; stack without `ai`, default allow-list) |
 
 ## DECISION lines (lead)
 
