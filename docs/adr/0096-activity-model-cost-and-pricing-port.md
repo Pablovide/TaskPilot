@@ -22,7 +22,7 @@ to be ready and tested before.
   both in `required` so the property is always present) gain both fields, additive for clients.
 - **Pricing port.** `ILlmPricing.EstimateCostUsd(ProviderKind, string model, TokenUsage)` returns the estimated USD cost or null when the
   price is unknown (the entry then stores no cost; a guess is worse than a gap). Ollama is local inference and always 0; this is an
-  implementation rule of the configuration-backed pricing (`Ai__Pricing__<model>__InputPerMTokUsd` / `OutputPerMTokUsd`, WS2), not of the
+  implementation rule of the configuration-backed pricing (a list, `Ai__Pricing__Models__<n>__Model` / `InputPerMTokUsd` / `OutputPerMTokUsd`, because model names contain `:`; WS2, status M10), not of the
   port, so a future provider is free to price differently. The energy cost of local inference is discussed in the report, not computed.
 - **Estimate, not invoice.** The field and the contract text say "estimated"; usage may itself be estimated (`LlmCompletion.UsageEstimated`).
 

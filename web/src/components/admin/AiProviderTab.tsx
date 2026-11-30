@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { Button, Input } from "@/components/ui";
 import { FormMessage } from "@/components/common/FormMessage";
 import { Select } from "@/components/common/Select";
@@ -12,8 +12,13 @@ import { describeWriteError, toProblemView } from "@/lib/api/problem";
 import type { AiProvider, AiProviderTestResult, ProviderKind } from "@/lib/api/types";
 
 export const DEFAULT_OLLAMA_ENDPOINT = "http://ollama:11434";
-/** Same text as the server's `Agents.EndpointInvalid`. */
-export const ENDPOINT_INVALID = "The endpoint must be an absolute http or https URL.";
+/** Same text as the server's `Agents.EndpointInvalid` (review 1, R1-01). */
+export const ENDPOINT_INVALID = "The endpoint must be an absolute http or https URL without credentials, query or fragment.";
+/** Same text as the server's `Agents.ModelInvalid` (R1-10). */
+export const MODEL_INVALID = "The model name cannot contain control characters.";
+
+// C0/C1 controls, DEL and the line/paragraph separators (the server refuses the same set).
+const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
 export const MAX_TOKENS_INVALID = "Max tokens per run must be greater than zero.";
 export const MODEL_REQUIRED = "The model name cannot be empty.";
 export const COMMERCIAL_LATER = "Available in a later iteration";
@@ -23,8 +28,12 @@ const COMMERCIAL_ENABLED = false;
 
 /** Absolute http/https only (the same rule as the server). */
 export function isValidEndpoint(value: string): boolean {
+  const raw = value.trim();
+  // Checked on the raw text: `new URL` drops tabs/newlines and an empty `?` or `#` (R1-01).
+  if (CONTROL_CHARS.test(raw) || raw.includes("?") || raw.includes("#")) return false;
   try {
-    const url = new URL(value.trim());
+    const url = new URL(raw);
+    if (url.username !== "" || url.password !== "") return false;
     return url.protocol === "http:" || url.protocol === "https:";
   } catch {
     return false;
@@ -55,6 +64,7 @@ function initialValues(provider: AiProvider | null): Values {
 function validate(v: Values): Record<string, string> {
   const errors: Record<string, string> = {};
   if (v.model.trim() === "") errors.model = MODEL_REQUIRED;
+  else if (CONTROL_CHARS.test(v.model)) errors.model = MODEL_INVALID;
   const tokens = Number(v.maxTokens);
   if (v.maxTokens.trim() === "" || !Number.isInteger(tokens) || tokens <= 0) errors.maxTokensPerRun = MAX_TOKENS_INVALID;
   if (v.kind === "Ollama" && v.endpoint.trim() === "") errors.endpoint = ENDPOINT_INVALID;
@@ -77,20 +87,50 @@ function TestResult({ result, error }: { result?: AiProviderTestResult; error?: 
 function ProviderForm({ provider }: { provider: AiProvider | null }) {
   const { configure, test } = useAiProviderMutations();
   const status = useStatusMessage();
+  const formRef = useRef<HTMLFormElement>(null);
   const [values, setValues] = useState<Values>(() => initialValues(provider));
+  // The stored configuration the fields were built from (R1-06): a newer one saved elsewhere resets a clean form, or is flagged on a
+  // dirty one, instead of being silently overwritten by the next Save.
+  const [base, setBase] = useState(() => ({ updatedAt: provider?.updatedAt ?? null, values: initialValues(provider) }));
+  const [changedElsewhere, setChangedElsewhere] = useState(false);
   const [clientErrors, setClientErrors] = useState<Record<string, string>>({});
   const set = <K extends keyof Values>(key: K, value: Values[K]) => setValues((v) => ({ ...v, [key]: value }));
 
-  const serverProblem = configure.isError ? toProblemView(configure.error, FIELDS) : undefined;
+  const storedAt = provider?.updatedAt ?? null;
+  if (storedAt !== base.updatedAt && !configure.isPending) {
+    // State adjustment during render (no effect, no paint with stale fields). Our own save updates `base` in its onSuccess.
+    const dirty = JSON.stringify(values) !== JSON.stringify(base.values);
+    const next = initialValues(provider);
+    setBase({ updatedAt: storedAt, values: next });
+    if (dirty) setChangedElsewhere(true);
+    else setValues(next);
+  }
+
+  function reloadStored() {
+    setValues(base.values);
+    setClientErrors({});
+    setChangedElsewhere(false);
+  }
+
+  // A validation problem shows in the form; any other failure only in the toast (R1-11b: announced once).
+  const serverProblem =
+    configure.isError && describeWriteError(configure.error).kind === "validation" ? toProblemView(configure.error, FIELDS) : undefined;
+  const saving = configure.isPending;
   const fieldError = (name: string) => clientErrors[name] ?? serverProblem?.fields[name];
   const isOllama = values.kind === "Ollama";
   const keyStored = provider?.hasApiKey === true;
 
   function onSubmit(event: FormEvent) {
     event.preventDefault();
+    if (configure.isPending) return;
     const errors = validate(values);
     setClientErrors(errors);
-    if (Object.keys(errors).length > 0) return;
+    const firstInvalid = FIELDS.find((name) => errors[name]);
+    if (firstInvalid) {
+      // R1-11a: focus the first invalid field so its error is announced.
+      formRef.current?.querySelector<HTMLElement>(`[name="${firstInvalid}"]`)?.focus();
+      return;
+    }
     const endpoint = values.endpoint.trim();
     configure.mutate(
       {
@@ -102,9 +142,14 @@ function ProviderForm({ provider }: { provider: AiProvider | null }) {
         maxTokensPerRun: Number(values.maxTokens),
       },
       {
-        onSuccess: ({ created }) => {
+        onSuccess: ({ created, provider: saved }) => {
           test.reset();
-          set("apiKey", "");
+          // The form stays mounted (focus and this callback survive the save, F2/F3): reset it to the stored values here.
+          const next = initialValues(saved);
+          setValues(next);
+          setBase({ updatedAt: saved.updatedAt, values: next });
+          setChangedElsewhere(false);
+          setClientErrors({});
           status.show(created ? "AI provider configured." : "AI provider updated.", { tone: "success" });
         },
         onError: (error) => {
@@ -123,14 +168,23 @@ function ProviderForm({ provider }: { provider: AiProvider | null }) {
 
   return (
     <div className="flex max-w-xl flex-col gap-6">
-      <form onSubmit={onSubmit} noValidate className="flex flex-col gap-4" aria-label="AI provider settings">
+      <form ref={formRef} onSubmit={onSubmit} noValidate className="flex flex-col gap-4" aria-label="AI provider settings">
         {provider ? (
           <p className="text-caption text-text-muted">
-            Last saved {formatAbsoluteTime(provider.updatedAt)} by {provider.updatedBy}.
+            {/* R1-15: no "by <user id>" until the contract carries the author's display name. */}
+            Last saved {formatAbsoluteTime(provider.updatedAt)}.
           </p>
         ) : (
           <p className="text-body-md text-text-muted">No provider configured yet</p>
         )}
+        {changedElsewhere ? (
+          <div role="alert" className="flex items-center gap-3 text-body-md text-text-danger">
+            <span>The AI provider was changed elsewhere. Reload to see the saved values before saving.</span>
+            <Button variant="secondary" onClick={reloadStored}>
+              Reload
+            </Button>
+          </div>
+        ) : null}
         <Select
           label="Provider"
           name="kind"
@@ -152,6 +206,7 @@ function ProviderForm({ provider }: { provider: AiProvider | null }) {
           required
           maxLength={200}
           className="w-full max-w-md"
+          readOnly={saving}
           value={values.model}
           onChange={(e) => set("model", e.target.value)}
           error={fieldError("model")}
@@ -165,6 +220,7 @@ function ProviderForm({ provider }: { provider: AiProvider | null }) {
           required={isOllama}
           maxLength={2048}
           className="w-full max-w-md"
+          readOnly={saving}
           value={values.endpoint}
           onChange={(e) => set("endpoint", e.target.value)}
           error={fieldError("endpoint")}
@@ -178,6 +234,7 @@ function ProviderForm({ provider }: { provider: AiProvider | null }) {
             autoComplete="new-password"
             maxLength={2000}
             className="w-full max-w-md"
+            readOnly={saving}
             value={values.apiKey}
             onChange={(e) => set("apiKey", e.target.value)}
             error={fieldError("apiKey")}
@@ -197,6 +254,7 @@ function ProviderForm({ provider }: { provider: AiProvider | null }) {
           step={1}
           required
           className="w-full max-w-md"
+          readOnly={saving}
           value={values.maxTokens}
           onChange={(e) => set("maxTokens", e.target.value)}
           error={fieldError("maxTokensPerRun")}
@@ -204,8 +262,9 @@ function ProviderForm({ provider }: { provider: AiProvider | null }) {
         />
         <FormMessage message={serverProblem?.form} />
         <div>
-          <Button type="submit" disabled={configure.isPending}>
-            {configure.isPending ? "Saving…" : "Save"}
+          {/* aria-disabled, not disabled: a disabled button loses keyboard focus while saving (F3); onSubmit ignores repeats. */}
+          <Button type="submit" aria-disabled={saving}>
+            {saving ? "Saving…" : "Save"}
           </Button>
         </div>
       </form>
@@ -218,7 +277,16 @@ function ProviderForm({ provider }: { provider: AiProvider | null }) {
           Tests the saved configuration, not unsaved edits. Save first. A local model can take up to a minute to answer.
         </p>
         <div>
-          <Button variant="secondary" aria-describedby="ai-provider-test-hint" disabled={!provider || test.isPending} onClick={() => test.mutate()}>
+          {/* R1-07: aria-disabled while testing keeps keyboard focus on the button (as Save, F3). */}
+          <Button
+            variant="secondary"
+            aria-describedby="ai-provider-test-hint"
+            disabled={!provider}
+            aria-disabled={test.isPending}
+            onClick={() => {
+              if (!test.isPending) test.mutate();
+            }}
+          >
             {test.isPending ? "Testing…" : "Test connection"}
           </Button>
         </div>
@@ -254,6 +322,6 @@ export function AiProviderTab() {
       </div>
     );
   }
-  // Keyed by the saved timestamp so the form resets to the stored values after each successful save.
-  return <ProviderForm key={data?.updatedAt ?? "none"} provider={data} />;
+  // Not keyed by the saved timestamp: a remount on save dropped the success message and the focus (review of WS5, F2/F3).
+  return <ProviderForm provider={data} />;
 }

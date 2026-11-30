@@ -7,14 +7,18 @@
 
 ## Context
 
-GetAiProvider, ConfigureAiProvider and TestAiProvider exist in the contract. The admin page had a disabled "AI provider" tab. No Figma
-frame exists (ADR 0078: the admin UI is code-only, built from tokens and the existing components).
+GetAiProvider, ConfigureAiProvider and TestAiProvider exist in the contract. The admin page had a disabled "AI provider" tab. Figma has
+no admin AI frame; the only AI provider design is the low-fi, read-only `aiProvider` panel (`2:618`) inside "06 - Project settings"
+(`2:485`) with Provider, Model and "API key (commercial only)". The tab keeps those three fields (key hidden for Ollama), adds Endpoint
+and Max tokens (O10) and lives in Admin because the provider is installation-wide (review 1, R1-13). Otherwise code-only (ADR 0078).
 
 ## Decision
 
 - **States.** Loading; error with Retry; empty (404 `Agents.ProviderNotConfigured` resolves to `null`, never an error) showing the form
-  prefilled for Ollama (`http://ollama:11434`) with "No provider configured yet"; saved (form filled, "Last saved ... by ..."). The form is
-  keyed by `updatedAt`, so it resets to the stored values after each save.
+  prefilled for Ollama (`http://ollama:11434`) with "No provider configured yet"; saved (form filled, "Last saved <time>."; no author until the contract
+  carries a display name, review 1 R1-15). The form stays mounted across saves (a remount dropped the success message and the focus,
+  WS5 F2/F3) and resets from the saved provider; a newer stored configuration resets a clean form, or shows "changed elsewhere" with
+  Reload on a dirty one (R1-06). Save and Test use `aria-disabled` while busy so keyboard focus stays (F3, R1-07).
 - **Kind.** Ollama is enabled. Commercial is visible and disabled with "Available in a later iteration" (one constant flips it in phase 2;
   the write-only API key field and its "A key is stored" hint are already built behind the kind). A stored Commercial config stays selectable.
 - **Validation.** Client-side: model required, max tokens a positive integer, endpoint absolute http/https with the text of

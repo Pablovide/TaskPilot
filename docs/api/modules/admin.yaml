@@ -374,8 +374,9 @@ paths:
       description: >-
         Idempotent upsert of the singleton: `AiProviderConfig.Configure` the first time (201 with `Location` of `GetAiProvider`),
         `AiProviderConfig.Update` after that (200). Rules (a non-administrator is rejected earlier with 403 `Auth.AdminRequired`,
-        so `Agents.NotAdmin` is unreachable), all 400: `Agents.ModelRequired`, `Agents.MaxTokensInvalid` (greater than zero),
-        `Agents.EndpointInvalid` (absolute http/https), `Agents.ApiKeyRequired` (Commercial without a stored or given key),
+        so `Agents.NotAdmin` is unreachable), all 400: `Agents.ModelRequired`, `Agents.ModelInvalid` (control characters),
+        `Agents.MaxTokensInvalid` (greater than zero), `Agents.EndpointInvalid` (absolute http/https without user-info, query,
+        fragment or control characters), `Agents.ApiKeyRequired` (Commercial without a stored or given key),
         `Agents.EndpointRequired` (Ollama without endpoint). `Commercial` is accepted and stored, but until phase 2 of task 3.5a
         has an adapter `TestAiProvider` answers `ok: false` with the "not supported yet" message. `apiKey` is write-only: when omitted on an update the
         stored key is kept (the application resolves the final value, domain DECISION A-8); on the first configuration of a
@@ -749,19 +750,22 @@ components:
           type: string
           minLength: 1
           maxLength: 200
-          description: Trimmed by the domain.
+          description: Trimmed by the domain. Control characters and line separators are refused (`Agents.ModelInvalid`).
         endpoint:
           type: [string, 'null']
           format: uri
           maxLength: 2048
-          description: Absolute http or https URL. Required for `Ollama`.
+          description: >-
+            Absolute http or https URL. Required for `Ollama`. User-info, query string, fragment and control characters are
+            refused (`Agents.EndpointInvalid`). Stored and returned as typed, apart from surrounding whitespace.
         apiKey:
           type: string
           writeOnly: true
           minLength: 1
           maxLength: 2000
+          pattern: '^[!-~]+$'
           description: >-
-            Provider API key, encrypted at rest (ADR 0022). Required for `Commercial` on first configuration; omitted on
+            Printable ASCII only, without spaces. Provider API key, encrypted at rest (ADR 0022). Required for `Commercial` on first configuration; omitted on
             update keeps the stored key. Never returned.
         maxTokensPerRun:
           type: integer

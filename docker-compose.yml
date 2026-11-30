@@ -112,6 +112,8 @@ services:
       dockerfile: TaskPilot.Worker/Dockerfile
     environment:
       ConnectionStrings__TaskPilot: Server=sqlserver,1433;Database=TaskPilot;User Id=sa;Password=${MSSQL_SA_PASSWORD};TrustServerCertificate=True
+      # Same environment as the api (review 1, R1-04): without it the worker always ran as Production.
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT}
       ASPNETCORE_URLS: http://+:8081
       Messaging__RabbitMq__Host: rabbitmq
       Messaging__RabbitMq__Port: 5672

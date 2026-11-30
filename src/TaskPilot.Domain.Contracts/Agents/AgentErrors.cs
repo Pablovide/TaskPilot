@@ -20,10 +20,13 @@ public static class AgentErrors
         "Agents.EndpointRequired", "An Ollama provider requires an endpoint.");
 
     public static readonly DomainError EndpointInvalid = DomainError.Validation(
-        "Agents.EndpointInvalid", "The endpoint must be an absolute http or https URL.");
+        "Agents.EndpointInvalid", "The endpoint must be an absolute http or https URL without credentials, query or fragment.");
 
     public static readonly DomainError ModelRequired = DomainError.Validation(
         "Agents.ModelRequired", "The model name cannot be empty.");
+
+    public static readonly DomainError ModelInvalid = DomainError.Validation(
+        "Agents.ModelInvalid", "The model name cannot contain control characters.");
 
     public static readonly DomainError MaxTokensInvalid = DomainError.Validation(
         "Agents.MaxTokensInvalid", "Max tokens per run must be greater than zero.");

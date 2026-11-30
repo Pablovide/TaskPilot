@@ -105,6 +105,15 @@ public class LiveOllamaTests(ITestOutputHelper output)
     }
 
     [LiveOllamaFact]
+    public async Task InvalidModelNameIsModelNotAvailable()
+    {
+        var result = await Client(model: "bad model!").CompleteAsync<ConnectionProbeOutput>(AiTestSupport.ProbeRequest(), CancellationToken.None);
+
+        output.WriteLine($"invalid model name -> {(result.IsFailure ? result.Error.Code : "success")}");
+        Assert.Equal(LlmErrors.ModelNotAvailable, result.Error);
+    }
+
+    [LiveOllamaFact]
     public async Task UnreachableEndpointIsProviderUnavailableAndFast()
     {
         var started = DateTime.UtcNow;
@@ -120,10 +129,10 @@ public class LiveOllamaTests(ITestOutputHelper output)
     {
         public HttpClient CreateClient(string name)
         {
-            var prefix = OllamaHttpClientConfigurator.NamePrefix;
+            Assert.True(OllamaHttpClientConfigurator.TryGetEndpoint(name, out var address));
             return new HttpClient(new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(5) })
             {
-                BaseAddress = new Uri(name[prefix.Length..]),
+                BaseAddress = address,
                 Timeout = Timeout.InfiniteTimeSpan,
             };
         }

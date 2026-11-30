@@ -200,13 +200,25 @@ public class OllamaWireTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public async Task OtherClientErrorIsProviderUnavailable()
+    public async Task OtherErrorAnsweredByTheServerIsTheGenericFailure()
     {
         var handler = Replying(HttpStatusCode.BadRequest, "{\"error\":\"invalid options\"}");
 
         var result = await Probe(Client(handler));
 
-        Assert.Equal(LlmErrors.ProviderUnavailable, result.Error);
+        Assert.Equal(LlmErrors.InvalidRequest, result.Error);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.BadRequest)]
+    [InlineData(HttpStatusCode.NotFound)]
+    public async Task InvalidModelNameIsModelNotAvailable(HttpStatusCode status)
+    {
+        var handler = Replying(status, "{\"error\":\"invalid model name\"}");
+
+        var result = await Probe(Client(handler));
+
+        Assert.Equal(LlmErrors.ModelNotAvailable, result.Error);
     }
 
     [Fact]
