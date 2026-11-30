@@ -114,3 +114,7 @@ run). 3.5a phase 7 has since finished and was merged (PR #14, `main` @ 185bcc9);
   are in and build/test green, but the G12 service and HTTP tests were missing. Sent back as a follow-up (task_842dd9cc3e82,
   ctx_fc4991b694c5) with the exact list: service error branches, protect-before-domain, publish-after-save order, idempotent sync,
   dispatcher-failure recovery, HTTP codes/Location/field mapping, no token in any body, keep/clear credential, 429.
+- WS5 (Claude Code) finished (458fb2e): screen 06, navigation, `/settings` redirect, repository UI with polling, reassign branch
+  datalist; web checks pass; mocked-API browser run 32/32; real API NOT RUN (backend not in its base). Requests for the lead:
+  `admin/page.tsx` must read `?tab=projects` and `e2e/screens.spec.ts` lines 47-49 must expect Settings enabled. Held: merged last
+  (after WS2, WS3, WS1, WS4), rebased if needed.
