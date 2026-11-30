@@ -106,3 +106,7 @@ run). 3.5a phase 7 has since finished and was merged (PR #14, `main` @ 185bcc9);
   overview.md / README.md.
 - Finding L2: the baseline Playwright run rewrote 18 screenshots of earlier orchestrations (`docs/orchestration/*/screens/`), as in
   3.5a; reverted (`git checkout`), they are not part of this task.
+- WS4 (Codex) finished first (5ad217a): compose config OK, `libgit2-*.so` present in the worker image with no missing library; its
+  `up --build -d worker` was NOT RUN (host port 15672 held by the lead's running stack, a different compose project in its
+  worktree). Held until WS2, WS3 and WS1 are merged (merge order WS2, WS3, WS1, WS4, WS5); the lead runs the worker in the
+  integrated stack instead.
