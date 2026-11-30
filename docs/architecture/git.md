@@ -31,27 +31,33 @@ sequenceDiagram
 ```
 
 The `repository-sync` queue also carries `DeleteRepositoryClone` after unlink. Its `repository-sync.dlq` follows the existing
-RabbitMQ retry conventions. Publishing occurs after the database unit of work commits (ADR 0104). The clone store is a bare,
-mirror-like local repository under `<Git__ClonesRoot>/<projectId>/<linkId>`; no working tree is created. The Worker records the
+RabbitMQ retry conventions. Publishing occurs after the database unit of work commits (ADR 0104). Every sync is a fresh depth-1
+bare clone of the remote branches into `<Git__ClonesRoot>/<projectId>/<linkId>.new`, swapped in for
+`<Git__ClonesRoot>/<projectId>/<linkId>` on success (ADR 0107); no working tree is created. The Worker records the
 default branch and a capped snapshot of branch names, commit ids, and dates so the API can serve branch listings without
 mounting the clone volume.
 
 ## Security and bounds
 
-- Transport must be HTTPS. URL user-info, query, and fragment are rejected. Credentials are optional, encrypted at rest, and
-  passed only through LibGit2Sharp's credentials callback; they never appear in responses or logs.
-- The configured `Git__AllowedHosts` list uses exact, case-insensitive host matching. At clone/fetch time the Worker resolves
-  the host and rejects loopback, private, link-local, carrier-grade NAT, unique-local IPv6, multicast, unspecified, and Docker
-  bridge addresses. Redirects to another host are not followed. A host's DNS result can change after validation; the transport
-  does not pin its connection to the checked address, so DNS rebinding remains a residual risk (ADR 0110).
+- Transport must be HTTPS. URL user-info, query, and fragment are rejected. Credentials are optional and encrypted at rest; the
+  Worker's own HTTPS subtransport decrypts the token only when the host answers with an authentication challenge and sends it in
+  the `Authorization` header of that request (ADR 0108). It never appears in a URL, the clone's config, a response or a log.
+  When an update changes the URL's host or port and omits `credentials`, the stored token is dropped (review 1 R1-03).
+- The configured `Git__AllowedHosts` list uses exact, case-insensitive host matching; a non-default port must be listed as
+  `host:port` (R1-09). At clone time the Worker resolves the host once, rejects the sync if any address is loopback, private,
+  link-local, carrier-grade NAT, unique-local IPv6, multicast, unspecified or otherwise outside the allowed public ranges
+  (IPv4-mapped IPv6 judged as IPv4), and connects only to the checked addresses: the connection is pinned, so DNS rebinding
+  between check and connect is not possible; TLS is still validated against the host name (ADR 0108). No proxy is used. Only
+  same-host redirects on the first request are followed; any other redirect is "Host not allowed".
 - Access is read-only: the implementation fetches remote refs only. It does not check out files, run hooks, recurse into
   submodules, use LFS filters, invoke Git as a subprocess, or execute repository content.
 - Syncs time out after `Git__SyncTimeoutSeconds` (300 by default). A fetched repository over `Git__MaxRepositorySizeMB`
   (500 MiB by default) is discarded. Repository context excludes binary, secret-looking, oversized, generated, and vendored
   files and stays within the caller's token budget. Repository text is data, delimited per file; it is not promoted to
   instructions. Read-only access limits what injected text can cause the system to do.
-- The runtime image is `mcr.microsoft.com/dotnet/aspnet:10.0` on Ubuntu 24.04. Its native LibGit2Sharp library is checked in
-  the worker image build verification.
+- The runtime image is `mcr.microsoft.com/dotnet/aspnet:10.0` on Ubuntu 24.04. At startup the Worker logs the loaded native
+  library once (`Git library loaded: LibGit2Sharp ...`, or `The native Git library could not be loaded`); the image build itself
+  does not check it (verified by hand in 3.5b: `libgit2-*.so` present, no missing shared library).
 
 ## Operational limitation
 

@@ -48,7 +48,7 @@ run). 3.5a phase 7 has since finished and was merged (PR #14, `main` @ 185bcc9);
 | 3 | Dispatch WS1-WS5 in parallel; integrate WS2, WS3, WS1, WS4, WS5 (rebased) | done: WS2 126ea5f, WS3 bfce96e, WS1 fdccc28, WS4 5f08461, WS5 0311808; lead fixes 0e1932b (M2) |
 | 4 | Lead changes (ADR index, coverage.md 66, parity, overview.md, LibGit2Sharp/Process.Start grep) | done (M3) |
 | 5 | Dispatch WS6 against the compose stack (fresh volumes); integrate | done: WS6 merged a36e606; F1 and O2 fixed (M4) |
-| 6 | Cross-review (max 2 cycles) | dispatched from 4028faa |
+| 6 | Cross-review (max 2 cycles) | review 1 merged (13 findings: 2 high, 5 med, 6 low); fixes dispatched from d1fd8dd (M5) |
 | 7 | Verification + final summary | pending |
 
 ## Dispatch
@@ -64,6 +64,7 @@ run). 3.5a phase 7 has since finished and was merged (PR #14, `main` @ 185bcc9);
 | 5 | Claude Code | task_21c27eabbdd1 | ctx_bd8423c107c1 | `~/orca/workspaces/TaskPilot/feat-git-repositories-ws5` (from b4d621c) |
 | 6 | Claude Code | task_2b552b88d200 | ctx_7be9d661bca1 | `~/orca/workspaces/TaskPilot/feat-git-repositories-ws6` (from 06888c9; stack `taskpilot` from the lead checkout, fresh volumes) |
 | review1 | Claude Code | task_616a8935895c | ctx_895a7c73e6ff | `~/orca/workspaces/TaskPilot/feat-git-repositories-review1` (from 4028faa; stack without `ai`, default allow-list) |
+| review1-fix | Claude Code | task_125d18cde53d | ctx_6d5031f370bf | `~/orca/workspaces/TaskPilot/feat-git-repositories-review1-fix` (from d1fd8dd) |
 
 ## DECISION lines (lead)
 
@@ -172,3 +173,17 @@ run). 3.5a phase 7 has since finished and was merged (PR #14, `main` @ 185bcc9);
   Checks: build 0 warnings, format clean, 1668 Domain + 685 Api passed; api + worker rebuilt in the stack, `api-repository.spec.ts`
   10 passed / 2 skipped (filter, opt-in), `project-settings.spec.ts` passed. The lead's E2E rerun rewrote the four 3.5b
   screenshots; WS6's committed ones kept. ADR 0112 indexed; running-locally.md E2E note for the repository specs.
+- DECISION M5 (review 1): `review1.md` merged. 13 findings, none accepted as is; no SSRF bypass and no token leak into a response
+  or log was found. Lead decisions handed to the fix worker (`review1-fix-brief.md`): R1-01 a branch with an unreadable date gets
+  the Unix epoch (or is skipped) instead of failing the sync; R1-02 publish/compensate with `CancellationToken.None` + own timeout
+  and a persisted state timestamp so a `Queued`/`Syncing` older than the sync timeout + margin is re-queued by Sync (no sweep);
+  R1-03 narrows G3: a host or port change with `credentials` omitted drops the stored token (path-only changes keep it); R1-04 only
+  absent/null/string accepted, whitespace = no token in both operations; R1-05 `rowversion` on RepositoryLinks, a lost Sync save
+  answers 202 with the current state without publishing, the Worker treats a conflict as stale after one retry; R1-06 limiter key
+  from the parsed GUID; R1-08 more credential-file exclusions; R1-09 non-default ports only when listed as `host:port`; R1-11
+  declare topology before exposing the channel; R1-12 timeout capped at 1500 s + consumer resubscribes; R1-13 "Sync now"
+  secondary. Lead fixed directly: R1-07 (git.md and ADR 0110 now describe the pinned subtransport, the header-based credential,
+  the fresh depth-1 clone + swap and the startup self-check instead of a build check; ADR 0110 carries an amendment note) and the
+  docs part of R1-10 (conventions.md rows `Projects.RepositoryNotLinked` 404 and `Projects.RepositoryAlreadyLinked` 409;
+  messaging.md diagram with the DLX `taskpilot.agents.dlx`, `repository-sync` and its DLQ). The review's probe projects and the
+  two `repository-sync.dlq` messages stay on the stack; phase 7 recreates the volumes.

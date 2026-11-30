@@ -139,6 +139,8 @@ and each condition has exactly one code.
 | `Tasks.SelfLink` | 400 | Domain (kind Validation) | `AddLink` to the task itself |
 | `Tasks.DuplicateLink` | 409 | Domain (kind Conflict) | `AddLink`: the same target with the same `linkType` already exists |
 | `Tasks.LinkNotFound` | 404 | Domain (kind NotFound) | `RemoveLink`: the link id is not on this task |
+| `Projects.RepositoryNotLinked` | 404 | Domain (kind NotFound) | `GetProjectRepository`, `UpdateProjectRepository`, `UnlinkProjectRepository`, `SyncProjectRepository`, `ListProjectRepositoryBranches`: the project has no linked repository |
+| `Projects.RepositoryAlreadyLinked` | 409 | Domain (kind Conflict) | `LinkProjectRepository`: the project already has a linked repository (one per project) |
 | `Projects.RepositoryUrlInvalid` | 400 | Domain (kind Validation) | `LinkProjectRepository` / `UpdateProjectRepository`: not an absolute URL, or one with user information, a query or a fragment (`errors.url`) |
 | `Projects.RepositoryUrlSchemeNotAllowed` | 400 | Domain (kind Validation) | Same operations: any scheme but `https`, including scp-like `git@host:path` (`errors.url`) |
 | `Projects.RepositoryHostNotAllowed` | 400 | Domain (kind Validation), raised by `IRepositoryUrlPolicy` | Same operations: the host is not in `Git__AllowedHosts` (`errors.url`) |
