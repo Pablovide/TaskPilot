@@ -30,6 +30,20 @@ NOT yours: application code. A bug you find is reported (file, line, repro) with
 3. **Whole suite.** Run the full Playwright suite without profile `ai`, and with the override + `E2E_GIT_FILTER=1`; report
    numbers (passed/skipped/failed) and the duration. The lead runs it again with profile `ai` in phase 7.
 
+## Lead notes before dispatch (win over the text above)
+
+- The stack is running from the lead's checkout (`E:/Projects/UNIVERSITY/TaskPilot`, compose project `taskpilot`, fresh volumes,
+  `feat/git-repositories` @ 10e8c8b, worker log `Git library loaded: LibGit2Sharp 0.32.0 ... Https`). Do NOT start a second compose
+  project from your worktree (host ports collide); run Playwright from your worktree's `web/` against http://localhost:3000. If you
+  need the C13 override, apply it to the running project from the lead's checkout path:
+  `docker compose -p taskpilot --project-directory E:/Projects/UNIVERSITY/TaskPilot -f E:/Projects/UNIVERSITY/TaskPilot/docker-compose.yml -f <your worktree>/docker-compose.e2e-git.yml up -d --wait api worker`
+  and put it back to the default (`... -f docker-compose.yml up -d --wait api worker`) before you finish. Exported for that stack:
+  `Secrets__KeyId=dev-1`, `Secrets__EncryptionKey` = the `.env.example` value, `RateLimiting__Login__PermitLimit=200`,
+  `RateLimiting__Refresh__PermitLimit=600` (export the same values when you recreate api/worker, or they fall back to `.env`).
+- WS2 notes: a repository that does not exist on github.com ends as "Authentication failed" (GitHub answers 401), not "Repository
+  not found"; a wrong token on a public repository still succeeds (the token is only sent when the host asks).
+- `E2E_MEMBER_PASSWORD` is `Seed__DemoPassword` from the lead checkout's `.env`.
+
 ## Read first (in this order)
 
 1. `docs/orchestration/git-repositories/contract.md`: G1-G13 (fixed, do not revisit) and the lead amendments C1-C14 (they win where
