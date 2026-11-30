@@ -47,7 +47,7 @@ run). 3.5a phase 7 has since finished and was merged (PR #14, `main` @ 185bcc9);
 | 2 | Dispatch WS0; integrate; migration RepositoryLink sync fields + RepositoryBranches; db/init; checks | done: WS0 merged 4b1e341; migration `RepositorySync` (M1) |
 | 3 | Dispatch WS1-WS5 in parallel; integrate WS2, WS3, WS1, WS4, WS5 (rebased) | done: WS2 126ea5f, WS3 bfce96e, WS1 fdccc28, WS4 5f08461, WS5 0311808; lead fixes 0e1932b (M2) |
 | 4 | Lead changes (ADR index, coverage.md 66, parity, overview.md, LibGit2Sharp/Process.Start grep) | done (M3) |
-| 5 | Dispatch WS6 against the compose stack (fresh volumes); integrate | pending |
+| 5 | Dispatch WS6 against the compose stack (fresh volumes); integrate | dispatched from 06888c9 |
 | 6 | Cross-review (max 2 cycles) | pending |
 | 7 | Verification + final summary | pending |
 
@@ -62,6 +62,7 @@ run). 3.5a phase 7 has since finished and was merged (PR #14, `main` @ 185bcc9);
 | 3 | Claude Code | task_529c4f3fe52a | ctx_d031dc23f30e | `~/orca/workspaces/TaskPilot/feat-git-repositories-ws3` (from b4d621c) |
 | 4 | Codex | task_97882d335cac | ctx_2a8b9e41e8cb | `~/orca/workspaces/TaskPilot/feat-git-repositories-ws4` (from b4d621c) |
 | 5 | Claude Code | task_21c27eabbdd1 | ctx_bd8423c107c1 | `~/orca/workspaces/TaskPilot/feat-git-repositories-ws5` (from b4d621c) |
+| 6 | Claude Code | task_2b552b88d200 | ctx_7be9d661bca1 | `~/orca/workspaces/TaskPilot/feat-git-repositories-ws6` (from 06888c9; stack `taskpilot` from the lead checkout, fresh volumes) |
 
 ## DECISION lines (lead)
 
@@ -147,3 +148,8 @@ run). 3.5a phase 7 has since finished and was merged (PR #14, `main` @ 185bcc9);
   test in this repository (WS1 report), so "runtime-vs-contract parity" is the fixture + authorization parity tests. Greps: no
   `LibGit2Sharp` in Domain.Contracts / Domain.Impl sources or projects (the convention test also checks it); no `Process.Start`,
   `ProcessStartInfo` or `"git"` invocation anywhere under `src/`.
+- Phase 5 stack: `docker compose down -v` then `up --build -d --wait` (Secrets and rate-limit values exported in the shell, the
+  user's `.env` untouched): all services healthy; volume `taskpilot_repos` created; worker log `Git library loaded: LibGit2Sharp
+  0.32.0+libgit2-5853918... (x64 - Threads, Https, Ssh, NSec)`, so the native library loads in the real worker image (G10).
+  Note: WS4's compose attempt in its worktree created volumes of another compose project (`feat-git-repositories-ws4_*`); left in
+  place (section 0: no Docker resources outside this compose project are touched), listed for cleanup by Pablo.
