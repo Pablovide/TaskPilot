@@ -108,6 +108,17 @@ public sealed class ProjectRepositoryServiceTests
     }
 
     [Fact]
+    public async Task UnlinkSucceedsWhenTheDeletePublishFailsAfterTheCommit()
+    {
+        var f = new Fixture();
+        var project = f.AddProject();
+        await f.Link(project.Id);
+        f.Dispatcher.ThrowNextDelete = true;
+        Assert.True((await f.Sut.UnlinkAsync(project.Id, Role.Admin, [])).IsSuccess);
+        Assert.Null(project.RepositoryLink);
+    }
+
+    [Fact]
     public async Task SyncCoversAccessArchivedMissingIdempotencyAndDispatchRecovery()
     {
         var f = new Fixture();
@@ -234,7 +245,12 @@ public sealed class ProjectRepositoryServiceTests
             if (ThrowNextSync) { ThrowNextSync = false; throw new InvalidOperationException("broker"); }
             return Task.CompletedTask;
         }
+        public bool ThrowNextDelete { get; set; }
         public Task DispatchAsync(DeleteRepositoryClone message, CancellationToken cancellationToken = default)
-        { order.Add("publish:delete"); return Task.CompletedTask; }
+        {
+            order.Add("publish:delete");
+            if (ThrowNextDelete) { ThrowNextDelete = false; throw new InvalidOperationException("broker"); }
+            return Task.CompletedTask;
+        }
     }
 }

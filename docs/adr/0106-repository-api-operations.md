@@ -17,7 +17,9 @@ persist state before dispatch, and return bounded metadata without exposing ciph
   or empty credentials mean Clear; a non-empty string means Replace. Read responses expose only `hasCredentials`.
 - Link, changed update, explicit sync and unlink save their project state before publishing integration messages. Sync requests for an
   already Queued or Syncing link are idempotent and return its current state without another message. Sync is limited to six requests
-  per minute per project.
+  per minute per project and caller (amended by the lead after WS6 finding F1: the limiter runs before authorization, so a
+  partition by project alone let callers without access lock a project's members out; the idempotency rule still bounds the work
+  per project).
 - If sync dispatch throws after the commit, the service moves the link through Syncing to Failed with the fixed `NetworkError`
   message and saves it. This restores the ability to request sync after an otherwise stranded Queued state.
 - Link is permitted for archived projects; explicit sync is refused with `Projects.Archived`.

@@ -47,7 +47,7 @@ run). 3.5a phase 7 has since finished and was merged (PR #14, `main` @ 185bcc9);
 | 2 | Dispatch WS0; integrate; migration RepositoryLink sync fields + RepositoryBranches; db/init; checks | done: WS0 merged 4b1e341; migration `RepositorySync` (M1) |
 | 3 | Dispatch WS1-WS5 in parallel; integrate WS2, WS3, WS1, WS4, WS5 (rebased) | done: WS2 126ea5f, WS3 bfce96e, WS1 fdccc28, WS4 5f08461, WS5 0311808; lead fixes 0e1932b (M2) |
 | 4 | Lead changes (ADR index, coverage.md 66, parity, overview.md, LibGit2Sharp/Process.Start grep) | done (M3) |
-| 5 | Dispatch WS6 against the compose stack (fresh volumes); integrate | dispatched from 06888c9 |
+| 5 | Dispatch WS6 against the compose stack (fresh volumes); integrate | done: WS6 merged a36e606; F1 and O2 fixed (M4) |
 | 6 | Cross-review (max 2 cycles) | pending |
 | 7 | Verification + final summary | pending |
 
@@ -153,3 +153,21 @@ run). 3.5a phase 7 has since finished and was merged (PR #14, `main` @ 185bcc9);
   0.32.0+libgit2-5853918... (x64 - Threads, Https, Ssh, NSec)`, so the native library loads in the real worker image (G10).
   Note: WS4's compose attempt in its worktree created volumes of another compose project (`feat-git-repositories-ws4_*`); left in
   place (section 0: no Docker resources outside this compose project are touched), listed for cleanup by Pablo.
+- DECISION M4 (phase 5): WS6 merged (a36e606, no conflicts): 12 API + 6 UI specs, opt-in `docker-compose.e2e-git.yml`
+  (`localhost` and `sqlserver` allow-listed, both refused as "Host not allowed."), 4 screenshots, ADR 0112. Its suite runs: default
+  stack 200 passed / 22 skipped / 0 failed (2.0 min; a first run had 1 failure in the pre-existing flaky `board.spec.ts:183`
+  reorder test, O1, 8/8 on repeat); with the override + `E2E_GIT_FILTER=1` 202 / 20 / 0 (2.1 min). Lead fixes:
+  - F1 (security, medium): the Sync limiter ran before authorization and was keyed by project only, so anonymous or no-access
+    callers could 429 a project's members. Partition is now project + caller (JWT subject, client IP when anonymous); the
+    idempotency rule still bounds the work per project. The `test.fixme` is a normal test; the 429 spec now asserts that another
+    member is not affected. projects.yaml text and ADR 0106 amended, contract re-bundled (lint valid) and the JSON fixture
+    regenerated. Rejected: limiting inside the service after the guard (a second limiter mechanism).
+  - O2: `UnlinkAsync` turned a broker failure after the commit into an error for an unlink that had happened; it now succeeds and
+    the orphaned clone is removed by the next successful sync's sibling cleanup (C12) or a volume wipe. New unit test
+    `UnlinkSucceedsWhenTheDeletePublishFailsAfterTheCommit`.
+  - O1 (flaky `board.spec.ts:183`, existing since 3.3): not touched in 3.5b, noted for Pablo.
+  - CI (WS6 request 6): not changed; the repository specs run in the existing e2e job when it has outbound network (GitHub
+    runners do), the filter cases stay skipped there. Recorded for Pablo.
+  Checks: build 0 warnings, format clean, 1668 Domain + 685 Api passed; api + worker rebuilt in the stack, `api-repository.spec.ts`
+  10 passed / 2 skipped (filter, opt-in), `project-settings.spec.ts` passed. The lead's E2E rerun rewrote the four 3.5b
+  screenshots; WS6's committed ones kept. ADR 0112 indexed; running-locally.md E2E note for the repository specs.

@@ -1287,7 +1287,8 @@ paths:
         repository read-only. The response is the link as it is now; poll `GetProjectRepository` (the `Location`) until
         `syncStatus` is `Succeeded` or `Failed`. While a sync is already `Queued` or `Syncing` nothing is queued again and the
         current state is returned, also with 202. Members and administrators may both call it (R4).
-        Rate limited per project (6 per minute, 429 with `Retry-After`).
+        Rate limited per project and caller (6 per minute for each caller on each project, 429 with `Retry-After`): the limiter
+        runs before authorization, so callers without access cannot spend a member's quota (3.5b WS6 F1).
         Errors: `Projects.RepositoryNotLinked` (404), `Projects.Archived` (409).
       x-authz: ProjectAccess
       x-moscow: should

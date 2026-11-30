@@ -86,8 +86,14 @@ public static class AuthServiceCollectionExtensions
             options.AddPolicy(AuthPolicies.PasswordRateLimit, http => UserWindow(http, configuration, "Password", DefaultPasswordPermitLimit));
             // TestAiProvider spends provider quota on every call: per administrator, 5 per minute (RateLimiting:AiProviderTest:*).
             options.AddPolicy(AuthPolicies.AiProviderTestRateLimit, http => UserWindow(http, configuration, "AiProviderTest", DefaultAiProviderTestPermitLimit));
+            // DECISION (3.5b WS6 F1): the limiter runs before authorization, so a partition keyed by the project alone let callers
+            // without access (even anonymous ones) spend a project's quota and lock its members out. The partition is the project AND
+            // the caller (JWT subject, client IP when anonymous): each caller gets 6 per minute per project; the Sync idempotency rule
+            // (no second message while Queued/Syncing) still bounds the work per project. Rejected: limiting inside the service after
+            // the access guard (a second limiter mechanism beside the ASP.NET one).
             options.AddPolicy(AuthPolicies.RepositorySyncRateLimit, http => RateLimitPartition.GetFixedWindowLimiter(
-                $"RepositorySync:{http.Request.RouteValues["projectId"]}", _ => new FixedWindowRateLimiterOptions
+                $"RepositorySync:{http.Request.RouteValues["projectId"]}:{http.User.FindFirst(AuthClaims.Subject)?.Value ?? "ip:" + http.Connection.RemoteIpAddress}",
+                _ => new FixedWindowRateLimiterOptions
                 { PermitLimit = DefaultRepositorySyncPermitLimit, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
             options.OnRejected = async (context, cancellationToken) =>
             {

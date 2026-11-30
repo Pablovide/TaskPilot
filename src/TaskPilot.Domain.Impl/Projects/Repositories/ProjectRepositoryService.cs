@@ -113,7 +113,11 @@ public sealed class ProjectRepositoryService(
         await projects.UpdateAsync(loaded.Value, ct);
         var saved = await SaveAsync(ct);
         if (saved.IsFailure) return saved;
-        await dispatcher.DispatchAsync(new DeleteRepositoryClone(id, link!.Id), ct);
+        // DECISION (3.5b WS6 O2): the unlink is committed; a broker failure must not turn it into an error. The orphaned clone
+        // directory is removed by the sibling cleanup of the next successful sync of this project (C12) or by wiping the volume.
+        try { await dispatcher.DispatchAsync(new DeleteRepositoryClone(id, link!.Id), ct); }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (Exception) { /* recorded above: unlink stands, clone cleaned later */ }
         return Result.Success();
     }
 

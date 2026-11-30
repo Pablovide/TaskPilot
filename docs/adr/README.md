@@ -129,3 +129,4 @@ Status is `Accepted`, `Proposed` (awaiting confirmation by Pablo) or `Superseded
 | [0109](0109-repository-context-provider.md) | Repository context provider | Accepted |
 | [0110](0110-git-clone-runtime-and-security.md) | Git clone runtime and security | Accepted |
 | [0111](0111-web-project-settings-and-repository-ui.md) | Web project settings and repository UI | Accepted |
+| [0112](0112-git-repository-e2e-strategy.md) | Git repository E2E strategy | Accepted |

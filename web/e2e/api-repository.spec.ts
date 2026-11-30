@@ -280,19 +280,19 @@ test.describe("repository rules", () => {
 
   // DECISION: the 429 case runs in every run: seven quick calls on a project without a link (404 each, which the limiter counts
   // too), no waiting for the window and no sync queued. Rejected: leaving it to the HTTP tests of the Api only.
-  test("the seventh sync request of a project in a minute is 429 with Retry-After; other projects are not affected", async ({ request }) => {
+  // F1 fix: the partition is project + caller, so another member of the same project is not affected either.
+  test("a caller's seventh sync request on a project in a minute is 429 with Retry-After; other callers and projects are not affected", async ({ request }) => {
     const p = await newProject(request);
     const other = await newProject(request);
     for (let i = 0; i < 6; i++) await problem(request, s.ada, "post", `${repositoryPath(p.id)}/sync`, 404, "Projects.RepositoryNotLinked");
-    const { res } = await problem(request, s.grace, "post", `${repositoryPath(p.id)}/sync`, 429, "Http.TooManyRequests");
+    const { res } = await problem(request, s.ada, "post", `${repositoryPath(p.id)}/sync`, 429, "Http.TooManyRequests");
     expect(Number(res.headers()["retry-after"])).toBeGreaterThan(0);
+    await problem(request, s.grace, "post", `${repositoryPath(p.id)}/sync`, 404, "Projects.RepositoryNotLinked");
     await problem(request, s.ada, "post", `${repositoryPath(other.id)}/sync`, 404, "Projects.RepositoryNotLinked");
   });
 
-  // BUG (WS6 finding F1, not fixed here): the limiter is partitioned by the project id only and runs before authorization, so
-  // callers without any access (even without a token) spend a project's quota and its members then get 429.
-  // src/TaskPilot.Api/Auth/AuthServiceCollectionExtensions.cs:89-91; pipeline order at :128-129 and Program.cs:94-96.
-  test.fixme("F1: refused callers do not spend a project's sync quota", async ({ request }) => {
+  // WS6 finding F1 (fixed by the lead): the limiter runs before authorization, so it is partitioned by project AND caller.
+  test("F1: refused callers do not spend a project's sync quota", async ({ request }) => {
     const p = await newProject(request);
     const sync = `${repositoryPath(p.id)}/sync`;
     for (let i = 0; i < 3; i++) await call(request, null, "post", sync, 401);

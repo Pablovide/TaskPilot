@@ -1832,7 +1832,7 @@
           "projects"
         ],
         "summary": "Request a sync of the linked repository",
-        "description": "Domain command `Project.MarkSyncQueued`, then the `SyncRepository` message (ADR 0104). The Worker fetches the\nrepository read-only. The response is the link as it is now; poll `GetProjectRepository` (the `Location`) until\n`syncStatus` is `Succeeded` or `Failed`. While a sync is already `Queued` or `Syncing` nothing is queued again and the\ncurrent state is returned, also with 202. Members and administrators may both call it (R4).\nRate limited per project (6 per minute, 429 with `Retry-After`).\nErrors: `Projects.RepositoryNotLinked` (404), `Projects.Archived` (409).\n",
+        "description": "Domain command `Project.MarkSyncQueued`, then the `SyncRepository` message (ADR 0104). The Worker fetches the\nrepository read-only. The response is the link as it is now; poll `GetProjectRepository` (the `Location`) until\n`syncStatus` is `Succeeded` or `Failed`. While a sync is already `Queued` or `Syncing` nothing is queued again and the\ncurrent state is returned, also with 202. Members and administrators may both call it (R4).\nRate limited per project and caller (6 per minute for each caller on each project, 429 with `Retry-After`): the limiter\nruns before authorization, so callers without access cannot spend a member's quota (3.5b WS6 F1).\nErrors: `Projects.RepositoryNotLinked` (404), `Projects.Archived` (409).\n",
         "x-authz": "ProjectAccess",
         "x-moscow": "should",
         "x-domain-command": "Project.MarkSyncQueued",
