@@ -35,6 +35,20 @@ The model files live in `taskpilot_taskpilot-ollama-data`. To wipe only Ollama m
 
 Model prices for the cost estimate (R12) are a list, because model names contain `:`: `Ai__Pricing__Models__0__Model=<name>`, `Ai__Pricing__Models__0__InputPerMTokUsd=<usd>`, `Ai__Pricing__Models__0__OutputPerMTokUsd=<usd>`; Ollama models always cost 0. After rotating `Secrets__EncryptionKey` / `Secrets__KeyId`, keep the old key readable with `Secrets__RetiredKeys__<old key id>=<old base64 key>`.
 
+Compose passes variables to the containers one by one, so these open-ended keys (prices, retired keys, `RateLimiting__AiProviderTest__WindowSeconds`) are **not** read from `.env` (review 1, R1-05). Put them in a local `docker-compose.override.yml` (Compose loads it automatically; do not commit it), for both services:
+
+```yaml
+services:
+  api:
+    environment: &ai-extra
+      Ai__Pricing__Models__0__Model: example-commercial-model
+      Ai__Pricing__Models__0__InputPerMTokUsd: "3.00"
+      Ai__Pricing__Models__0__OutputPerMTokUsd: "15.00"
+      Secrets__RetiredKeys__dev-0: <old base64 key>
+  worker:
+    environment: *ai-extra
+```
+
 If Ollama is stopped or unreachable, the API and worker continue running. `TestAiProvider` reports the connection failure; application startup does not depend on Ollama.
 
 | Service | URL |
@@ -82,6 +96,12 @@ npm run dev
 - If a host port is occupied, stop the conflicting process before starting Compose.
 - If bootstrap credentials need to change, edit `.env`; existing SQL data keeps the already created administrator. Use `docker compose down -v` to initialize a fresh database.
 - For schema startup failures, inspect `docker compose logs db-init sqlserver`.
+- If the API or Worker exits at startup with `Secrets:EncryptionKey is required outside Development` (or refuses the example key), your
+  `.env` predates the AI provider (task 3.5a). Generate a key with `openssl rand -base64 32` (PowerShell:
+  `[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))`) and set it as `Secrets__EncryptionKey`,
+  with `Secrets__KeyId` (copy the other new keys from `.env.example`). The `.env.example` value is public and only for a local
+  Development stack; outside Development it is refused. Api and worker must share the key: in Development without a key each process
+  makes its own ephemeral one and logs a warning, so a value one protects cannot be read by the other.
 - OpenAPI/Swagger is available at http://localhost:8080/swagger in Development.
 
 ## End-to-end tests (Playwright)

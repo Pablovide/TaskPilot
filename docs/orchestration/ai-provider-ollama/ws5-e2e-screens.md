@@ -1,5 +1,12 @@
 # WS5 - E2E and screenshots (agent: Claude Code)
 
+> Resume note (26/11/2026, M13): `feat/ai-provider-ollama` is merged into `main`; this workstream branches from
+> `feat/ai-provider-ollama-verify` (= `main` @ 6496758 + status records). The lead started the stack with these values exported in the
+> shell (the repo `.env` predates 3.5a and lacks them, finding L1): `OLLAMA_MODEL=qwen2.5:0.5b`, `Secrets__KeyId=dev-1`,
+> `Secrets__EncryptionKey` = the `.env.example` dev placeholder, `RateLimiting__Login__PermitLimit=200`,
+> `RateLimiting__Refresh__PermitLimit=600`. `RateLimiting__AiProviderTest__PermitLimit` is the default 5. `Seed__AiProvider` is empty
+> (no seeded provider). The lead applies the C14 `e2e-ai` CI job from your report, so name your spec files as below.
+
 Task 3.5a phase 1 of TaskPilot. WS0-WS4 are integrated on `feat/ai-provider-ollama` and the lead has started the compose stack WITH
 profile `ai` from a clean state (`OLLAMA_MODEL=qwen2.5:0.5b`, all services healthy, `ollama-pull` exited 0; web http://localhost:3000,
 Api http://localhost:8080, Ollama reachable from the api as http://ollama:11434; e2e login and refresh limits raised as before). You

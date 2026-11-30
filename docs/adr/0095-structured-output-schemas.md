@@ -24,7 +24,8 @@ schemas and options, and Infrastructure.Impl references only Domain.Contracts.
   commas, comments, duplicate properties or numbers in strings. Flags enums are an array of names, not a number or a comma string: the clearest
   shape for a model, and the one that cannot encode an undefined combination.
 - **Validator.** `LlmSchemaValidator` implements the subset the exporter produces (`type` as a name or array, `properties`, `required`, `enum`,
-  `items`, nullable via `["x","null"]`, `additionalProperties: false`) and returns the first violation path. It runs on the raw `JsonElement`
+  `items`, nullable via `["x","null"]`, `additionalProperties: false`) and returns the first violation path. An undeclared property is reported on its parent path ("an
+  undeclared property is not allowed."), never by its name: the name is model text (review 1, R1-09). It runs on the raw `JsonElement`
   BEFORE binding, so the path is exact and a mistake is a schema violation rather than a serializer message; binding then repeats the
   structural checks (a second guard) and runs the converters. `LlmOutputParser.Parse<T>` chains the three steps and never echoes the model
   text in its message. No new package is used.

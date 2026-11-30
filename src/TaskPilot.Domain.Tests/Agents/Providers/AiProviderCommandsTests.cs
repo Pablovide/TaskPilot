@@ -267,9 +267,10 @@ public sealed class AiProviderCommandsTests
 
     [Theory]
     [InlineData("http://ollama:11434", "http://ollama:11434")]
-    [InlineData("http://ollama:11434/", "http://ollama:11434")]
+    [InlineData("http://ollama:11434/", "http://ollama:11434/")]
+    [InlineData("  http://Ollama:11434  ", "http://Ollama:11434")]
     [InlineData("https://host.example/ollama/", "https://host.example/ollama/")]
-    [InlineData("http://host:1/x?y=1", "http://host:1/x?y=1")]
+    [InlineData("http://ollama:11434/a%23b%20c", "http://ollama:11434/a%23b%20c")]
     public async Task EndpointIsShownAsTyped(string endpoint, string expected)
     {
         var result = await Configure(endpoint: endpoint);

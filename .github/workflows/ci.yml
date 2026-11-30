@@ -104,3 +104,61 @@ jobs:
       - name: Tear down compose stack
         if: always()
         run: docker compose down -v
+
+  # AI provider E2E (task 3.5a C14, ADR 0102): separate job so the main e2e job never depends on the Ollama image or a model download.
+  e2e-ai:
+    needs: [backend, web]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: web/.nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Prepare development environment
+        run: cp .env.example .env
+      # The Ollama image (3.4 GB compressed) on top of the stack filled the runner disk. These preinstalled toolchains
+      # are unused here: .NET builds inside Docker.
+      - name: Free runner disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+      - name: Start compose stack with the AI test model
+        env:
+          OLLAMA_MODEL: qwen2.5:0.5b
+          RateLimiting__Login__PermitLimit: "200"
+          RateLimiting__Refresh__PermitLimit: "600"
+        # host-gateway override: the F1 test's hanging provider runs on the runner (review 1, R1-12).
+        run: docker compose -f docker-compose.yml -f docker-compose.host-gateway.yml --profile ai up --build -d --wait sqlserver rabbitmq api worker web ollama
+      - name: Pull the AI test model
+        env:
+          OLLAMA_MODEL: qwen2.5:0.5b
+        run: docker compose --profile ai run --rm ollama-pull
+      - name: Install web dependencies
+        working-directory: web
+        run: npm ci
+      - name: Install Playwright browser
+        working-directory: web
+        run: npx playwright install --with-deps chromium
+      - name: Run AI end-to-end tests
+        working-directory: web
+        env:
+          BASE_URL: http://localhost:3000
+          E2E_MEMBER_PASSWORD: ChangeMe_Demo!Passw0rd
+          # Without it the AI specs skip and the job is green for nothing (WS5).
+          E2E_AI: "1"
+          # The F1 hanging server must be reachable from the api container through host-gateway.
+          E2E_HANG_BIND: 0.0.0.0
+        run: npx playwright test e2e/api-ai-provider.spec.ts e2e/admin-ai-provider.spec.ts
+      - name: Upload Playwright report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-ai-report
+          path: web/playwright-report/
+          if-no-files-found: ignore
+      - name: Tear down compose stack
+        if: always()
+        run: docker compose -f docker-compose.yml -f docker-compose.host-gateway.yml --profile ai down -v

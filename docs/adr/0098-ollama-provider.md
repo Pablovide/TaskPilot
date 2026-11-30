@@ -24,7 +24,8 @@ The local provider for development and CI is Ollama (CPU inference, `ollama/olla
   `404 {"error":"model 'x' not found"}` (live). The mapping is in ADR 0097.
 - **Usage.** `prompt_eval_count` / `eval_count` through `UsageDetails`; absent or zero counts are estimated (ADR 0097).
 - **Model.** The `model` of the response, else the configured one.
-- **Logging.** Error code, kind and model only (ADR 0097); the endpoint is never logged.
+- **Logging.** Error code, kind and model only (ADR 0097); the endpoint is never logged: the named client carries a hash of it, and
+  endpoints with user-info, query or fragment are refused at configuration (`Agents.EndpointInvalid`, review 1 R1-01).
 - **Cost.** Ollama is always 0 USD (`ILlmPricing`, WS2).
 
 ## Consequences

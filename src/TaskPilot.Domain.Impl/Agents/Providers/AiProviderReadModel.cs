@@ -18,25 +18,11 @@ public sealed record AiProviderReadModel(
         return new AiProviderReadModel(
             config.Kind,
             config.Model,
-            FormatEndpoint(config.Endpoint),
+            // OriginalString: the address exactly as the admin typed it (trimmed). Uri.ToString() would unescape it.
+            config.Endpoint?.OriginalString,
             config.ApiKey is not null,
             config.MaxTokensPerRun,
             config.UpdatedBy,
             config.UpdatedAt);
-    }
-
-    // DECISION: Uri.ToString() adds a "/" to a host-only URL ("http://ollama:11434/"), which is also what EF stores. The API shows the
-    // address the admin typed, so the lone root slash is dropped; any other path, query or fragment is kept as is.
-    private static string? FormatEndpoint(Uri? endpoint)
-    {
-        if (endpoint is null)
-        {
-            return null;
-        }
-
-        var text = endpoint.ToString();
-        return endpoint.AbsolutePath == "/" && string.IsNullOrEmpty(endpoint.Query) && string.IsNullOrEmpty(endpoint.Fragment)
-            ? text.TrimEnd('/')
-            : text;
     }
 }

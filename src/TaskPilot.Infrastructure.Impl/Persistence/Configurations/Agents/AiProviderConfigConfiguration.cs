@@ -1,5 +1,6 @@
 using System.Globalization;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using TaskPilot.Domain.Agents.Providers;
 using TaskPilot.Domain.Common.Ids;
@@ -16,7 +17,18 @@ internal sealed class AiProviderConfigConfiguration : IEntityTypeConfiguration<A
         builder.HasKey(c => c.Id);
 
         builder.Property(c => c.Model).HasMaxLength(200);
-        builder.Property(c => c.Endpoint).HasMaxLength(2048);
+        // The text as typed is stored: the default Uri converter uses ToString(), which unescapes. The comparer is ordinal on that text
+        // too, because Uri equality ignores differences (host case, escaping) that still have to be saved.
+        builder.Property(c => c.Endpoint)
+            .HasMaxLength(2048)
+            .HasConversion(
+                uri => uri!.OriginalString,
+                text => new Uri(text, UriKind.RelativeOrAbsolute),
+                new ValueComparer<Uri?>(
+                    (left, right) => string.Equals(
+                        left == null ? null : left.OriginalString, right == null ? null : right.OriginalString, StringComparison.Ordinal),
+                    uri => uri == null ? 0 : StringComparer.Ordinal.GetHashCode(uri.OriginalString),
+                    uri => uri));
         builder.ComplexProperty(c => c.ApiKey, secret =>
         {
             secret.IsRequired(false);

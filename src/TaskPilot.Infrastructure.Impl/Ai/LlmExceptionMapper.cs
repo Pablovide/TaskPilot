@@ -1,4 +1,5 @@
 using System.Net;
+using OllamaSharp.Models.Exceptions;
 using TaskPilot.Domain.Agents.Llm;
 using TaskPilot.Domain.Common.Results;
 
@@ -6,8 +7,8 @@ namespace TaskPilot.Infrastructure.Ai;
 
 /// <summary>
 /// Classifies a provider exception into an <see cref="LlmErrors"/> value (ADR 0097). Type and HTTP status first; message text is only a
-/// last resort for the two conditions Ollama reports solely as a JSON error string (model not found, context length), because OllamaSharp
-/// surfaces them without a typed member.
+/// last resort for the conditions Ollama reports solely as a JSON error string (model not found, invalid model name, context length),
+/// because OllamaSharp surfaces them without a typed member.
 /// </summary>
 internal static class LlmExceptionMapper
 {
@@ -28,6 +29,9 @@ internal static class LlmExceptionMapper
             {
                 case HttpRequestException { StatusCode: { } status }:
                     return FromStatus(status, current.Message);
+                case OllamaException:
+                    // OllamaSharp raises this from an answer of the server (an error body), so "unreachable" would be wrong.
+                    return FromServerError(current.Message);
                 case HttpRequestException:
                     // Connection refused, DNS failure, TLS failure, connection reset: no status.
                     return new Mapping(LlmErrors.ProviderUnavailable, true);
@@ -42,6 +46,12 @@ internal static class LlmExceptionMapper
     private static Mapping FromStatus(HttpStatusCode status, string message)
     {
         var code = (int)status;
+        if (code is >= 300 and < 400)
+        {
+            // Redirects are not followed. Decided on the status alone: the reason phrase is chosen by the server.
+            return new Mapping(LlmErrors.ProviderUnavailable, true);
+        }
+
         if (code == 429)
         {
             return new Mapping(LlmErrors.RateLimited, true);
@@ -61,8 +71,21 @@ internal static class LlmExceptionMapper
         return fromMessage.Recognized ? fromMessage : new Mapping(LlmErrors.ProviderUnavailable, false);
     }
 
+    // DECISION: an error the server reported and nothing more specific matches is Llm.InvalidRequest (the server refused the request),
+    // which TestAiProvider shows as the generic message.
+    private static Mapping FromServerError(string message)
+    {
+        var fromMessage = FromMessage(message);
+        return fromMessage.Recognized ? fromMessage : new Mapping(LlmErrors.InvalidRequest, true);
+    }
+
     private static Mapping FromMessage(string message)
     {
+        if (message.Contains("invalid model name", StringComparison.OrdinalIgnoreCase))
+        {
+            return new Mapping(LlmErrors.ModelNotAvailable, true);
+        }
+
         if (message.Contains("not found", StringComparison.OrdinalIgnoreCase)
             && message.Contains("model", StringComparison.OrdinalIgnoreCase))
         {

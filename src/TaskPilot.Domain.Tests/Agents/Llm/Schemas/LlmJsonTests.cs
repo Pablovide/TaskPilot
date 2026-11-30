@@ -117,7 +117,8 @@ public sealed class LlmJsonTests
         var result = Parse<PlannerOutput>("""{"plan":"p","extra":1}""");
 
         Assert.False(result.IsSuccess);
-        Assert.Equal("$.extra", result.Violation!.Path);
+        Assert.Equal("$", result.Violation!.Path);
+        Assert.Equal("an undeclared property is not allowed.", result.Violation.Message);
     }
 
     [Fact]
@@ -154,6 +155,30 @@ public sealed class LlmJsonTests
 
         Assert.DoesNotContain("SECRET", extra.Violation!.ToString(), StringComparison.Ordinal);
         Assert.DoesNotContain("SECRET", broken.Violation!.ToString(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("""{"plan":"p","sk-live-SECRET0123":1}""")]
+    [InlineData("""{"plan":"p","a.sk-live-SECRET0123[0]":{"x":1}}""")]
+    public void AnUndeclaredPropertyNameNeverReachesTheViolation(string text)
+    {
+        var result = Parse<PlannerOutput>(text);
+
+        Assert.Equal("$: an undeclared property is not allowed.", result.Violation!.ToString());
+    }
+
+    // The binder fallback: a schema that lets an undeclared property through leaves the refusal to the serializer, whose path names it.
+    [Fact]
+    public void TheBinderFallbackPathDropsAPropertyNameSentByTheModel()
+    {
+        var open = LlmOutputSchema.Create(
+            """{"type":"object","properties":{"plan":{"type":"string"}}}""", typeof(PlannerOutput)).Value;
+
+        var result = LlmOutputParser.Parse<PlannerOutput>("""{"plan":"p","sk-live-SECRET0123":1}""", open);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal("$", result.Violation!.Path);
+        Assert.DoesNotContain("SECRET", result.Violation.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]

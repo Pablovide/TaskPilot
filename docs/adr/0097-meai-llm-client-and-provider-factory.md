@@ -24,7 +24,9 @@ differ only in how the `IChatClient` is built.
   any cancellation that is not the caller's (our timeout, an `HttpClient` cancellation) are `Llm.ProviderUnavailable`; status 5xx the same;
   429 `Llm.RateLimited`; 404 `Llm.ModelNotAvailable`. Only because OllamaSharp raises an untyped `OllamaException` carrying Ollama's JSON error
   text for other 4xx, the message is the last resort for "model ... not found" (`ModelNotAvailable`) and context length / window / exceeded
-  (`Llm.ContextTooLarge`); anything else is `ProviderUnavailable` plus a Warning (exception type only). Caller cancellation is rethrown as
+  (`Llm.ContextTooLarge`); Ollama's "invalid model name" is `ModelNotAvailable` too, and any other `OllamaException` (the server
+  answered and refused the request) is `Llm.InvalidRequest` (review 1, R1-08). A 3xx is never followed (`AllowAutoRedirect = false`)
+  and maps to `ProviderUnavailable` (R1-02). Anything else is `ProviderUnavailable` plus a Warning (exception type only). Caller cancellation is rethrown as
   `OperationCanceledException`, never a failure value.
 - **Usage and model.** Tokens from `ChatResponse.Usage`. A missing side, or a zero count for a non-empty prompt or answer (Ollama omits
   `prompt_eval_count` for a cached prompt, OllamaSharp maps absence to 0), is replaced on both sides by characters / 4 and
@@ -34,9 +36,11 @@ differ only in how the `IChatClient` is built.
 - **Factory and cache.** `LlmClientFactory` (singleton, `ILlmClientFactory`) selects by `ProviderKind`: Ollama gets a cached `MeaiLlmClient`
   per (kind, normalized endpoint, model); Commercial gets a client whose every call returns `Llm.ProviderNotSupportedYet` with no network (phase 2
   replaces it); an Ollama configuration without an absolute http(s) endpoint (or without model) gets a client returning `Llm.InvalidRequest`.
-- **`HttpClient` lifetime.** One named client per endpoint, `taskpilot-ollama|<endpoint>`, created through `IHttpClientFactory` and configured
+- **`HttpClient` lifetime.** One named client per endpoint, `taskpilot-ollama-<hash of the endpoint>` (review 1, R1-01: the name is the
+  `IHttpClientFactory` log category, so it must not hold the URI; the `System.Net.Http.HttpClient.taskpilot-ollama` categories are also
+  filtered to Warning in the Api and Worker), created through `IHttpClientFactory` and configured
   on demand by an `IConfigureNamedOptions<HttpClientFactoryOptions>` (endpoints are runtime configuration, not startup configuration): base
-  address, `SocketsHttpHandler` with the connect timeout and a two minute `PooledConnectionLifetime`, `HttpClient.Timeout` infinite (the linked
+  address, `SocketsHttpHandler` without redirects, with the connect timeout and a two minute `PooledConnectionLifetime`, `HttpClient.Timeout` infinite (the linked
   token enforces the request timeout). The cached client keeps its `HttpClient`; the factory pools the handler, so there is no socket exhaustion.
 - **Cache invalidation.** `AiProviderConfigChangedHandler` (scoped `IDomainEventHandler<AiProviderConfigChanged>`, registered explicitly by
   `AddAi`, because the handler scan covers Domain.Impl only) clears the cache in the unit of work of the configuration change. The Worker is another process:

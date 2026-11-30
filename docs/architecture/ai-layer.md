@@ -60,7 +60,8 @@ Phase 1 builds the provider-neutral layer and the local Ollama provider; the com
 | `ILlmClient`, `ILlmClientFactory`, `ILlmPricing`, `LlmRequest`, `LlmCompletion<T>`, `LlmResult<T>`, `LlmFailure`, `LlmErrors`, `AiProviderTestMessages` | Domain.Contracts | Provider-neutral ports and values |
 | `LlmJson.Options`, `LlmOutputSchemas`, `LlmSchemaValidator`, `LlmOutputParser` (`Agents/Llm/Schemas/`) | Domain.Contracts | System.Text.Json only, no SDK. Infrastructure.Impl references only Domain.Contracts and the stages (3.6, Domain.Impl) must build requests with the same schemas, so both need them (C4) |
 | `IChatClient` adapters, OllamaSharp, `IHttpClientFactory` named client, the client factory and its cache, secret protector | Infrastructure.Impl | The only assembly that references `Microsoft.Extensions.AI*` and `OllamaSharp`; a convention test asserts no Domain assembly does (O2) |
-| Admin services (GetAiProvider, ConfigureAiProvider, TestAiProvider), pricing implementation | Domain.Impl / WS2 | Application services, Result based |
+| Admin services (GetAiProvider, ConfigureAiProvider, TestAiProvider) | Domain.Impl | Application services, Result based |
+| Pricing implementation (`ILlmPricing`, configuration-backed) and the secret protector | Infrastructure.Impl | Configuration and cryptography adapters |
 
 ### Adapter flow (`ILlmClient.CompleteAsync<T>`, one attempt)
 
@@ -74,7 +75,7 @@ Usage comes from the response (`prompt_eval_count` / `eval_count` as `UsageDetai
 
 ### Factory and cache
 
-`ILlmClientFactory.Create(AiProviderConfig)` selects by `ProviderKind`. The Ollama clients are cached per (kind, endpoint, model) over one named `HttpClient` per endpoint (`IHttpClientFactory`, connect timeout 5 s, request timeout `Ai__Ollama__RequestTimeoutSeconds`, default 300). `AiProviderConfigChanged` is handled in process by an Infrastructure handler that drops the cache; the Worker, a separate process, picks the change up on its next run. `ProviderKind.Commercial` returns a client whose every call fails with `Llm.ProviderNotSupportedYet` until phase 2.
+`ILlmClientFactory.Create(AiProviderConfig)` selects by `ProviderKind`. The Ollama clients are cached per (kind, endpoint, model) over one named `HttpClient` per endpoint (`IHttpClientFactory`, named by a hash of the endpoint so the URI never reaches a log category, no redirects followed, connect timeout 5 s, request timeout `Ai__Ollama__RequestTimeoutSeconds`, default 300). `AiProviderConfigChanged` is handled in process by an Infrastructure handler that drops the cache; the Worker, a separate process, picks the change up on its next run. `ProviderKind.Commercial` returns a client whose every call fails with `Llm.ProviderNotSupportedYet` until phase 2.
 
 ### Result and failure metadata (ADR 0094)
 
@@ -93,7 +94,7 @@ Usage comes from the response (`prompt_eval_count` / `eval_count` as `UsageDetai
 | Malformed `LlmRequest` | `Llm.InvalidRequest` | Validation |
 | Cancellation by the caller | not a failure: `OperationCanceledException` propagates | n/a |
 
-TestAiProvider (admin) maps these to six fixed sanitized messages (`AiProviderTestMessages`, listed in `docs/api/modules/admin.yaml`); no response body, address or exception text leaves the server, and logs never contain prompts or outputs above Debug.
+TestAiProvider (admin) maps these to six fixed sanitized messages (`AiProviderTestMessages`, listed in `docs/api/modules/admin.yaml`); no response body, address or exception text leaves the server, and no prompt or output is logged at any level.
 
 ### Output schemas (ADR 0095)
 
