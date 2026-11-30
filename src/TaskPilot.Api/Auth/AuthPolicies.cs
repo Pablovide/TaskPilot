@@ -11,4 +11,6 @@ public static class AuthPolicies
     public const string PasswordRateLimit = "auth-password";
 
     public const string AiProviderTestRateLimit = "admin-ai-provider-test";
+
+    public const string RepositorySyncRateLimit = "project-repository-sync";
 }

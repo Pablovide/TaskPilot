@@ -37,6 +37,8 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddSingleton<IAttachmentStorage, LocalFileAttachmentStorage>();
 
         return services
+            .AddSingleton<TaskPilot.Domain.Projects.Repositories.IRepositoryUrlPolicy, RepositoryUrlPolicy>()
+            .AddSingleton<TaskPilot.Domain.Projects.Repositories.IRepositoryCredentialProtector, RepositoryCredentialProtector>()
             .AddIdentityAdapters()
             .AddIdentityRepositories()
             .AddProjectsRepositories()
