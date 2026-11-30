@@ -62,6 +62,15 @@ NOT yours: the queue declaration and publisher (WS0), API services (WS1), contex
 
 Run the live test once with `TASKPILOT_LIVE_GIT=1` (outbound HTTPS works on this machine) and report it.
 
+## Lead notes after WS0 (win over the file lists above)
+
+- Follow the WS0 report's "Notes for WS2": order MarkSyncStarted -> save -> policy -> store; reload the project before
+  `RecordSync*`; dispatch on `BasicProperties.Type`; `Url.Value.AbsoluteUri`; skip branch names `BranchName.Create` rejects.
+- Record a failure before a message goes to the DLQ when you can (otherwise the link stays `Syncing` and Sync now is refused).
+- Own channel: you may make the minimal change to `src/TaskPilot.Infrastructure.Impl/Messaging/RabbitMqConnection.cs` needed for a
+  second channel for your consumer (the lead grants it; list it in the report). Do not change the agent-run consumer's behaviour.
+- The migration `RepositorySync` and `db/init/010-schema.sql` are already on your base (lead).
+
 ## Read first (in this order)
 
 1. `docs/orchestration/git-repositories/contract.md`: G1-G13 (fixed, do not revisit) and the lead amendments C1-C14 (they win where

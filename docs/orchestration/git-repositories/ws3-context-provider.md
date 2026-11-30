@@ -41,6 +41,11 @@ NOT yours: ports (WS0), clone store / locator implementation (WS2), anything els
    branch selection, `Omitted`, not-synced and branch-not-found errors, README pick, tree collapse; plus your token counts at
    budgets 2k / 8k / 32k on a fixture repository in the report.
 
+## Lead notes after WS0 (win over the file lists above)
+
+- "Synced" is `RepositoryLink.HasSuccessfulSync`, not `HeadCommit` (null after a default-branch change). Register
+  `ITokenEstimator` -> `CharacterTokenEstimator` with your provider. `RepositoryContextResult.Commit` is a string (WS0).
+
 ## Read first (in this order)
 
 1. `docs/orchestration/git-repositories/contract.md`: G1-G13 (fixed, do not revisit) and the lead amendments C1-C14 (they win where

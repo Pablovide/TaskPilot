@@ -37,6 +37,12 @@ NOT yours: backend, `docs/api/**`, `web/package.json` (no new package), `globals
 6. **Verification.** lint, typecheck, build, raw-colour/arbitrary-value grep 0 in touched files. If the integrated backend is not in
    your base you cannot click through the real API: say so; WS6 covers it end to end.
 
+## Lead notes after WS0 (win over the file lists above)
+
+- `web/src/lib/api/types.ts` needs the new `RepositoryLink` fields (`syncStatus`, `lastSyncError`, `headCommit`,
+  `repositorySizeBytes`, `hasCredentials`) and the branch type: you own those additions. Update request: omit `credentials` to keep
+  the token, send `null` to clear it (projects.yaml).
+
 ## Read first (in this order)
 
 1. `docs/orchestration/git-repositories/contract.md`: G1-G13 (fixed, do not revisit) and the lead amendments C1-C14 (they win where

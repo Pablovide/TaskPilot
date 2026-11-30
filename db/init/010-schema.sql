@@ -932,3 +932,71 @@ END;
 COMMIT;
 GO
 
+BEGIN TRANSACTION;
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261130171731_RepositorySync'
+)
+BEGIN
+    ALTER TABLE [projects].[RepositoryLinks] ADD [HeadCommit] nvarchar(40) NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261130171731_RepositorySync'
+)
+BEGIN
+    ALTER TABLE [projects].[RepositoryLinks] ADD [LastSyncError] nvarchar(500) NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261130171731_RepositorySync'
+)
+BEGIN
+    ALTER TABLE [projects].[RepositoryLinks] ADD [RepositorySizeBytes] bigint NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261130171731_RepositorySync'
+)
+BEGIN
+    ALTER TABLE [projects].[RepositoryLinks] ADD [SyncStatus] tinyint NOT NULL DEFAULT CAST(0 AS tinyint);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261130171731_RepositorySync'
+)
+BEGIN
+    CREATE TABLE [projects].[RepositoryBranches] (
+        [Name] nvarchar(255) COLLATE Latin1_General_100_BIN2 NOT NULL,
+        [RepositoryLinkId] uniqueidentifier NOT NULL,
+        [HeadCommit] nvarchar(40) NOT NULL,
+        [LastCommitAt] datetimeoffset(3) NOT NULL,
+        CONSTRAINT [PK_RepositoryBranches] PRIMARY KEY ([RepositoryLinkId], [Name]),
+        CONSTRAINT [FK_RepositoryBranches_RepositoryLinks_RepositoryLinkId] FOREIGN KEY ([RepositoryLinkId]) REFERENCES [projects].[RepositoryLinks] ([Id]) ON DELETE CASCADE
+    );
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261130171731_RepositorySync'
+)
+BEGIN
+    EXEC(N'ALTER TABLE [projects].[RepositoryLinks] ADD CONSTRAINT [CK_RepositoryLinks_SyncStatus] CHECK ([SyncStatus] IN (0, 1, 2, 3, 4))');
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261130171731_RepositorySync'
+)
+BEGIN
+    INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+    VALUES (N'20261130171731_RepositorySync', N'10.0.13');
+END;
+
+COMMIT;
+GO
+

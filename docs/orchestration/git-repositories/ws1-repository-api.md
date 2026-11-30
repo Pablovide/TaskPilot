@@ -50,6 +50,17 @@ NOT yours: domain types and ports (WS0, request changes), the clone store, the s
 
 Authorization parity and runtime-vs-contract parity tests green (66, no 501 left on the six repository operations).
 
+## Lead notes after WS0 (win over the file lists above)
+
+- The six repository actions live in `src/TaskPilot.Api/Controllers/Projects/ProjectRepositoryController.cs` (WS0 put the two new
+  stubs there, next to the four existing ones): you own that file, not `ProjectsController.cs`. You also own the repository DTOs
+  WS0 added (update `RepositoryLinkDto` / `RepositoryLinkRequest` as its report says: omitted `credentials` = keep, `null`/`""` =
+  clear; a plain `string?` cannot tell them apart).
+- Handle a publish that fails after the commit (WS0 report): otherwise the link stays `Queued` forever and the idempotency rule never
+  publishes again. Record the failure (`MarkSyncStarted` + `RecordSyncFailed(NetworkError)` and save, or a documented equivalent).
+- Move the six operation ids from `PendingProjectAccess` to `ProjectAccessCoverage` in `AuthorizationParityTests` and remove the 501
+  attributes. The migration `RepositorySync` and `db/init/010-schema.sql` are already on your base (lead).
+
 ## Read first (in this order)
 
 1. `docs/orchestration/git-repositories/contract.md`: G1-G13 (fixed, do not revisit) and the lead amendments C1-C14 (they win where

@@ -44,7 +44,7 @@ run). 3.5a phase 7 has since finished and was merged (PR #14, `main` @ 185bcc9);
 | # | Phase | State |
 |---|---|---|
 | 1 | Ground (precondition, baseline, branch, Codex probe, LibGit2Sharp + native proof, contract, status, 7 briefs) | done |
-| 2 | Dispatch WS0; integrate; migration RepositoryLink sync fields + RepositoryBranches; db/init; checks | dispatched from 5ce5997 |
+| 2 | Dispatch WS0; integrate; migration RepositoryLink sync fields + RepositoryBranches; db/init; checks | done: WS0 merged 4b1e341; migration `RepositorySync` (M1) |
 | 3 | Dispatch WS1-WS5 in parallel; integrate WS2, WS3, WS1, WS4, WS5 (rebased) | pending |
 | 4 | Lead changes (ADR index, coverage.md 66, parity, overview.md, LibGit2Sharp/Process.Start grep) | pending |
 | 5 | Dispatch WS6 against the compose stack (fresh volumes); integrate | pending |
@@ -84,3 +84,20 @@ run). 3.5a phase 7 has since finished and was merged (PR #14, `main` @ 185bcc9);
   failed in `db-init` ("Cannot open database \"TaskPilot\" ... Login failed for user 'sa'") while SQL Server was still recovering
   the existing database although its health check was green; a plain `docker compose up -d --wait` a minute later succeeded. Not
   related to 3.5b; noted for phase 7 (fresh volumes avoid it).
+- DECISION M1 (phase 2): WS0 integrated (4b1e341, no conflicts). Accepted all its DECISIONs (ws0-report.md), notably: user-info /
+  query / fragment reuse `Projects.RepositoryUrlInvalid`; sync commands return `SyncTransition` (Applied / Stale) so stale messages
+  are acked, and `Record*` also require status `Syncing` (drops reports of a superseded sync); `UpdateRepositoryLink` returns whether
+  something changed; a new URL resets all sync data, a new branch drops only the head, a new credential keeps the sync; branches are
+  an owned collection keyed (RepositoryLinkId, Name) with a binary collation, the 500 cap always keeps the default branch; one queue
+  `repository-sync` with two message types on the AMQP `type` property (ADR 0104); the two new stubs in `ProjectRepositoryController`
+  (where the four repository actions are) rather than `ProjectsController`; ADR 0036 superseded by 0103. Lead: migration
+  `RepositorySync` (SyncStatus tinyint NOT NULL default 0 + `CK_RepositoryLinks_SyncStatus`, LastSyncError nvarchar(500),
+  HeadCommit nvarchar(40), RepositorySizeBytes bigint, table `projects.RepositoryBranches` with cascade FK), `db/init/010-schema.sql`
+  regenerated idempotent (BOM/CRLF stripped) and applied twice through `db-init` on the existing database without error, columns and
+  table read back; ADR index 0103-0105; rule-coverage P-11/P-13/P-14 rewired to the new tests (names checked). Checks: build 0
+  warnings, format clean, 1637 Domain + 425 Api passed (10 live skipped). WS0's handoff notes added to the WS1/WS2/WS3/WS5 briefs
+  (ownership of `ProjectRepositoryController.cs` and the DTOs for WS1; a publish failure after commit must not leave a link
+  `Queued`; WS2 may add a second channel in `RabbitMqConnection.cs`). Lead's own leftovers for phase 4: coverage.md status flip,
+  overview.md / README.md.
+- Finding L2: the baseline Playwright run rewrote 18 screenshots of earlier orchestrations (`docs/orchestration/*/screens/`), as in
+  3.5a; reverted (`git checkout`), they are not part of this task.

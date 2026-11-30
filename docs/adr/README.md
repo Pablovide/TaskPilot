@@ -56,7 +56,7 @@ Status is `Accepted`, `Proposed` (awaiting confirmation by Pablo) or `Superseded
 | [0033](0033-404-over-403-for-inaccessible-resources.md) | 404 over 403 for inaccessible resources | Accepted |
 | [0034](0034-contract-first-openapi.md) | Contract-first OpenAPI | Accepted |
 | [0035](0035-admin-only-project-and-team-administration.md) | Project creation, archival and team administration are Administrator-only at the API | Proposed |
-| [0036](0036-write-only-repository-credentials-with-full-replacement.md) | Repository link credentials are write-only and replaced on update | Accepted |
+| [0036](0036-write-only-repository-credentials-with-full-replacement.md) | Repository link credentials are write-only and replaced on update | Superseded by [0103](0103-repository-link-rules-and-sync-state.md) |
 | [0037](0037-project-archival-and-access-as-sub-resources.md) | Archival and access grants are sub-resources of the project | Accepted |
 | [0038](0038-commands-not-crud-single-move-endpoint.md) | Commands, not generic CRUD; one move endpoint | Accepted |
 | [0039](0039-optimistic-concurrency-etag-if-match.md) | Optimistic concurrency with ETag and If-Match | Accepted (implemented by 0070) |
@@ -120,3 +120,6 @@ Status is `Accepted`, `Proposed` (awaiting confirmation by Pablo) or `Superseded
 | [0100](0100-ollama-compose-runtime.md) | Ollama compose runtime | Accepted |
 | [0101](0101-admin-ai-provider-tab.md) | Admin AI provider tab | Accepted |
 | [0102](0102-ai-provider-e2e-strategy.md) | AI provider E2E strategy | Accepted |
+| [0103](0103-repository-link-rules-and-sync-state.md) | Repository link rules and sync state | Accepted |
+| [0104](0104-repository-sync-queue-and-messages.md) | Repository sync queue and messages | Accepted |
+| [0105](0105-repository-access-ports.md) | Repository access ports | Accepted |
