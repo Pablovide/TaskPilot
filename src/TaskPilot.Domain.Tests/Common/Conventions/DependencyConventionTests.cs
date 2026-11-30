@@ -45,6 +45,40 @@ public class DependencyConventionTests
     }
 
     [Fact]
+    public void NoDomainProjectReferencesLibGit2Sharp()
+    {
+        // G13 (task 3.5b): LibGit2Sharp stays in Infrastructure.Impl. The lock files also catch a package that is referenced
+        // but not used yet, which the compiled assembly would not show.
+        const string library = "LibGit2Sharp";
+
+        Assert.DoesNotContain(
+            DomainAssembly.Assemblies.SelectMany(assembly => assembly.GetReferencedAssemblies()),
+            reference => reference.Name!.StartsWith(library, StringComparison.Ordinal));
+
+        foreach (var project in new[] { ContractsAssembly, "TaskPilot.Domain.Impl" })
+        {
+            foreach (var file in new[] { project + ".csproj", "packages.lock.json" })
+            {
+                Assert.DoesNotContain(library, File.ReadAllText(SourceFile(project, file)), StringComparison.OrdinalIgnoreCase);
+            }
+        }
+    }
+
+    private static string SourceFile(string project, string file)
+    {
+        for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
+        {
+            var candidate = Path.Combine(directory.FullName, project, file);
+            if (File.Exists(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        throw new FileNotFoundException($"{project}/{file} not found above the test output.");
+    }
+
+    [Fact]
     public void InfrastructureContractsReferenceOnlyTheBclAndDomainContracts()
     {
         var infrastructureContracts = typeof(TaskPilot.Infrastructure.Health.IDependencyProbe).Assembly;

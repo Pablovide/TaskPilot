@@ -52,4 +52,28 @@ public sealed class ProjectRepositoryController : ApiControllerBase
     [ProblemResponse(StatusCodes.Status501NotImplemented)]
     public IActionResult UnlinkProjectRepository(Guid projectId) =>
         NotImplementedYet();
+
+    /// <summary>Request a sync of the linked repository. Response header: Location.</summary>
+    /// <remarks>moscow: should; command: Project.MarkSyncQueued; authz: ProjectAccess</remarks>
+    [HttpPost("projects/{projectId:guid}/repository/sync", Name = "SyncProjectRepository")]
+    [ProducesResponseType<RepositoryLinkDto>(StatusCodes.Status202Accepted)]
+    [ProblemResponse(StatusCodes.Status401Unauthorized)]
+    [ProblemResponse(StatusCodes.Status404NotFound)]
+    [ProblemResponse(StatusCodes.Status409Conflict)]
+    [ProblemResponse(StatusCodes.Status429TooManyRequests)]
+    [ProblemResponse(StatusCodes.Status501NotImplemented)]
+    public ActionResult<RepositoryLinkDto> SyncProjectRepository(Guid projectId) =>
+        NotImplementedYet();
+
+    /// <summary>List the branches of the linked repository as of the last successful sync.</summary>
+    /// <remarks>moscow: should; command: query; authz: ProjectAccess</remarks>
+    [HttpGet("projects/{projectId:guid}/repository/branches", Name = "ListProjectRepositoryBranches")]
+    [ProducesResponseType<RepositoryBranchList>(StatusCodes.Status200OK)]
+    [ProblemResponse(StatusCodes.Status401Unauthorized)]
+    [ProblemResponse(StatusCodes.Status404NotFound)]
+    [ProblemResponse(StatusCodes.Status409Conflict)]
+    [ProblemResponse(StatusCodes.Status429TooManyRequests)]
+    [ProblemResponse(StatusCodes.Status501NotImplemented)]
+    public ActionResult<RepositoryBranchList> ListProjectRepositoryBranches(Guid projectId) =>
+        NotImplementedYet();
 }

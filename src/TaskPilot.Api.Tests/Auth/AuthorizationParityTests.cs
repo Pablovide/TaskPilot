@@ -19,7 +19,7 @@ namespace TaskPilot.Api.Tests.Auth;
 /// </summary>
 public class AuthorizationParityTests
 {
-    private const int ExpectedOperations = 64;
+    private const int ExpectedOperations = 66;
 
     /// <summary>
     /// ProjectAccess operations that still answer 501 and therefore have no service to guard yet, with the owner. When one is
@@ -28,10 +28,12 @@ public class AuthorizationParityTests
     /// </summary>
     private static readonly Dictionary<string, string> PendingProjectAccess = new(StringComparer.Ordinal)
     {
-        ["GetProjectRepository"] = "task 3.5",
-        ["LinkProjectRepository"] = "task 3.5",
-        ["UpdateProjectRepository"] = "task 3.5",
-        ["UnlinkProjectRepository"] = "task 3.5",
+        ["GetProjectRepository"] = "task 3.5b",
+        ["LinkProjectRepository"] = "task 3.5b",
+        ["UpdateProjectRepository"] = "task 3.5b",
+        ["UnlinkProjectRepository"] = "task 3.5b",
+        ["SyncProjectRepository"] = "task 3.5b",
+        ["ListProjectRepositoryBranches"] = "task 3.5b",
         ["ListRefinementRounds"] = "task 3.6",
         ["GetRefinementRound"] = "task 3.6",
         ["AnswerRefinementQuestion"] = "task 3.6",
@@ -165,7 +167,7 @@ public class AuthorizationParityTests
         Assert.Equal(17, counts["Administrator"]);
         Assert.Equal(3, counts["Anonymous"]);
         Assert.Equal(5, counts["Authenticated"]);
-        Assert.Equal(39, counts["ProjectAccess"]);
+        Assert.Equal(41, counts["ProjectAccess"]);
     }
 
     [Fact]

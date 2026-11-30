@@ -10,59 +10,80 @@ sequenceDiagram
     participant Api
     participant Domain
     participant SQL as SQL Server
+    participant Broker as RabbitMQ repository-sync
 
-    Web->>Api: LinkProjectRepository { url, defaultBranch, credentials }
+    Web->>Api: LinkProjectRepository { url, defaultBranch, credentials? }
     Api->>SQL: load Project and caller's teams
     alt caller has no access and is not Administrator
-        Api-->>Web: 404 Common.NotFound (R4, Projects.NoAccess masked)
+        Api-->>Web: 404 (R4, Projects.NoAccess masked)
+    end
+    Api->>Domain: RepositoryUrl.Create(url), IRepositoryUrlPolicy.EnsureAllowed(url)
+    alt invalid URL, scheme, host or branch
+        Api-->>Web: 400 problem+json
     end
     Api->>Api: protect credentials (ISecretProtector, ADR 0022)
-    Api->>Domain: Project.LinkRepository(url, defaultBranch, credential, role, teams)
-    alt invalid input
-        Domain-->>Api: Projects.RepositoryUrlInvalid or Common.BranchNameInvalid
-        Api-->>Web: 400 problem+json
-    else already linked
-        Domain-->>Api: Projects.RepositoryAlreadyLinked
-        Api-->>Web: 409 problem+json
+    Api->>Domain: Project.LinkRepository(...), Project.MarkSyncQueued(linkId)
+    alt already linked
+        Api-->>Web: 409 Projects.RepositoryAlreadyLinked
     else linked
         Api->>SQL: save
-        Api-->>Web: 201 RepositoryLink { hasCredentials }
+        Api->>Broker: SyncRepository (after the commit)
+        Api-->>Web: 201 RepositoryLink { hasCredentials, syncStatus Queued }
     end
 
     Web->>Api: UpdateProjectRepository { url, defaultBranch, credentials? }
-    Api->>Domain: Project.UpdateRepositoryLink(url, defaultBranch, credential, role, teams)
-    Note over Domain: new URL resets lastSyncedAt; credential is replaced, omitted means removed
+    Note over Api,Domain: credentials omitted = keep, null or empty = clear, value = replace
+    Api->>Domain: Project.UpdateRepositoryLink(url, defaultBranch, credentialUpdate, role, teams)
     alt not linked
-        Domain-->>Api: Projects.RepositoryNotLinked
-        Api-->>Web: 404 problem+json
-    else updated
+        Api-->>Web: 404 Projects.RepositoryNotLinked
+    else something changed
+        Api->>Domain: Project.MarkSyncQueued(linkId)
         Api->>SQL: save
+        Api->>Broker: SyncRepository (after the commit)
+        Api-->>Web: 200 RepositoryLink
+    else nothing changed
         Api-->>Web: 200 RepositoryLink
     end
 
     Web->>Api: UnlinkProjectRepository
     Api->>Domain: Project.UnlinkRepository(role, teams)
-    Api->>SQL: save
+    Api->>SQL: save (credential and branches deleted)
+    Api->>Broker: DeleteRepositoryClone (after the commit)
     Api-->>Web: 204
 ```
 
-## Read and sync
+## Sync and read
 
 ```mermaid
 sequenceDiagram
     actor Web
     participant Api
-    participant Worker
-    participant Domain
     participant SQL as SQL Server
+    participant Broker as RabbitMQ repository-sync
+    participant Worker
+    participant Remote as Git remote
 
-    Web->>Api: GetProjectRepository
-    Api->>SQL: load Project
-    Api-->>Web: 200 RepositoryLink { hasCredentials, lastSyncedAt }
+    Web->>Api: SyncProjectRepository
+    alt project archived
+        Api-->>Web: 409 Projects.Archived
+    else already Queued or Syncing
+        Api-->>Web: 202 current RepositoryLink
+    else
+        Api->>SQL: MarkSyncQueued, save
+        Api->>Broker: SyncRepository (after the commit)
+        Api-->>Web: 202 RepositoryLink, Location
+    end
 
-    Note over Worker: when an agent run reads the repository
-    Worker->>Domain: Project.RecordSync(now)
-    Worker->>SQL: save lastSyncedAt
+    Broker->>Worker: SyncRepository { projectId, linkId, requestedAt }
+    Worker->>SQL: load Project, MarkSyncStarted(linkId), save (stale link id: ack, nothing else)
+    Worker->>Remote: read-only clone or fetch
+    Worker->>SQL: reload, RecordSyncSucceeded(head, size, branches) or RecordSyncFailed(reason), save
+
+    Web->>Api: GetProjectRepository (poll while Queued or Syncing)
+    Api-->>Web: 200 RepositoryLink { syncStatus, lastSyncError, headCommit, repositorySizeBytes }
+    Web->>Api: ListProjectRepositoryBranches
+    Api->>SQL: branch snapshot
+    Api-->>Web: 200 items, or 409 Projects.RepositoryNotSynced
 ```
 
-`Project.RecordSync` is called only by the worker and has no endpoint.
+`MarkSyncStarted` and the two `RecordSync*` commands are called only by the Worker and have no endpoint. Nothing ever writes to the remote (ADR 0009).

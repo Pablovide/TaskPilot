@@ -19,7 +19,22 @@ public static class ProjectErrors
         "Projects.DescriptionTooLong", "Project description must be at most 4000 characters.");
 
     public static readonly DomainError RepositoryUrlInvalid = DomainError.Validation(
-        "Projects.RepositoryUrlInvalid", "Repository URL must be an absolute http, https, ssh or git URL.");
+        "Projects.RepositoryUrlInvalid", "Repository URL must be an absolute https URL without user information, query or fragment.");
+
+    public static readonly DomainError RepositoryUrlSchemeNotAllowed = DomainError.Validation(
+        "Projects.RepositoryUrlSchemeNotAllowed", "Repository URL must use https.");
+
+    public static readonly DomainError RepositoryHostNotAllowed = DomainError.Validation(
+        "Projects.RepositoryHostNotAllowed", "The repository host is not allowed on this installation.");
+
+    public static readonly DomainError RepositoryNotSynced = DomainError.Conflict(
+        "Projects.RepositoryNotSynced", "The repository has not been synced successfully yet.");
+
+    public static readonly DomainError BranchNotFound = DomainError.NotFound(
+        "Projects.BranchNotFound", "The repository has no branch with this name.");
+
+    public static readonly DomainError CommitShaInvalid = DomainError.Validation(
+        "Projects.CommitShaInvalid", "A commit id must be 40 hexadecimal characters.");
 
     public static readonly DomainError NotAdmin = DomainError.Forbidden(
         "Projects.NotAdmin", "Only an administrator can perform this action.");

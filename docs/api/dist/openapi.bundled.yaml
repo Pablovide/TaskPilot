@@ -1082,7 +1082,8 @@ paths:
       summary: Get the repository link of a project
       description: |
         Query over `Project.RepositoryLink` (P-10, P-13). Credentials are write-only (R10): the response carries
-        `hasCredentials`, never the secret. Errors: `Projects.RepositoryNotLinked` (404).
+        `hasCredentials`, never the secret. It also carries the state of the Worker's read-only clone; clients poll this
+        operation while `syncStatus` is `Queued` or `Syncing`. Errors: `Projects.RepositoryNotLinked` (404).
       x-authz: ProjectAccess
       x-moscow: must
       x-domain-command: query
@@ -1100,7 +1101,22 @@ paths:
                     url: https://github.com/Pablovide/TaskPilot.git
                     defaultBranch: main
                     hasCredentials: true
+                    syncStatus: Succeeded
                     lastSyncedAt: '2026-10-21T18:00:00Z'
+                    lastSyncError: null
+                    headCommit: 7fd1a60b01f91b314f59955a4e4d4e80d8edf11d
+                    repositorySizeBytes: 1048576
+                failed:
+                  value:
+                    id: 9b1d2c3e-4f50-4a61-8b72-c3d4e5f60718
+                    url: https://github.com/Pablovide/TaskPilot.git
+                    defaultBranch: main
+                    hasCredentials: true
+                    syncStatus: Failed
+                    lastSyncedAt: null
+                    lastSyncError: Authentication failed.
+                    headCommit: null
+                    repositorySizeBytes: null
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '404':
@@ -1117,7 +1133,11 @@ paths:
         may both configure the repository (R4); a caller without access sees 404 (the domain's
         `Projects.NoAccess` is masked by R4). Access to the repository is read-only (ADR 0009). One link per
         project (`Projects.RepositoryAlreadyLinked`, 409). Allowed on an archived project (P-09).
-        Errors: `Projects.RepositoryUrlInvalid`, `Common.BranchNameInvalid` (400).
+        The URL must be `https` without user information, query or fragment, on a host the installation allows. An omitted,
+        null or empty `credentials` links without one. After the link is saved a sync is queued (`Project.MarkSyncQueued`, then
+        the `SyncRepository` message), so the response normally says `syncStatus: Queued`.
+        Errors: `Projects.RepositoryUrlInvalid`, `Projects.RepositoryUrlSchemeNotAllowed`,
+        `Projects.RepositoryHostNotAllowed`, `Common.BranchNameInvalid` (400).
       x-authz: ProjectAccess
       x-moscow: must
       x-domain-command: Project.LinkRepository
@@ -1154,7 +1174,11 @@ paths:
                     url: https://github.com/Pablovide/TaskPilot.git
                     defaultBranch: main
                     hasCredentials: true
+                    syncStatus: Queued
                     lastSyncedAt: null
+                    lastSyncError: null
+                    headCommit: null
+                    repositorySizeBytes: null
         '400':
           $ref: '#/components/responses/RepositoryBadRequest'
         '401':
@@ -1171,10 +1195,13 @@ paths:
         - projects
       summary: Replace the repository link of a project
       description: |
-        Domain command `Project.UpdateRepositoryLink` (P-11). Full replacement: the link keeps its id, a different
-        URL resets `lastSyncedAt`. Members and administrators may both call it (R4).
+        Domain command `Project.UpdateRepositoryLink` (P-11). Replaces `url` and `defaultBranch`; `credentials` follows the
+        keep-or-clear rule below. The link keeps its id. A different URL drops everything the last sync reported
+        (`syncStatus`, `lastSyncedAt`, `headCommit`, size, branches); a different default branch drops `headCommit` and keeps
+        the branch list. When the URL, the branch or the credential changed, a new sync is queued. Members and administrators
+        may both call it (R4). The URL and host rules are those of `LinkProjectRepository`.
         Errors: `Projects.RepositoryNotLinked` (404), `Projects.RepositoryUrlInvalid`,
-        `Common.BranchNameInvalid` (400).
+        `Projects.RepositoryUrlSchemeNotAllowed`, `Projects.RepositoryHostNotAllowed`, `Common.BranchNameInvalid` (400).
       x-authz: ProjectAccess
       x-moscow: should
       x-domain-command: Project.UpdateRepositoryLink
@@ -1185,11 +1212,20 @@ paths:
             schema:
               $ref: '#/components/schemas/RepositoryLinkRequest'
             examples:
-              update:
+              keepCredential:
+                value:
+                  url: https://github.com/Pablovide/TaskPilot.git
+                  defaultBranch: develop
+              replaceCredential:
                 value:
                   url: https://github.com/Pablovide/TaskPilot.git
                   defaultBranch: develop
                   credentials: ghp_exampleTokenNotReal
+              clearCredential:
+                value:
+                  url: https://github.com/Pablovide/TaskPilot.git
+                  defaultBranch: develop
+                  credentials: null
       responses:
         '200':
           description: The updated repository link.
@@ -1204,7 +1240,11 @@ paths:
                     url: https://github.com/Pablovide/TaskPilot.git
                     defaultBranch: develop
                     hasCredentials: true
+                    syncStatus: Queued
                     lastSyncedAt: '2026-10-21T18:00:00Z'
+                    lastSyncError: null
+                    headCommit: null
+                    repositorySizeBytes: 1048576
         '400':
           $ref: '#/components/responses/RepositoryBadRequest'
         '401':
@@ -1220,7 +1260,8 @@ paths:
       summary: Unlink the repository of a project
       description: |
         Domain command `Project.UnlinkRepository` (P-12). Members and administrators may both call it (R4).
-        The stored credential is discarded. Errors: `Projects.RepositoryNotLinked` (404).
+        The stored credential is discarded, the branch list is deleted and the Worker is asked to remove its clone
+        (`DeleteRepositoryClone`). Nothing is written to the remote. Errors: `Projects.RepositoryNotLinked` (404).
       x-authz: ProjectAccess
       x-moscow: should
       x-domain-command: Project.UnlinkRepository
@@ -1231,6 +1272,98 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '404':
           $ref: '#/components/responses/RepositoryNotLinked'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /projects/{projectId}/repository/sync:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    post:
+      operationId: SyncProjectRepository
+      tags:
+        - projects
+      summary: Request a sync of the linked repository
+      description: |
+        Domain command `Project.MarkSyncQueued`, then the `SyncRepository` message (ADR 0104). The Worker fetches the
+        repository read-only. The response is the link as it is now; poll `GetProjectRepository` (the `Location`) until
+        `syncStatus` is `Succeeded` or `Failed`. While a sync is already `Queued` or `Syncing` nothing is queued again and the
+        current state is returned, also with 202. Members and administrators may both call it (R4).
+        Rate limited per project (6 per minute, 429 with `Retry-After`).
+        Errors: `Projects.RepositoryNotLinked` (404), `Projects.Archived` (409).
+      x-authz: ProjectAccess
+      x-moscow: should
+      x-domain-command: Project.MarkSyncQueued
+      responses:
+        '202':
+          description: A sync is queued or already running.
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RepositoryLink'
+              examples:
+                queued:
+                  value:
+                    id: 9b1d2c3e-4f50-4a61-8b72-c3d4e5f60718
+                    url: https://github.com/Pablovide/TaskPilot.git
+                    defaultBranch: main
+                    hasCredentials: true
+                    syncStatus: Queued
+                    lastSyncedAt: '2026-10-21T18:00:00Z'
+                    lastSyncError: null
+                    headCommit: 7fd1a60b01f91b314f59955a4e4d4e80d8edf11d
+                    repositorySizeBytes: 1048576
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/RepositoryNotLinked'
+        '409':
+          $ref: '#/components/responses/RepositorySyncArchived'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /projects/{projectId}/repository/branches:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      operationId: ListProjectRepositoryBranches
+      tags:
+        - projects
+      summary: List the branches of the linked repository
+      description: |
+        Query. The remote branches as of the last successful sync (a snapshot stored with the link; the Api runs no Git),
+        the default branch first, then newest commit first. A later failed sync keeps the previous snapshot. A suggestion
+        list only: a task's working branch may name a branch that does not exist yet.
+        Errors: `Projects.RepositoryNotLinked` (404), `Projects.RepositoryNotSynced` (409, no sync of this URL has
+        succeeded yet).
+      x-authz: ProjectAccess
+      x-moscow: should
+      x-domain-command: query
+      responses:
+        '200':
+          description: Branches at the last successful sync.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RepositoryBranchList'
+              examples:
+                branches:
+                  value:
+                    items:
+                      - name: main
+                        headCommit: 7fd1a60b01f91b314f59955a4e4d4e80d8edf11d
+                        lastCommitAt: '2026-10-20T11:30:00Z'
+                        isDefault: true
+                      - name: feature/login
+                        headCommit: 762941318ee16e59dabbacb1b4049eec22f0d303
+                        lastCommitAt: '2026-10-21T09:00:00Z'
+                        isDefault: false
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/RepositoryNotLinked'
+        '409':
+          $ref: '#/components/responses/RepositoryNotSynced'
         '429':
           $ref: '#/components/responses/TooManyRequests'
   /teams:
@@ -3650,41 +3783,90 @@ components:
               displayName: Grace Member
               isActive: true
           nextCursor: null
+    RepositorySyncStatus:
+      type: string
+      description: State of the clone. A failed sync keeps `lastSyncedAt`, `headCommit`, the size and the branches of the last success.
+      enum:
+        - NeverSynced
+        - Queued
+        - Syncing
+        - Succeeded
+        - Failed
+      examples:
+        - Succeeded
     RepositoryLink:
       type: object
-      description: Read-only git access settings of a project (ADR 0009). The credential is never returned (R10).
+      description: Read-only git access settings of a project (ADR 0009) and the state of its clone. The credential is never returned (R10).
       additionalProperties: false
       required:
         - id
         - url
         - defaultBranch
         - hasCredentials
+        - syncStatus
         - lastSyncedAt
+        - lastSyncError
+        - headCommit
+        - repositorySizeBytes
       properties:
         id:
           $ref: '#/components/schemas/Id'
         url:
           type: string
           format: uri
-          description: Absolute http, https, ssh or git URL. scp-like addresses (`git@host:org/repo.git`) are rejected.
+          description: Absolute https URL without user information, query or fragment.
         defaultBranch:
           type: string
           minLength: 1
           maxLength: 255
         hasCredentials:
           type: boolean
+        syncStatus:
+          $ref: '#/components/schemas/RepositorySyncStatus'
         lastSyncedAt:
-          description: Set by the worker (`Project.RecordSync`); null until the first sync or after the URL changes.
+          description: Time of the last successful sync; null until one of the current URL succeeds.
           oneOf:
             - $ref: '#/components/schemas/Timestamp'
             - type: 'null'
+        lastSyncError:
+          type:
+            - string
+            - 'null'
+          maxLength: 500
+          description: Why the last sync failed, while `syncStatus` is `Failed`; null otherwise. Always one of the fixed messages `Host not allowed.`, `Authentication failed.`, `Repository not found.`, `Default branch not found.`, `Timed out.`, `Repository too large.` and `Network error.`; never text from the remote or an exception.
+          enum:
+            - Host not allowed.
+            - Authentication failed.
+            - Repository not found.
+            - Default branch not found.
+            - Timed out.
+            - Repository too large.
+            - Network error.
+            - null
+        headCommit:
+          type:
+            - string
+            - 'null'
+          pattern: ^[0-9a-f]{40}$
+          description: Head of the default branch at the last successful sync; null before the first one and after the URL or the default branch changed.
+        repositorySizeBytes:
+          type:
+            - integer
+            - 'null'
+          format: int64
+          minimum: 0
+          description: Size of the clone at the last successful sync.
       readOnly: true
       examples:
         - id: 9b1d2c3e-4f50-4a61-8b72-c3d4e5f60718
           url: https://github.com/Pablovide/TaskPilot.git
           defaultBranch: main
           hasCredentials: true
+          syncStatus: NeverSynced
           lastSyncedAt: null
+          lastSyncError: null
+          headCommit: null
+          repositorySizeBytes: null
     RepositoryLinkRequest:
       type: object
       additionalProperties: false
@@ -3696,21 +3878,66 @@ components:
           type: string
           format: uri
           maxLength: 2048
+          description: Absolute https URL without user information, query or fragment, on a host the installation allows. http, ssh, git and scp-like addresses (`git@host:org/repo.git`) are rejected.
         defaultBranch:
           type: string
           minLength: 1
           maxLength: 255
           description: A valid git branch name (subset of `git check-ref-format`).
         credentials:
-          type: string
+          type:
+            - string
+            - 'null'
           writeOnly: true
-          minLength: 1
           maxLength: 1024
-          description: Access token or secret. Write-only; encrypted before storage (ADR 0022). Omit for a public repository.
+          description: Optional access token. Write-only; encrypted before storage (ADR 0022). On `LinkProjectRepository`, omit it (or send null or an empty string) for a public repository. On `UpdateProjectRepository`, OMIT it to keep the stored token, send null or an empty string to remove it, send a value to replace it.
       examples:
         - url: https://github.com/Pablovide/TaskPilot.git
           defaultBranch: main
           credentials: ghp_exampleTokenNotReal
+    RepositoryBranch:
+      type: object
+      description: A remote branch as of the last successful sync.
+      additionalProperties: false
+      required:
+        - name
+        - headCommit
+        - lastCommitAt
+        - isDefault
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: Case-sensitive git branch name.
+        headCommit:
+          type: string
+          pattern: ^[0-9a-f]{40}$
+        lastCommitAt:
+          $ref: '#/components/schemas/Timestamp'
+        isDefault:
+          type: boolean
+          description: True for the default branch of the link.
+      readOnly: true
+      examples:
+        - name: main
+          headCommit: 7fd1a60b01f91b314f59955a4e4d4e80d8edf11d
+          lastCommitAt: '2026-10-20T11:30:00Z'
+          isDefault: true
+    RepositoryBranchList:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          maxItems: 500
+          items:
+            $ref: '#/components/schemas/RepositoryBranch'
+      readOnly: true
+      examples:
+        - items: []
     TeamMember:
       type: object
       additionalProperties: false
@@ -5327,7 +5554,7 @@ components:
                 code: Projects.RepositoryNotLinked
                 traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
     RepositoryBadRequest:
-      description: Validation failure. `code` is `Projects.RepositoryUrlInvalid` or `Common.BranchNameInvalid`.
+      description: Validation failure. `code` is `Projects.RepositoryUrlInvalid`, `Projects.RepositoryUrlSchemeNotAllowed`, `Projects.RepositoryHostNotAllowed`, `Common.BranchNameInvalid` or `Validation.Failed` (shape of the body, such as a credential over 1024 characters).
       content:
         application/problem+json:
           schema:
@@ -5338,12 +5565,34 @@ components:
                 type: about:blank
                 title: Validation failed
                 status: 400
-                detail: Repository URL must be an absolute http, https, ssh or git URL.
+                detail: Repository URL must be an absolute https URL without user information, query or fragment.
                 code: Projects.RepositoryUrlInvalid
                 traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
                 errors:
                   url:
-                    - Repository URL must be an absolute http, https, ssh or git URL.
+                    - Repository URL must be an absolute https URL without user information, query or fragment.
+            schemeNotAllowed:
+              value:
+                type: about:blank
+                title: Validation failed
+                status: 400
+                detail: Repository URL must use https.
+                code: Projects.RepositoryUrlSchemeNotAllowed
+                traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+                errors:
+                  url:
+                    - Repository URL must use https.
+            hostNotAllowed:
+              value:
+                type: about:blank
+                title: Validation failed
+                status: 400
+                detail: The repository host is not allowed on this installation.
+                code: Projects.RepositoryHostNotAllowed
+                traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+                errors:
+                  url:
+                    - The repository host is not allowed on this installation.
     RepositoryAlreadyLinked:
       description: The project already has a repository (`Projects.RepositoryAlreadyLinked`).
       content:
@@ -5358,6 +5607,36 @@ components:
                 status: 409
                 detail: The project already has a linked repository.
                 code: Projects.RepositoryAlreadyLinked
+                traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+    RepositorySyncArchived:
+      description: The project is archived, so no sync can be requested (`Projects.Archived`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            archived:
+              value:
+                type: about:blank
+                title: Conflict
+                status: 409
+                detail: The project is archived.
+                code: Projects.Archived
+                traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+    RepositoryNotSynced:
+      description: No sync of the linked URL has succeeded yet (`Projects.RepositoryNotSynced`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            notSynced:
+              value:
+                type: about:blank
+                title: Conflict
+                status: 409
+                detail: The repository has not been synced successfully yet.
+                code: Projects.RepositoryNotSynced
                 traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
     CreateTeamBadRequest:
       description: Validation failure. `code` is `Identity.TeamNameInvalid`.

@@ -6,6 +6,7 @@ using TaskPilot.Domain.Common.Primitives;
 using TaskPilot.Domain.Common.Storage;
 using TaskPilot.Infrastructure.Ai;
 using TaskPilot.Infrastructure.Attachments;
+using TaskPilot.Infrastructure.Git;
 using TaskPilot.Infrastructure.Identity;
 using TaskPilot.Infrastructure.Messaging;
 using TaskPilot.Infrastructure.Persistence;
@@ -44,6 +45,7 @@ public static class InfrastructureServiceCollectionExtensions
             .AddAi(configuration)
             .AddAiSecretsAndPricing(configuration)
             .AddTaskPilotMessaging(configuration)
+            .AddGitOptions(configuration)
             .AddReadQueries();
     }
 }
