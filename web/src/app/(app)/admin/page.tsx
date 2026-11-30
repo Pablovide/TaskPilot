@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useState } from "react";
 import { AiProviderTab } from "@/components/admin/AiProviderTab";
 import { ProjectsTab } from "@/components/admin/ProjectsTab";
 import { TabBar, type TabSpec } from "@/components/admin/TabBar";
@@ -20,9 +21,24 @@ const TABS: readonly TabSpec[] = [
   { id: "ai-provider", label: "AI provider" },
 ];
 
+// 3.5b: `/admin?tab=<id>` opens that tab (project settings links to `?tab=projects`); anything else opens Users.
+function initialTab(value: string | null): TabId {
+  return TABS.some((t) => t.id === value) ? (value as TabId) : "users";
+}
+
 export default function AdminPage() {
+  // useSearchParams needs a Suspense boundary for the static prerender (as on the login page).
+  return (
+    <Suspense fallback={null}>
+      <AdminContent />
+    </Suspense>
+  );
+}
+
+function AdminContent() {
   const { user } = useAuth();
-  const [tab, setTab] = useState<TabId>("users");
+  const requested = useSearchParams().get("tab");
+  const [tab, setTab] = useState<TabId>(() => initialTab(requested));
 
   // Members get the app's not-found state: the route exists but is not theirs to use (the sidebar entry is hidden for them too).
   if (user?.role !== "Admin") {
