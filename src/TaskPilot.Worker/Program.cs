@@ -16,6 +16,7 @@ builder.Host.UseDefaultServiceProvider((context, options) =>
     options.ValidateOnBuild = false;
 });
 builder.Services.AddHostedService<AgentRunConsumer>();
+builder.Services.AddHostedService<RepositorySyncConsumer>();
 builder.Services.AddHealthChecks()
     .AddCheck<DatabaseHealthCheck>("database")
     .AddCheck<RabbitMqHealthCheck>("rabbitmq");

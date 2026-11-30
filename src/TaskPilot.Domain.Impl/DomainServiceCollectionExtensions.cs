@@ -7,6 +7,7 @@ using TaskPilot.Domain.Identity.Teams;
 using TaskPilot.Domain.Projects.Commands;
 using TaskPilot.Domain.Projects.Access;
 using TaskPilot.Domain.Projects.Queries;
+using TaskPilot.Domain.Projects.Repositories.Sync;
 using TaskPilot.Domain.Tasks.Commands;
 using TaskPilot.Domain.Tasks.Queries;
 
@@ -37,7 +38,13 @@ public static class DomainServiceCollectionExtensions
         services.AddScoped<AiProviderQueries>();
         services.AddScoped<AiProviderCommands>();
         services.AddScoped<AiProviderTester>();
+        // DECISION (3.5b WS2): a factory, because only the Worker resolves the handler and only the Worker has its ports (the Api must
+        // not fail its start-up validation for it). Registered by Type: a typed lambda would put a Projects type in a signature here.
+        services.AddScoped(typeof(RepositorySyncHandler), CreateRepositorySyncHandler);
         services.AddDomainEventHandlers(typeof(DomainServiceCollectionExtensions).Assembly);
         return services;
     }
+
+    private static object CreateRepositorySyncHandler(IServiceProvider provider) =>
+        ActivatorUtilities.CreateInstance<RepositorySyncHandler>(provider);
 }
