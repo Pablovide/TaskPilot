@@ -47,6 +47,17 @@ public sealed class RabbitMqConnection(IOptions<RabbitMqOptions> options) : IAsy
         finally { gate.Release(); }
     }
 
+    /// <summary>
+    /// A channel of its own on the shared connection, for a consumer whose handler runs for minutes: deliveries of one channel
+    /// are handled one after another, so on the shared channel a clone would hold back the agent runs. The caller disposes it.
+    /// </summary>
+    public async Task<IChannel> CreateConsumerChannelAsync(CancellationToken cancellationToken)
+    {
+        // Opens the connection and declares the topology first.
+        await GetChannelAsync(cancellationToken);
+        return await connection!.CreateChannelAsync(cancellationToken: cancellationToken);
+    }
+
     public async ValueTask DisposeAsync()
     {
         if (channel is not null) await channel.DisposeAsync();
