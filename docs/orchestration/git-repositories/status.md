@@ -110,3 +110,7 @@ run). 3.5a phase 7 has since finished and was merged (PR #14, `main` @ 185bcc9);
   `up --build -d worker` was NOT RUN (host port 15672 held by the lead's running stack, a different compose project in its
   worktree). Held until WS2, WS3 and WS1 are merged (merge order WS2, WS3, WS1, WS4, WS5); the lead runs the worker in the
   integrated stack instead.
+- WS1 (Codex) first pass (840a904) reported `failed`: the six operations, URL policy, credential protector port, limiter and ADR 0106
+  are in and build/test green, but the G12 service and HTTP tests were missing. Sent back as a follow-up (task_842dd9cc3e82,
+  ctx_fc4991b694c5) with the exact list: service error branches, protect-before-domain, publish-after-save order, idempotent sync,
+  dispatcher-failure recovery, HTTP codes/Location/field mapping, no token in any body, keep/clear credential, 429.
