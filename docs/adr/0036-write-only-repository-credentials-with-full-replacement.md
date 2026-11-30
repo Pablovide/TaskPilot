@@ -1,6 +1,6 @@
 # ADR 0036 - Repository link credentials are write-only and replaced on update
 
-- Status: Accepted
+- Status: Superseded by 0103 (the full-replacement rule; credentials stay write-only)
 - Date: 2026-10-22
 
 ## Context
