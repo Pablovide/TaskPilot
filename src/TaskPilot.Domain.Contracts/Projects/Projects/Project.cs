@@ -158,28 +158,33 @@ public sealed class Project : AggregateRoot<ProjectId>
         return Result.Success();
     }
 
-    public Result UpdateRepositoryLink(
+    /// <summary>
+    /// Replaces URL and default branch and keeps, replaces or clears the credential. The value is true when any of the three
+    /// changed: the caller must then call <see cref="MarkSyncQueued"/> (which also makes a running sync's report stale) and
+    /// request a sync.
+    /// </summary>
+    public Result<bool> UpdateRepositoryLink(
         RepositoryUrl url,
         BranchName defaultBranch,
-        EncryptedSecret? credential,
+        RepositoryCredentialUpdate credential,
         Role actorRole,
         IReadOnlyCollection<TeamId> actorTeams)
     {
         ArgumentNullException.ThrowIfNull(url);
         ArgumentNullException.ThrowIfNull(defaultBranch);
+        ArgumentNullException.ThrowIfNull(credential);
 
         if (!CanConfigureRepository(actorRole, actorTeams))
         {
-            return Result.Failure(ProjectErrors.NoAccess);
+            return Result.Failure<bool>(ProjectErrors.NoAccess);
         }
 
         if (RepositoryLink is null)
         {
-            return Result.Failure(ProjectErrors.RepositoryNotLinked);
+            return Result.Failure<bool>(ProjectErrors.RepositoryNotLinked);
         }
 
-        RepositoryLink.Update(url, defaultBranch, credential);
-        return Result.Success();
+        return Result.Success(RepositoryLink.Update(url, defaultBranch, credential));
     }
 
     public Result UnlinkRepository(Role actorRole, IReadOnlyCollection<TeamId> actorTeams)
@@ -198,17 +203,52 @@ public sealed class Project : AggregateRoot<ProjectId>
         return Result.Success();
     }
 
-    // Called by the worker; no actor.
-    public Result RecordSync(DateTimeOffset now)
+    // Sync commands (3.5b G4): called by the application and the worker, no actor. Each one names the link it is about, so a
+    // message for a link that was removed or replaced changes nothing (SyncTransition.Stale).
+    public SyncTransition MarkSyncQueued(RepositoryLinkId linkId)
     {
-        if (RepositoryLink is null)
+        if (CurrentLink(linkId) is not { } link)
         {
-            return Result.Failure(ProjectErrors.RepositoryNotLinked);
+            return SyncTransition.Stale;
         }
 
-        RepositoryLink.RecordSync(now);
-        return Result.Success();
+        link.MarkSyncQueued();
+        return SyncTransition.Applied;
     }
+
+    public SyncTransition MarkSyncStarted(RepositoryLinkId linkId)
+    {
+        if (CurrentLink(linkId) is not { } link)
+        {
+            return SyncTransition.Stale;
+        }
+
+        link.MarkSyncStarted();
+        return SyncTransition.Applied;
+    }
+
+    /// <summary>Applies only while the link is Syncing: a sync queued again in the meantime supersedes this report.</summary>
+    public SyncTransition RecordSyncSucceeded(
+        RepositoryLinkId linkId,
+        CommitSha headCommit,
+        long sizeBytes,
+        IReadOnlyCollection<RepositoryBranch> branches,
+        DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(headCommit);
+        ArgumentNullException.ThrowIfNull(branches);
+        ArgumentOutOfRangeException.ThrowIfNegative(sizeBytes);
+
+        return CurrentLink(linkId) is { } link
+            ? link.RecordSyncSucceeded(headCommit, sizeBytes, branches, now)
+            : SyncTransition.Stale;
+    }
+
+    /// <summary>Applies only while the link is Syncing, like <see cref="RecordSyncSucceeded"/>.</summary>
+    // DECISION: `now` (in the 3.5b signature) is not stored: LastSyncedAt is the time of the last SUCCESS (G4) and there is no
+    // failure-time column. Rejected: overwriting LastSyncedAt, which would hide when the snapshot was taken.
+    public SyncTransition RecordSyncFailed(RepositoryLinkId linkId, RepositorySyncFailure reason, DateTimeOffset now) =>
+        CurrentLink(linkId) is { } link ? link.RecordSyncFailed(reason) : SyncTransition.Stale;
 
     // DECISION: tasks cannot be created in an archived project (no explicit spec rule).
     public Result<TaskNumber> ReserveTaskNumber()
@@ -227,6 +267,9 @@ public sealed class Project : AggregateRoot<ProjectId>
         NextTaskNumber++;
         return number;
     }
+
+    private RepositoryLink? CurrentLink(RepositoryLinkId linkId) =>
+        RepositoryLink is { } link && link.Id == linkId ? link : null;
 
     private bool CanConfigureRepository(Role actorRole, IReadOnlyCollection<TeamId> actorTeams)
     {

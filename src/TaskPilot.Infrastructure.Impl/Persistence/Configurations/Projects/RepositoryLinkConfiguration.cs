@@ -3,11 +3,15 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using TaskPilot.Domain.Common.Ids;
 using TaskPilot.Domain.Common.ValueObjects;
 using TaskPilot.Domain.Projects.Projects;
+using TaskPilot.Infrastructure.Persistence.Conventions;
 
 namespace TaskPilot.Infrastructure.Persistence.Configurations.Projects;
 
 internal sealed class RepositoryLinkConfiguration : IEntityTypeConfiguration<RepositoryLink>
 {
+    private const string RepositoryLinkKey = "RepositoryLinkId";
+    private const string BranchNameCollation = "Latin1_General_100_BIN2";
+
     public void Configure(EntityTypeBuilder<RepositoryLink> builder)
     {
         builder.ToTable("RepositoryLinks", "projects");
@@ -23,6 +27,37 @@ internal sealed class RepositoryLinkConfiguration : IEntityTypeConfiguration<Rep
             c.Property(s => s.Ciphertext).HasColumnName("CredentialCiphertext").HasMaxLength(4000);
         });
         builder.Property(l => l.LastSyncedAt);
+        builder.Property(l => l.SyncStatus);
+        builder.HasEnumCheck<RepositoryLink, SyncStatus>(nameof(RepositoryLink.SyncStatus));
+        builder.Property(l => l.LastSyncError).HasMaxLength(RepositoryLink.LastSyncErrorMaxLength);
+        // A converter, not a complex type: the column is optional and EF applies a converter only to non-null values.
+        builder.Property(l => l.HeadCommit)
+            .HasConversion(sha => sha!.Value, value => CommitSha.Create(value).Value)
+            .HasMaxLength(CommitSha.Length);
+        builder.Property(l => l.RepositorySizeBytes);
+        builder.Ignore(l => l.HasSuccessfulSync);
+
+        // Owned, so every load of the link brings the snapshot with it: replacing it on a sync then deletes the old rows too.
+        builder.OwnsMany(l => l.Branches, branches =>
+        {
+            branches.ToTable("RepositoryBranches", "projects");
+            branches.WithOwner().HasForeignKey(RepositoryLinkKey);
+            branches.Property<RepositoryLinkId>(RepositoryLinkKey);
+            // DECISION (3.5b, ADR 0103): git branch names are case-sensitive ("Fix" and "fix" can both exist), so the column
+            // has a binary collation; under the database's case-insensitive default the unique key would reject them.
+            branches.Property(b => b.Name)
+                .HasConversion(name => name.Value, value => BranchName.Create(value).Value)
+                .HasMaxLength(BranchName.MaxLength)
+                .UseCollation(BranchNameCollation);
+            branches.Property(b => b.HeadCommit)
+                .HasConversion(sha => sha.Value, value => CommitSha.Create(value).Value)
+                .HasMaxLength(CommitSha.Length)
+                .IsRequired();
+            branches.Property(b => b.LastCommitAt);
+            // The primary key is the unique (RepositoryLinkId, Name) pair of C7.
+            branches.HasKey(RepositoryLinkKey, nameof(RepositoryBranch.Name));
+        });
+        builder.Navigation(l => l.Branches).UsePropertyAccessMode(PropertyAccessMode.Field);
 
         builder.Property<ProjectId>("ProjectId");
         builder.HasIndex("ProjectId").IsUnique();

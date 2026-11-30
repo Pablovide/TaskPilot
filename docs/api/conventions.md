@@ -139,6 +139,13 @@ and each condition has exactly one code.
 | `Tasks.SelfLink` | 400 | Domain (kind Validation) | `AddLink` to the task itself |
 | `Tasks.DuplicateLink` | 409 | Domain (kind Conflict) | `AddLink`: the same target with the same `linkType` already exists |
 | `Tasks.LinkNotFound` | 404 | Domain (kind NotFound) | `RemoveLink`: the link id is not on this task |
+| `Projects.RepositoryUrlInvalid` | 400 | Domain (kind Validation) | `LinkProjectRepository` / `UpdateProjectRepository`: not an absolute URL, or one with user information, a query or a fragment (`errors.url`) |
+| `Projects.RepositoryUrlSchemeNotAllowed` | 400 | Domain (kind Validation) | Same operations: any scheme but `https`, including scp-like `git@host:path` (`errors.url`) |
+| `Projects.RepositoryHostNotAllowed` | 400 | Domain (kind Validation), raised by `IRepositoryUrlPolicy` | Same operations: the host is not in `Git__AllowedHosts` (`errors.url`) |
+| `Projects.RepositoryNotSynced` | 409 | Domain (kind Conflict) | `ListProjectRepositoryBranches` before a sync of the linked URL has succeeded; also returned internally by the repository context provider |
+| `Projects.BranchNotFound` | none | Domain (kind NotFound) | Never a response code today: the repository context provider returns it for a branch the clone does not have (agent stages, 3.6 / 3.7) |
+| `Projects.CommitShaInvalid` | none | Domain (kind Validation) | Internal: a commit id reported by the Worker is not 40 hexadecimal characters |
+| `RepositorySync.<reason>` | none | Domain (`RepositorySyncFailures`) | Never a response code: the clone store returns it and the Worker records its fixed message as `lastSyncError` |
 | `Http.UnsupportedMediaType` | 415 | Api middleware | Unsupported `Content-Type` |
 | `Http.TooManyRequests` | 429 | Rate limiter | With `Retry-After`; any operation can return it |
 | `Common.Unexpected` | 500 | Exception handler | Any unhandled exception or `ErrorType.Failure`; only `traceId` helps |
@@ -180,6 +187,10 @@ HTTP/1.1 202 Accepted
 Location: /api/v1/agent-runs/9b0f6c2e-...
 ```
 
+`SyncProjectRepository` also answers `202`, but it queues no `AgentRun`: `Location` is the repository link
+(`/api/v1/projects/{projectId}/repository`), the body is the link, and clients poll `GetProjectRepository` until `syncStatus` is
+`Succeeded` or `Failed` (ADR 0104).
+
 ## 6. Optimistic concurrency: ETag / If-Match (R8, tasks)
 
 Task responses carry `ETag` (derived from the aggregate rowversion, `"<version>"`); every board card carries the same `version`. Task
@@ -218,9 +229,8 @@ There is no way to read a secret back. Omitting a secret on update behaves diffe
 one rule:
 
 - AI provider API key (`ConfigureAiProvider`): omitted keeps the stored key; required only on the first Commercial configuration.
-- Repository credentials (`UpdateProjectRepository`, full replacement, ADR 0036): the stored credential is replaced by the value
-  sent, and omitting `credentials` REMOVES it. A client that edits only the branch must resend the credential or accept that
-  it is deleted (a domain "keep credential" request exists).
+- Repository credentials (`UpdateProjectRepository`, ADR 0103, which supersedes ADR 0036): omitting `credentials` keeps the stored
+  token; an explicit `null` or empty string removes it; any other value replaces it. `UnlinkProjectRepository` discards it.
 
 ## 9. Files (R13)
 

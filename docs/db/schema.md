@@ -34,13 +34,14 @@ Derived from `src/TaskPilot.Domain`. Source of truth is the EF Core Fluent API i
 | **Teams** R | Id, Name nvarchar(100) | UQ Name (default CI collation = case-insensitive) |
 | TeamMembers | TeamId, UserId (the entity `Id`), JoinedAt | PK (TeamId, UserId) = the required unique pair; FK TeamId -> Teams CASCADE; FK UserId -> Users NO ACTION; IX UserId |
 
-### projects (3)
+### projects (4)
 
 | Table | Columns | Keys / indexes / checks |
 |---|---|---|
 | **Projects** R | Id, Name nvarchar(100), Key nvarchar(10), Description nvarchar(4000), CreatedAt, Archived bit, NextTaskNumber int | UQ Key; CK NextTaskNumber >= 1 |
 | ProjectAccess | ProjectId, TeamId (the entity `Id`), GrantedBy, GrantedAt | PK (ProjectId, TeamId) = required unique pair; FK ProjectId -> Projects CASCADE; FK TeamId -> Teams NO ACTION; FK GrantedBy -> Users NO ACTION; IX TeamId, IX GrantedBy |
-| RepositoryLinks | Id, ProjectId, Url nvarchar(2048), DefaultBranch nvarchar(255), CredentialCiphertext nvarchar(4000) NULL, LastSyncedAt NULL | FK ProjectId -> Projects CASCADE; UQ ProjectId (one link per project) |
+| RepositoryLinks | Id, ProjectId, Url nvarchar(2048), DefaultBranch nvarchar(255), CredentialCiphertext nvarchar(4000) NULL, SyncStatus tinyint (default 0 NeverSynced for existing rows), LastSyncedAt NULL, LastSyncError nvarchar(500) NULL, HeadCommit nvarchar(40) NULL, RepositorySizeBytes bigint NULL (task 3.5b) | FK ProjectId -> Projects CASCADE; UQ ProjectId (one link per project); CK SyncStatus |
+| RepositoryBranches | RepositoryLinkId, Name nvarchar(255) COLLATE Latin1_General_100_BIN2 (git names are case-sensitive), HeadCommit nvarchar(40), LastCommitAt (task 3.5b, ADR 0103; owned by RepositoryLinks, replaced on every successful sync, at most 500 per link) | PK (RepositoryLinkId, Name) = the required unique pair; FK RepositoryLinkId -> RepositoryLinks CASCADE |
 
 ### tasks (8)
 
@@ -122,7 +123,17 @@ erDiagram
         nvarchar2048 Url
         nvarchar255 DefaultBranch
         nvarchar4000 CredentialCiphertext
+        tinyint SyncStatus
         datetimeoffset LastSyncedAt
+        nvarchar500 LastSyncError
+        nvarchar40 HeadCommit
+        bigint RepositorySizeBytes
+    }
+    projects_RepositoryBranches {
+        uniqueidentifier RepositoryLinkId PK, FK
+        nvarchar255 Name PK
+        nvarchar40 HeadCommit
+        datetimeoffset LastCommitAt
     }
     tasks_TaskItems {
         uniqueidentifier Id PK
@@ -294,6 +305,7 @@ erDiagram
     identity_Teams ||--o{ projects_ProjectAccess : "granted to"
     identity_Users ||--o{ projects_ProjectAccess : "granted by"
     projects_Projects ||--o| projects_RepositoryLinks : "cascade"
+    projects_RepositoryLinks ||--o{ projects_RepositoryBranches : "cascade"
     projects_Projects ||--o{ tasks_TaskItems : "no action"
     identity_Users ||--o{ tasks_TaskItems : "reporter / assignee"
     tasks_TaskItems ||--o{ tasks_Comments : "cascade"

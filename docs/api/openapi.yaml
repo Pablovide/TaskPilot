@@ -64,6 +64,10 @@ paths:
     $ref: './modules/projects.yaml#/paths/~1projects~1{projectId}~1members'
   /projects/{projectId}/repository:
     $ref: './modules/projects.yaml#/paths/~1projects~1{projectId}~1repository'
+  /projects/{projectId}/repository/sync:
+    $ref: './modules/projects.yaml#/paths/~1projects~1{projectId}~1repository~1sync'
+  /projects/{projectId}/repository/branches:
+    $ref: './modules/projects.yaml#/paths/~1projects~1{projectId}~1repository~1branches'
   /teams:
     $ref: './modules/projects.yaml#/paths/~1teams'
   /teams/{teamId}:

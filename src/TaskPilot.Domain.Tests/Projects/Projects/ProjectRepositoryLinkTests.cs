@@ -1,6 +1,7 @@
 using TaskPilot.Domain.Common.Ids;
 using TaskPilot.Domain.Common.ValueObjects;
 using TaskPilot.Domain.Projects;
+using TaskPilot.Domain.Projects.Projects;
 using static TaskPilot.Domain.Tests.Projects.Projects.ProjectBuilder;
 
 namespace TaskPilot.Domain.Tests.Projects.Projects;
@@ -77,7 +78,7 @@ public class ProjectRepositoryLinkTests
         var id = project.RepositoryLink!.Id;
         var other = Url("https://github.com/org/other.git");
 
-        var result = project.UpdateRepositoryLink(other, Branch("develop"), null, Role.Member, Teams(team));
+        var result = project.UpdateRepositoryLink(other, Branch("develop"), RepositoryCredentialUpdate.Clear, Role.Member, Teams(team));
 
         Assert.True(result.IsSuccess);
         Assert.Equal(id, project.RepositoryLink.Id);
@@ -87,31 +88,78 @@ public class ProjectRepositoryLinkTests
     }
 
     [Fact]
-    public void UpdateWithSameUrlKeepsLastSyncedAt()
+    public void UpdateKeepingTheCredentialKeepsTheStoredOne()
     {
         var project = WithLink();
-        project.RecordSync(Now);
 
-        project.UpdateRepositoryLink(Url(), Branch("develop"), null, Role.Admin, []);
+        var result = project.UpdateRepositoryLink(Url(), Branch("develop"), RepositoryCredentialUpdate.Keep, Role.Admin, []);
 
-        Assert.Equal(Now, project.RepositoryLink!.LastSyncedAt);
+        Assert.True(result.IsSuccess);
+        Assert.Equal(Secret(), project.RepositoryLink!.Credential);
     }
 
     [Fact]
-    public void UpdateWithNewUrlResetsLastSyncedAt()
+    public void UpdateReplacingTheCredentialStoresTheNewOne()
     {
         var project = WithLink();
-        project.RecordSync(Now);
 
-        project.UpdateRepositoryLink(Url("https://github.com/org/other.git"), Branch(), null, Role.Admin, []);
+        var result = project.UpdateRepositoryLink(
+            Url(), Branch(), RepositoryCredentialUpdate.Replace(Secret("other")), Role.Admin, []);
 
-        Assert.Null(project.RepositoryLink!.LastSyncedAt);
+        Assert.True(result.Value);
+        Assert.Equal(Secret("other"), project.RepositoryLink!.Credential);
+    }
+
+    [Fact]
+    public void UpdateClearingTheCredentialRemovesIt()
+    {
+        var project = WithLink();
+
+        var result = project.UpdateRepositoryLink(Url(), Branch(), RepositoryCredentialUpdate.Clear, Role.Admin, []);
+
+        Assert.True(result.Value);
+        Assert.Null(project.RepositoryLink!.Credential);
+    }
+
+    [Fact]
+    public void ReplaceRejectsANullCredential() =>
+        Assert.Throws<ArgumentNullException>(() => RepositoryCredentialUpdate.Replace(null!));
+
+    [Fact]
+    public void UpdateThatChangesNothingReportsNoChange()
+    {
+        var project = WithLink();
+
+        var result = project.UpdateRepositoryLink(Url(), Branch(), RepositoryCredentialUpdate.Keep, Role.Admin, []);
+
+        Assert.False(result.Value);
+    }
+
+    [Fact]
+    public void ClearingAnAbsentCredentialReportsNoChange()
+    {
+        var project = NewProject();
+        project.LinkRepository(Url(), Branch(), null, Role.Admin, []);
+
+        var result = project.UpdateRepositoryLink(Url(), Branch(), RepositoryCredentialUpdate.Clear, Role.Admin, []);
+
+        Assert.False(result.Value);
+    }
+
+    [Theory]
+    [InlineData("https://github.com/org/other.git", "main")]
+    [InlineData("https://github.com/org/repo.git", "develop")]
+    public void ChangingUrlOrBranchReportsAChange(string url, string branch)
+    {
+        var result = WithLink().UpdateRepositoryLink(Url(url), Branch(branch), RepositoryCredentialUpdate.Keep, Role.Admin, []);
+
+        Assert.True(result.Value);
     }
 
     [Fact]
     public void UpdateWithoutLinkFails()
     {
-        var result = NewProject().UpdateRepositoryLink(Url(), Branch(), null, Role.Admin, []);
+        var result = NewProject().UpdateRepositoryLink(Url(), Branch(), RepositoryCredentialUpdate.Keep, Role.Admin, []);
 
         Assert.True(result.IsFailure);
         Assert.Equal(ProjectErrors.RepositoryNotLinked, result.Error);
@@ -123,7 +171,7 @@ public class ProjectRepositoryLinkTests
         var project = WithLink();
 
         var result = project.UpdateRepositoryLink(
-            Url("https://github.com/org/other.git"), Branch(), null, Role.Member, Teams(TeamId.New()));
+            Url("https://github.com/org/other.git"), Branch(), RepositoryCredentialUpdate.Keep, Role.Member, Teams(TeamId.New()));
 
         Assert.True(result.IsFailure);
         Assert.Equal(ProjectErrors.NoAccess, result.Error);
@@ -135,8 +183,9 @@ public class ProjectRepositoryLinkTests
     {
         var project = WithLink();
 
-        Assert.Throws<ArgumentNullException>(() => project.UpdateRepositoryLink(null!, Branch(), null, Role.Admin, []));
-        Assert.Throws<ArgumentNullException>(() => project.UpdateRepositoryLink(Url(), null!, null, Role.Admin, []));
+        Assert.Throws<ArgumentNullException>(() => project.UpdateRepositoryLink(null!, Branch(), RepositoryCredentialUpdate.Keep, Role.Admin, []));
+        Assert.Throws<ArgumentNullException>(() => project.UpdateRepositoryLink(Url(), null!, RepositoryCredentialUpdate.Keep, Role.Admin, []));
+        Assert.Throws<ArgumentNullException>(() => project.UpdateRepositoryLink(Url(), Branch(), null!, Role.Admin, []));
     }
 
     [Fact]
@@ -201,22 +250,13 @@ public class ProjectRepositoryLinkTests
     }
 
     [Fact]
-    public void RecordSyncSetsLastSyncedAt()
+    public void UnlinkDiscardsTheCredential()
     {
         var project = WithLink();
+        project.UnlinkRepository(Role.Admin, []);
 
-        var result = project.RecordSync(Now);
+        project.LinkRepository(Url(), Branch(), null, Role.Admin, []);
 
-        Assert.True(result.IsSuccess);
-        Assert.Equal(Now, project.RepositoryLink!.LastSyncedAt);
-    }
-
-    [Fact]
-    public void RecordSyncWithoutLinkFails()
-    {
-        var result = NewProject().RecordSync(Now);
-
-        Assert.True(result.IsFailure);
-        Assert.Equal(ProjectErrors.RepositoryNotLinked, result.Error);
+        Assert.Null(project.RepositoryLink!.Credential);
     }
 }

@@ -67,7 +67,9 @@ public class PortConventionTests
     public void DomainContainsNoRepositoryImplementations()
     {
         var implementations = DomainAssembly.TopLevelTypes
-            .Where(t => !t.IsInterface && t.Name.EndsWith("Repository", StringComparison.Ordinal));
+            // 3.5b G4: SyncRepository is an integration message ("sync this repository"), not a persistence repository.
+            .Where(t => !t.IsInterface && t.Name.EndsWith("Repository", StringComparison.Ordinal)
+                && t != typeof(TaskPilot.Domain.Common.Messaging.SyncRepository));
 
         Assert.Empty(implementations);
     }

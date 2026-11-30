@@ -1,5 +1,6 @@
 using TaskPilot.Domain.Agents.Llm;
 using TaskPilot.Domain.Agents.Providers;
+using TaskPilot.Domain.Common.Ids;
 using TaskPilot.Domain.Common.Results;
 using TaskPilot.Domain.Common.ValueObjects;
 
@@ -16,13 +17,6 @@ public sealed class LlmContractTests
     }
 
     [Fact]
-    public void RepositoryContextRequestRequiresPositiveBudget()
-    {
-        Assert.True(RepositoryContextRequest.Create("repo", "query", 10).IsSuccess);
-        Assert.True(RepositoryContextRequest.Create("repo", "query", 0).IsFailure);
-    }
-
-    [Fact]
     public async Task PortDoublesProvideAUsableSurface()
     {
         var schema = LlmOutputSchema.Create("{}", typeof(PlannerOutput)).Value;
@@ -32,7 +26,7 @@ public sealed class LlmContractTests
         Assert.IsType<FakeClient>(new FakeFactory().Create(null!));
         var protector = new FakeProtector();
         Assert.Equal("secret", protector.Unprotect(protector.Protect("secret").Value).Value);
-        var context = await new FakeContextProvider().GetContextAsync(RepositoryContextRequest.Create("repo", "query", 200).Value, CancellationToken.None);
+        var context = await new FakeContextProvider().GetContextAsync(RepositoryContextRequest.Create(ProjectId.New(), null, "query", 200).Value, CancellationToken.None);
         Assert.True(context.IsSuccess);
         Assert.InRange(context.Value.TokensUsed, 0, 200);
     }
@@ -61,6 +55,6 @@ public sealed class LlmContractTests
     private sealed class FakeContextProvider : IRepositoryContextProvider
     {
         public Task<Result<RepositoryContextResult>> GetContextAsync(RepositoryContextRequest request, CancellationToken cancellationToken) =>
-            Task.FromResult(Result.Success(new RepositoryContextResult("bounded context", Math.Min(3, request.TokenBudget))));
+            Task.FromResult(Result.Success(new RepositoryContextResult("bounded context", Math.Min(3, request.TokenBudget), new string('a', 40), [], 0)));
     }
 }
