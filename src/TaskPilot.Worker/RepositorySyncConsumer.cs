@@ -41,6 +41,10 @@ public sealed partial class RepositorySyncConsumer(
             LogSelfCheckFailed(exception.GetType().Name);
         }
 
+        // DECISION (review 2 R2-01, ADR 0107): one delivery is handled at a time in this process, across resubscriptions. Each new
+        // channel has its own dispatcher, so without this gate a redelivery after a resubscribe ran beside the handler of the lost
+        // channel. A delivery whose channel closed while it waited is skipped: the broker delivers it again on the new channel.
+        using var deliveryGate = new SemaphoreSlim(1, 1);
         IChannel? channel = null;
         var delay = TimeSpan.FromSeconds(1);
         try
@@ -94,6 +98,20 @@ public sealed partial class RepositorySyncConsumer(
         }
 
         async Task HandleDeliveryAsync(object sender, BasicDeliverEventArgs delivery)
+        {
+            await deliveryGate.WaitAsync(stoppingToken);
+            try
+            {
+                if (!((AsyncEventingBasicConsumer)sender).Channel.IsOpen) return;
+                await ProcessDeliveryAsync(sender, delivery);
+            }
+            finally
+            {
+                deliveryGate.Release();
+            }
+        }
+
+        async Task ProcessDeliveryAsync(object sender, BasicDeliverEventArgs delivery)
         {
             var deliveryChannel = ((AsyncEventingBasicConsumer)sender).Channel;
             var type = delivery.BasicProperties.Type;

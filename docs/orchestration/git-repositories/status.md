@@ -195,3 +195,11 @@ run). 3.5a phase 7 has since finished and was merged (PR #14, `main` @ 185bcc9);
   amendment. Checks: build 0 warnings, format clean, 1693 Domain + 739 Api passed (14 opt-in skipped). Stack recreated on fresh
   volumes (`down -v`, `up --build`): all healthy, `Git library loaded`. A second review cycle (the prompt allows 2) is run on the
   fix diff only, because the fixes changed concurrency, the consumer and the credential rule; the reviewer gets no new scope.
+- DECISION M7 (review 2, last cycle): merged; 0 high, 0 med, 2 low; R1-01..R1-13 confirmed fixed. R2-01 fixed by the lead: the
+  repository consumer holds one per-process delivery gate across resubscriptions and skips a delivery whose channel closed while
+  it waited (Worker build 0 warnings; full test run and E2E rerun still pending). R2-02 (stale wording in conventions.md,
+  flows/repository-link.md diagrams, messaging.md) NOT YET FIXED. Full Playwright without `ai` on fresh volumes before R2-01:
+  201 passed, 21 skipped, 0 failed (2.1 min).
+- PENDING (session stopped at the usage limit): R2-02 docs; ADR 0107 note for R2-01; phase 7 (full dotnet test, redocly,
+  web checks, `down -v && up --build`, Playwright without and with `--profile ai`, worker restart keeps a linked repository,
+  live Git tests, final summary). Resume with `/orchestration 7`.
