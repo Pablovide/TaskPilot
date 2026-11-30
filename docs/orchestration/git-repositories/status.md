@@ -1,44 +1,81 @@
 # Git repositories orchestration status (task 3.5b)
 
-Lead: Claude Code on `feat/git-repositories` (from `main` @ 6496758). Resume with `/orchestration <phase>`.
-Pablo is not available: no question is asked, every open point is a DECISION line below.
+Lead: Claude Code on `feat/git-repositories`. Resume with `/orchestration <phase>`. Pablo is not available: no question is asked,
+every open point is a DECISION line below. Contract: `contract.md` (G1-G13 verbatim + lead amendments C1-C14).
 
-## Result: FAILED precondition
+The first attempt (26/11/2026, commit 28e10d7) stopped at the section 0 gate with `FAILED precondition` (3.5a phases 5-7 had not
+run). 3.5a phase 7 has since finished and was merged (PR #14, `main` @ 185bcc9); this run starts over from that state (P3).
 
-Section 0 of the prompt: "Precondition: the 3.5a phase 1 run is finished (its status.md shows phase 7 done). If it is not,
-record `FAILED precondition` in a new status.md with the observed state and finish without dispatching anything."
-
-Nothing was dispatched. No baseline, Codex probe, package change, contract, brief or Orca task was created for 3.5b.
-
-## Observed state (26/11/2026)
+## Environment
 
 | Item | State |
 |---|---|
-| `docs/orchestration/ai-provider-ollama/status.md` | Phases 1-2 `done`, phase 3 `dispatched from 8932d7d`, phases 4-7 `pending`. Last edit: 90029a9 (WS1 integration record) |
-| 3.5a phase 3 (WS1-WS4) | Integrated in git (merges a6e77f1, 2a2418d, f488903, 6a24b45) but WS2-WS4 integration is not recorded in status.md |
-| 3.5a phase 4 (lead changes) | Done in git (9475c09: ADR index 0094-0101, coverage, overview), not recorded |
-| 3.5a phase 5 (WS5 E2E + screenshots) | NOT RUN: brief `ws5-e2e-screens.md` exists; no `ws5-report.md`, no AI E2E spec, no screenshots, no Orca dispatch recorded |
-| 3.5a phase 6 (cross-review) | NOT RUN: no review brief or report |
-| 3.5a phase 7 (verification + final summary) | NOT RUN: no final summary |
-| `feat/ai-provider-ollama` | Merged into `main` through PR #13 (6496758) without phases 5-7 |
-| Other refs | No later 3.5a phase record on any local or remote branch |
+| Precondition | met: `docs/orchestration/ai-provider-ollama/status.md` phase 7 `done`; 3.5a merged into `main` (185bcc9) |
+| Base | `feat/git-repositories` = merge of `main` @ 185bcc9 into the branch of the first attempt (3e2f890) (P3) |
+| Baseline backend | `dotnet build TaskPilot.slnx -c Release` 0 warnings; `dotnet format --verify-no-changes` clean; `dotnet test` 1527 Domain + 409 Api passed (10 live skipped) = 1936 |
+| Baseline web | recorded after the phase 1 commit (below) |
+| Baseline Playwright | without profile `ai`: recorded after the phase 1 commit (below); with profile `ai` + `E2E_AI=1`: 203 passed, 1 skipped, 0 failed (3.5a phase 7, same code, C14) |
+| Operations | 46 of 64 implemented (coverage.md); the four repository operations answer 501 |
+| Orca CLI | 1.4.261 |
+| Docker | CLI/server 20.10.22 (daemon was stopped, started by the lead) |
+| Outbound HTTPS from a container | `docker run --rm curlimages/curl -sI https://github.com` -> `HTTP/2 200` |
+| Toolchain | .NET SDK 10.0.301, Node v26.0.0 |
+| Codex | probe OK: Codex CLI 0.161.0, approval `never`, sandbox `danger-full-access`; .NET 10.0.301, Release build 0 warnings 0 errors; commit 5d4459d on its scratch branch with the configured identity, no attribution (P4) |
+| Package (G13) | LibGit2Sharp 0.32.0 (+ LibGit2Sharp.NativeBinaries 2.0.324), Infrastructure.Impl only; restore + Release build 0 warnings (C2) |
+| Native library | host (Windows x64): loads, anonymous HTTPS fetch of octocat/Hello-World into a bare repo OK; `mcr.microsoft.com/dotnet/sdk:10.0` (Ubuntu 24.04): same result (C2, C4). Real worker image: WS4 |
+| Shallow fetch | `FetchOptions.Depth` exists but `Commands.Fetch` with depth 1 fetched full history (C3): WS2 decides |
+| Figma MCP | checked by WS5 (G11) |
+
+## Agents
+
+| Worker | Agent | Why |
+|---|---|---|
+| WS0 Foundation | Claude Code | Claude-only in the prompt; critical path |
+| WS1 Repository API | Codex | "Claude Code or Codex" and the probe passed: Codex by the prompt's default rule (P5) |
+| WS2 Worker sync + clone store | Claude Code | Claude-only in the prompt |
+| WS3 Context provider | Claude Code | Claude-only in the prompt |
+| WS4 Compose + docs | Codex | "Claude Code or Codex", probe passed; same kind of work Codex did well in 3.5a (WS3) (P5) |
+| WS5 Settings page | Claude Code | Claude-only in the prompt |
+| WS6 E2E + screenshots | Claude Code | Claude-only in the prompt |
+| review1 | Claude Code | prompt: Claude Code reviewer with Figma MCP |
+
+## Phases
+
+| # | Phase | State |
+|---|---|---|
+| 1 | Ground (precondition, baseline, branch, Codex probe, LibGit2Sharp + native proof, contract, status, 7 briefs) | done |
+| 2 | Dispatch WS0; integrate; migration RepositoryLink sync fields + RepositoryBranches; db/init; checks | pending |
+| 3 | Dispatch WS1-WS5 in parallel; integrate WS2, WS3, WS1, WS4, WS5 (rebased) | pending |
+| 4 | Lead changes (ADR index, coverage.md 66, parity, overview.md, LibGit2Sharp/Process.Start grep) | pending |
+| 5 | Dispatch WS6 against the compose stack (fresh volumes); integrate | pending |
+| 6 | Cross-review (max 2 cycles) | pending |
+| 7 | Verification + final summary | pending |
+
+## Dispatch
+
+| WS | Agent | Task | Dispatch | Worktree |
+|---|---|---|---|---|
+| codex-probe | Codex | task_2357fc7bc9db | ctx_8f9351c9a146 | `~/orca/workspaces/TaskPilot/git-repos-codex-probe` (removed after the probe; run_abd04012c1e4) |
 
 ## DECISION lines (lead)
 
-- DECISION P1 (precondition): the run stops here. Why: the prompt makes phase 7 of 3.5a a hard gate and the 3.5a status.md does
-  not show it; the missing phases are the ones that verify 3.5a (E2E with profile `ai`, security review of the AES-GCM
-  `ISecretProtector`, full verification), and 3.5b reuses exactly that protector and that tooling. Rejected: treating the PR #13
-  merge as "finished" (the gate is the status.md, not the merge, and the merge skipped the verification the gate is meant to
-  guarantee); finishing 3.5a phases 5-7 myself (out of this prompt's scope and it would make this run modify another run's record).
-- DECISION P2 (branch): `feat/git-repositories` created from `main` @ 6496758 only to hold this record, because `main` is the
-  default branch. Nothing else is on it; a later run can reuse it as its base.
-
-## To unblock
-
-One of:
-
-1. Resume the 3.5a run (`/orchestration 5` with the ai-provider-ollama prompt) on a branch from `main`: run WS5, the cross-review
-   and the phase 7 verification, and mark phase 7 done in its status.md. Then relaunch this prompt.
-2. Or, if skipping 3.5a phases 5-7 was intended when PR #13 was merged, write that in
-   `docs/orchestration/ai-provider-ollama/status.md` (phases 5-7 waived, phase 7 closed) and relaunch this prompt. It will then
-   branch from `main` HEAD.
+- DECISION P1, P2 (first attempt, 26/11/2026): see commit 28e10d7 (stopped at the precondition gate; branch created to hold the
+  record).
+- DECISION P3 (base branch): the prompt says to create `feat/git-repositories` from `main` HEAD when 3.5a is merged. The branch
+  already existed with only the first attempt's record (28e10d7 on 6496758), created by this lead. `main` @ 185bcc9 was merged into
+  it (3e2f890) instead of deleting and recreating it: same tree as `main`, no history rewritten, the first attempt stays readable.
+  Rejected: deleting the branch (allowed, since this lead created it, but it would lose the record for nothing); a new branch name
+  (the prompt fixes the name).
+- DECISION P4 (Codex probe): passed again (see Environment). The probe's worktree was removed with `orca worktree rm`; its branch
+  `Pablovide/git-repos-codex-probe` (one probe commit, not merged) could not be deleted without `-D`, which section 0 forbids
+  ("never force anything"); it is left in place and harmless. The probe file was not merged; its content is in the Environment row.
+- DECISION P5 (agents): WS1 and WS4 go to Codex, by the prompt's default rule ("go to Codex when the probe passes, unless you record
+  a reason"). Considered keeping WS1 on Claude Code because it edits shared DI and limiter files (the 3.5a M3 reason for WS2); not
+  kept: WS1's shared-file edits are one registration block and one limiter policy (C10), the lead reconciles DI anyway, and its
+  security-critical part (address filter, credentials callback) is in WS2, which stays on Claude Code.
+- DECISION P6 (contract amendments): C1-C14 in `contract.md`. The important ones: C7 (the Api cannot read the Worker-only clone
+  volume, so the branch list is a snapshot persisted at each successful sync, new table `RepositoryBranches`); C8 (ports and the
+  internal locator seam defined by WS0 so WS2 and WS3 run in parallel); C9 (sync handler in Domain.Impl, testable; the Worker stays a
+  thin adapter); WS0 also gets the RabbitMQ publisher and the queue declaration so the Api resolves `IRepositorySyncDispatcher` as
+  soon as WS1 lands (Development validates the DI graph at build, 3.5a M16).
+- DECISION P7 (baseline Playwright with profile `ai`): not rerun in phase 1; taken from 3.5a phase 7 (C14). Rerun in phase 7.
