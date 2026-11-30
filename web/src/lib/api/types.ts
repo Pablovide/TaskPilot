@@ -387,3 +387,39 @@ export interface AiProviderTestResult {
   /** Fixed sanitized text; present only when `ok` is false. */
   message?: string;
 }
+
+// Repository link (docs/api/modules/projects.yaml: RepositoryLink, RepositoryLinkRequest, RepositoryBranch).
+export type RepositorySyncStatus = "NeverSynced" | "Queued" | "Syncing" | "Succeeded" | "Failed";
+
+/** The credential is write-only: only `hasCredentials` comes back. */
+export interface RepositoryLink {
+  id: string;
+  url: string;
+  defaultBranch: string;
+  hasCredentials: boolean;
+  syncStatus: RepositorySyncStatus;
+  /** Last successful sync of the current URL. */
+  lastSyncedAt: string | null;
+  /** One of the server's fixed messages; set only while `syncStatus` is `Failed`. */
+  lastSyncError: string | null;
+  headCommit: string | null;
+  repositorySizeBytes: number | null;
+}
+
+export interface RepositoryLinkRequest {
+  url: string;
+  defaultBranch: string;
+  /** Link: omitted = none. Update: omitted keeps the stored token, `null` removes it, a value replaces it. */
+  credentials?: string | null;
+}
+
+export interface RepositoryBranch {
+  name: string;
+  headCommit: string;
+  lastCommitAt: string;
+  isDefault: boolean;
+}
+
+export interface RepositoryBranchList {
+  items: RepositoryBranch[];
+}

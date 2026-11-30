@@ -2,12 +2,12 @@
 
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useCallback, useRef, useState, type KeyboardEvent } from "react";
 import { Board } from "@/components/board/Board";
 import { NewTaskDialog } from "@/components/board/NewTaskDialog";
 import { Button, Input, Tab } from "@/components/ui";
-import { LaterNote, PageHeader } from "@/components/shell/PageHeader";
+import { PageHeader } from "@/components/shell/PageHeader";
 import { ApiError, getBoard } from "@/lib/api/client";
 import { boardKeys } from "@/lib/api/tasks";
 import type { TaskCard as TaskCardDto } from "@/lib/api/types";
@@ -27,6 +27,7 @@ function matches(task: TaskCardDto, filter: Filter, query: string) {
 
 export default function BoardPage() {
   const { projectId } = useParams<{ projectId: string }>();
+  const router = useRouter();
   const { data, isPending, error, refetch } = useQuery({
     queryKey: boardKeys.detail(projectId),
     queryFn: () => getBoard(projectId),
@@ -77,11 +78,11 @@ export default function BoardPage() {
         title="Board"
         actions={
           <>
-            <Button variant="secondary" disabled aria-describedby="board-later">
+            {/* DECISION: stays a Button (design primitive, same role as before) that navigates client-side, not a styled link. */}
+            <Button variant="secondary" onClick={() => router.push(`/projects/${projectId}/settings`)}>
               Settings
             </Button>
             <Button onClick={() => setNewTaskOpen(true)}>+ New task</Button>
-            <LaterNote id="board-later" />
           </>
         }
       />

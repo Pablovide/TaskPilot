@@ -57,3 +57,17 @@ Code: `web/src/components/admin/` (ADR 0078). `/admin` only.
 | `Table`, `THead`, `Th`, `Tr`, `Td` | `caption` | native `<table>`, hidden `<caption>` as the name | code-only, not in Figma | `scope="col"` headers |
 | `TabBar` | `tabs`, `selected`, `onSelect`, `idPrefix`, `label` | tablist over `Tab`; supports a disabled tab with a description | code-only, not in Figma | roving tabindex, arrows/Home/End |
 | `AiProviderTab` (`components/admin`) | none (reads `GetAiProvider`) | admin "AI provider" tab: provider Select (Commercial disabled, "Available in a later iteration"), model, endpoint, max tokens, write-only API key (Commercial only), Save, and a "Test connection" section with a `role="status"` result region; states: loading, "No provider configured yet", saved, test busy / ok / failed | code-only, not in Figma (ADR 0078, ADR 0101) | every field labelled, errors via `aria-describedby`, test result in `aria-live="polite"`, keyboard only |
+
+## Project settings (task 3.5b, screen 06 `2:485`)
+
+Code: `web/src/components/settings/`, route `/projects/[projectId]/settings` (ADR 0111). Figma 06 is a wireframe; these are
+code-only compositions of `Button`, `Input`, `Badge`, `Avatar`, `Dialog` and `ConfirmDialog` (ADR 0078).
+
+| Component | Props | Notes | Figma | A11y notes |
+| --- | --- | --- | --- | --- |
+| `MembersSection` | `projectId`, `isAdmin` | read-only teams with access and members (inactive ones flagged); "Manage in Admin" for administrators | deviation from `2:541`: no email or role columns and no add / remove (`ListProjectMembers` has neither; managed in Admin) | lists named by their headings; the avatar is hidden from assistive tech because the name follows as text |
+| `RepositorySection` | `projectId`, `archived` | loading / error / not linked / linked; Edit dialog; Unlink confirmation | `2:585` shows only URL, branch, a sync line and "Sync now" | `role="status"` region "Repository sync status" announces status changes; focus goes to the heading after link and unlink |
+| `RepositoryForm` | `link` (null = Link), `pending`, `error`, `onSubmit`, `onCancel` | URL with client pre-check and host hint, default branch, token with Show / Hide, "Remove token" when one is stored, warning when a kept token would go to another host | code-only, not in Figma | every field labelled; errors via `aria-describedby`; focus on the first invalid field; submit `aria-disabled` while pending; native checkbox |
+| `LinkedRepository` | `projectId`, `link`, `archived`, sync state and action callbacks | definition list (URL, branch, "Token stored", status badge and failure message, last synced, short head sha, size), Sync now / Edit / Unlink, branch list | code-only, not in Figma | status is text, never colour alone; Sync now `aria-disabled` while queued or running (and on archived projects, with the reason); the scrollable branch list is focusable |
+
+The reassign dialog's "Working branch" field offers the synced branches in a native `<datalist>` (suggestions only).
