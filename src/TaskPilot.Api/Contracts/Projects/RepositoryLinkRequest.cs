@@ -12,6 +12,19 @@ public sealed record RepositoryLinkRequest
     [StringLength(255, MinimumLength = 1)]
     public required string DefaultBranch { get; init; }
 
-    [StringLength(1024)]
+    [RepositoryCredentialLength]
     public JsonElement Credentials { get; init; }
+}
+
+/// <summary>Validates the optional JSON credential while preserving Undefined versus explicit null.</summary>
+[AttributeUsage(AttributeTargets.Property)]
+public sealed class RepositoryCredentialLengthAttribute : ValidationAttribute
+{
+    public const int MaximumLength = 1024;
+
+    public override bool IsValid(object? value) => value is JsonElement element
+        ? element.ValueKind != JsonValueKind.String || element.GetString()!.Length <= MaximumLength
+        : value is null;
+
+    public override string FormatErrorMessage(string name) => $"The {name} field must be at most {MaximumLength} characters.";
 }

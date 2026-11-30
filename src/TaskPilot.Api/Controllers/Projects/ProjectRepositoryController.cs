@@ -37,7 +37,7 @@ public sealed class ProjectRepositoryController(ProjectRepositoryService reposit
         var credential = CredentialText(request.Credentials);
         var result = await repositories.LinkAsync(new ProjectId(projectId), request.Url, request.DefaultBranch, credential,
             currentUser.Role, [], clock.GetUtcNow(), cancellationToken);
-        return result.ToActionResult(HttpContext, value => CreatedAtRoute("GetProjectRepository", new { projectId }, value.ToDto()), "url");
+        return result.ToActionResult(HttpContext, value => CreatedAtRoute("GetProjectRepository", new { projectId }, value.ToDto()), ErrorField(result.Error));
     }
 
     /// <summary>Replace the repository link of a project.</summary>
@@ -53,7 +53,7 @@ public sealed class ProjectRepositoryController(ProjectRepositoryService reposit
         var credential = CredentialUpdate(request.Credentials);
         var result = await repositories.UpdateAsync(new ProjectId(projectId), request.Url, request.DefaultBranch, credential,
             currentUser.Role, [], clock.GetUtcNow(), cancellationToken);
-        return result.ToActionResult(HttpContext, value => Ok(value.ToDto()), "url");
+        return result.ToActionResult(HttpContext, value => Ok(value.ToDto()), ErrorField(result.Error));
     }
 
     /// <summary>Unlink the repository of a project.</summary>
@@ -108,6 +108,9 @@ public sealed class ProjectRepositoryController(ProjectRepositoryService reposit
         System.Text.Json.JsonValueKind.String when !string.IsNullOrEmpty(value.GetString()) => new CredentialInput.ReplaceInput(value.GetString()!),
         _ => CredentialInput.Clear,
     };
+
+    private static string ErrorField(TaskPilot.Domain.Common.Results.DomainError error) =>
+        error.Code == "Common.BranchNameInvalid" ? "defaultBranch" : "url";
 }
 
 internal static class ProjectRepositoryDtoMapping
