@@ -16,6 +16,19 @@ flowchart LR
 
 The exchange, queue, dead-letter queue, and routing key are defined by `AgentMessaging`.
 
+Repository sync uses the same direct exchange and retry/DLQ conventions, on its own durable queue. The worker uses prefetch 1
+and manual acknowledgements. The two contracts share the queue; the AMQP `type` property selects the handler (ADR 0104).
+
+| Queue | Dead-letter queue | Message type | Purpose |
+|---|---|---|---|
+| `repository-sync` | `repository-sync.dlq` | `SyncRepository { ProjectId, LinkId, RequestedAt }` | Clone or fetch the linked repository and update its snapshot |
+| `repository-sync` | `repository-sync.dlq` | `DeleteRepositoryClone { ProjectId, LinkId }` | Remove the local clone after unlink |
+
+Link, update (when URL, branch, or credential changes), and explicit sync requests save their unit of work before publishing.
+Business failures are persisted as a fixed sanitized status and acknowledged; transient infrastructure failures use the normal
+retry policy and eventually the DLQ. Unlike agent runs, there is no periodic repository-sync sweep; ADR 0104 records the
+recovery requirement for a publish lost after commit.
+
 ## Dispatch sequence
 
 ```mermaid

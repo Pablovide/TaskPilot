@@ -61,6 +61,32 @@ If Ollama is stopped or unreachable, the API and worker continue running. `TestA
 
 RabbitMQ management credentials are `RABBITMQ_DEFAULT_USER` and `RABBITMQ_DEFAULT_PASS` from `.env`. Stop with `docker compose down`. To reset the database and broker, including the administrator and demo data, run `docker compose down -v` and start the stack again.
 
+## Git repositories
+
+In the project settings page, use **Link repository** and enter the HTTPS URL and default branch. A personal access token is
+optional and is stored encrypted; it is never shown again. Linking queues a read-only sync. The Worker stores clones on the
+named `repos` volume mounted at `/var/lib/taskpilot/repos` only in that service. The defaults are `Git__SyncTimeoutSeconds=300`
+and `Git__MaxRepositorySizeMB=500`.
+
+Only `github.com`, `gitlab.com`, and `bitbucket.org` are allowed by default. To permit another public Git host, add its exact
+hostname to `Git__AllowedHosts` in `.env`, comma-separated (for example `Git__AllowedHosts=github.com,git.example.org`), then
+recreate the API and Worker with `docker compose up -d --force-recreate api worker`. The API and Worker must use the same list.
+The runtime address filter still refuses loopback, private, link-local, and other non-public addresses even when the hostname is
+allow-listed. This is intentional: allowing a hostname that resolves to localhost or a private address could let a project
+link reach TaskPilot's own services or other internal systems. Self-hosted Git on localhost or private networks is therefore
+refused by design.
+
+`docker compose down` keeps repository clones. To wipe only clones, stop the stack and remove its `repos` volume (the name is
+`<compose-project>_repos`; list it with `docker volume ls`):
+
+```bash
+docker compose down
+docker volume rm <compose-project>_repos
+```
+
+The database link remains; the next sync will create the clone again. Avoid `docker compose down -v` when you want to preserve
+the database, broker, attachments, or Ollama data.
+
 ## Attachment files
 
 Uploaded task attachments are stored as files, not in the database (ADR 0087). Under Compose they live on the named volume `attachments` (Docker names it `<project>_attachments`), mounted at `/var/lib/taskpilot/attachments` in the `api` service only; the path is the `Attachments__RootPath` setting. Files are stored as `{projectId}/{taskId}/{attachmentId}` with no file extension, and the original name is kept only in the database. The size limit is `Attachments__MaxSizeBytes` (default 10485760, 10 MiB).
