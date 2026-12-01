@@ -49,7 +49,7 @@ run). 3.5a phase 7 has since finished and was merged (PR #14, `main` @ 185bcc9);
 | 4 | Lead changes (ADR index, coverage.md 66, parity, overview.md, LibGit2Sharp/Process.Start grep) | done (M3) |
 | 5 | Dispatch WS6 against the compose stack (fresh volumes); integrate | done: WS6 merged a36e606; F1 and O2 fixed (M4) |
 | 6 | Cross-review (max 2 cycles) | review 1 merged (13 findings: 2 high, 5 med, 6 low); fixes merged 017df5c (M6); review 2 dispatched from 2ecc9da |
-| 7 | Verification + final summary | pending |
+| 7 | Verification + final summary | done (M8, final summary below) |
 
 ## Dispatch
 
@@ -197,9 +197,92 @@ run). 3.5a phase 7 has since finished and was merged (PR #14, `main` @ 185bcc9);
   fix diff only, because the fixes changed concurrency, the consumer and the credential rule; the reviewer gets no new scope.
 - DECISION M7 (review 2, last cycle): merged; 0 high, 0 med, 2 low; R1-01..R1-13 confirmed fixed. R2-01 fixed by the lead: the
   repository consumer holds one per-process delivery gate across resubscriptions and skips a delivery whose channel closed while
-  it waited (Worker build 0 warnings; full test run and E2E rerun still pending). R2-02 (stale wording in conventions.md,
-  flows/repository-link.md diagrams, messaging.md) NOT YET FIXED. Full Playwright without `ai` on fresh volumes before R2-01:
+  it waited (ac90160). R2-02 fixed by the lead (fc88db5: conventions.md token rule, flows/repository-link.md diagrams,
+  messaging.md stale rule; ADR 0107 note for R2-01). Full Playwright without `ai` on fresh volumes before R2-01:
   201 passed, 21 skipped, 0 failed (2.1 min).
-- PENDING (session stopped at the usage limit): R2-02 docs; ADR 0107 note for R2-01; phase 7 (full dotnet test, redocly,
-  web checks, `down -v && up --build`, Playwright without and with `--profile ai`, worker restart keeps a linked repository,
-  live Git tests, final summary). Resume with `/orchestration 7`.
+- DECISION M8 (phase 7): the live Git test of WS3 (`LiveGitContextTests`) failed with "No fetch session" whenever it ran after
+  WS2's `LiveGitTests` in the same process: WS2's pinned https subtransport is registered process-wide and refuses a fetch outside
+  a clone-store session (fail closed, the intended production behaviour: only the clone store fetches). The test now obtains its
+  clone through the real `RepositoryCloneStore` (e2b5a49); all 3 live tests pass together. Not a product defect.
+- Finding L3 (environment): the first `--profile ai` Playwright run stopped because Docker Desktop's daemon went away mid-run
+  (`open \\.\pipe\docker_engine_linux`); Docker restarted by the lead and the run repeated from a healthy stack.
+
+## Final summary (task 3.5b)
+
+**What works.** A member or administrator links one HTTPS repository to a project from screen 06
+(`/projects/{id}/settings`, reachable from the board's Settings button and the Sidebar): URL policy in two layers (domain syntax:
+https only, no user-info / query / fragment; application `IRepositoryUrlPolicy`: exact host allow-list `Git__AllowedHosts`,
+non-default ports only as `host:port`); an optional token protected with the 3.5a AES-GCM `ISecretProtector` before the domain,
+write-only (`hasCredentials`), dropped when the host or port changes. Link / Update / Sync publish `SyncRepository` after commit on
+`repository-sync` (own DLQ through `taskpilot.agents.dlx`); the Worker's `RepositorySyncConsumer` (own channel, prefetch 1, one
+delivery at a time, 3 in-process attempts then dead-letter with "Network error." recorded, resubscribes on channel loss) runs
+`RepositorySyncHandler`, which drives the LibGit2Sharp clone store: a fresh depth-1 bare clone into `<projectId>/<linkId>.new`
+swapped in, over the Worker's own pinned HTTPS subtransport (resolve once, refuse if any address is non-public, connect only to the
+checked addresses, TLS validated against the host name, no proxy, no machine git config, other-host redirects refused), size cut
+during download, timeout (<= 1500 s), per-link gate, read-only (no checkout, hooks, submodules, LFS, tags, writes). Each success
+stores head, size and a branch snapshot (<= 500, default kept) in SQL, so the Api serves `ListProjectRepositoryBranches` without the
+clone volume. A state stuck in Queued/Syncing past timeout + 120 s is reported `syncStale` and re-queued by Sync. Six operations
+(Get, Link, Update, Unlink, Sync 202, Branches) under ProjectAccess, Sync rate limited per project and caller. Agents (3.6/3.7) call
+`IRepositoryContextProvider` (Worker only) for a bounded, deterministic context: header, compact tree, README, query-ranked files,
+each in an escaped `<file path="...">` delimiter, secret-looking / binary / vendored / large files excluded, never over budget.
+
+**Agents and probe.** Codex probe passed (Codex CLI 0.161.0, approval `never`, sandbox `danger-full-access`, Release build 0
+warnings, commit with the configured identity, no attribution). Codex: WS1 (repository API; first pass lacked the G12 tests, sent
+back once, then complete) and WS4 (compose, image, docs). Claude Code: WS0, WS2, WS3, WS5, WS6, review 1, review 1 fixes, review 2.
+
+**Security model as built.** See git.md and ADRs 0103, 0107, 0108, 0110. Review 1 (13 findings: 2 high, 5 med, 6 low) and review 2
+(2 low) found no SSRF bypass (http, user-info, decimal / octal / hex IPs, IPv6-mapped IPv4, trailing dot, ports, other-host
+redirects) and no token in any response, log, clone config or exception text; every finding was fixed (M5-M7) plus WS6's F1
+(rate-limit partition) and O2.
+
+**Context provider examples** (WS3 fixture: 51 files, 146,289 characters, 49 eligible; query "validate the payment of an order";
+characters / 4). octocat/Hello-World holds one README, too small for a budget example; its context at 2,000 tokens is built in the
+live test.
+
+| Budget | Tokens used | Files with content | Truncated | Omitted |
+|---|---|---|---|---|
+| 2,000 | 1,856 | 9 | 9 | 40 |
+| 8,000 | 7,834 | 20 | 9 | 29 |
+| 32,000 | 25,123 | 49 | 0 | 0 |
+
+**Verification on `feat/git-repositories` (01/12/2026).**
+
+| Check | Result |
+|---|---|
+| `dotnet build TaskPilot.slnx -c Release` | 0 warnings, 0 errors |
+| `dotnet format --verify-no-changes` | clean |
+| `dotnet test -c Release` | 1693 Domain + 739 Api passed, 14 opt-in skipped (baseline 1527 + 409 = 1936; now 2432) |
+| Live Git tests (`TASKPILOT_LIVE_GIT=1`, octocat/Hello-World) | 3/3 (after M8) |
+| redocly lint / bundle | valid; re-bundling changes neither the YAML bundle nor the JSON fixture |
+| web `lint` / `typecheck` / `build`, raw-colour / arbitrary-value grep | pass / 0 hits |
+| `docker compose down -v` + `up --build -d --wait` | all services healthy; worker log `Git library loaded: LibGit2Sharp 0.32.0 ... Https` |
+| Playwright, stack without profile `ai` | 201 passed, 21 skipped (19 AI specs, 2 opt-in address-filter cases), 0 failed, 2.2 min (baseline 185 / 19) |
+| Playwright, `--profile ai`, `E2E_AI=1` | NOT RUN: the first attempt stopped when Docker Desktop's daemon went away (L3); the rerun on a healthy `--profile ai` stack was stopped by the host because the machine ran critically low on memory (Ollama + the full stack + Chromium). The AI specs are unchanged since 3.5a (203 / 1 / 0 there) and 3.5b touches no AI code path; rerun it on a machine with more free memory before merging (baseline 203 / 1) |
+| Address-filter cases (opt-in override + `E2E_GIT_FILTER=1`) | WS6 run: `localhost` and `sqlserver` refused "Host not allowed."; 202 / 20 / 0 (before the review fixes; not rerun) |
+| Linked repository survives a worker restart | Hello-World linked, Succeeded; `docker compose restart worker`; clone (shallow, bare, config = URL + refspec only) still on `repos`; branches 200 (`master`, `octocat-patch-1`, `test`); Sync 202 then Succeeded, same head |
+| Domain projects free of LibGit2Sharp; no `Process.Start` / git binary | grep clean + convention test |
+
+**New ADRs.** 0103-0112 (indexed; 0036 superseded by 0103).
+
+**Deviations.** From the prompt: the branch list is a snapshot persisted at each sync, not read from the clone (C7, the Api has no
+clone volume); the image is Ubuntu 24.04, not Debian (C4); G3 narrowed (a host / port change drops a kept token, R1-03); the
+Sync limit is per project and caller (F1); a stale-state rule instead of a sweep (R1-02). From the wireframe (Figma `2:485`,
+ADR 0111): no tab strip or right column; members read-only without email / role; the linked state is a details list; no AI
+section (a pointer to Admin for administrators). TFG report: the report is not in this repository, so Table 1 (module 6) and the
+ethics paragraph could not be compared line by line; what it should reflect: module 6 is built read-only (clone + bounded context,
+no patch application or pull requests: M14 Could / Won't), repository text reaches the model as delimited data only, private and
+local addresses are refused by design, tokens are encrypted and write-only, and repository content goes to the configured model
+provider (local Ollama today; a commercial provider in 3.5a phase 2), which the ethics paragraph should name.
+
+**What 3.6 must call.** Before a run: request a sync (the Api's `SyncProjectRepository` flow or the same `MarkSyncQueued` + publish
+through `IRepositorySyncDispatcher`) and wait for a terminal state if fresh code matters. Then, in the Worker,
+`IRepositoryContextProvider.GetContextAsync(RepositoryContextRequest.Create(projectId, branch?, query, tokenBudget, pathHints?))`
+-> `Result<RepositoryContextResult(Context, TokensUsed, Commit, Files, Omitted)>`; errors `Projects.RepositoryNotSynced` (no
+successful sync or no clone) and `Projects.BranchNotFound`. Context text is data: the 3.6 prompts must frame it as such.
+
+**For Pablo to review afterwards.** PR from `feat/git-repositories`; the first CI run with the repository specs (outbound HTTPS to
+github.com in the e2e job; the address-filter cases stay skipped unless a job loads `docker-compose.e2e-git.yml` and sets
+`E2E_GIT_FILTER=1`); the local `.env` still lacks `Secrets__EncryptionKey` (3.5a L1) and the new `Git__*` keys (compose has
+defaults); flaky `board.spec.ts:183` (O1, since 3.3); leftover Docker volumes `feat-git-repositories-ws4_*` from WS4's worktree;
+the unmerged probe branch `Pablovide/git-repos-codex-probe` (deleting it needs `-D`); multi-Worker deployments need a distributed
+per-link lock (documented limitation).
