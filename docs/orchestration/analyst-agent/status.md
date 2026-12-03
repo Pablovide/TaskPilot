@@ -1,0 +1,64 @@
+# Analyst agent orchestration status (task 3.6)
+
+Lead: Claude Code on `feat/analyst-agent`. Resume with `/orchestration <phase>`. Pablo is not available: no question is asked,
+every open point is a DECISION line below. Contract: `contract.md` (R1-R12 verbatim + lead amendments C1-C20).
+
+## Environment
+
+| Item | State |
+|---|---|
+| Base | `feat/analyst-agent` from `main` @ 5a6052c (3.5b merged, PR #15) (C2) |
+| Baseline backend | `dotnet build TaskPilot.slnx -c Release` 0 warnings 0 errors; `dotnet format --verify-no-changes` clean; `dotnet test` 1693 Domain + 739 Api passed, 14 skipped (live/opt-in) = 2432 passed |
+| Baseline web | `lint`, `typecheck`, `build` pass |
+| Baseline Playwright | not rerun in phase 1 (P2): 3.5b phase 7 on the same code: without `ai` 201 passed, 21 skipped, 0 failed; with `--profile ai` NOT RUN in 3.5b (host memory), last green 3.5a: 203 / 1 / 0 |
+| Operations | 52 of 66 implemented (coverage.md); the eight 3.6 operations answer 501 |
+| Orca CLI | 1.4.261 |
+| Docker | CLI/server 20.10.22 |
+| Ollama | image `ollama/ollama:0.40.18` present; volume `taskpilot_taskpilot-ollama-data` holds `qwen2.5:0.5b` (OLLAMA_TEST_MODEL) and `qwen2.5:3b` (OLLAMA_MODEL, pulled in phase 1) |
+| Toolchain | .NET SDK 10.0.301, codex-cli 0.161.0 |
+| Codex | probe OK: codex-cli 0.161.0, approval `never`, sandbox `danger-full-access`, .NET 10.0.301, Release build 0 warnings 0 errors, commit a2adc8b on its scratch branch with the configured identity, no attribution (P3) |
+| Figma MCP | checked by WS4 |
+
+## Agents
+
+| Worker | Agent | Why |
+|---|---|---|
+| WS0 Foundation | Claude Code | Claude-only in the prompt; critical path |
+| WS1 Runtime | Claude Code | Claude-only in the prompt |
+| WS2 Analyst | Claude Code | Claude-only in the prompt |
+| WS3 Agents API | Codex | "Claude Code or Codex" and the probe passed; every test listed by name in the brief (3.5b lesson) (C20) |
+| WS4 Web | Claude Code | Claude-only (Figma MCP) |
+| WS5a LLM stub | Codex | "Claude Code or Codex" for the stub; tests listed by name (C20) |
+| WS5b E2E specs | Claude Code | Claude-only in the prompt |
+| review | Claude Code | prompt: Claude Code reviewer with Figma MCP |
+
+## Phases
+
+| # | Phase | State |
+|---|---|---|
+| 1 | Ground (baseline, branch, Codex probe, Ollama models, contract, status, briefs) | done |
+| 2 | Dispatch WS0; integrate; migration (R5/R8 fields, indexes); db/init; checks | pending |
+| 3 | Dispatch WS1-WS4 + WS5a in parallel; integrate WS1, WS2, WS3, WS5a, WS4 | pending |
+| 4 | Lead changes (ADR index, coverage.md, parity, overview.md, SDK and logging greps) | pending |
+| 5 | Dispatch WS5b against the e2e stack; integrate | pending |
+| 6 | Cross-review (max 2 cycles) | pending |
+| 7 | Verification + final summary | pending |
+
+## Dispatch
+
+| WS | Agent | Task | Dispatch | Worktree |
+|---|---|---|---|---|
+| codex-probe | Codex | task_3869075c648c | ctx_b650ec70dad8 | `~/orca/workspaces/TaskPilot/analyst-codex-probe` (run_abd04012c1e4) |
+
+## DECISION lines (lead)
+
+- DECISION P1 (base): 3.5b is merged into `main` (5a6052c), so the branch starts from `main` as the prompt says (C2).
+- DECISION P2 (Playwright baseline): not rerun in phase 1. The code under test equals 3.5b phase 7 plus two test-only commits on
+  `main` (8e3b928, 0c40a40); the full suite runs in phases 5 and 7 anyway, and the `ai` run is the heaviest on this host (3.5b L3:
+  killed for low memory). Rejected: a full double run now (time + memory for no new information).
+- DECISION P3 (Codex probe): passed (Environment). The probe's worktree is removed with `orca worktree rm`; its branch (one probe
+  commit, not merged) is kept: deleting it needs `-D` and section 0 forbids forcing anything.
+- DECISION P4 (agents): WS3 and WS5a to Codex (C20); the rest Claude Code as the prompt fixes.
+- Contract amendments C1-C20: see contract.md (escalation kind reuse, fixed reasons, cancellation request, domain shapes, runtime
+  abstractions, options, rounds-left rule, unanswered-questions 409, provider-not-configured 409, race mapping, availability on the
+  round list, answer response, contract fields, comment copy, live seed, e2e override, agents).
