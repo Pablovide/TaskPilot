@@ -38,8 +38,8 @@ every open point is a DECISION line below. Contract: `contract.md` (R1-R12 verba
 |---|---|---|
 | 1 | Ground (baseline, branch, Codex probe, Ollama models, contract, status, briefs) | done |
 | 2 | Dispatch WS0; integrate; migration (R5/R8 fields, indexes); db/init; checks | done: WS0 merged f8e2694; migration `AnalystRuntime` (M1) |
-| 3 | Dispatch WS1-WS4 + WS5a in parallel; integrate WS1, WS2, WS3, WS5a, WS4 | dispatched from 35c865e; WS1 merged, WS2 merged 7b94a0a |
-| 4 | Lead changes (ADR index, coverage.md, parity, overview.md, SDK and logging greps) | pending |
+| 3 | Dispatch WS1-WS4 + WS5a in parallel; integrate WS1, WS2, WS3, WS5a, WS4 | done: WS1 + WS2 7b94a0a, WS3 86d3e53, WS5a 4388295, WS4 9767d02 (M3-M5) |
+| 4 | Lead changes (ADR index, coverage.md, parity, overview.md, SDK and logging greps) | done: da7915b (M6) |
 | 5 | Dispatch WS5b against the e2e stack; integrate | pending |
 | 6 | Cross-review (max 2 cycles) | pending |
 | 7 | Verification + final summary | pending |
@@ -95,3 +95,19 @@ every open point is a DECISION line below. Contract: `contract.md` (R1-R12 verba
   the reserved empty `memory` section and the trusted `limits` heading. Checked: the executor discards the handler's staged effects
   on every non-success path (`FinishAsync`), and the helper commits each attempt's usage with `CancellationToken.None`. ADR index rows
   0116-0119. Build 0 warnings, format clean, Domain 1948 + Api 745 passed (14 skipped).
+- WS3 second pass (Codex, 0e85a0d): all 32 + 11 named tests present (spot-checked by name), build/format/test green. Merged 86d3e53
+  (conflict in `DependencyConventionTests`: kept all allowances). WS3 wrote no ADR 0120: the lead wrote it at integration from the
+  WS3 report and code (Finding W2, same Codex pattern: the brief's deliverables beyond code are skipped unless checked).
+- DECISION M4 (WS4 integration, 9767d02): the board card field WS4 requested is served: `TaskCard.activeRun {id, kind, status} |
+  null` (tasks.yaml + `BoardActiveRun` schema, bundle and fixture regenerated, lint 0/0), filled by one extra query in
+  `BoardReadStore` (never per card). The Tasks read model carries kind/status as strings because the Tasks module may not reference
+  Agents (dependency convention); the Api DTO parses them back to the enums. Rejected: a client-side per-card `GetAgentRun` (N+1).
+- DECISION M5 (operation count): 60 of 66 implemented, not the 57 the prompt expected (52 + 8; the 57 assumed 49 before 3.6). The six
+  still 501: checkpoints and summaries (3.7), proposal and approval (3.8).
+- DECISION M6 (phase 4, da7915b): docs per R10 (ai-layer runtime section, messaging sweep/heartbeat BUILT, agent-run cancel +
+  heartbeat, refinement-round gaps closed or restated, task-status rows 3-4, overview, architecture index); `Agents__*` defaults in
+  compose (Api: `Agents__Analyst__MaxRounds`; Worker: all) and commented in `.env.example`; the e2e override (WS5a's file, edited by
+  the lead) adds worker heartbeat 5 s, sweep interval 5 s, queued 15 s, heartbeat timeout 20 s for the restart test. Greps: no
+  Microsoft.Extensions.AI / OllamaSharp / LibGit2Sharp in the Domain projects; the runtime's Information/Warning lines carry codes and
+  counts only (prompts and outputs go only to `IAgentRunLog.Detail`, Debug in Development). Parity tests green (authorization and
+  runtime-vs-contract are part of Api.Tests). Domain 1980 + Api 756 passed, 14 skipped.
