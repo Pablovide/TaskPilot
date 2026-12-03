@@ -75,11 +75,24 @@ export function cardView(task: TaskCardDto) {
   const name =
     task.assigneeDisplayName ?? (kind === "agent" ? "AI Agent" : kind === "human" ? "Assigned" : "Unassigned");
   const done = task.status === "Done";
+  const agentChip = activeRunChip(task);
   return {
     kind,
     name,
     variant: task.blocked ? ("blocked" as const) : kind === "agent" ? ("agent" as const) : ("default" as const),
-    status: task.blocked ? "Blocked" : done ? "Done" : undefined,
-    statusTone: task.blocked ? ("danger" as const) : done ? ("success" as const) : undefined,
+    status: task.blocked ? "Blocked" : agentChip ? agentChip : done ? "Done" : undefined,
+    statusTone: task.blocked ? ("danger" as const) : agentChip ? ("agent" as const) : done ? ("success" as const) : undefined,
   };
+}
+
+/**
+ * Task 3.6 R11: the PipelineStage chip of a card whose task has an active agent run: "Analysing…" for the analyst, "Queued" while
+ * it waits (Figma 15:293 TP-22 / TP-16). DECISION: the source is the requested board-card field `activeRun` (ws4-report.md); without it no chip is drawn and
+ * nothing is fetched per card. The chip rides on TaskCard's status tag (agent tone), which Figma 15:293 uses for agent state.
+ */
+export function activeRunChip(task: Pick<TaskCardDto, "activeRun">): string | undefined {
+  const run = task.activeRun;
+  if (!run || (run.status !== "Queued" && run.status !== "Running")) return undefined;
+  if (run.status === "Queued") return "Queued";
+  return run.kind === "Analyst" ? "Analysing…" : "Running…";
 }

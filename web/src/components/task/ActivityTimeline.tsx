@@ -11,8 +11,9 @@ function Entry({ entry }: { entry: ActivityEntry }) {
   const name = agent ? "AI Agent" : entry.actorDisplayName || "Teammate";
   const view = describeActivity(entry);
   const absolute = formatAbsoluteTime(entry.occurredAt);
-  const usage = entry.tokenUsage;
-  const chip = describeActivityChip(entry);
+  // AgentRunFinished carries its tokens in `data` too (C16): the chip falls back to them when the column is empty.
+  const usage = entry.tokenUsage ?? view.tokens ?? null;
+  const chip = describeActivityChip({ ...entry, tokenUsage: usage });
   return (
     <li className="flex items-start gap-3 text-body-md">
       <Avatar kind={agent ? "agent" : "human"} initials={agent ? undefined : initialsOf(name)} label={name} />

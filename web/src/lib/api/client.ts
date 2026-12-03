@@ -13,6 +13,7 @@ import type {
   CursorPage,
   EditCommentRequest,
   MoveTaskRequest,
+  PromoteTaskRequest,
   ProjectList,
   ProjectMember,
   Task,
@@ -216,6 +217,10 @@ export const updateTask = (taskId: string, patch: UpdateTaskRequest, ifMatch: st
 /** The single status-change endpoint; If-Match required. */
 export const moveTask = (taskId: string, body: MoveTaskRequest, ifMatch: string) =>
   taskRequest(`${taskPath(taskId)}/moves`, writeInit("POST", body, ifMatch)); // MoveTask
+
+/** Refinement-based Backlog -> ToDo (manual retry when the analyst's automatic promotion failed); If-Match required. */
+export const promoteTask = (taskId: string, body: PromoteTaskRequest, ifMatch: string) =>
+  taskRequest(`${taskPath(taskId)}/promotion`, writeInit("POST", body, ifMatch)); // PromoteTask
 
 /** First assignment `{ assignee }`, or reassign with `workingBranch` + `contextNote`; If-Match required. Human assignees only (F1). */
 export const assignTask = (taskId: string, body: AssignTaskRequest, ifMatch: string) =>
