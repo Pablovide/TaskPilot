@@ -237,7 +237,7 @@ queryable from SQL (activity.md G6 query); section 1.3 holds: agents run only on
 the re-evaluation that follows a human answering the last question; repository text and task text reach the model only as delimited
 data, and with Ollama nothing leaves the machine.
 
-**For Pablo to review afterwards.** PR from `feat/analyst-agent` (52 commits on `main`, nothing pushed); CI's e2e job needs
+**For Pablo to review afterwards.** PR from `feat/analyst-agent` (54 commits on `main`, nothing pushed); CI's e2e job needs
 `docker-compose.e2e.yml` (llm-stub) and the raised rate limits for the analyst specs; the no-provider 409 case only runs on a stack
 whose provider was never configured; the live model quality (table above) is the open G6 question; multi-Worker deployments need a
 distributed lock for the sweeper (documented); the local `.env` still lacks `Secrets__EncryptionKey` (3.5a L1); leftover volumes
