@@ -1,11 +1,12 @@
 "use client";
 
-import { useRef, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { AssigneePicker } from "@/components/common/AssigneePicker";
 import { Dialog, DialogActions } from "@/components/common/Dialog";
 import { FormMessage } from "@/components/common/FormMessage";
 import { Button, Input } from "@/components/ui";
 import type { WriteError } from "@/lib/api/problem";
+import { useBranchSuggestions } from "@/lib/api/repository";
 import { useAssignTask } from "@/lib/api/taskMutations";
 import type { ProjectMember, TaskWithEtag } from "@/lib/api/types";
 import { Textarea } from "./Textarea";
@@ -62,6 +63,9 @@ function ReassignForm({ task, currentUserId, onClose }: { task: TaskWithEtag; cu
   const [branch, setBranch] = useState(task.workingBranch ?? suggestBranch(task));
   const [note, setNote] = useState("");
   const [error, setError] = useState<WriteError | null>(null);
+  // G6: suggestions only. The field stays free text, because a working branch may not exist in the repository yet.
+  const branches = useBranchSuggestions(task.projectId);
+  const branchListId = useId();
   const ready = member !== null && branch.trim() !== "" && note.trim() !== "";
   const fields = error?.fieldErrors ?? {};
   const formLevel = error && !fields.assignee && !fields.workingBranch && !fields.contextNote ? error.message : undefined;
@@ -94,7 +98,16 @@ function ReassignForm({ task, currentUserId, onClose }: { task: TaskWithEtag; cu
         onChange={(e) => setBranch(e.target.value)}
         error={fields.workingBranch}
         className="w-full"
+        list={branches.length > 0 ? branchListId : undefined}
+        autoComplete="off"
       />
+      {branches.length > 0 ? (
+        <datalist id={branchListId}>
+          {branches.map((name) => (
+            <option key={name} value={name} />
+          ))}
+        </datalist>
+      ) : null}
       <Textarea
         label="Context note"
         hint="Required. Tell the next assignee where the work stands."

@@ -109,3 +109,12 @@ Each of the six output contracts (and the one-property `ConnectionProbeOutput` o
 ### Vendor decision
 
 The commercial provider is the Anthropic API, built in phase 2 of task 3.5a (Pablo, 24/11/2026). The Domain contract stays provider-neutral.
+
+## Repository context (task 3.5b)
+
+`IRepositoryContextProvider.GetContextAsync(RepositoryContextRequest)` (request: project id, optional branch, query, token budget,
+optional path hints) returns `RepositoryContextResult` (`Context`, `TokensUsed`, `Commit`, `Files`, `Omitted`). The context is a
+header, a compact tree, the root README and the files ranked for the query, each wrapped in `<file path="...">...</file>` with
+delimiter sequences escaped; repository text is data and no instruction text is added (prompts are 3.6's job). Token counts use
+`ITokenEstimator` (characters / 4, rounded up) and never exceed the budget. Only the Worker registers it (ADR 0109,
+[git.md](git.md)). Agents request a sync before a run (3.6/3.7) and get `Projects.RepositoryNotSynced` until one succeeded.

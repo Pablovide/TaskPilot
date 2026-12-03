@@ -44,9 +44,9 @@ test("screenshots: login, projects, board, task detail", async ({ page }) => {
 
   await openBoard(page);
   await expect(page.getByRole("heading", { level: 3 }).first()).toBeVisible();
-  // The board is writable since 3.3: New task is enabled, Settings (06 is not built) is not, the drag hint is back.
+  // The board is writable since 3.3 (New task enabled, drag hint back); Settings opens screen 06 since 3.5b.
   await expect(page.getByRole("button", { name: "+ New task" })).toBeEnabled();
-  await expect(page.getByRole("button", { name: "Settings" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Settings" })).toBeEnabled();
   await expect(page.getByText(/Drag & drop/)).toBeVisible();
   await page.screenshot({ path: path.join(dir, "board.png") });
 

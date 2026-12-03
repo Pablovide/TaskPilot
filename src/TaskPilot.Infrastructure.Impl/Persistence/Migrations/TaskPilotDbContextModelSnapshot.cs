@@ -601,11 +601,33 @@ namespace TaskPilot.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("HeadCommit")
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<string>("LastSyncError")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
                     b.Property<DateTimeOffset?>("LastSyncedAt")
                         .HasColumnType("datetimeoffset(3)");
 
                     b.Property<Guid>("ProjectId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<long?>("RepositorySizeBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTimeOffset?>("SyncStateChangedAt")
+                        .HasColumnType("datetimeoffset(3)");
+
+                    b.Property<byte>("SyncStatus")
+                        .HasColumnType("tinyint");
+
+                    b.Property<byte[]>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
 
                     b.ComplexProperty(typeof(Dictionary<string, object>), "Credential", "TaskPilot.Domain.Projects.Projects.RepositoryLink.Credential#EncryptedSecret", b1 =>
                         {
@@ -643,7 +665,10 @@ namespace TaskPilot.Infrastructure.Persistence.Migrations
                     b.HasIndex("ProjectId")
                         .IsUnique();
 
-                    b.ToTable("RepositoryLinks", "projects");
+                    b.ToTable("RepositoryLinks", "projects", t =>
+                        {
+                            t.HasCheckConstraint("CK_RepositoryLinks_SyncStatus", "[SyncStatus] IN (0, 1, 2, 3, 4)");
+                        });
                 });
 
             modelBuilder.Entity("TaskPilot.Domain.Tasks.Activity.ActivityEntry", b =>
@@ -1299,6 +1324,34 @@ namespace TaskPilot.Infrastructure.Persistence.Migrations
                         .HasForeignKey("TaskPilot.Domain.Projects.Projects.RepositoryLink", "ProjectId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.OwnsMany("TaskPilot.Domain.Projects.Projects.RepositoryBranch", "Branches", b1 =>
+                        {
+                            b1.Property<Guid>("RepositoryLinkId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<string>("Name")
+                                .HasMaxLength(255)
+                                .HasColumnType("nvarchar(255)")
+                                .UseCollation("Latin1_General_100_BIN2");
+
+                            b1.Property<string>("HeadCommit")
+                                .IsRequired()
+                                .HasMaxLength(40)
+                                .HasColumnType("nvarchar(40)");
+
+                            b1.Property<DateTimeOffset>("LastCommitAt")
+                                .HasColumnType("datetimeoffset(3)");
+
+                            b1.HasKey("RepositoryLinkId", "Name");
+
+                            b1.ToTable("RepositoryBranches", "projects");
+
+                            b1.WithOwner()
+                                .HasForeignKey("RepositoryLinkId");
+                        });
+
+                    b.Navigation("Branches");
                 });
 
             modelBuilder.Entity("TaskPilot.Domain.Tasks.Activity.ActivityEntry", b =>

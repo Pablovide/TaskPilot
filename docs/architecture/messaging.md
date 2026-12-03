@@ -11,10 +11,33 @@ flowchart LR
     Producer[Domain dispatcher] -->|persistent JSON, agent-runs| Exchange[Direct exchange: taskpilot.agents]
     Exchange --> Queue[Durable queue: agent-runs]
     Queue --> Consumer[Worker consumer, prefetch 1]
-    Queue -. rejected without requeue .-> DLQ[Durable queue: agent-runs.dlq]
+    Queue -. rejected without requeue .-> DLX[Dead-letter exchange: taskpilot.agents.dlx]
+    DLX --> DLQ[Durable queue: agent-runs.dlq]
+    Api[Api repository service] -->|persistent JSON, repository-sync, AMQP type SyncRepository or DeleteRepositoryClone| Exchange
+    Exchange --> RQueue[Durable queue: repository-sync]
+    RQueue --> RConsumer[Worker RepositorySyncConsumer, own channel, prefetch 1]
+    RQueue -. rejected without requeue .-> DLX
+    DLX --> RDLQ[Durable queue: repository-sync.dlq]
 ```
 
-The exchange, queue, dead-letter queue, and routing key are defined by `AgentMessaging`.
+The exchange, queue, dead-letter queue, and routing key are defined by `AgentMessaging`; the repository queue, its dead-letter
+queue and the two message types by `RepositoryMessaging` (ADR 0104). Both queues dead-letter through the exchange
+`taskpilot.agents.dlx` with their own routing key.
+
+Repository sync uses the same direct exchange and retry/DLQ conventions, on its own durable queue. The worker uses prefetch 1
+and manual acknowledgements. The two contracts share the queue; the AMQP `type` property selects the handler (ADR 0104).
+
+| Queue | Dead-letter queue | Message type | Purpose |
+|---|---|---|---|
+| `repository-sync` | `repository-sync.dlq` | `SyncRepository { ProjectId, LinkId, RequestedAt }` | Clone or fetch the linked repository and update its snapshot |
+| `repository-sync` | `repository-sync.dlq` | `DeleteRepositoryClone { ProjectId, LinkId }` | Remove the local clone after unlink |
+
+Link, update (when URL, branch, or credential changes), and explicit sync requests save their unit of work before publishing.
+Business failures are persisted as a fixed sanitized status and acknowledged; transient infrastructure failures use the normal
+retry policy and eventually the DLQ. Unlike agent runs, there is no periodic repository-sync sweep; a publish lost after commit is
+recovered by the stale rule instead (ADR 0103 amendment): a `Queued` or `Syncing` state older than the sync timeout plus a margin is
+reported as `syncStale` and the next Sync queues again. The consumer handles one delivery at a time per process, also across
+resubscriptions (review 2 R2-01).
 
 ## Dispatch sequence
 

@@ -13,6 +13,7 @@ public static class MessagingServiceCollectionExtensions
         services.Configure<RabbitMqOptions>(configuration.GetSection(RabbitMqOptions.SectionName));
         services.AddSingleton<RabbitMqConnection>();
         services.AddSingleton<IAgentRunDispatcher, RabbitMqAgentRunDispatcher>();
+        services.AddSingleton<IRepositorySyncDispatcher, RabbitMqRepositorySyncDispatcher>();
         return services;
     }
 }

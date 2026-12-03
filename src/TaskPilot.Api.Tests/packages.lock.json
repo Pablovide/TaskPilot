@@ -55,6 +55,11 @@
           "Microsoft.Identity.Client.Extensions.Msal": "4.78.0"
         }
       },
+      "LibGit2Sharp.NativeBinaries": {
+        "type": "Transitive",
+        "resolved": "2.0.324",
+        "contentHash": "5YZVGNuO9nYFQfzRQGPGY9fdpSsABwlF2jSaZ7ydxCfjvt5Krbj/eHbXkvvgAQzp4lkjvgDrlAuuI4KTmqhDlA=="
+      },
       "Microsoft.Bcl.AsyncInterfaces": {
         "type": "Transitive",
         "resolved": "8.0.0",
@@ -337,6 +342,7 @@
       "taskpilot.infrastructure.impl": {
         "type": "Project",
         "dependencies": {
+          "LibGit2Sharp": "[0.32.0, )",
           "Microsoft.EntityFrameworkCore.SqlServer": "[10.0.13, )",
           "Microsoft.Extensions.AI": "[10.11.1, )",
           "Microsoft.Extensions.AI.Abstractions": "[10.11.1, )",
@@ -344,6 +350,15 @@
           "RabbitMQ.Client": "[7.2.2, )",
           "TaskPilot.Domain.Contracts": "[1.0.0, )",
           "TaskPilot.Infrastructure.Contracts": "[1.0.0, )"
+        }
+      },
+      "LibGit2Sharp": {
+        "type": "CentralTransitive",
+        "requested": "[0.32.0, )",
+        "resolved": "0.32.0",
+        "contentHash": "BL3eMVRnkWWS9zbz6n0H+iDVJ9ZK7hDeiuASnHlsFvwZYTJtDuBFRRVIaH//s4VlF0baOGvCeenXbobE1JLLiQ==",
+        "dependencies": {
+          "LibGit2Sharp.NativeBinaries": "[2.0.324]"
         }
       },
       "Microsoft.AspNetCore.Authentication.JwtBearer": {

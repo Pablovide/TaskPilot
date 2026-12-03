@@ -9,10 +9,10 @@ Domain command to operationId matrix. Public domain commands with no operation a
 |---|---|---|---|---|
 | identity | 4 | 1 | 0 | 5 |
 | admin | 7 | 2 | 0 | 9 |
-| projects | 14 | 4 | 0 | 18 |
+| projects | 14 | 6 | 0 | 20 |
 | tasks | 7 | 8 | 3 | 18 |
 | agents | 9 | 4 | 1 | 14 |
-| **all** | 41 | 19 | 4 | 64 |
+| **all** | 41 | 21 | 4 | 66 |
 
 ## Exposed commands
 
@@ -45,6 +45,8 @@ Domain command to operationId matrix. Public domain commands with no operation a
 | projects | `LinkProjectRepository` | POST | `/projects/{projectId}/repository` | must | `Project.LinkRepository` | ProjectAccess |
 | projects | `UpdateProjectRepository` | PUT | `/projects/{projectId}/repository` | should | `Project.UpdateRepositoryLink` | ProjectAccess |
 | projects | `UnlinkProjectRepository` | DELETE | `/projects/{projectId}/repository` | should | `Project.UnlinkRepository` | ProjectAccess |
+| projects | `SyncProjectRepository` | POST | `/projects/{projectId}/repository/sync` | should | `Project.MarkSyncQueued` | ProjectAccess |
+| projects | `ListProjectRepositoryBranches` | GET | `/projects/{projectId}/repository/branches` | should | `query` | ProjectAccess |
 | projects | `ListTeams` | GET | `/teams` | must | `query` | Authenticated |
 | projects | `CreateTeam` | POST | `/teams` | must | `Team.Create` | Administrator |
 | projects | `GetTeam` | GET | `/teams/{teamId}` | must | `query` | Authenticated |
@@ -86,10 +88,10 @@ Domain command to operationId matrix. Public domain commands with no operation a
 `x-domain-command` may list alternatives (`A | B`); each alternative is a covered command. `MoveTask` is the `TaskTransitions.ForDrag` policy and runs `StartDoing`, `SendToReview`, `ReturnToDoing`, `Complete` or `ReturnToBacklog`.
 Requirements source: no document with MoSCoW priorities exists in the repository, so `x-moscow` was only checked for internal consistency.
 
-## Implementation status (runtime, after task 3.5a phase 1)
+## Implementation status (runtime, after task 3.5b)
 
 Derived from the controllers: an operation is implemented when its action no longer returns `NotImplementedYet()` (501
-`Common.NotImplemented`). 46 of 64 operations are implemented (38 after 3.2, + 5 in 3.4, + 3 in 3.5a phase 1).
+`Common.NotImplemented`). 52 of 66 operations are implemented (38 after 3.2, + 5 in 3.4, + 3 in 3.5a phase 1, + 6 in 3.5b).
 
 | Status | Operations |
 |---|---|
@@ -101,7 +103,7 @@ Derived from the controllers: an operation is implemented when its action no lon
 | Still 501, tasks 3.6 / 3.7 (agents) | `ListRefinementRounds`, `GetRefinementRound`, `QueueAnalystRun`, `AnswerRefinementQuestion`, `ConfirmRefinementScore` (3.6); `ListTaskAgentRuns`, `GetAgentRun`, `CancelAgentRun`, `GetAgentRunProposal`, `ApproveAgentRunProposal`, `ListTaskCheckpoints`, `AddTaskCheckpoint`, `ListTaskSummaries`, `AddTaskSummary` (3.7) |
 | Implemented in 3.2 (users, RBAC) | `ChangeMyPassword`, `CreateUser`, `ListUsers`, `GetUser` (with teams, ADR 0075), `ChangeUserRole`, `DeactivateUser`, `ReactivateUser`, `CreateProject`, `GetProject`, `ArchiveProject`, `UnarchiveProject`, `ListProjectAccess`, `GrantProjectAccess`, `RevokeProjectAccess`, `ListProjectMembers`, `ListTeams`, `CreateTeam`, `GetTeam`, `AddTeamMember`, `RemoveTeamMember`. Every action's authorization level is pinned to `x-authz` by `AuthorizationParityTests` (ADR 0072) |
 | Implemented in 3.5a phase 1 (AI provider, Ollama) | `GetAiProvider` (404 `Agents.ProviderNotConfigured` until configured), `ConfigureAiProvider` (upsert 201/200, write-only AES-GCM-protected `apiKey`, 409 after lost save races), `TestAiProvider` (real structured completion through `ILlmClient`, fixed sanitized messages, 5 per minute per administrator). Commercial is stored but answers "not supported yet" until phase 2 (Anthropic API) |
-| Still 501, task 3.5b (Git repository access) | `GetProjectRepository`, `LinkProjectRepository`, `UpdateProjectRepository`, `UnlinkProjectRepository` |
+| Implemented in 3.5b (Git repository access; ADRs 0103-0111) | `GetProjectRepository`, `LinkProjectRepository`, `UpdateProjectRepository`, `UnlinkProjectRepository`, `SyncProjectRepository`, `ListProjectRepositoryBranches` |
 | Not built (Won't for the MVP) | task deletion, comment deletion: neither the domain nor the contract has them |
 
 ### Used by the web UI (task 3.3)
@@ -127,7 +129,7 @@ The 3.1 task operations now have a client in `web/` (ADRs 0080, 0082, 0084). `If
 |---|---|
 | `User.CreateInitialAdmin` | Bootstrap by seeding; no administrator exists to call an API |
 | `RefreshToken.Revoke` | Internal; only `RevokeAllRefreshTokens` is reachable (logout) |
-| `Project.RecordSync`, `Project.ReserveTaskNumber` | Worker or task-creation internals, no actor |
+| `Project.MarkSyncStarted`, `Project.RecordSyncSucceeded`, `Project.RecordSyncFailed`, `Project.ReserveTaskNumber` | Worker or task-creation internals, no actor |
 | `Project.HasAccess`, `Team.HasMember` | Queries used for authorization |
 | Project rename/description/key edit, team rename/delete | No domain method |
 | `TaskItem.StartDoing`, `SendToReview`, `ReturnToDoing`, `Complete`, `ReturnToBacklog` | Reached only through `MoveTask` (R5) |
@@ -146,7 +148,7 @@ Not edited in this task; see each `ws<N>-report.md` and `review1-coverage-notes.
 - (Closed in 3.5a phase 1: R12, `ActivityEntry.Model` and `EstimatedCostUsd` with the `ILlmPricing` port; entries are written by the agents of 3.6/3.7.)
 - **Gap against R11:** the analyst `rationale` is not persisted on `RefinementRound`.
 - `ErrorType.Unauthenticated` (or confirm the Api owns 401), `IdentityErrors.InvalidCredentials`, single-token revoke (closed in 3.5a: `AgentErrors.ProviderNotConfigured`). (Closed in 3.2: `IdentityErrors.UserNotFound`; refresh tokens revoked on password and role change, ADR 0073.)
-- `Project.UpdateRepositoryLink` option to keep the credential; project edit method (Won't in 3.2: project rename/edit, team rename/delete, user hard delete, self-registration).
+- (Closed in 3.5b: the keep / replace / clear option of `Project.UpdateRepositoryLink`, ADR 0103.) Project edit method (Won't in 3.2: project rename/edit, team rename/delete, user hard delete, self-registration).
 - `TaskItem.Edit(title, description, now)`; `TaskErrors.TaskNotFound`. (Closed in 3.4: `TaskErrors.AttachmentNotFound`, plus `AttachmentContentMissing` and `LinkTargetInvalid`.)
 - `AgentErrors.RunAlreadyActive`, `ProposalNotFound`, `ProposalAlreadyApproved`, `AgentRun.ApproveProposal`.
 - Domain rule for "task already promoted" (`Refinement.AlreadyPromoted`); a retry command or `SameAssignee` relaxation after a terminal pipeline run.

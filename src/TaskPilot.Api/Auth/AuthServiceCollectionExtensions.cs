@@ -22,6 +22,8 @@ public static class AuthServiceCollectionExtensions
 
     public const int DefaultAiProviderTestPermitLimit = 5;
 
+    public const int DefaultRepositorySyncPermitLimit = 6;
+
     public static IServiceCollection AddTaskPilotAuth(this IServiceCollection services, IConfiguration configuration)
     {
         var jwt = configuration.GetSection(JwtOptions.SectionName).Get<JwtOptions>() ?? new JwtOptions();
@@ -84,6 +86,15 @@ public static class AuthServiceCollectionExtensions
             options.AddPolicy(AuthPolicies.PasswordRateLimit, http => UserWindow(http, configuration, "Password", DefaultPasswordPermitLimit));
             // TestAiProvider spends provider quota on every call: per administrator, 5 per minute (RateLimiting:AiProviderTest:*).
             options.AddPolicy(AuthPolicies.AiProviderTestRateLimit, http => UserWindow(http, configuration, "AiProviderTest", DefaultAiProviderTestPermitLimit));
+            // DECISION (3.5b WS6 F1): the limiter runs before authorization, so a partition keyed by the project alone let callers
+            // without access (even anonymous ones) spend a project's quota and lock its members out. The partition is the project AND
+            // the caller (JWT subject, client IP when anonymous): each caller gets 6 per minute per project; the Sync idempotency rule
+            // (no second message while Queued/Syncing) still bounds the work per project. Rejected: limiting inside the service after
+            // the access guard (a second limiter mechanism beside the ASP.NET one).
+            options.AddPolicy(AuthPolicies.RepositorySyncRateLimit, http => RateLimitPartition.GetFixedWindowLimiter(
+                $"RepositorySync:{ProjectPartition(http)}:{http.User.FindFirst(AuthClaims.Subject)?.Value ?? "ip:" + http.Connection.RemoteIpAddress}",
+                _ => new FixedWindowRateLimiterOptions
+                { PermitLimit = DefaultRepositorySyncPermitLimit, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
             options.OnRejected = async (context, cancellationToken) =>
             {
                 var http = context.HttpContext;
@@ -122,6 +133,11 @@ public static class AuthServiceCollectionExtensions
         app.UseRateLimiter();
         return app;
     }
+
+    // DECISION (3.5b review 1 R1-06): the route value as typed has many spellings (letter case, braces, no dashes) and each one
+    // had a quota of its own. One canonical form per project; whatever is not an id shares one bucket.
+    private static string ProjectPartition(HttpContext http) =>
+        Guid.TryParse(http.Request.RouteValues["projectId"]?.ToString(), out var projectId) ? projectId.ToString("D") : "unknown";
 
     // Partitioned by the authenticated user (the JWT subject), falling back to the client IP.
     private static RateLimitPartition<string> UserWindow(HttpContext http, IConfiguration configuration, string name, int defaultPermit) =>

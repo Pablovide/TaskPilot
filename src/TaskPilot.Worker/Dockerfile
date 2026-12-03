@@ -20,6 +20,7 @@ RUN dotnet publish TaskPilot.Worker/TaskPilot.Worker.csproj -c Release --no-rest
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
 WORKDIR /app
 COPY --from=build /app .
+RUN mkdir -p /var/lib/taskpilot/repos && chown "$APP_UID" /var/lib/taskpilot/repos
 USER $APP_UID
 ENV ASPNETCORE_URLS=http://+:8081
 EXPOSE 8081

@@ -11,6 +11,9 @@ export function Sidebar() {
   const pathname = usePathname();
   const { user } = useAuth();
   const projects = useQuery({ queryKey: ["projects"], queryFn: listProjects });
+  // The current project is the one in the URL (board, task, settings); elsewhere there is none and the entry is hidden (G11).
+  const projectId = /^\/projects\/([^/]+)/.exec(pathname)?.[1];
+  const settingsHref = projectId ? `/projects/${projectId}/settings` : null;
 
   return (
     <aside className="flex h-full w-60 shrink-0 flex-col gap-1 border-r border-border-default bg-bg-surface px-4 py-5">
@@ -36,9 +39,11 @@ export function Sidebar() {
           ))}
         </div>
         <div className="flex-1" />
-        <ShellNavItem href="/settings" active={pathname === "/settings"}>
-          Project settings
-        </ShellNavItem>
+        {settingsHref ? (
+          <ShellNavItem href={settingsHref} active={pathname === settingsHref}>
+            Project settings
+          </ShellNavItem>
+        ) : null}
         {user?.role === "Admin" ? (
           <ShellNavItem href="/admin" active={pathname === "/admin"}>
             Admin

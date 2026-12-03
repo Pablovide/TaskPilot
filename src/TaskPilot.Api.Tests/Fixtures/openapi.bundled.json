@@ -1575,7 +1575,7 @@
           "projects"
         ],
         "summary": "Get the repository link of a project",
-        "description": "Query over `Project.RepositoryLink` (P-10, P-13). Credentials are write-only (R10): the response carries\n`hasCredentials`, never the secret. Errors: `Projects.RepositoryNotLinked` (404).\n",
+        "description": "Query over `Project.RepositoryLink` (P-10, P-13). Credentials are write-only (R10): the response carries\n`hasCredentials`, never the secret. It also carries the state of the Worker's read-only clone; clients poll this\noperation while `syncStatus` is `Queued` or `Syncing`. `syncStale` becomes true when such a state has lasted longer than\none sync may take; `SyncProjectRepository` then queues again. Errors: `Projects.RepositoryNotLinked` (404).\n",
         "x-authz": "ProjectAccess",
         "x-moscow": "must",
         "x-domain-command": "query",
@@ -1594,7 +1594,26 @@
                       "url": "https://github.com/Pablovide/TaskPilot.git",
                       "defaultBranch": "main",
                       "hasCredentials": true,
-                      "lastSyncedAt": "2026-10-21T18:00:00Z"
+                      "syncStatus": "Succeeded",
+                      "syncStale": false,
+                      "lastSyncedAt": "2026-10-21T18:00:00Z",
+                      "lastSyncError": null,
+                      "headCommit": "7fd1a60b01f91b314f59955a4e4d4e80d8edf11d",
+                      "repositorySizeBytes": 1048576
+                    }
+                  },
+                  "failed": {
+                    "value": {
+                      "id": "9b1d2c3e-4f50-4a61-8b72-c3d4e5f60718",
+                      "url": "https://github.com/Pablovide/TaskPilot.git",
+                      "defaultBranch": "main",
+                      "hasCredentials": true,
+                      "syncStatus": "Failed",
+                      "syncStale": false,
+                      "lastSyncedAt": null,
+                      "lastSyncError": "Authentication failed.",
+                      "headCommit": null,
+                      "repositorySizeBytes": null
                     }
                   }
                 }
@@ -1618,7 +1637,7 @@
           "projects"
         ],
         "summary": "Link a repository to a project",
-        "description": "Domain command `Project.LinkRepository` (P-10, P-13). Members of a team with access and administrators\nmay both configure the repository (R4); a caller without access sees 404 (the domain's\n`Projects.NoAccess` is masked by R4). Access to the repository is read-only (ADR 0009). One link per\nproject (`Projects.RepositoryAlreadyLinked`, 409). Allowed on an archived project (P-09).\nErrors: `Projects.RepositoryUrlInvalid`, `Common.BranchNameInvalid` (400).\n",
+        "description": "Domain command `Project.LinkRepository` (P-10, P-13). Members of a team with access and administrators\nmay both configure the repository (R4); a caller without access sees 404 (the domain's\n`Projects.NoAccess` is masked by R4). Access to the repository is read-only (ADR 0009). One link per\nproject (`Projects.RepositoryAlreadyLinked`, 409). Allowed on an archived project (P-09).\nThe URL must be `https` without user information, query or fragment, on a host the installation allows. A port other\nthan 443 is refused with `Projects.RepositoryHostNotAllowed` unless the allow-list names that exact `host:port`. An\nomitted, null, empty or whitespace-only `credentials` links without one. After the link is saved a sync is queued\n(`Project.MarkSyncQueued`, then the `SyncRepository` message), so the response normally says `syncStatus: Queued`.\nErrors: `Projects.RepositoryUrlInvalid`, `Projects.RepositoryUrlSchemeNotAllowed`,\n`Projects.RepositoryHostNotAllowed`, `Common.BranchNameInvalid` (400), `Projects.RepositoryAlreadyLinked`,\n`Concurrency.Conflict` (409, a parallel request linked the project first).\n",
         "x-authz": "ProjectAccess",
         "x-moscow": "must",
         "x-domain-command": "Project.LinkRepository",
@@ -1667,7 +1686,12 @@
                       "url": "https://github.com/Pablovide/TaskPilot.git",
                       "defaultBranch": "main",
                       "hasCredentials": true,
-                      "lastSyncedAt": null
+                      "syncStatus": "Queued",
+                      "syncStale": false,
+                      "lastSyncedAt": null,
+                      "lastSyncError": null,
+                      "headCommit": null,
+                      "repositorySizeBytes": null
                     }
                   }
                 }
@@ -1684,7 +1708,7 @@
             "$ref": "#/components/responses/ProjectNotFound"
           },
           "409": {
-            "$ref": "#/components/responses/RepositoryAlreadyLinked"
+            "$ref": "#/components/responses/RepositoryLinkConflict"
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -1697,7 +1721,7 @@
           "projects"
         ],
         "summary": "Replace the repository link of a project",
-        "description": "Domain command `Project.UpdateRepositoryLink` (P-11). Full replacement: the link keeps its id, a different\nURL resets `lastSyncedAt`. Members and administrators may both call it (R4).\nErrors: `Projects.RepositoryNotLinked` (404), `Projects.RepositoryUrlInvalid`,\n`Common.BranchNameInvalid` (400).\n",
+        "description": "Domain command `Project.UpdateRepositoryLink` (P-11). Replaces `url` and `defaultBranch`; `credentials` follows the\nkeep-or-clear rule below. The link keeps its id. A different URL drops everything the last sync reported\n(`syncStatus`, `lastSyncedAt`, `headCommit`, size, branches); a different default branch drops `headCommit` and keeps\nthe branch list. When the URL, the branch or the credential changed, a new sync is queued. Members and administrators\nmay both call it (R4). The URL and host rules are those of `LinkProjectRepository`.\n**Keep or clear:** omitting `credentials` keeps the stored token only while the URL keeps its host and effective port;\nwhen either changes, the stored token is removed (`hasCredentials: false`), so a stored token is never sent to another\nserver. `null`, an empty or a whitespace-only string removes it; another string replaces it; any other JSON type is\n400 `Validation.Failed`.\nErrors: `Projects.RepositoryNotLinked` (404), `Projects.RepositoryUrlInvalid`,\n`Projects.RepositoryUrlSchemeNotAllowed`, `Projects.RepositoryHostNotAllowed`, `Common.BranchNameInvalid` (400),\n`Concurrency.Conflict` (409, the link changed while the request was applied; nothing was saved).\n",
         "x-authz": "ProjectAccess",
         "x-moscow": "should",
         "x-domain-command": "Project.UpdateRepositoryLink",
@@ -1709,11 +1733,24 @@
                 "$ref": "#/components/schemas/RepositoryLinkRequest"
               },
               "examples": {
-                "update": {
+                "keepCredential": {
+                  "value": {
+                    "url": "https://github.com/Pablovide/TaskPilot.git",
+                    "defaultBranch": "develop"
+                  }
+                },
+                "replaceCredential": {
                   "value": {
                     "url": "https://github.com/Pablovide/TaskPilot.git",
                     "defaultBranch": "develop",
                     "credentials": "ghp_exampleTokenNotReal"
+                  }
+                },
+                "clearCredential": {
+                  "value": {
+                    "url": "https://github.com/Pablovide/TaskPilot.git",
+                    "defaultBranch": "develop",
+                    "credentials": null
                   }
                 }
               }
@@ -1735,7 +1772,12 @@
                       "url": "https://github.com/Pablovide/TaskPilot.git",
                       "defaultBranch": "develop",
                       "hasCredentials": true,
-                      "lastSyncedAt": "2026-10-21T18:00:00Z"
+                      "syncStatus": "Queued",
+                      "syncStale": false,
+                      "lastSyncedAt": "2026-10-21T18:00:00Z",
+                      "lastSyncError": null,
+                      "headCommit": null,
+                      "repositorySizeBytes": 1048576
                     }
                   }
                 }
@@ -1751,6 +1793,9 @@
           "404": {
             "$ref": "#/components/responses/RepositoryNotLinked"
           },
+          "409": {
+            "$ref": "#/components/responses/RepositoryConcurrencyConflict"
+          },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
           }
@@ -1762,7 +1807,7 @@
           "projects"
         ],
         "summary": "Unlink the repository of a project",
-        "description": "Domain command `Project.UnlinkRepository` (P-12). Members and administrators may both call it (R4).\nThe stored credential is discarded. Errors: `Projects.RepositoryNotLinked` (404).\n",
+        "description": "Domain command `Project.UnlinkRepository` (P-12). Members and administrators may both call it (R4).\nThe stored credential is discarded, the branch list is deleted and the Worker is asked to remove its clone\n(`DeleteRepositoryClone`). Nothing is written to the remote. Errors: `Projects.RepositoryNotLinked` (404),\n`Concurrency.Conflict` (409, the link changed while the request was applied; it is still there).\n",
         "x-authz": "ProjectAccess",
         "x-moscow": "should",
         "x-domain-command": "Project.UnlinkRepository",
@@ -1775,6 +1820,134 @@
           },
           "404": {
             "$ref": "#/components/responses/RepositoryNotLinked"
+          },
+          "409": {
+            "$ref": "#/components/responses/RepositoryConcurrencyConflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/repository/sync": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/ProjectId"
+        }
+      ],
+      "post": {
+        "operationId": "SyncProjectRepository",
+        "tags": [
+          "projects"
+        ],
+        "summary": "Request a sync of the linked repository",
+        "description": "Domain command `Project.MarkSyncQueued`, then the `SyncRepository` message (ADR 0104). The Worker fetches the\nrepository read-only. The response is the link as it is now; poll `GetProjectRepository` (the `Location`) until\n`syncStatus` is `Succeeded` or `Failed`. While a sync is already `Queued` or `Syncing` nothing is queued again and the\ncurrent state is returned, also with 202, unless that state is stale (`syncStale`: older than the sync timeout plus\ntwo minutes, so its message was lost or its worker died); then it is queued again. A request that loses against a\nparallel change of the link queues nothing and answers 202 with the stored state. Members and administrators may both\ncall it (R4).\nRate limited per project and caller (6 per minute for each caller on each project, 429 with `Retry-After`): the limiter\nruns before authorization, so callers without access cannot spend a member's quota (3.5b WS6 F1).\nErrors: `Projects.RepositoryNotLinked` (404), `Projects.Archived` (409).\n",
+        "x-authz": "ProjectAccess",
+        "x-moscow": "should",
+        "x-domain-command": "Project.MarkSyncQueued",
+        "responses": {
+          "202": {
+            "description": "A sync is queued or already running.",
+            "headers": {
+              "Location": {
+                "$ref": "#/components/headers/Location"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepositoryLink"
+                },
+                "examples": {
+                  "queued": {
+                    "value": {
+                      "id": "9b1d2c3e-4f50-4a61-8b72-c3d4e5f60718",
+                      "url": "https://github.com/Pablovide/TaskPilot.git",
+                      "defaultBranch": "main",
+                      "hasCredentials": true,
+                      "syncStatus": "Queued",
+                      "syncStale": false,
+                      "lastSyncedAt": "2026-10-21T18:00:00Z",
+                      "lastSyncError": null,
+                      "headCommit": "7fd1a60b01f91b314f59955a4e4d4e80d8edf11d",
+                      "repositorySizeBytes": 1048576
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "$ref": "#/components/responses/RepositoryNotLinked"
+          },
+          "409": {
+            "$ref": "#/components/responses/RepositorySyncArchived"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/repository/branches": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/ProjectId"
+        }
+      ],
+      "get": {
+        "operationId": "ListProjectRepositoryBranches",
+        "tags": [
+          "projects"
+        ],
+        "summary": "List the branches of the linked repository",
+        "description": "Query. The remote branches as of the last successful sync (a snapshot stored with the link; the Api runs no Git),\nthe default branch first, then newest commit first. A later failed sync keeps the previous snapshot. A suggestion\nlist only: a task's working branch may name a branch that does not exist yet.\nErrors: `Projects.RepositoryNotLinked` (404), `Projects.RepositoryNotSynced` (409, no sync of this URL has\nsucceeded yet).\n",
+        "x-authz": "ProjectAccess",
+        "x-moscow": "should",
+        "x-domain-command": "query",
+        "responses": {
+          "200": {
+            "description": "Branches at the last successful sync.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepositoryBranchList"
+                },
+                "examples": {
+                  "branches": {
+                    "value": {
+                      "items": [
+                        {
+                          "name": "main",
+                          "headCommit": "7fd1a60b01f91b314f59955a4e4d4e80d8edf11d",
+                          "lastCommitAt": "2026-10-20T11:30:00Z",
+                          "isDefault": true
+                        },
+                        {
+                          "name": "feature/login",
+                          "headCommit": "762941318ee16e59dabbacb1b4049eec22f0d303",
+                          "lastCommitAt": "2026-10-21T09:00:00Z",
+                          "isDefault": false
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "$ref": "#/components/responses/RepositoryNotLinked"
+          },
+          "409": {
+            "$ref": "#/components/responses/RepositoryNotSynced"
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -5066,16 +5239,35 @@
           }
         ]
       },
+      "RepositorySyncStatus": {
+        "type": "string",
+        "description": "State of the clone. A failed sync keeps `lastSyncedAt`, `headCommit`, the size and the branches of the last success.",
+        "enum": [
+          "NeverSynced",
+          "Queued",
+          "Syncing",
+          "Succeeded",
+          "Failed"
+        ],
+        "examples": [
+          "Succeeded"
+        ]
+      },
       "RepositoryLink": {
         "type": "object",
-        "description": "Read-only git access settings of a project (ADR 0009). The credential is never returned (R10).",
+        "description": "Read-only git access settings of a project (ADR 0009) and the state of its clone. The credential is never returned (R10).",
         "additionalProperties": false,
         "required": [
           "id",
           "url",
           "defaultBranch",
           "hasCredentials",
-          "lastSyncedAt"
+          "syncStatus",
+          "syncStale",
+          "lastSyncedAt",
+          "lastSyncError",
+          "headCommit",
+          "repositorySizeBytes"
         ],
         "properties": {
           "id": {
@@ -5084,7 +5276,7 @@
           "url": {
             "type": "string",
             "format": "uri",
-            "description": "Absolute http, https, ssh or git URL. scp-like addresses (`git@host:org/repo.git`) are rejected."
+            "description": "Absolute https URL without user information, query or fragment."
           },
           "defaultBranch": {
             "type": "string",
@@ -5094,8 +5286,15 @@
           "hasCredentials": {
             "type": "boolean"
           },
+          "syncStatus": {
+            "$ref": "#/components/schemas/RepositorySyncStatus"
+          },
+          "syncStale": {
+            "type": "boolean",
+            "description": "True while `syncStatus` is `Queued` or `Syncing` and that state has lasted longer than the sync timeout plus two minutes: `SyncProjectRepository` queues the sync again. False otherwise."
+          },
           "lastSyncedAt": {
-            "description": "Set by the worker (`Project.RecordSync`); null until the first sync or after the URL changes.",
+            "description": "Time of the last successful sync; null until one of the current URL succeeds.",
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Timestamp"
@@ -5104,6 +5303,41 @@
                 "type": "null"
               }
             ]
+          },
+          "lastSyncError": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 500,
+            "description": "Why the last sync failed, while `syncStatus` is `Failed`; null otherwise. Always one of the fixed messages `Host not allowed.`, `Authentication failed.`, `Repository not found.`, `Default branch not found.`, `Timed out.`, `Repository too large.` and `Network error.`; never text from the remote or an exception.",
+            "enum": [
+              "Host not allowed.",
+              "Authentication failed.",
+              "Repository not found.",
+              "Default branch not found.",
+              "Timed out.",
+              "Repository too large.",
+              "Network error.",
+              null
+            ]
+          },
+          "headCommit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[0-9a-f]{40}$",
+            "description": "Head of the default branch at the last successful sync; null before the first one and after the URL or the default branch changed."
+          },
+          "repositorySizeBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0,
+            "description": "Size of the clone at the last successful sync."
           }
         },
         "readOnly": true,
@@ -5113,7 +5347,12 @@
             "url": "https://github.com/Pablovide/TaskPilot.git",
             "defaultBranch": "main",
             "hasCredentials": true,
-            "lastSyncedAt": null
+            "syncStatus": "NeverSynced",
+            "syncStale": false,
+            "lastSyncedAt": null,
+            "lastSyncError": null,
+            "headCommit": null,
+            "repositorySizeBytes": null
           }
         ]
       },
@@ -5128,7 +5367,8 @@
           "url": {
             "type": "string",
             "format": "uri",
-            "maxLength": 2048
+            "maxLength": 2048,
+            "description": "Absolute https URL without user information, query or fragment, on a host the installation allows (another port than 443 only when the allow-list names that `host:port`). http, ssh, git and scp-like addresses (`git@host:org/repo.git`) are rejected."
           },
           "defaultBranch": {
             "type": "string",
@@ -5137,11 +5377,13 @@
             "description": "A valid git branch name (subset of `git check-ref-format`)."
           },
           "credentials": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "writeOnly": true,
-            "minLength": 1,
             "maxLength": 1024,
-            "description": "Access token or secret. Write-only; encrypted before storage (ADR 0022). Omit for a public repository."
+            "description": "Optional access token. Write-only; encrypted before storage (ADR 0022). On `LinkProjectRepository`, omit it (or send null or a blank string) for a public repository. On `UpdateProjectRepository`, OMIT it to keep the stored token (it is removed anyway when the URL's host or port changes), send null or a blank string to remove it, send a value to replace it. A blank string is empty or whitespace only."
           }
         },
         "examples": [
@@ -5149,6 +5391,67 @@
             "url": "https://github.com/Pablovide/TaskPilot.git",
             "defaultBranch": "main",
             "credentials": "ghp_exampleTokenNotReal"
+          }
+        ]
+      },
+      "RepositoryBranch": {
+        "type": "object",
+        "description": "A remote branch as of the last successful sync.",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "headCommit",
+          "lastCommitAt",
+          "isDefault"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "Case-sensitive git branch name."
+          },
+          "headCommit": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{40}$"
+          },
+          "lastCommitAt": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "isDefault": {
+            "type": "boolean",
+            "description": "True for the default branch of the link."
+          }
+        },
+        "readOnly": true,
+        "examples": [
+          {
+            "name": "main",
+            "headCommit": "7fd1a60b01f91b314f59955a4e4d4e80d8edf11d",
+            "lastCommitAt": "2026-10-20T11:30:00Z",
+            "isDefault": true
+          }
+        ]
+      },
+      "RepositoryBranchList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "maxItems": 500,
+            "items": {
+              "$ref": "#/components/schemas/RepositoryBranch"
+            }
+          }
+        },
+        "readOnly": true,
+        "examples": [
+          {
+            "items": []
           }
         ]
       },
@@ -7498,7 +7801,7 @@
         }
       },
       "RepositoryBadRequest": {
-        "description": "Validation failure. `code` is `Projects.RepositoryUrlInvalid` or `Common.BranchNameInvalid`.",
+        "description": "Validation failure. `code` is `Projects.RepositoryUrlInvalid`, `Projects.RepositoryUrlSchemeNotAllowed`, `Projects.RepositoryHostNotAllowed`, `Common.BranchNameInvalid` or `Validation.Failed` (shape of the body, such as a credential over 1024 characters or one that is neither a string nor null).",
         "content": {
           "application/problem+json": {
             "schema": {
@@ -7510,12 +7813,42 @@
                   "type": "about:blank",
                   "title": "Validation failed",
                   "status": 400,
-                  "detail": "Repository URL must be an absolute http, https, ssh or git URL.",
+                  "detail": "Repository URL must be an absolute https URL without user information, query or fragment.",
                   "code": "Projects.RepositoryUrlInvalid",
                   "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
                   "errors": {
                     "url": [
-                      "Repository URL must be an absolute http, https, ssh or git URL."
+                      "Repository URL must be an absolute https URL without user information, query or fragment."
+                    ]
+                  }
+                }
+              },
+              "schemeNotAllowed": {
+                "value": {
+                  "type": "about:blank",
+                  "title": "Validation failed",
+                  "status": 400,
+                  "detail": "Repository URL must use https.",
+                  "code": "Projects.RepositoryUrlSchemeNotAllowed",
+                  "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+                  "errors": {
+                    "url": [
+                      "Repository URL must use https."
+                    ]
+                  }
+                }
+              },
+              "hostNotAllowed": {
+                "value": {
+                  "type": "about:blank",
+                  "title": "Validation failed",
+                  "status": 400,
+                  "detail": "The repository host is not allowed on this installation.",
+                  "code": "Projects.RepositoryHostNotAllowed",
+                  "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+                  "errors": {
+                    "url": [
+                      "The repository host is not allowed on this installation."
                     ]
                   }
                 }
@@ -7524,8 +7857,30 @@
           }
         }
       },
-      "RepositoryAlreadyLinked": {
-        "description": "The project already has a repository (`Projects.RepositoryAlreadyLinked`).",
+      "RepositoryConcurrencyConflict": {
+        "description": "The link changed while the request was applied (`Concurrency.Conflict`); nothing was saved.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            },
+            "examples": {
+              "concurrent": {
+                "value": {
+                  "type": "about:blank",
+                  "title": "Conflict",
+                  "status": 409,
+                  "detail": "The resource kept changing while the request was applied. Try again.",
+                  "code": "Concurrency.Conflict",
+                  "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+                }
+              }
+            }
+          }
+        }
+      },
+      "RepositoryLinkConflict": {
+        "description": "The project already has a repository (`Projects.RepositoryAlreadyLinked`), or a parallel request changed it while this one was applied (`Concurrency.Conflict`).",
         "content": {
           "application/problem+json": {
             "schema": {
@@ -7539,6 +7894,60 @@
                   "status": 409,
                   "detail": "The project already has a linked repository.",
                   "code": "Projects.RepositoryAlreadyLinked",
+                  "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+                }
+              },
+              "concurrent": {
+                "value": {
+                  "type": "about:blank",
+                  "title": "Conflict",
+                  "status": 409,
+                  "detail": "The resource kept changing while the request was applied. Try again.",
+                  "code": "Concurrency.Conflict",
+                  "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+                }
+              }
+            }
+          }
+        }
+      },
+      "RepositorySyncArchived": {
+        "description": "The project is archived, so no sync can be requested (`Projects.Archived`).",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            },
+            "examples": {
+              "archived": {
+                "value": {
+                  "type": "about:blank",
+                  "title": "Conflict",
+                  "status": 409,
+                  "detail": "The project is archived.",
+                  "code": "Projects.Archived",
+                  "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+                }
+              }
+            }
+          }
+        }
+      },
+      "RepositoryNotSynced": {
+        "description": "No sync of the linked URL has succeeded yet (`Projects.RepositoryNotSynced`).",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            },
+            "examples": {
+              "notSynced": {
+                "value": {
+                  "type": "about:blank",
+                  "title": "Conflict",
+                  "status": 409,
+                  "detail": "The repository has not been synced successfully yet.",
+                  "code": "Projects.RepositoryNotSynced",
                   "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
                 }
               }

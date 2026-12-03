@@ -19,9 +19,15 @@
     <PackageReference Include="Microsoft.Extensions.AI.Abstractions" />
     <PackageReference Include="Microsoft.Extensions.Configuration.Abstractions" />
     <PackageReference Include="Microsoft.Extensions.Http" />
+    <PackageReference Include="LibGit2Sharp" />
     <PackageReference Include="Microsoft.Extensions.Identity.Core" />
     <PackageReference Include="OllamaSharp" />
     <PackageReference Include="RabbitMQ.Client" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 3.5b G12: the Git clone store and context provider expose an internal seam that accepts a local path, for tests only. -->
+    <InternalsVisibleTo Include="TaskPilot.Api.Tests" />
   </ItemGroup>
 
 </Project>

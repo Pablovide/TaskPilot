@@ -60,7 +60,12 @@ src/TaskPilot.Domain.Contracts/   (model and ports; services live in src/TaskPil
 │   │   ├── Project.cs, ProjectAccess.cs, RepositoryLink.cs
 │   │   ├── ProjectKey.cs, ProjectName.cs, RepositoryUrl.cs
 │   │   ├── IProjectRepository.cs
-│   │   └── ProjectCreated.cs, ProjectAccessGranted.cs, ProjectAccessRevoked.cs
+│   │   ├── ProjectCreated.cs, ProjectAccessGranted.cs, ProjectAccessRevoked.cs
+│   │   ├── SyncStatus.cs, SyncTransition.cs, CommitSha.cs, RepositoryBranch.cs      (task 3.5b)
+│   │   └── RepositoryCredentialUpdate.cs, RepositorySyncFailure.cs, RepositorySyncFailures.cs
+│   ├── Repositories/       TaskPilot.Domain.Projects.Repositories   (task 3.5b, ports of the repository access)
+│   │   ├── IRepositoryUrlPolicy.cs
+│   │   └── IRepositoryCloneStore.cs, RepositorySyncTarget.cs, RepositorySyncOutcome.cs
 │   └── ProjectErrors.cs    TaskPilot.Domain.Projects
 ├── Tasks/
 │   ├── TaskItems/          TaskPilot.Domain.Tasks.TaskItems
@@ -147,6 +152,13 @@ port = repository / unit-of-work interface, errors = static error catalog, infra
 | IProjectRepository | port | Projects | spec |
 | ProjectCreated, ProjectAccessGranted, ProjectAccessRevoked | event | Projects | proposed |
 | ProjectErrors | errors | Projects | spec |
+| SyncStatus (NeverSynced, Queued, Syncing, Succeeded, Failed) | enum | Projects | task 3.5b |
+| SyncTransition (Applied, Stale) | enum | Projects | task 3.5b |
+| CommitSha, RepositoryBranch, RepositoryCredentialUpdate | VO | Projects | task 3.5b |
+| RepositorySyncFailure / RepositorySyncFailures | enum / errors | Projects | task 3.5b |
+| IRepositoryUrlPolicy, IRepositoryCloneStore (RepositorySyncTarget, RepositorySyncOutcome) | port | Projects | task 3.5b |
+| IRepositorySyncDispatcher (SyncRepository, DeleteRepositoryClone, RepositoryMessaging) | port | Common | task 3.5b |
+| IRepositoryContextProvider (RepositoryContextRequest, RepositoryContextResult, RepositoryContextFile), ITokenEstimator (CharacterTokenEstimator) | port | Agents (`Agents/Llm`) | task 3.5b |
 | TaskItem | root | Tasks | spec |
 | TaskStatus | enum | Tasks | spec (clash, A-7) |
 | BlockReason | VO | Tasks | spec |
@@ -452,9 +464,12 @@ classDiagram
         +RevokeAccess(TeamId, Role actorRole) Result
         +HasAccess(IReadOnlyCollection~TeamId~ userTeams) bool
         +LinkRepository(RepositoryUrl, BranchName, EncryptedSecret?, Role actorRole, IReadOnlyCollection~TeamId~ actorTeams) Result
-        +UpdateRepositoryLink(RepositoryUrl, BranchName, EncryptedSecret?, Role actorRole, IReadOnlyCollection~TeamId~ actorTeams) Result
+        +UpdateRepositoryLink(RepositoryUrl, BranchName, RepositoryCredentialUpdate, Role actorRole, IReadOnlyCollection~TeamId~ actorTeams) Result~bool~
         +UnlinkRepository(Role actorRole, IReadOnlyCollection~TeamId~ actorTeams) Result
-        +RecordSync(DateTimeOffset now) Result
+        +MarkSyncQueued(RepositoryLinkId) SyncTransition
+        +MarkSyncStarted(RepositoryLinkId) SyncTransition
+        +RecordSyncSucceeded(RepositoryLinkId, CommitSha head, long sizeBytes, IReadOnlyCollection~RepositoryBranch~ branches, DateTimeOffset now) SyncTransition
+        +RecordSyncFailed(RepositoryLinkId, RepositorySyncFailure reason, DateTimeOffset now) SyncTransition
         +ReserveTaskNumber() Result~TaskNumber~
     }
     class ProjectAccess {
@@ -469,7 +484,24 @@ classDiagram
         +RepositoryUrl Url
         +BranchName DefaultBranch
         +EncryptedSecret? Credential
+        +SyncStatus SyncStatus
         +DateTimeOffset? LastSyncedAt
+        +string? LastSyncError
+        +CommitSha? HeadCommit
+        +long? RepositorySizeBytes
+        +IReadOnlyList~RepositoryBranch~ Branches
+        +bool HasSuccessfulSync
+    }
+    class RepositoryBranch {
+        <<value object>>
+        +BranchName Name
+        +CommitSha HeadCommit
+        +DateTimeOffset LastCommitAt
+    }
+    class CommitSha {
+        <<value object>>
+        +string Value
+        +Create(string) Result~CommitSha~$
     }
     class ProjectKey {
         <<value object>>
@@ -509,6 +541,12 @@ classDiagram
         +AccessNotFound
         +RepositoryNotLinked
         +RepositoryAlreadyLinked
+        +RepositoryUrlInvalid
+        +RepositoryUrlSchemeNotAllowed
+        +RepositoryHostNotAllowed
+        +RepositoryNotSynced
+        +BranchNotFound
+        +CommitShaInvalid
         +Archived
     }
     class ProjectCreated {
@@ -538,6 +576,10 @@ classDiagram
     Project *-- ProjectName
     RepositoryLink *-- RepositoryUrl
     RepositoryLink *-- BranchName
+    RepositoryLink *-- "0..500" RepositoryBranch
+    RepositoryLink *-- "0..1" CommitSha
+    RepositoryBranch *-- BranchName
+    RepositoryBranch *-- CommitSha
     Project ..> TaskNumber : reserves
     Project ..> ProjectCreated : raises
     Project ..> ProjectAccessGranted : raises
@@ -545,6 +587,26 @@ classDiagram
     IProjectRepository ..> Project
     Project ..> ProjectErrors
 ```
+
+**Repository link (task 3.5b, ADR 0103).** `RepositoryUrl` accepts only an absolute `https` URL with a host and no user
+information, query or fragment; which hosts are allowed is the `IRepositoryUrlPolicy` port. `UpdateRepositoryLink` takes a
+`RepositoryCredentialUpdate` (`Keep`, `Clear`, `Replace`) and returns whether the URL, the default branch or the credential
+changed. A new URL drops everything the last sync reported; a new default branch drops `HeadCommit` only. `Keep` becomes `Clear`
+when the URL's authority (IDN host and effective port) changes, so a stored token never follows the URL to another host (review 1
+R1-03, narrows G3). `MarkSyncQueued` / `MarkSyncStarted` take `now` and set `SyncStateChangedAt`; `IsSyncStale(now, staleAfter)`
+is true for a `Queued` / `Syncing` state older than the sync timeout plus a margin, and Sync then queues again (R1-02). The link
+carries a `rowversion` concurrency token (R1-05).
+
+| Command | Applies when | Effect |
+|---|---|---|
+| `MarkSyncQueued` | any state of the current link | `Queued`, error cleared |
+| `MarkSyncStarted` | any state of the current link (redelivery, duplicate) | `Syncing`, error cleared |
+| `RecordSyncSucceeded` | current link, `Syncing` | `Succeeded`; head, size, `LastSyncedAt`, branch snapshot replaced |
+| `RecordSyncFailed` | current link, `Syncing` | `Failed` with the fixed message; the last success is kept |
+
+Anything else returns `SyncTransition.Stale` and changes nothing. A sync queued again while one is running therefore makes the
+running one's report stale. The snapshot has one entry per case-sensitive name, newest commit first, at most 500, always
+including the default branch.
 
 ### 3.4 Tasks
 
