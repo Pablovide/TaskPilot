@@ -35,8 +35,8 @@ internal static class TaskTestData
     // A ReadyRefinement can only come from a real Ready round, so run a question-free round to Ready.
     public static ReadyRefinement Ready(TaskItemId taskId, int score = 5)
     {
-        var round = RefinementRound.Create(taskId, 0, 3, Score.Create(score).Value, [], Now).Value;
-        AssertSuccess(round.Evaluate(RefinementOutcome.Ready, Now));
+        var round = RefinementRound.Create(taskId, 0, 3, Score.Create(score).Value, [], "Rationale.", AgentRunId.New(), Now).Value;
+        AssertSuccess(round.Evaluate(RefinementOutcome.Ready, round.ProposedScore, "Rationale.", AgentRunId.New(), Now));
 
         return round.ToReadyRefinement().Value;
     }

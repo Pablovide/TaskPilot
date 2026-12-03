@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using TaskPilot.Domain.Agents.Runs;
+using TaskPilot.Domain.Identity.Users;
 using TaskPilot.Domain.Tasks.TaskItems;
 using TaskPilot.Infrastructure.Persistence.Conventions;
 
@@ -8,6 +9,9 @@ namespace TaskPilot.Infrastructure.Persistence.Configurations.Agents;
 
 internal sealed class AgentRunConfiguration : IEntityTypeConfiguration<AgentRun>
 {
+    /// <summary>The filtered unique index whose violation means "the task already has an active run" (C13).</summary>
+    public const string ActiveRunPerTaskIndex = "UX_AgentRuns_TaskItemId_Active";
+
     public void Configure(EntityTypeBuilder<AgentRun> builder)
     {
         builder.ToTable("AgentRuns", "agents");
@@ -15,6 +19,9 @@ internal sealed class AgentRunConfiguration : IEntityTypeConfiguration<AgentRun>
 
         builder.Ignore(r => r.TotalStageExecutions);
         builder.Ignore(r => r.IsTerminal);
+        builder.Ignore(r => r.IsActive);
+        builder.Ignore(r => r.IsCancellationRequested);
+        builder.Ignore(r => r.Duration);
 
         builder.ComplexProperty(r => r.TokenUsage, usage =>
         {
@@ -29,9 +36,23 @@ internal sealed class AgentRunConfiguration : IEntityTypeConfiguration<AgentRun>
             limits.Property(l => l.MaxAttempts).HasColumnName("LimitsMaxAttempts");
         });
         builder.Property(r => r.FailureReason).HasMaxLength(2000);
+        builder.Property(r => r.Model).HasMaxLength(AgentRun.ModelMaxLength);
+        builder.Property(r => r.PromptTemplate).HasMaxLength(AgentRun.PromptTemplateMaxLength);
 
         builder.HasOne<TaskItem>().WithMany().HasForeignKey(r => r.TaskItemId).OnDelete(DeleteBehavior.NoAction);
         builder.HasIndex(r => new { r.TaskItemId, r.Status });
+        builder.HasOne<User>().WithMany().HasForeignKey(r => r.CancellationRequestedBy).OnDelete(DeleteBehavior.NoAction);
+        builder.HasIndex(r => r.CancellationRequestedBy);
+
+        // Single active run per task (ADR 0044, R5): the race guard behind the QueueAnalystRun pre-check. The filter literal is
+        // the stored tinyint of Queued and Running (enums are stored as numbers by the model conventions).
+        builder.HasIndex(r => r.TaskItemId)
+            .IsUnique()
+            .HasDatabaseName(ActiveRunPerTaskIndex)
+            .HasFilter($"[Status] IN ({(byte)AgentRunStatus.Queued}, {(byte)AgentRunStatus.Running})");
+
+        // The sweeper's stale query (C6): Status first, oldest QueuedAt first.
+        builder.HasIndex(r => new { r.Status, r.QueuedAt });
 
         builder.HasMany(r => r.Stages).WithOne().HasForeignKey("AgentRunId").IsRequired().OnDelete(DeleteBehavior.Cascade);
         builder.Navigation(r => r.Stages).UsePropertyAccessMode(PropertyAccessMode.Field);

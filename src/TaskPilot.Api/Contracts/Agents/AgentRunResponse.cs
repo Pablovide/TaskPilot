@@ -24,4 +24,8 @@ public sealed record AgentRunResponse(
     [property: Range(0, int.MaxValue)] int TotalStageExecutions,
     PipelineStage? NextStage,
     IReadOnlyList<StageExecutionDto> Stages,
-    bool HasProposal);
+    bool HasProposal,
+    [property: StringLength(200)] string? Model,
+    [property: StringLength(100)] string? PromptTemplate,
+    DateTimeOffset? CancellationRequestedAt,
+    DateTimeOffset? LastHeartbeatAt);

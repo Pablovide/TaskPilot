@@ -9,6 +9,8 @@ internal static class RefinementTestData
 {
     public static readonly DateTimeOffset Now = new(2026, 1, 1, 10, 0, 0, TimeSpan.Zero);
 
+    public const string Rationale = "Small change in one module.";
+
     public static Score ScoreOf(int value) => Score.Create(value).Value;
 
     public static QuestionDraft Draft(string text = "Which API?") => new(text, CommentId.New());
@@ -18,7 +20,7 @@ internal static class RefinementTestData
     public static RefinementRound Round(int questions = 2, int proposed = 5)
     {
         var drafts = Enumerable.Range(0, questions).Select(i => Draft($"Question {i}")).ToList();
-        return RefinementRound.Create(TaskItemId.New(), 0, 3, ScoreOf(proposed), drafts, Now).Value;
+        return RefinementRound.Create(TaskItemId.New(), 0, 3, ScoreOf(proposed), drafts, Rationale, AgentRunId.New(), Now).Value;
     }
 
     public static void AnswerAll(RefinementRound round)
@@ -33,7 +35,10 @@ internal static class RefinementTestData
     {
         var round = Round(2, proposed);
         AnswerAll(round);
-        Ok(round.Evaluate(RefinementOutcome.Ready, Now));
+        Ok(Evaluate(round, RefinementOutcome.Ready, proposed));
         return round;
     }
+
+    public static Result Evaluate(RefinementRound round, RefinementOutcome verdict, int? proposed = null) =>
+        round.Evaluate(verdict, proposed is { } value ? ScoreOf(value) : round.ProposedScore, Rationale, AgentRunId.New(), Now);
 }

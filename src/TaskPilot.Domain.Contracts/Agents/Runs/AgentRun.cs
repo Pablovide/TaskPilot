@@ -7,6 +7,12 @@ namespace TaskPilot.Domain.Agents.Runs;
 
 public sealed class AgentRun : AggregateRoot<AgentRunId>
 {
+    /// <summary>Maximum length of <see cref="Model"/> (the provider model name, same cap as the activity column).</summary>
+    public const int ModelMaxLength = 200;
+
+    /// <summary>Maximum length of <see cref="PromptTemplate"/> (for example <c>analyst.v1</c>).</summary>
+    public const int PromptTemplateMaxLength = 100;
+
     private const ReviewFindingKinds AllFindingKinds =
         ReviewFindingKinds.Design | ReviewFindingKinds.Pattern | ReviewFindingKinds.Other;
 
@@ -80,15 +86,40 @@ public sealed class AgentRun : AggregateRoot<AgentRunId>
     public bool IsTerminal => Status is AgentRunStatus.Succeeded or AgentRunStatus.Failed
         or AgentRunStatus.Escalated or AgentRunStatus.Cancelled;
 
+    /// <summary>Queued or Running: the run counts against the single active run per task (ADR 0044), even with a pending cancellation request.</summary>
+    public bool IsActive => Status is AgentRunStatus.Queued or AgentRunStatus.Running;
+
+    /// <summary>Last sign of life from the executor; set by <see cref="Start"/> and <see cref="Heartbeat"/>, cleared when the run is re-queued.</summary>
+    public DateTimeOffset? LastHeartbeatAt { get; private set; }
+
+    /// <summary>The provider model of the last call that reported usage (last model wins).</summary>
+    public string? Model { get; private set; }
+
+    /// <summary>The versioned prompt template the run used, for example <c>analyst.v1</c>.</summary>
+    public string? PromptTemplate { get; private set; }
+
+    /// <summary>When a human asked to cancel the run (C5); for a Running run the executor finishes the cancellation.</summary>
+    public DateTimeOffset? CancellationRequestedAt { get; private set; }
+
+    public UserId? CancellationRequestedBy { get; private set; }
+
+    public bool IsCancellationRequested => CancellationRequestedAt is not null;
+
+    /// <summary><c>FinishedAt - StartedAt</c> of a finished run that was started; not stored.</summary>
+    public TimeSpan? Duration => FinishedAt is { } finished && StartedAt is { } started ? finished - started : null;
+
     // DECISION: the budget is passed in by the application, copied from AiProviderConfig.MaxTokensPerRun (A-9).
+    /// <summary>Creates a Queued run and raises <see cref="AgentRunQueued"/> with the actor who asked for it (C6).</summary>
     public static Result<AgentRun> Queue(
         TaskItemId taskItemId,
         AgentRunKind kind,
         int tokenBudget,
         RunLimits limits,
+        Actor queuedBy,
         DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(limits);
+        ArgumentNullException.ThrowIfNull(queuedBy);
 
         if (!Enum.IsDefined(kind))
         {
@@ -105,7 +136,9 @@ public sealed class AgentRun : AggregateRoot<AgentRunId>
             return Result.Failure<AgentRun>(AgentErrors.TokenBudgetInvalid);
         }
 
-        return new AgentRun(taskItemId, kind, tokenBudget, limits, now);
+        var run = new AgentRun(taskItemId, kind, tokenBudget, limits, now);
+        run.Raise(new AgentRunQueued(run.Id, taskItemId, kind, queuedBy, tokenBudget, now));
+        return run;
     }
 
     // DECISION: Start/Succeed/Fail are driven by the agent runner, so their events carry Actor.Agent();
@@ -119,12 +152,17 @@ public sealed class AgentRun : AggregateRoot<AgentRunId>
 
         Attempt++;
         StartedAt = now;
+        LastHeartbeatAt = now;
         ChangeStatus(AgentRunStatus.Running, Actor.Agent(), now);
         return Result.Success();
     }
 
     // DECISION: a crashed or redelivered run goes back to Queued while attempts remain; a pipeline keeps its
-    // recorded stages and resumes at NextStage. Once Attempt reaches MaxAttempts the run fails (D3.c).
+    // recorded stages and resumes at NextStage. Once Attempt reaches MaxAttempts the run fails (D3.c) with the fixed
+    // reason of C4. QueuedAt is kept (it orders the task's runs); the re-queued run is therefore at once "stale Queued"
+    // for the sweeper, which only re-publishes it, and the consumer's attempt check makes a duplicate message a no-op.
+    // DECISION: a run that carries a cancellation request is never re-queued (C5): Interrupt cancels it on behalf of the
+    // human who asked, so the sweeper and the redelivery path cannot resurrect it.
     public Result Interrupt(DateTimeOffset now)
     {
         if (Status != AgentRunStatus.Running)
@@ -132,36 +170,114 @@ public sealed class AgentRun : AggregateRoot<AgentRunId>
             return Result.Failure(AgentErrors.InvalidTransition);
         }
 
+        if (CancellationRequestedBy is { } requestedBy)
+        {
+            Finish(AgentRunStatus.Cancelled, Actor.Human(requestedBy), now);
+            return Result.Success();
+        }
+
         if (Attempt < Limits.MaxAttempts)
         {
             StartedAt = null;
+            LastHeartbeatAt = null;
             ChangeStatus(AgentRunStatus.Queued, Actor.Agent(), now);
             return Result.Success();
         }
 
-        FailureReason = $"The run was interrupted {Attempt} times.";
+        FailureReason = AgentRunReasons.WorkerInterrupted;
         Finish(AgentRunStatus.Failed, Actor.Agent(), now);
         return Result.Success();
     }
 
-    // DECISION: exceeding the budget escalates the run with TokenBudget (D3.b); the usage is not added and the
-    // failure result is returned only so the caller can log it.
-    public Result AddUsage(TokenUsage usage, DateTimeOffset now)
+    /// <summary>The executor's periodic sign of life while the run is Running (R5); the sweeper reads it through GetStaleAsync.</summary>
+    public Result Heartbeat(DateTimeOffset now)
     {
-        ArgumentNullException.ThrowIfNull(usage);
+        if (Status != AgentRunStatus.Running)
+        {
+            return Result.Failure(AgentErrors.NotRunning);
+        }
+
+        LastHeartbeatAt = now;
+        return Result.Success();
+    }
+
+    /// <summary>Records the prompt template id (for example <c>analyst.v1</c>) the handler used; valid while Running.</summary>
+    public Result RecordPromptTemplate(string templateId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(templateId);
+        var trimmed = templateId.Trim();
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(trimmed.Length, PromptTemplateMaxLength, nameof(templateId));
 
         if (Status != AgentRunStatus.Running)
         {
             return Result.Failure(AgentErrors.NotRunning);
         }
 
-        if (WouldExceedBudget(usage))
+        PromptTemplate = trimmed;
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// A human asks to cancel (C5). Queued: Cancelled at once by that human. Running: the request is recorded and the run stays
+    /// Running until the executor calls <see cref="Cancel"/>; a second request is an idempotent success that keeps the first.
+    /// A terminal run answers <see cref="AgentErrors.RunNotActive"/>.
+    /// </summary>
+    public Result RequestCancellation(UserId by, DateTimeOffset now)
+    {
+        if (by.Value == Guid.Empty)
+        {
+            return Result.Failure(AgentErrors.UserRequired);
+        }
+
+        if (!IsActive)
+        {
+            return Result.Failure(AgentErrors.RunNotActive);
+        }
+
+        if (CancellationRequestedAt is not null)
+        {
+            return Result.Success();
+        }
+
+        CancellationRequestedAt = now;
+        CancellationRequestedBy = by;
+        if (Status == AgentRunStatus.Queued)
+        {
+            Finish(AgentRunStatus.Cancelled, Actor.Human(by), now);
+        }
+
+        return Result.Success();
+    }
+
+    public Result AddUsage(TokenUsage usage, DateTimeOffset now) => AddUsage(usage, null, now);
+
+    // DECISION (C3, replaces D3.b): the usage of a finished call is always added (truthful accounting); when it overruns the
+    // budget the run is escalated with TokenBudget and the failure result is returned so the caller can log it.
+    // DECISION: a blank model name is not recorded (the previous one stays); the last non-blank model wins.
+    /// <summary>Adds the usage of one finished provider call and, when given, the model that served it. Valid while Running.</summary>
+    public Result AddUsage(TokenUsage usage, string? model, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(usage);
+        var trimmedModel = string.IsNullOrWhiteSpace(model) ? null : model.Trim();
+        if (trimmedModel is not null)
+        {
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(trimmedModel.Length, ModelMaxLength, nameof(model));
+        }
+
+        if (Status != AgentRunStatus.Running)
+        {
+            return Result.Failure(AgentErrors.NotRunning);
+        }
+
+        var overrun = WouldExceedBudget(usage);
+        TokenUsage = TokenUsage.Add(usage);
+        Model = trimmedModel ?? Model;
+        if (overrun)
         {
             EscalateRun(Runs.EscalationKind.TokenBudget, TokenBudgetReason, now);
             return Result.Failure(AgentErrors.TokenBudgetExceeded);
         }
 
-        TokenUsage = TokenUsage.Add(usage);
         return Result.Success();
     }
 
@@ -191,8 +307,11 @@ public sealed class AgentRun : AggregateRoot<AgentRunId>
             return validation;
         }
 
+        // DECISION (C3): an overrunning stage adds its usage (truthful accounting) but is not recorded, so its outcome is
+        // never applied; the run escalates with TokenBudget.
         if (WouldExceedBudget(usage))
         {
+            TokenUsage = TokenUsage.Add(usage);
             EscalateRun(Runs.EscalationKind.TokenBudget, TokenBudgetReason, now);
             return Result.Failure(AgentErrors.TokenBudgetExceeded);
         }
@@ -290,7 +409,7 @@ public sealed class AgentRun : AggregateRoot<AgentRunId>
         return Result.Success();
     }
 
-    private const string TokenBudgetReason = "The run would exceed its token budget.";
+    private const string TokenBudgetReason = AgentRunReasons.TokenBudgetExceeded;
 
     private bool WouldExceedBudget(TokenUsage usage) =>
         usage.Total > TokenBudget - TokenUsage.Total;

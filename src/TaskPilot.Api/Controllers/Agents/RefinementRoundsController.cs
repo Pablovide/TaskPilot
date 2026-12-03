@@ -37,14 +37,14 @@ public sealed class RefinementRoundsController : ApiControllerBase
     /// <remarks>moscow: must; command: RefinementRound.AnswerQuestion; authz: ProjectAccess</remarks>
     [HttpPost("refinement-rounds/{roundId:guid}/questions/{questionId:guid}/answer", Name = "AnswerRefinementQuestion")]
     [Consumes("application/json")]
-    [ProducesResponseType<RefinementRoundDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<RefinementAnswerResult>(StatusCodes.Status200OK)]
     [ValidationProblemResponse]
     [ProblemResponse(StatusCodes.Status401Unauthorized)]
     [ProblemResponse(StatusCodes.Status404NotFound)]
     [ProblemResponse(StatusCodes.Status409Conflict)]
     [ProblemResponse(StatusCodes.Status429TooManyRequests)]
     [ProblemResponse(StatusCodes.Status501NotImplemented)]
-    public ActionResult<RefinementRoundDto> AnswerRefinementQuestion(
+    public ActionResult<RefinementAnswerResult> AnswerRefinementQuestion(
         Guid roundId,
         Guid questionId,
         [FromBody] AnswerRefinementQuestionRequest request)
