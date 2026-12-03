@@ -29,13 +29,15 @@ internal sealed class RuntimeHarness
     public RuntimeHarness()
     {
         Client = new ScriptedLlmClient(Store);
-        Runs = new FakeAgentRunRepository(Store);
+        Runs = new FakeAgentRunRepository(Store, new RunTracking());
         Prompts = new PromptBuilder(Templates, Tokens);
         Services = new TestServices()
-            .Singleton<IAgentRunRepository>(Runs)
             .Singleton<IAgentRunDispatcher>(Dispatcher)
             .Scoped(_ => new EffectSink())
-            .Scoped<IOptimisticUnitOfWork>(scope => new TestUnitOfWork(Store, (EffectSink)scope.GetService(typeof(EffectSink))!));
+            .Scoped(_ => new RunTracking())
+            .Scoped<IAgentRunRepository>(scope => new FakeAgentRunRepository(Store, (RunTracking)scope.GetService(typeof(RunTracking))!))
+            .Scoped<IOptimisticUnitOfWork>(scope => new TestUnitOfWork(
+                Store, (EffectSink)scope.GetService(typeof(EffectSink))!, (RunTracking)scope.GetService(typeof(RunTracking))!));
         Task = TaskTestData.NewTask();
         Tasks.Items.Add(Task);
         Providers.Stored = Ollama();
@@ -53,6 +55,7 @@ internal sealed class RuntimeHarness
 
     public FakeTaskItemRepository Tasks { get; } = new();
 
+    /// <summary>A repository outside any execution scope (the sweep's batch read).</summary>
     public FakeAgentRunRepository Runs { get; }
 
     public FakeAgentRunDispatcher Dispatcher { get; } = new();
@@ -112,7 +115,7 @@ internal sealed class RuntimeHarness
         CurrentEffects = (EffectSink)scope.GetService(typeof(EffectSink))!;
         LastExecutor = new AgentRunExecutor(
             Services,
-            Runs,
+            (IAgentRunRepository)scope.GetService(typeof(IAgentRunRepository))!,
             Tasks,
             Providers,
             (IOptimisticUnitOfWork)scope.GetService(typeof(IOptimisticUnitOfWork))!,
@@ -140,7 +143,7 @@ internal sealed class RuntimeHarness
         Clock,
         new StructuredCallHooks(
             Now,
-            _ =>
+            (_, _) =>
             {
                 Store.Note("commit");
                 Interlocked.Increment(ref Store.Commits);
@@ -169,5 +172,22 @@ internal sealed class TestHandler(AgentRunKind kind, Func<AgentRunContext, Cance
         Interlocked.Increment(ref _executions);
         Context = context;
         return body(context, cancellationToken);
+    }
+}
+
+/// <summary>Effects scripted per test: each application runs <c>body</c> on the fresh context and is counted.</summary>
+internal sealed class TestEffects(Func<AgentRunApplyContext, int, AgentRunOutcome> body) : IAgentRunEffects
+{
+    private int _applications;
+
+    public int Applications => _applications;
+
+    public List<AgentRunApplyContext> Contexts { get; } = [];
+
+    public Task<AgentRunOutcome> ApplyAsync(AgentRunApplyContext context, CancellationToken cancellationToken)
+    {
+        var application = Interlocked.Increment(ref _applications);
+        Contexts.Add(context);
+        return Task.FromResult(body(context, application));
     }
 }

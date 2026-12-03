@@ -24,7 +24,7 @@ public class AgentRunActivityHandlerTests
 
     public AgentRunActivityHandlerTests()
     {
-        _runs = new FakeAgentRunRepository(_store);
+        _runs = new FakeAgentRunRepository(_store, new RunTracking());
     }
 
     private AgentRunFinishedActivityHandler Finished() => new(_activity, _runs, _providers, _pricing);

@@ -31,11 +31,15 @@ internal sealed class FakeStructuredCallHelper : IStructuredCallHelper
 
     public int Calls { get; private set; }
 
+    /// <summary>Runs during the call, before the output is returned: a human writing to the task while the model answers.</summary>
+    public Action? DuringCall { get; set; }
+
     public Task<StructuredCallResult<T>> CallAsync<T>(
         AgentRun run, PromptPlan plan, Func<T, string?> validate, CancellationToken cancellationToken)
     {
         Calls++;
         Plans.Add(plan);
+        DuringCall?.Invoke();
         if (CancelOnCall)
         {
             throw new OperationCanceledException(cancellationToken);
@@ -125,7 +129,7 @@ internal sealed class FakeAgentRunLog : IAgentRunLog
 {
     public List<(string Event, AgentRunId? RunId, string? Detail)> Warnings { get; } = [];
 
-    public void LlmCall(AgentRunId runId, int attempt, string? model, TokenUsage? usage, TimeSpan latency, string outcome)
+    public void LlmCall(AgentRunId runId, int runAttempt, int callNumber, string? model, TokenUsage? usage, TimeSpan latency, string outcome)
     {
     }
 

@@ -17,6 +17,7 @@ public sealed class AgentRunReasonsTests
     [InlineData(AgentRunReasons.NoProviderConfigured, "No AI provider is configured.")]
     [InlineData(AgentRunReasons.TaskNotInBacklog, "Task is no longer in Backlog.")]
     [InlineData(AgentRunReasons.TaskBlocked, "Task is blocked.")]
+    [InlineData(AgentRunReasons.ProjectArchived, "The project is archived.")]
     [InlineData(AgentRunReasons.PipelineNotAvailable, "Pipeline arrives with task 3.8.")]
     [InlineData(AgentRunReasons.WorkerInterrupted, "Worker interrupted too many times.")]
     [InlineData(AgentRunReasons.Unexpected, "The run failed unexpectedly.")]
@@ -32,7 +33,7 @@ public sealed class AgentRunReasonsTests
             .Select(f => (string)f.GetRawConstantValue()!)
             .ToList();
 
-        Assert.Equal(14, reasons.Count);
+        Assert.Equal(15, reasons.Count);
         Assert.Equal(reasons.Count, reasons.Distinct(StringComparer.Ordinal).Count());
         Assert.All(reasons, r => Assert.InRange(r.Length, 1, 2000));
     }

@@ -6,8 +6,9 @@ using TaskPilot.Domain.Tasks.TaskItems;
 namespace TaskPilot.Domain.Agents.Runtime.Abstractions;
 
 /// <summary>
-/// What the executor hands a handler for one attempt (C8). <see cref="Run"/> and <see cref="Task"/> are tracked by the
-/// executor's unit of work; the handler reads them and stages effects (see <see cref="IAgentRunHandler"/>) but never saves.
+/// What the executor hands a handler for one attempt (C8). <see cref="Run"/> and <see cref="Task"/> are the executor's reads at
+/// start; the handler reads them (and may record its template on the run) but never saves and never stages: its writes are
+/// returned as effects and applied on fresh reads after the call (see <see cref="IAgentRunHandler"/>).
 /// </summary>
 /// <param name="Run">The Running run (attempt already incremented and committed).</param>
 /// <param name="Task">The run's task, loaded by the executor; the handler re-checks its own preconditions (R7).</param>

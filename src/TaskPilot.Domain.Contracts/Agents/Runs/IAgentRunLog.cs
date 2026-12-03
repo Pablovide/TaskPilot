@@ -12,8 +12,11 @@ namespace TaskPilot.Domain.Agents.Runs;
 /// </summary>
 public interface IAgentRunLog
 {
-    /// <summary>One provider attempt: run id, attempt, model, tokens in/out, latency and the outcome class (e.g. Success, InvalidOutput).</summary>
-    void LlmCall(AgentRunId runId, int attempt, string? model, TokenUsage? usage, TimeSpan latency, string outcome);
+    /// <summary>
+    /// One provider call: run id, the run attempt (<c>AgentRun.Attempt</c>), the call number inside the structured call (1..n, <c>callNumber</c>),
+    /// model, tokens in/out, latency and the outcome class (e.g. Success, InvalidOutput).
+    /// </summary>
+    void LlmCall(AgentRunId runId, int runAttempt, int callNumber, string? model, TokenUsage? usage, TimeSpan latency, string outcome);
 
     /// <summary>A runtime event at Information: a fixed event name plus an optional sanitized detail (codes, counts).</summary>
     void Information(string eventName, AgentRunId? runId = null, string? detail = null);

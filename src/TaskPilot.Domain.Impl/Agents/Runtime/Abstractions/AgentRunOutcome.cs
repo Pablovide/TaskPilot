@@ -9,11 +9,18 @@ namespace TaskPilot.Domain.Agents.Runtime.Abstractions;
 /// </summary>
 public sealed record AgentRunOutcome
 {
-    private AgentRunOutcome(AgentRunOutcomeKind kind, string? reason, EscalationKind? escalationKind)
+    private AgentRunOutcome(
+        AgentRunOutcomeKind kind,
+        string? reason,
+        EscalationKind? escalationKind,
+        ChangeProposal? proposal = null,
+        IAgentRunEffects? effects = null)
     {
         Kind = kind;
         Reason = reason;
         EscalationKind = escalationKind;
+        Proposal = proposal;
+        Effects = effects;
     }
 
     public AgentRunOutcomeKind Kind { get; }
@@ -24,9 +31,20 @@ public sealed record AgentRunOutcome
     /// <summary>Set only for Escalated.</summary>
     public EscalationKind? EscalationKind { get; }
 
+    /// <summary>Succeeded only: the change proposal the executor passes to <c>AgentRun.Succeed</c> (a Pipeline run needs one).</summary>
+    public ChangeProposal? Proposal { get; }
+
+    /// <summary>
+    /// Succeeded only: the business effects, applied by the executor on fresh tracked state and committed with <c>Succeed</c>
+    /// (R8, review 1 R1-01). Null when the run has nothing to write besides its terminal transition.
+    /// </summary>
+    public IAgentRunEffects? Effects { get; }
+
     public bool IsSuccess => Kind == AgentRunOutcomeKind.Succeeded;
 
-    public static AgentRunOutcome Succeeded() => new(AgentRunOutcomeKind.Succeeded, null, null);
+    /// <summary>The run succeeds; see <see cref="Proposal"/> and <see cref="Effects"/>.</summary>
+    public static AgentRunOutcome Succeeded(ChangeProposal? proposal = null, IAgentRunEffects? effects = null) =>
+        new(AgentRunOutcomeKind.Succeeded, null, null, proposal, effects);
 
     public static AgentRunOutcome Failed(string reason)
     {

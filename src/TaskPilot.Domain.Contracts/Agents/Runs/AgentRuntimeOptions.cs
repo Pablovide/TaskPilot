@@ -52,6 +52,19 @@ public sealed record AgentRuntimeOptions
         return problems;
     }
 
+    /// <summary>
+    /// The cross-check with the sweeper (review 1 R1-07): at least two heartbeats must fit in
+    /// <see cref="Common.Messaging.AgentRunSweepOptions.HeartbeatTimeout"/>, otherwise one late beat makes the sweeper interrupt a
+    /// healthy run. Empty when valid.
+    /// </summary>
+    public IReadOnlyList<string> ValidateAgainst(Common.Messaging.AgentRunSweepOptions sweep)
+    {
+        ArgumentNullException.ThrowIfNull(sweep);
+        return Heartbeat > TimeSpan.Zero && sweep.HeartbeatTimeout > TimeSpan.Zero && Heartbeat * 2 > sweep.HeartbeatTimeout
+            ? [$"{nameof(Heartbeat)} x 2 ({(Heartbeat * 2).TotalSeconds:0.###} s) must not exceed Sweep:{nameof(sweep.HeartbeatTimeout)} ({sweep.HeartbeatTimeout.TotalSeconds:0.###} s)."]
+            : [];
+    }
+
     private static void RequirePositive(List<string> problems, TimeSpan value, string name)
     {
         if (value <= TimeSpan.Zero)

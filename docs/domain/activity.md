@@ -53,7 +53,7 @@ text of `data`.
 | 6 | `CommentAdded` | `CommentAdded` | `commentId` (id), `replyTo?` (id of the parent comment) | `{"v":1,"commentId":"6a2d8f30-5e19-4b7c-9d04-e1c3a5b7f299"}` |
 | 7 | `RefinementEvaluated` | reserved for 3.6/3.7 | not written in this task | not written in this task |
 | 8 | `AgentRunStarted` | `AgentRunStatusChanged` into `Running` (3.6) | `kind` (`"Analyst"` or `"Pipeline"`), `attempt` (integer, the run's attempt after the start; a restart after an interruption writes a new entry) | `{"v":1,"kind":"Analyst","attempt":1}` |
-| 9 | `AgentRunFinished` | `AgentRunStatusChanged` into `Succeeded`, `Failed`, `Escalated` or `Cancelled` (3.6) | `kind`, `status` (`"Succeeded"`, `"Failed"`, `"Escalated"`, `"Cancelled"`), `escalationKind?` (the `EscalationKind` name, Escalated only), `reason?` (the run's sanitized reason, Failed and Escalated only), `tokens` (`{input, output, total}`, the run totals), `durationMs` (integer, `FinishedAt - StartedAt`; 0 for a run cancelled while Queued), `promptTemplate?` (for example `"analyst.v1"`) | `{"v":1,"kind":"Analyst","status":"Escalated","escalationKind":"Blocked","reason":"The model output was invalid after 3 attempts.","tokens":{"input":3600,"output":900,"total":4500},"durationMs":42500,"promptTemplate":"analyst.v1"}` |
+| 9 | `AgentRunFinished` | `AgentRunStatusChanged` into `Succeeded`, `Failed`, `Escalated` or `Cancelled` (3.6) | `kind`, `status` (`"Succeeded"`, `"Failed"`, `"Escalated"`, `"Cancelled"`), `escalationKind?` (the `EscalationKind` name, Escalated only), `reason?` (the run's sanitized reason, Failed and Escalated only), `tokens` (`{input, output, total}`, the run totals), `durationMs` (integer, `FinishedAt - StartedAt`, the last attempt only: a run re-executed after an interruption reports the duration of its final attempt; 0 for a run cancelled while Queued), `promptTemplate?` (for example `"analyst.v1"`) | `{"v":1,"kind":"Analyst","status":"Escalated","escalationKind":"Blocked","reason":"The model output was invalid after 3 attempts.","tokens":{"input":3600,"output":900,"total":4500},"durationMs":42500,"promptTemplate":"analyst.v1"}` |
 | 10 | `DetailsEdited` | `TaskDetailsEdited` | `fields` (array of the changed field names, in this order, at least one: `"title"`, `"description"`) | `{"v":1,"fields":["title","description"]}` |
 | 11 | `CommentEdited` | `CommentEdited` | `commentId` (id) | `{"v":1,"commentId":"6a2d8f30-5e19-4b7c-9d04-e1c3a5b7f299"}` |
 | 12 | `AttachmentAdded` | `AttachmentAdded` | `attachmentId` (id), `fileName` (string, the sanitised display name as stored on the attachment, at most 255 chars), `sizeBytes` (integer) | `{"v":1,"attachmentId":"1b4d7e92-0a68-4c3f-8e5b-d2f9a1c6b377","fileName":"design.pdf","sizeBytes":245760}` |
@@ -74,7 +74,9 @@ Decisions behind the rows:
   attachments and links sections show anyway.
 - **Comment entries link to the comment by id** (`commentId`) so the UI can scroll to it; the body is never copied.
 - Agent types 8, 9 and 15 are written by 3.6 (WS1 handlers, ADR 0116); type 7 (`RefinementEvaluated`) is the analyst's (WS2,
-  `{roundNumber, outcome, proposedScore, confirmedScore?, questions}`, C16).
+  `{roundNumber, outcome, proposedScore, confirmedScore?, questions, promotion?, error?}`, C16). `promotion: "Failed"` and `error`
+  (the domain error code, e.g. `Tasks.Blocked`) are present only when the analyst's automatic promotion of a Ready round failed;
+  that failure is carried by this one entry, never by a second one (3.6 review 1 R1-15).
 
 ## Agent-run entries (task 3.6, C16)
 
@@ -95,6 +97,11 @@ Each `AgentRuns` row stores the totals (R6), so the evaluation of goal G6 (token
 activity parsing. Enum columns are stored as numbers: `Kind` 0 Analyst, 1 Pipeline; `Status` 0 Queued, 1 Running, 2 Succeeded,
 3 Failed, 4 Escalated, 5 Cancelled; `EscalationKind` 0 MissingContext, 1 Blocked, 2 ReviewLoopLimit, 3 TestLoopLimit,
 4 StageLimit, 5 TokenBudget.
+
+Duration caveat (3.6 review 1 R1-09, accepted): `StartedAt` is the start of the **last attempt** (`Start` overwrites it after an
+`Interrupt`), so `FinishedAt - StartedAt` and the `durationMs` of `AgentRunFinished` cover only that attempt; a run recovered
+after a Worker restart under-reports its wall time. `FinishedAt - QueuedAt` gives an upper bound that includes queue time. No
+column is added for the first start.
 
 ```sql
 -- One row per finished agent run: tokens, duration, model, outcome (goal G6).

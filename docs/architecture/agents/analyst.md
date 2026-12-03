@@ -86,8 +86,17 @@ message (appended for the retry, counted as `Llm.InvalidOutput`):
 
 ## Effects
 
-Staged after the call returns, on the tracked task and rounds, and committed by the executor with `Succeed` in one unit of work
-(R8, ADR 0115); any other outcome or a cancellation discards them. `now` comes from the run clock.
+The handler stages nothing: it returns `Succeeded` with an `AnalystEffects` object holding the validated output. After the call
+the executor discards its unit of work, reads the run and the task again (tracked), and the effects read the project and the
+rounds again (tracked) and stage on those fresh instances; the executor commits them with `Succeed` in one unit of work (R8, ADR
+0115/0116). If that commit conflicts (a human commented, edited, blocked or moved the task while the model answered), the
+executor discards everything and applies the same output again on newer state, up to 3 more times, then fails the run "The run
+failed unexpectedly."; the model is never called twice for one execution (review 1 R1-01). Any other outcome or a cancellation
+writes nothing but the terminal transition. `now` comes from the run clock.
+
+Re-checks on the fresh state: the project archived -> Failed "The project is archived.", nothing written (R9); the task blocked
+or no longer in Backlog -> the round is still stored (Ready, or the next round with its questions) and a Ready verdict takes the
+promotion-failure branch below.
 
 - **Open round** (all answered): `Evaluate(verdict, proposedScore, rationale, runId, now)`.
   - Ready -> preface `Analyst (round n): ready for ToDo with score s. {rationale}` -> `ToReadyRefinement` ->
@@ -100,10 +109,10 @@ Staged after the call returns, on the tracked task and rounds, and committed by 
 - **New round with questions** (C17, ADR 0043): preface `Analyst (round n): proposed score s. {rationale}`, then one agent comment
   per question `Question i/m: {text}`, each created before the round so its id is linked in the `QuestionDraft`; the round stores
   the rationale and `ProducedByRunId`.
-- **Promotion failure** (task blocked or moved meanwhile): the round stays Ready (with its confirmed score), the task stays in
-  Backlog, an activity entry `RefinementEvaluated` with `"promotion":"Failed","error":"<code>"` is added, and the run still
-  succeeds; `PromoteTask` (3.1) can promote later.
-- **Activity**: `RefinementEvaluated {v, roundNumber, outcome, proposedScore, confirmedScore?, questions}` from the round's event
+- **Promotion failure** (task blocked or moved meanwhile): the round stays Ready (with its confirmed score), the task stays where
+  it is, the round's own `RefinementEvaluated` entry carries `"promotion":"Failed","error":"<code>"` (one entry, review 1 R1-15),
+  and the run still succeeds; `PromoteTask` (3.1) can promote later.
+- **Activity**: `RefinementEvaluated {v, roundNumber, outcome, proposedScore, confirmedScore?, questions, promotion?, error?}` from the round's event
   (`RefinementEvaluatedActivityHandler`); `AgentRunStarted` / `AgentRunFinished` from the runtime (WS1); `CommentAdded` per comment
   and `StatusChanged` for the promotion from the task's events.
 
@@ -131,6 +140,7 @@ What the run ends with (`AgentRunReasons`, C4) and what the user sees on the tas
 |---|---|---|---|
 | Task left Backlog before start | Failed | Task is no longer in Backlog. | the reason on the run; no comment, no round |
 | Task blocked at start | Failed | Task is blocked. | the reason; nothing posted |
+| Project archived at start, or archived during the call | Failed | The project is archived. | the reason; nothing posted (R9); no model call when archived at start |
 | Open round still unanswered, or no round left, at start (race) | Failed | The run failed unexpectedly. | the reason; nothing posted |
 | No provider configured at start | Failed | No AI provider is configured. | the reason; nothing posted |
 | Invalid output after 3 attempts | Escalated (Blocked) | The model output was invalid after 3 attempts. | escalation on the run; usage of every attempt kept; nothing posted |
@@ -145,7 +155,9 @@ What the run ends with (`AgentRunReasons`, C4) and what the user sees on the tas
 | Worker crash, attempts left | back to Queued | (none) | the run resumes (Attempt + 1) |
 | Worker crash, attempts used up | Failed | Worker interrupted too many times. | the reason; nothing posted |
 | Repository provider error (not RepositoryNotSynced) | continues | (none) | normal result; the analyst saw "No repository linked" |
-| Promotion fails (task blocked or moved meanwhile) | Succeeded | (none) | ready comment, round Ready, task still Backlog, activity "promotion failed"; Promote button |
+| Promotion fails (task blocked or moved during the call) | Succeeded | (none) | ready comment, round Ready, task not promoted, one RefinementEvaluated entry "…, but it could not be moved to ToDo (…)"; Promote button |
+| A human writes to the task during the call (comment, edit, move) | as decided by the output | (none) | effects applied on the fresh task; attempt 1, one call's usage |
+| The success commit conflicts 4 times in a row | Failed | The run failed unexpectedly. | the reason; nothing posted; usage kept |
 | Max rounds reached, still not ready | Succeeded | (none) | proposed-score comment and "maximum rounds reached" comment |
 | Effects rejected by a domain rule | Failed | The run failed unexpectedly. | the reason; staged effects discarded |
 | Unexpected exception / dead letter | Failed | The run failed unexpectedly. | the reason; nothing posted |

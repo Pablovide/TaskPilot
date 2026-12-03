@@ -115,7 +115,8 @@ public class AgentRunExecutorTests
         Assert.Equal(1, analyst.Executions);
         Assert.Equal(0, pipeline.Executions);
         var context = analyst.Context!;
-        Assert.Same(run, context.Run);
+        // The executor's own tracked copy of the run (its scope), never the stored instance.
+        Assert.Equal(run.Id, context.Run.Id);
         Assert.Same(_h.Task, context.Task);
         Assert.Equal(_h.Task.ProjectId, context.ProjectId);
         Assert.Same(_h.Providers.Stored, context.Provider);
@@ -152,11 +153,11 @@ public class AgentRunExecutorTests
     [Fact]
     public async Task SucceededOutcomeSucceedsRun()
     {
-        _h.Handle((_, _) =>
+        _h.Handle((_, _) => Done(AgentRunOutcome.Succeeded(effects: new TestEffects((_, _) =>
         {
             _h.CurrentEffects.Stage("round-1");
-            return Done(AgentRunOutcome.Succeeded());
-        });
+            return AgentRunOutcome.Succeeded();
+        }))));
         var run = _h.Queue();
 
         var result = await _h.ExecuteAsync(run);

@@ -151,7 +151,7 @@ internal sealed class AgentApiStore : IProjectRepository, ITaskItemRepository, I
     public Task<Result> SaveCheckedAsync(CancellationToken cancellationToken = default) => global::System.Threading.Tasks.Task.FromResult(Result.Success());
     public void DiscardChanges() { }
     public Task DispatchAsync(AgentRunId agentRunId, int attempt, CancellationToken cancellationToken = default) { Published.Add(agentRunId); return global::System.Threading.Tasks.Task.CompletedTask; }
-    public void LlmCall(AgentRunId runId, int attempt, string? model, TokenUsage? usage, TimeSpan latency, string outcome) { }
+    public void LlmCall(AgentRunId runId, int runAttempt, int callNumber, string? model, TokenUsage? usage, TimeSpan latency, string outcome) { }
     public void Information(string eventName, AgentRunId? runId = null, string? detail = null) { }
     public void Warning(string eventName, AgentRunId? runId = null, string? detail = null) { }
     public void Detail(AgentRunId runId, string kind, string text) { }

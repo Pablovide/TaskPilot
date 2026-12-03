@@ -122,3 +122,26 @@ passes `TimeProvider.GetUtcNow`), and timers and delays go through the injected 
 - Marking the run Failed on host shutdown: a deployment would fail every running analysis; recovery is the sweeper's job.
 - Ignoring the rowversion for heartbeats (no concurrency token on the run): the lead owns the conventions, and the token is what
   makes the sweeper and the executor safe against each other.
+
+## Amendment - review 1 fixes (2026-12-03, R1-01, R1-02, R1-04, R1-07, R1-10, R1-12)
+
+- **Success path (R1-01/R1-02).** Replaces "committed as `Succeed` together with the handler's staged effects in the shared unit
+  of work". The executor calls `DiscardChanges()`, reads the run again tracked (terminal or another attempt: stop; a pending
+  cancellation request: Cancelled), reads the task tracked, applies `outcome.Effects` (ADR 0115) and commits `Succeed(proposal)`
+  with `SaveCheckedAsync`. On `PreconditionFailed` it repeats the discard, re-read and re-apply up to `SuccessCommitRetries` (3)
+  more times with the validated output kept in memory; then it fails the run "The run failed unexpectedly." and logs the Warning
+  `SuccessCommitConflict`. A conflict never re-executes the run and never calls the model again: a human comment, edit, block or
+  move during the call costs one re-read. Events dispatched by a failed save are dropped with the tracked entities, so a
+  re-application writes its activity entries once.
+- **Run-row writes (R1-04).** `AgentRunSession` no longer saves the tracked run: the heartbeat and each attempt's usage
+  (`CommitUsageAsync`: `RecordPromptTemplate`, then `AddUsage`, which escalates an overrun on the row exactly as on the
+  execution's run) are written on a fresh read in a scope of their own, through one gate, retried on a conflict in a new scope
+  (no event is dispatched twice). The executor's own saves (Start before; the terminal transition after) always read the row
+  again, so no row version is carried between scopes and the "refresh once when no event is pending" rule is gone.
+- **Template (R1-10).** `FinishAsync` and the success path re-apply the template id recorded on the execution's run to the fresh
+  run, so an outcome reached before any usage commit (a budget escalation before the first call) still records `promptTemplate`.
+- **Configuration (R1-07).** `AddAgentWorker` refuses `Agents__HeartbeatSeconds x 2 > Agents__Sweep__HeartbeatTimeoutSeconds`
+  (`AgentRuntimeOptions.ValidateAgainst`): one late beat must not make the sweeper interrupt a healthy run.
+- **Logging (R1-12).** The consumer's full-exception Debug line is written only when the host runs in Development.
+- **Duplicate notices (R1-08).** Accepted as noise: a Queued run waiting behind a long run is re-published on every sweep after
+  `QueuedOlderThan`; each duplicate is acked as a no-op (messaging.md).

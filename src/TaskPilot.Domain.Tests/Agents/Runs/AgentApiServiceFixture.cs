@@ -77,16 +77,19 @@ internal sealed class AgentApiServiceFixture
     }
 }
 
+/// <summary>In-memory runs for the API services; <c>UpdateAsync</c> refuses a run not handed out by a tracked read (R1-06).</summary>
 internal sealed class FakeAgentRunRepository : IAgentRunRepository
 {
+    private readonly HashSet<AgentRun> _tracked = new(ReferenceEqualityComparer.Instance);
     public List<AgentRun> Items { get; } = [];
-    public Task<AgentRun?> GetByIdAsync(AgentRunId id, CancellationToken cancellationToken = default) => Task.FromResult(Items.FirstOrDefault(x => x.Id == id));
-    public Task AddAsync(AgentRun run, CancellationToken cancellationToken = default) { Items.Add(run); return Task.CompletedTask; }
-    public Task UpdateAsync(AgentRun run, CancellationToken cancellationToken = default) => Task.CompletedTask;
+    public Task<AgentRun?> GetByIdAsync(AgentRunId id, CancellationToken cancellationToken = default) => Task.FromResult(Track(Items.FirstOrDefault(x => x.Id == id)));
+    public Task AddAsync(AgentRun run, CancellationToken cancellationToken = default) { Items.Add(run); Track(run); return Task.CompletedTask; }
+    public Task UpdateAsync(AgentRun run, CancellationToken cancellationToken = default) { TrackedGuard.ThrowIfNotHandedOut(_tracked, run); return Task.CompletedTask; }
     public Task RemoveAsync(AgentRun run, CancellationToken cancellationToken = default) { Items.Remove(run); return Task.CompletedTask; }
-    public Task<IReadOnlyList<AgentRun>> GetActiveByTaskAsync(TaskItemId id, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<AgentRun>>(Items.Where(x => x.TaskItemId == id && x.IsActive).ToList());
+    public Task<IReadOnlyList<AgentRun>> GetActiveByTaskAsync(TaskItemId id, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<AgentRun>>(Items.Where(x => x.TaskItemId == id && x.IsActive).Select(x => Track(x)!).ToList());
     public Task<IReadOnlyList<AgentRun>> GetByTaskAsync(TaskItemId id, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<AgentRun>>(Items.Where(x => x.TaskItemId == id).OrderByDescending(x => x.QueuedAt).ToList());
     public Task<IReadOnlyList<AgentRun>> GetStaleAsync(DateTimeOffset queuedBefore, DateTimeOffset heartbeatBefore, int max, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<AgentRun>>([]);
+    private AgentRun? Track(AgentRun? run) { if (run is not null) _tracked.Add(run); return run; }
 }
 
 internal sealed class FakeAgentApiUnitOfWork : IOptimisticUnitOfWork
@@ -116,7 +119,7 @@ internal sealed class FakeAgentDispatcher(FakeAgentApiUnitOfWork uow) : IAgentRu
 internal sealed class FakeAgentRunLog : IAgentRunLog
 {
     public List<string> Warnings { get; } = [];
-    public void LlmCall(AgentRunId runId, int attempt, string? model, TokenUsage? usage, TimeSpan latency, string outcome) { }
+    public void LlmCall(AgentRunId runId, int runAttempt, int callNumber, string? model, TokenUsage? usage, TimeSpan latency, string outcome) { }
     public void Information(string eventName, AgentRunId? runId = null, string? detail = null) { }
     public void Warning(string eventName, AgentRunId? runId = null, string? detail = null) => Warnings.Add(eventName);
     public void Detail(AgentRunId runId, string kind, string text) { }

@@ -118,3 +118,9 @@ export function formatTokens(n: number): string {
   const k = n / 1000;
   return `${k >= 100 ? Math.round(k) : Number(k.toFixed(1))}k`;
 }
+
+/**
+ * DOM id of the answer box of an open refinement question (stable, unique per question). The comment list links an agent
+ * question comment to it ("Answer in refinement", 3.6 review 1 R1-13) instead of offering Reply, which would not answer it.
+ */
+export const answerBoxId = (questionId: string) => `refinement-answer-${questionId}`;

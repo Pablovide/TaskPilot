@@ -16,8 +16,8 @@ let previousProvider: Json | null = null;
 // C11 "provider configured" can only be observed before this spec configures the singleton (there is no DELETE for it).
 let noProviderResponse: { status: number; code: string } | null = null;
 
-async function makeTask(request: APIRequestContext, marker: string) {
-  const res = await request.post(`${API}/projects/${projectId}/tasks`, {
+async function makeTask(request: APIRequestContext, marker: string, inProject: string = projectId) {
+  const res = await request.post(`${API}/projects/${inProject}/tasks`, {
     headers: as(admin), data: { title: `${unique()} ${marker}`, description: "Build a payment settings page." },
   });
   expect(res.status(), await res.text()).toBe(201);
@@ -42,6 +42,14 @@ async function answer(request: APIRequestContext, roundId: string, questionId: s
 async function waitRunning(request: APIRequestContext, runId: string) {
   return waitAgentRun(request, admin, runId, 30_000, (run) => run.status === "Running");
 }
+/** Waits until the run is Running, then 3 s more, so the slow stub call (about 20 s) is in flight. */
+async function intoSlowCall(request: APIRequestContext, runId: string) {
+  expect(await waitRunning(request, runId)).toMatchObject({ attempt: 1 });
+  await new Promise((resolve) => setTimeout(resolve, 3_000));
+}
+const agentComments = async (request: APIRequestContext, taskId: string) =>
+  (((await (await request.get(`${API}/tasks/${taskId}/comments`, { headers: as(admin) })).json()) as Json).items as Json[])
+    .filter((c) => c.author?.kind === "Agent");
 
 test.describe("analyst API against the deterministic Ollama stub (R12)", () => {
   test.beforeAll(async ({ playwright, baseURL }) => {
@@ -229,6 +237,59 @@ test.describe("analyst API against the deterministic Ollama stub (R12)", () => {
     for (const result of await Promise.all(calls)) expect(result.status(), `${result.url()} ${await result.text()}`).toBe(404);
     // Nothing leaked: the question is still unanswered.
     expect((await lastRound(request, task.id)).questions[0].answerCommentId ?? null).toBeNull();
+  });
+
+  // 3.6 review 1 R1-01/R1-02/R1-03: writes by humans while the model answers. The validated output is applied on fresh state
+  // after the call (never a second call), a blocked task keeps its Ready round, an archived project takes nothing.
+  test.describe("human writes during a slow call (review 1)", () => {
+    test("a comment during the call: the run succeeds on attempt 1 with the usage of one call", async ({ request }) => {
+      test.setTimeout(120_000);
+      const task = await makeTask(request, "[stub:slow]");
+      const run = await queued(request, task.id);
+      await intoSlowCall(request, run.id);
+      const comment = await request.post(`${API}/tasks/${task.id}/comments`, { headers: as(admin), data: { body: "Also support refunds." } });
+      expect(comment.status(), await comment.text()).toBe(201);
+
+      const finished = await waitAgentRun(request, admin, run.id);
+      expect(finished).toMatchObject({ status: "Succeeded", attempt: 1, tokenUsage: { input: 110, output: 50, total: 160 } });
+      expect((await apiGetTask(request, admin, task.id)).task).toMatchObject({ status: "ToDo", score: 5 });
+      const started = (await apiActivity(request, admin, task.id)).filter((i) => i.type === "AgentRunStarted");
+      expect(started).toHaveLength(1);
+    });
+
+    test("a block during the call: the run succeeds, the round stays Ready and one entry says the promotion failed", async ({ request }) => {
+      test.setTimeout(120_000);
+      const task = await makeTask(request, "[stub:slow]");
+      const run = await queued(request, task.id);
+      await intoSlowCall(request, run.id);
+      const { etag } = await apiGetTask(request, admin, task.id);
+      await apiBlock(request, admin, task.id, etag, "Waiting for the payment provider contract.");
+
+      const finished = await waitAgentRun(request, admin, run.id);
+      expect(finished).toMatchObject({ status: "Succeeded", attempt: 1, tokenUsage: { total: 160 } });
+      expect(await lastRound(request, task.id)).toMatchObject({ roundNumber: 1, outcome: "Ready", confirmedScore: 5 });
+      const after = (await apiGetTask(request, admin, task.id)).task;
+      expect(after.status).toBe("Backlog");
+      expect(after.blocked).toBeTruthy();
+      const evaluated = (await apiActivity(request, admin, task.id)).filter((i) => i.type === "RefinementEvaluated");
+      expect(evaluated).toHaveLength(1);
+      expect(JSON.parse(evaluated[0].data)).toMatchObject({ roundNumber: 1, outcome: "Ready", promotion: "Failed", error: "Tasks.Blocked" });
+    });
+
+    test("archiving the project during the call: the run fails with the archived reason and nothing is posted", async ({ request }) => {
+      test.setTimeout(120_000);
+      const own = (await createThrowawayProject(request, admin, [])).id;
+      const task = await makeTask(request, "[stub:slow]", own);
+      const run = await queued(request, task.id);
+      await intoSlowCall(request, run.id);
+      await archiveProject(request, admin, own);
+
+      const finished = await waitAgentRun(request, admin, run.id);
+      expect(finished).toMatchObject({ status: "Failed", reason: "The project is archived.", attempt: 1 });
+      expect(await agentComments(request, task.id)).toHaveLength(0);
+      expect((await apiRounds(request, admin, task.id)).items).toHaveLength(0);
+      expect((await apiGetTask(request, admin, task.id)).task).toMatchObject({ status: "Backlog" });
+    });
   });
 
   test("a Worker restart during a slow call: the sweeper re-queues the run and it finishes with attempt 2", async ({ request }) => {

@@ -77,7 +77,9 @@ sequenceDiagram
 ```
 
 When `Attempt` has reached `MaxAttempts`, `Interrupt` fails the run instead and the message goes to the DLQ. Recorded
-stages, token usage and loop counters survive an interrupt; only `Status` and `StartedAt` change.
+stages, token usage and loop counters survive an interrupt; only `Status` and `StartedAt` change. Because `Start` sets `StartedAt`
+again, `StartedAt` and the `Duration` / `durationMs` derived from it cover the last attempt only (3.6 review 1 R1-09, documented
+in `docs/domain/activity.md`, G6).
 
 ## Cooperative cancel (task 3.6, ADRs 0113 and 0116)
 

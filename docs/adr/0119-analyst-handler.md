@@ -54,3 +54,19 @@ and an automatic Backlog -> ToDo promotion, without ever persisting something th
 - Calling the model and failing at `Evaluate` / `Create` when the round state is wrong (tokens spent for nothing).
 - Catching every provider exception as "no repository" (would hide programming errors and infrastructure faults).
 - Templating the question limit into the system text (the template is fixed, versioned text; the golden would vary with config).
+
+## Amendment - review 1 fixes (2026-12-03, R1-01, R1-02, R1-03, R1-15)
+
+- The handler no longer stages anything. After the call and the final cancellation check it returns
+  `Succeeded(effects: AnalystEffects(output))`. `AnalystEffects.ApplyAsync` runs on the executor's fresh reads (ADR 0115/0116):
+  it reads the project and the task's open round (tracked) and the round count again, then stages Evaluate / Create, the C17
+  comments and the promotion on the fresh task.
+- **Archived project (R1-03, R9).** New C4 reason `AgentRunReasons.ProjectArchived` = "The project is archived.": checked at
+  start (no model call) and again by the effects (nothing written). Rejected: `ArchiveProject` cancelling active runs (a
+  cross-module write from the projects service for a rule the run can check itself).
+- **Task changed during the call (R1-02).** Blocked or no longer in Backlog on the fresh read: the round is still stored (Ready,
+  or the next round with its questions) and a Ready verdict takes the R8 promotion-failure branch; the run succeeds.
+- **One timeline entry (R1-15).** Replaces "a second `RefinementEvaluated` activity entry": on a failed promotion
+  `RefinementRound.RecordPromotionFailure(code)` amends the round's pending `RefinementRoundEvaluated` (new optional
+  `PromotionError`), so its one entry carries `"promotion":"Failed","error":"<code>"`. `AggregateRoot.ReplacePendingEvent` is
+  the mechanism (an event is amended only before dispatch). The handler no longer needs `IActivityEntryRepository`.

@@ -55,6 +55,22 @@ public sealed class AnalystRunHandlerTests
     }
 
     [Fact]
+    public async Task ArchivedProjectAtStartFailsWithoutCallingTheModel()
+    {
+        // R9, review 1 R1-03.
+        var h = new AnalystHarness();
+        Ok(h.Project.Archive());
+        h.Calls.Outputs.Add(Ready());
+
+        var outcome = await h.RunAsync();
+
+        Assert.Equal(AgentRunOutcomeKind.Failed, outcome.Kind);
+        Assert.Equal("The project is archived.", outcome.Reason);
+        Assert.Equal(0, h.Calls.Calls);
+        AssertNothingPosted(h);
+    }
+
+    [Fact]
     public async Task BlockedTaskAtStartFailsAndPostsNothing()
     {
         var h = new AnalystHarness();
@@ -361,8 +377,14 @@ public sealed class AnalystRunHandlerTests
         var outcome = await h.Handler().ExecuteAsync(
             new AgentRunContext(h.Run, h.Task, h.Project.Id, h.Provider, spy, h.Prompts, h.Clock), CancellationToken.None);
 
+        // Review 1 R1-01: the handler stages nothing at all; its effects are applied by the executor on fresh state.
         Assert.True(outcome.IsSuccess);
         Assert.Equal(0, staged);
+        Assert.Empty(h.Task.Comments);
+        Assert.Empty(h.Rounds.Items);
+        Assert.NotNull(outcome.Effects);
+
+        Assert.True((await h.ApplyAsync(outcome)).IsSuccess);
         Assert.NotEmpty(h.Task.Comments);
     }
 
@@ -379,8 +401,8 @@ public sealed class AnalystRunHandlerTests
     [Fact]
     public async Task ASuccessfulRunAddsNoActivityEntryItself()
     {
-        // The executor writes AgentRunStarted/Finished and the domain events write RefinementEvaluated at commit; the handler adds
-        // an entry itself only for a failed promotion (covered in AnalystEffectsTests).
+        // The executor writes AgentRunStarted/Finished and the domain events write RefinementEvaluated at commit; a failed
+        // promotion rides on that entry (review 1 R1-15, covered in AnalystEffectsTests).
         var h = new AnalystHarness();
         h.Calls.Outputs.Add(Ready());
 

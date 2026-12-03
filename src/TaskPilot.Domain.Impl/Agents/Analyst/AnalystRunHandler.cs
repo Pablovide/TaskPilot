@@ -5,28 +5,26 @@ using TaskPilot.Domain.Agents.Runs;
 using TaskPilot.Domain.Agents.Runtime.Abstractions;
 using TaskPilot.Domain.Projects;
 using TaskPilot.Domain.Projects.Projects;
-using TaskPilot.Domain.Tasks.Activity;
 using TaskPilot.Domain.Tasks.TaskItems;
 using TaskStatus = TaskPilot.Domain.Tasks.TaskItems.TaskStatus;
 
 namespace TaskPilot.Domain.Agents.Analyst;
 
 /// <summary>
-/// The Analyst run (R7, R8, ADR 0119): checks the task, builds the prompt sections, makes one structured call for an
-/// <see cref="AnalystOutput"/> validated by <see cref="AnalystOutputValidator"/>, then stages the round, comment and promotion
-/// effects.
+/// The Analyst run (R7, R8, ADR 0119): checks the task and its project, builds the prompt sections, makes one structured call for
+/// an <see cref="AnalystOutput"/> validated by <see cref="AnalystOutputValidator"/>, then returns the round, comment and promotion
+/// effects (<see cref="AnalystEffects"/>) for the executor to apply on fresh state.
 /// </summary>
 /// <remarks>
 /// <para>Contract with the executor (ADR 0115), stated here because the handler relies on it:</para>
 /// <list type="bullet">
-/// <item>The handler never saves and never changes the run's status. It returns <see cref="AgentRunOutcome.Succeeded"/> after
-/// staging its effects; the executor commits them with <c>Succeed</c> in one unit of work (R8).</item>
-/// <item>Nothing is staged before the structured call returns: the helper commits the run's usage after each attempt, and a
-/// comment added earlier to the tracked task would be committed with it. The start checks only read.</item>
-/// <item>A terminal outcome of the helper (C4) is returned unchanged; the executor then discards nothing, because nothing was
-/// staged.</item>
-/// <item>Cancellation is checked once more right before staging; an <see cref="OperationCanceledException"/> propagates and the
-/// executor discards whatever is tracked, so a cancelled run persists none of its effects (R5).</item>
+/// <item>The handler never saves, never stages and never changes the run's status. It returns
+/// <see cref="AgentRunOutcome.Succeeded"/> with its effects; after the call the executor re-reads the run and the task tracked,
+/// applies the effects and commits them with <c>Succeed</c> in one unit of work, re-applying them on a concurrency conflict
+/// (R8, review 1 R1-01): a human writing to the task during the call never re-executes the run.</item>
+/// <item>A terminal outcome of the helper (C4) is returned unchanged.</item>
+/// <item>Cancellation is checked once more after the call; an <see cref="OperationCanceledException"/> propagates and the
+/// executor writes nothing but the terminal transition (R5).</item>
 /// </list>
 /// </remarks>
 public sealed class AnalystRunHandler(
@@ -34,7 +32,6 @@ public sealed class AnalystRunHandler(
     ITaskItemRepository tasks,
     IProjectRepository projects,
     IRepositoryContextProvider repositoryContext,
-    IActivityEntryRepository activity,
     AnalystOptions options,
     IAgentRunLog log) : IAgentRunHandler
 {
@@ -61,13 +58,16 @@ public sealed class AnalystRunHandler(
             return AgentRunOutcome.Failed(AgentRunReasons.TaskBlocked);
         }
 
+        // R9 (review 1 R1-03): an archived project takes no write; checked here (no model call) and again by the effects.
+        var project = await projects.GetByIdAsync(context.ProjectId, cancellationToken);
+        if (project is { Archived: true })
+        {
+            return AgentRunOutcome.Failed(AgentRunReasons.ProjectArchived);
+        }
+
+        // Read only (untracked): the effects read the open round again, tracked, after the call (review 1 R1-01, R1-06).
         var taskRounds = await rounds.GetByTaskAsync(task.Id, cancellationToken);
-        // Lead fix (3.6 phase 5, WS5b defect): GetByTaskAsync reads without tracking, so its rounds carry no row version and an
-        // Evaluate on one of them saved `WHERE Version IS NULL` (no row, PreconditionFailed). The open round, the only one the
-        // effects change, is read tracked so its version is the one loaded.
-        var open = taskRounds.Any(r => r.Outcome == RefinementOutcome.Open)
-            ? await rounds.GetLatestOpenByTaskAsync(task.Id, cancellationToken)
-            : null;
+        var open = taskRounds.LastOrDefault(r => r.Outcome == RefinementOutcome.Open);
 
         // DECISION: the queue pre-checks (C10, C11) exclude both cases below; if a run still starts in one (a race with another
         // writer), the model is not called and the run fails with the generic C4 text. Rejected: calling the model and failing at
@@ -82,7 +82,6 @@ public sealed class AnalystRunHandler(
             return AgentRunOutcome.Failed(AgentRunReasons.Unexpected);
         }
 
-        var project = await projects.GetByIdAsync(context.ProjectId, cancellationToken);
         var callBudget = AnalystPromptInput.CallBudget(run.TokenBudget, run.TokenUsage.Total, options.MaxOutputTokens);
         var repositoryBudget = AnalystPromptInput.RepositoryBudget(callBudget, options.RepositoryContextShare);
         var repositoryText = await RepositoryTextAsync(context, project, repositoryBudget, cancellationToken);
@@ -108,11 +107,7 @@ public sealed class AnalystRunHandler(
 
         cancellationToken.ThrowIfCancellationRequested();
 
-        var effects = new AnalystEffects(rounds, tasks, activity, options);
-        var applied = await effects.ApplyAsync(
-            run, task, open, taskRounds.Count, call.Value, context.Clock.GetUtcNow(), cancellationToken);
-
-        return applied.IsSuccess ? AgentRunOutcome.Succeeded() : AgentRunOutcome.Failed(AgentRunReasons.Unexpected);
+        return AgentRunOutcome.Succeeded(effects: new AnalystEffects(rounds, tasks, projects, options, call.Value));
     }
 
     private static string TaskKey(Project? project, TaskItem task) =>

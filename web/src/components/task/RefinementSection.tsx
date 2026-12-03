@@ -13,7 +13,7 @@ import {
   useRefinementRounds,
   useTaskAgentRuns,
 } from "@/lib/api/agents";
-import { OUTCOME_LABEL, describeBlocker, describeRun, formatTokens, isRunActive } from "@/lib/api/analyst";
+import { OUTCOME_LABEL, answerBoxId, describeBlocker, describeRun, formatTokens, isRunActive } from "@/lib/api/analyst";
 import type { WriteError } from "@/lib/api/problem";
 import { usePromoteTask } from "@/lib/api/taskMutations";
 import { useTaskComments } from "@/lib/api/tasks";
@@ -147,7 +147,6 @@ function OpenRound({
 }) {
   const answer = useAnswerRefinementQuestion(task.projectId, task.id);
   const fail = useWriteFeedback();
-  const idBase = useId();
   const noteRef = useRef<HTMLParagraphElement>(null);
   const [focusNext, setFocusNext] = useState<string | null>(null);
   const editable = task.status === "Backlog";
@@ -157,12 +156,12 @@ function OpenRound({
   useEffect(() => {
     if (focusNext === null) return;
     const next = round.questions.find((q) => !q.answerCommentId);
-    const target = next ? document.getElementById(`${idBase}-q-${next.id}`) : noteRef.current;
+    const target = next ? document.getElementById(answerBoxId(next.id)) : noteRef.current;
     if (target) {
       target.focus();
       setFocusNext(null);
     }
-  }, [focusNext, round, idBase, note]);
+  }, [focusNext, round, note]);
 
   return (
     <div className="flex flex-col gap-3">
@@ -199,7 +198,7 @@ function OpenRound({
                   ) : editable ? (
                     <AnswerBox
                       label={`Answer to question ${i + 1}`}
-                      inputId={`${idBase}-q-${q.id}`}
+                      inputId={answerBoxId(q.id)}
                       run={async (body) => {
                         try {
                           const result = await answer.mutateAsync({ roundId: round.id, questionId: q.id, body });

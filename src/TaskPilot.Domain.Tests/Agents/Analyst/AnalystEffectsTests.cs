@@ -149,50 +149,94 @@ public sealed class AnalystEffectsTests
     }
 
     [Fact]
-    public void PromotionFailureKeepsRoundReadyAndSucceeds()
+    public async Task PromotionFailureKeepsRoundReadyAndSucceeds()
     {
         var h = WithAnsweredOpenRound(out var open);
-        // The task changed in the meantime (R3 gap): it is blocked by the time the effects are applied.
-        var spy = new BlockingTask(h);
+        // The task changed in the meantime (R8, review 1 R1-02): it is blocked by the time the effects are applied.
+        h.Calls.DuringCall = () =>
+        {
+            Ok(h.Task.FlagBlocked("Waiting for legal.", Actor.Human(h.Reporter), Created));
+            h.Task.ClearDomainEvents();
+        };
         h.Calls.Outputs.Add(Ready(5));
 
-        var outcome = spy.Run();
+        var outcome = await h.RunAsync();
 
         Assert.True(outcome.IsSuccess);
         Assert.Equal(RefinementOutcome.Ready, open.Outcome);
         Assert.Equal(ScoreOf(5), open.ConfirmedScore);
         Assert.Equal(TaskStatus.Backlog, h.Task.Status);
         Assert.Empty(h.Task.DomainEvents.OfType<TaskStatusChanged>());
+        Assert.Equal($"Analyst (round 1): ready for ToDo with score 5. {Rationale}", h.Task.Comments[^1].Body);
+
+        // Review 1 R1-15: no second entry; the round's own RefinementEvaluated carries the failure.
+        Assert.Empty(h.Activity.Entries);
+        var evaluated = Assert.Single(open.DomainEvents.OfType<RefinementRoundEvaluated>());
+        Assert.Equal("Tasks.Blocked", evaluated.PromotionError);
+        Ok(await new RefinementEvaluatedActivityHandler(h.Activity).HandleAsync(evaluated));
         var entry = Assert.Single(h.Activity.Entries);
         Assert.Equal(ActivityType.RefinementEvaluated, entry.Type);
         Assert.True(entry.Actor.IsAgent);
         Assert.Equal(
             """{"v":1,"roundNumber":1,"outcome":"Ready","proposedScore":5,"confirmedScore":5,"questions":2,"promotion":"Failed","error":"Tasks.Blocked"}""",
             entry.Data);
-        Assert.Equal($"Analyst (round 1): ready for ToDo with score 5. {Rationale}", h.Task.Comments[^1].Body);
     }
 
-    // Blocks the task while the model "thinks", as a human could between the start checks and the end of the call.
-    private sealed class BlockingTask(AnalystHarness h)
+    [Fact]
+    public async Task TaskMovedDuringTheCallStillStoresTheRoundAndSucceeds()
     {
-        public AgentRunOutcome Run()
+        // R1-02: the task left Backlog during the call (here: promoted by hand with an earlier round's score); the evaluation is
+        // stored, the promotion fails with InvalidTransition on the same entry, the run succeeds.
+        var h = new AnalystHarness();
+        h.Calls.DuringCall = () =>
         {
-            var calls = new BlockOnCall(h);
-            return h.Handler().ExecuteAsync(
-                new AgentRunContext(h.Run, h.Task, h.Project.Id, h.Provider, calls, h.Prompts, h.Clock),
-                CancellationToken.None).GetAwaiter().GetResult();
-        }
+            Ok(h.Task.PromoteManually(ScoreOf(3), Actor.Human(h.Reporter), Created.AddMinutes(1)));
+            h.Task.ClearDomainEvents();
+        };
+        h.Calls.Outputs.Add(Ready(5));
 
-        private sealed class BlockOnCall(AnalystHarness h) : IStructuredCallHelper
-        {
-            public Task<StructuredCallResult<T>> CallAsync<T>(
-                AgentRun run, PromptPlan plan, Func<T, string?> validate, CancellationToken cancellationToken)
-            {
-                Ok(h.Task.FlagBlocked("Waiting for legal.", Actor.Human(h.Reporter), Created));
-                h.Task.ClearDomainEvents();
-                return h.Calls.CallAsync(run, plan, validate, cancellationToken);
-            }
-        }
+        var outcome = await h.RunAsync();
+
+        Assert.True(outcome.IsSuccess);
+        var round = Assert.Single(h.Rounds.Items);
+        Assert.Equal(RefinementOutcome.Ready, round.Outcome);
+        Assert.Equal(TaskStatus.ToDo, h.Task.Status);
+        Assert.Equal("Tasks.InvalidTransition", Assert.Single(round.DomainEvents.OfType<RefinementRoundEvaluated>()).PromotionError);
+    }
+
+    [Fact]
+    public async Task BlockedDuringTheCallWithQuestionsStillOpensTheRound()
+    {
+        // R1-02: a NotReady output on a task blocked meanwhile still stores the round and posts its questions (no promotion).
+        var h = new AnalystHarness();
+        h.Calls.DuringCall = () => Ok(h.Task.FlagBlocked("Waiting.", Actor.Human(h.Reporter), Created));
+        h.Calls.Outputs.Add(NotReady(Q1, Q2));
+
+        Assert.True((await h.RunAsync()).IsSuccess);
+
+        var round = Assert.Single(h.Rounds.Items);
+        Assert.Equal(RefinementOutcome.Open, round.Outcome);
+        Assert.Equal(2, round.Questions.Count);
+        Assert.Equal(TaskStatus.Backlog, h.Task.Status);
+    }
+
+    [Fact]
+    public async Task ArchivedDuringTheCallFailsAndWritesNothing()
+    {
+        // R1-03: the project was archived while the model answered: Failed "The project is archived.", nothing staged.
+        var h = WithAnsweredOpenRound(out var open);
+        h.Calls.DuringCall = () => Ok(h.Project.Archive());
+        h.Calls.Outputs.Add(Ready(5));
+        var comments = h.Task.Comments.Count;
+
+        var outcome = await h.RunAsync();
+
+        Assert.Equal(AgentRunOutcomeKind.Failed, outcome.Kind);
+        Assert.Equal(AgentRunReasons.ProjectArchived, outcome.Reason);
+        Assert.Equal(RefinementOutcome.Open, open.Outcome);
+        Assert.Equal(comments, h.Task.Comments.Count);
+        Assert.Equal(TaskStatus.Backlog, h.Task.Status);
+        Assert.Empty(h.Tasks.Updated);
     }
 
     [Fact]

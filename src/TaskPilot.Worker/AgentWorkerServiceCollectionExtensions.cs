@@ -29,6 +29,7 @@ public static class AgentWorkerServiceCollectionExtensions
         var problems = runtime.Validate().Select(p => $"Agents: {p}")
             .Concat(sweep.Validate().Select(p => $"Agents:Sweep: {p}"))
             .Concat(analyst.Validate().Select(p => $"Agents:Analyst: {p}"))
+            .Concat(runtime.ValidateAgainst(sweep).Select(p => $"Agents: {p}"))
             .ToList();
         if (problems.Count > 0)
         {
