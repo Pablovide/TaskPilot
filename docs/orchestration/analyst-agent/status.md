@@ -38,7 +38,7 @@ every open point is a DECISION line below. Contract: `contract.md` (R1-R12 verba
 |---|---|---|
 | 1 | Ground (baseline, branch, Codex probe, Ollama models, contract, status, briefs) | done |
 | 2 | Dispatch WS0; integrate; migration (R5/R8 fields, indexes); db/init; checks | done: WS0 merged f8e2694; migration `AnalystRuntime` (M1) |
-| 3 | Dispatch WS1-WS4 + WS5a in parallel; integrate WS1, WS2, WS3, WS5a, WS4 | pending |
+| 3 | Dispatch WS1-WS4 + WS5a in parallel; integrate WS1, WS2, WS3, WS5a, WS4 | dispatched from 35c865e |
 | 4 | Lead changes (ADR index, coverage.md, parity, overview.md, SDK and logging greps) | pending |
 | 5 | Dispatch WS5b against the e2e stack; integrate | pending |
 | 6 | Cross-review (max 2 cycles) | pending |
@@ -50,6 +50,11 @@ every open point is a DECISION line below. Contract: `contract.md` (R1-R12 verba
 |---|---|---|---|---|
 | codex-probe | Codex | task_3869075c648c | ctx_b650ec70dad8 | `~/orca/workspaces/TaskPilot/analyst-codex-probe` (removed after the probe; run_abd04012c1e4) |
 | 0 | Claude Code | task_b27ca05ae760 | ctx_e03b2485e2d5 | `~/orca/workspaces/TaskPilot/feat-analyst-agent-ws0` (from cdbb311) |
+| 1 | Claude Code | task_38912f5cce5d | ctx_9ec883286a27 | `~/orca/workspaces/TaskPilot/feat-analyst-agent-ws1` (from 35c865e) |
+| 2 | Claude Code | task_0e7554e58022 | ctx_d9cf6bfa6acd | `~/orca/workspaces/TaskPilot/feat-analyst-agent-ws2` (from 35c865e) |
+| 3 | Codex | task_0ed893885eb1 | ctx_571174079cd8 | `~/orca/workspaces/TaskPilot/feat-analyst-agent-ws3` (from 35c865e) |
+| 4 | Claude Code | task_2ed27b8fad76 | ctx_6eb093009593 | `~/orca/workspaces/TaskPilot/feat-analyst-agent-ws4` (from 35c865e) |
+| 5a | Codex | task_7c5efdf02379 | ctx_214560bdd3e9 | `~/orca/workspaces/TaskPilot/feat-analyst-agent-ws5a` (from 35c865e) |
 
 ## DECISION lines (lead)
 
