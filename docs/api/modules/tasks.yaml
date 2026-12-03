@@ -1001,6 +1001,15 @@ components:
       enum: [RelatesTo, Blocks, DependsOn]
     ActivityType:
       type: string
+      description: |
+        Kind of activity entry; values are appended, never renumbered. The `data` JSON per type is in docs/domain/activity.md.
+        Agent run entries (task 3.6, C16; all `"v": 1`):
+        - `AgentRunQueued` (actor = the human who queued): `{kind, tokenBudget}`.
+        - `AgentRunStarted` (actor = agent): `{kind, attempt}`.
+        - `AgentRunFinished` (actor = agent, or the human who cancelled): `{kind, status, escalationKind?, reason?,
+          tokens: {input, output, total}, durationMs, promptTemplate?}`, with the entry's `model` and `estimatedCostUsd`
+          columns set (cost 0 for Ollama).
+        - `RefinementEvaluated` (actor = agent): `{roundNumber, outcome, proposedScore, confirmedScore?, questions}`.
       enum:
         - TaskCreated
         - StatusChanged
@@ -1017,6 +1026,7 @@ components:
         - AttachmentAdded
         - LinkAdded
         - LinkRemoved
+        - AgentRunQueued
     TaskCard:
       type: object
       description: Summary projection of a task for the board (R9).

@@ -146,10 +146,10 @@ The 3.1 task operations now have a client in `web/` (ADRs 0080, 0082, 0084). `If
 Not edited in this task; see each `ws<N>-report.md` and `review1-coverage-notes.md`.
 
 - (Closed in 3.5a phase 1: R12, `ActivityEntry.Model` and `EstimatedCostUsd` with the `ILlmPricing` port; entries are written by the agents of 3.6/3.7.)
-- **Gap against R11:** the analyst `rationale` is not persisted on `RefinementRound`.
+- (Closed in 3.6 WS0: the analyst `rationale` is persisted on `RefinementRound`, with `EvaluationRationale` and the producing / evaluating run ids, ADR 0114.)
 - `ErrorType.Unauthenticated` (or confirm the Api owns 401), `IdentityErrors.InvalidCredentials`, single-token revoke (closed in 3.5a: `AgentErrors.ProviderNotConfigured`). (Closed in 3.2: `IdentityErrors.UserNotFound`; refresh tokens revoked on password and role change, ADR 0073.)
 - (Closed in 3.5b: the keep / replace / clear option of `Project.UpdateRepositoryLink`, ADR 0103.) Project edit method (Won't in 3.2: project rename/edit, team rename/delete, user hard delete, self-registration).
 - `TaskItem.Edit(title, description, now)`; `TaskErrors.TaskNotFound`. (Closed in 3.4: `TaskErrors.AttachmentNotFound`, plus `AttachmentContentMissing` and `LinkTargetInvalid`.)
-- `AgentErrors.RunAlreadyActive`, `ProposalNotFound`, `ProposalAlreadyApproved`, `AgentRun.ApproveProposal`.
-- Domain rule for "task already promoted" (`Refinement.AlreadyPromoted`); a retry command or `SameAssignee` relaxation after a terminal pipeline run.
-- Task 2.7: after-commit publish hook and `AgentRunQueued` event so the `AssignTask` 202 carries a published run; gaps G4 (agent-run side only: the activity side is closed in 3.4 by `TaskAssigned`) and G7 of `task-status.md`.
+- `ProposalNotFound`, `ProposalAlreadyApproved`, `AgentRun.ApproveProposal` (3.8). (Closed in 3.6 WS0: `AgentErrors.RunAlreadyActive`, plus `AgentErrors.RunNotActive`.)
+- A retry command or `SameAssignee` relaxation after a terminal pipeline run. (Closed in 3.6 WS0: `Refinement.AlreadyPromoted` is a DomainError; the application still checks the task status because the round cannot see it.)
+- Task 2.7: after-commit publish hook so the `AssignTask` 202 carries a published run (the `AgentRunQueued` event is closed in 3.6 WS0, ADR 0113); gaps G4 (agent-run side only: the activity side is closed in 3.4 by `TaskAssigned`) and G7 of `task-status.md`.
