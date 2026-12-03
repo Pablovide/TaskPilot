@@ -42,7 +42,7 @@ every open point is a DECISION line below. Contract: `contract.md` (R1-R12 verba
 | 4 | Lead changes (ADR index, coverage.md, parity, overview.md, SDK and logging greps) | done: da7915b (M6) |
 | 5 | Dispatch WS5b against the e2e stack; integrate | done: WS5b merged 4669581; two defects fixed by the lead 4cd5695 (M7) |
 | 6 | Cross-review (max 2 cycles) | review 1 merged (15 findings: 2 high, 4 med, 9 low); fixes merged 5ac1c7e (M9); review 2 merged (0 high, 1 med, 3 nit), all addressed by the lead (M10) |
-| 7 | Verification + final summary | pending |
+| 7 | Verification + final summary | done (M11, final summary below) |
 
 ## Dispatch
 
@@ -150,3 +150,96 @@ every open point is a DECISION line below. Contract: `contract.md` (R1-R12 verba
   (no code now: the Analyst has no stages). R2-02: "not applied: the task had already left Backlog" wording + analyst.md row.
   R2-03: activity.md row 7 filled. R2-04: no Reply on agent comments while the rounds load. No third review cycle (the prompt allows
   two).
+- DECISION M11 (phase 7): verification on `feat/analyst-agent` (table below). Two environment findings, neither a 3.6 defect:
+  L1, the first full run used the default login limit (10/min) and the smoke login test timed out; the e2e runs need
+  `RateLimiting__Login__PermitLimit=200` and `RateLimiting__Refresh__PermitLimit=600` (as in 3.5b), rerun green. L2, the first
+  `--profile ai` start reused the phase 1 Ollama containers attached to a network `down -v` had removed ("network not found"):
+  removed `taskpilot-ollama-1` / `taskpilot-ollama-pull-1` (this project's), started again, green.
+
+## Final summary (task 3.6)
+
+**What works.** On a Backlog task a member asks the analyst ("Ask analyst", or `POST /tasks/{id}/analyst-runs`, 202). The Api runs
+the pre-checks in the C11 order (archived project, provider configured, rounds left, open round answered, Backlog and not blocked,
+no active run; the filtered unique index decides races: `Agents.RunAlreadyActive`), queues the run with the budget copied from
+`MaxTokensPerRun`, commits and publishes after commit. The Worker's `AgentRunExecutor` admits the delivery (attempt check), commits
+`Start`, writes a heartbeat, and runs the `AnalystRunHandler` under the run timeout, the host stop and a cancellation watcher. The
+handler builds the prompt from `analyst.v1` (embedded, versioned) and delimited, escaped sections (task, conversation, previous
+rounds, repository context when the project has a synced repository, an empty reserved `memory`), and makes one structured call
+through the `StructuredCallHelper` (2 retries on invalid output with the violation appended, 2 s / 8 s backoff for an unavailable
+provider, per-attempt usage committed in a side scope, budget checked before every call with repository then conversation
+shrinking). The validated output is applied by the executor on fresh tracked state (`IAgentRunEffects`, re-applied up to 3 times on
+a human write, never a second model call): questions become agent comments ("Question i/m: ...") linked to a round with the proposed
+score and rationale, or a ready verdict evaluates the round and promotes the task to ToDo with the score in the same commit; a block
+or move during the call keeps the round Ready and records one "promotion failed" entry; the third round still not ready posts
+"Refinement needs a human decision". Humans answer in the task detail's checklist; the last answer re-queues the analyst
+automatically (the only automatic trigger). Runs are cancellable (Queued at once, Running cooperatively within 2 s), recovered by the
+`AgentRunSweeper` after a Worker crash (re-publish / interrupt, attempt 2), and traced in the timeline (queued, started, finished
+with model, tokens, cost 0 for Ollama and duration, refinement evaluated). The board card shows "Analysing…" / "Queued" from
+`TaskCard.activeRun`. 60 of 66 operations are implemented.
+
+**Agents and probe.** Codex probe passed (codex-cli 0.161.0, approval `never`, sandbox `danger-full-access`). Codex: WS3 (agents API;
+first pass without the 43 named tests and with failing convention tests, sent back once, then complete; it skipped ADR 0120, written
+by the lead) and WS5a (LLM stub; one defect found later by WS5b and fixed by the lead). Claude Code: WS0, WS1, WS2, WS4, WS5b (stopped
+once at the session limit, resumed), review 1, review 1 fixes, review 2.
+
+**Runtime contract for 3.7 / 3.8** (ADR 0115 + amendments, ai-layer.md "Agent runtime"). `IAgentRunHandler { Kind;
+ExecuteAsync(AgentRunContext, ct) -> AgentRunOutcome }`; handlers never save, they return `Succeeded(ChangeProposal?, IAgentRunEffects?)`,
+`Failed(reason)`, `Escalated(kind, reason)` or `Cancelled`. `AgentRunContext` gives the run, task, project, provider config,
+`IPromptBuilder` (`CreatePlan(template, sections, schema, maxOutput, temperature)`) and `IStructuredCallHelper.CallAsync<T>(run, plan,
+validate, ct)`. 3.7 fills the `memory` section (`PromptSection("memory", text, budget, shrinkOrder, IsUntrusted: true)`) from its
+handler's section list: no builder, helper or executor change. 3.8 registers `PipelineRunHandler` (Kind = Pipeline); the executor
+already passes the proposal to `Succeed`; the one runtime addition 3.8 still needs is a side-scope per-stage commit
+(`RecordStageAsync` on `AgentRunContext`) so resume, stage escalations and per-stage usage survive (review 2 R2-01).
+
+**Live smoke** (`--profile ai`, Ollama `qwen2.5:3b` on CPU, one run each, `E2E_ANALYST_LIVE=1`; observations for goal G6, not a gate).
+
+| Sample task | Outcome | Questions | Score | Tokens | Latency | Run attempts / retries |
+|---|---|---|---|---|---|---|
+| vague ("improve notifications") | Succeeded, not ready | 1 ("What specific improvements are needed for notifications?") | 3 | 1,126 | 18.3 s | 1 / none (tokens of one call) |
+| medium (daily email digest settings) | Succeeded, not ready | 3 (current settings, location in the UI, frequency vs time) | 3 | 1,204 | 10.2 s | 1 / none |
+| clear (daily digest with acceptance criteria) | Succeeded, not ready | 2 (whose tasks, settings UI) | 2 | 1,212 | 8.2 s | 1 / none |
+
+The 3B local model asks reasonable questions but did not declare the clear task ready, and its scores barely separate the three;
+the validation, dedupe and Fibonacci rules held (no invalid output, no retry). A larger or commercial model (3.5a phase 2) is the
+lever for G6, not the runtime.
+
+**Verification on `feat/analyst-agent` (03/12/2026).**
+
+| Check | Result |
+|---|---|
+| `dotnet build TaskPilot.slnx -c Release` | 0 warnings, 0 errors |
+| `dotnet format --verify-no-changes` | clean |
+| `dotnet test -c Release` | 2006 Domain + 760 Api passed, 14 opt-in skipped (baseline 1693 + 739 = 2432; now 2766) |
+| redocly lint / bundle | valid; re-bundling changes neither the YAML bundle nor the JSON fixture |
+| web `lint` / `typecheck` / `build`, raw-colour / arbitrary-value grep over `web/src` | pass / 0 hits |
+| LLM stub tests (`node --test e2e/fixtures/llm-stub/server.test.mjs`) | 12/12 |
+| `down -v` + `up --build` with `docker-compose.e2e.yml` (no profile `ai`) | all services healthy (web, api, worker, sqlserver, rabbitmq, llm-stub) |
+| Playwright, whole suite, no profile `ai` (e2e limits 200/600) | 238 passed, 23 skipped (AI specs, address-filter cases, live analyst, no-provider case), 0 failed, 4.3 min (baseline 201 / 21) |
+| Analyst specs alone (api-analyst + analyst-ui) | 20 passed, 1 skipped (no-provider case: needs an unconfigured provider, see WS5b report) |
+| Playwright, whole suite, `--profile ai` + `E2E_AI=1` | 256 passed, 5 skipped, 0 failed, 5.5 min (first time green with the `ai` profile since 3.5a; 3.5b's run was NOT RUN for memory) |
+| Live analyst smoke (`qwen2.5:3b`) | 3/3 Succeeded (table above) |
+| Domain projects free of Microsoft.Extensions.AI / OllamaSharp / LibGit2Sharp; no prompt or output above Debug | grep clean; `IAgentRunLog.Detail` only at Debug in Development |
+| `docker compose down -v` | done; only `taskpilot_taskpilot-ollama-data` (model cache) kept |
+
+**New ADRs.** 0113-0122 (indexed). 0120 written by the lead.
+
+**Deviations.** From the prompt: `EscalationKind.TokenBudget` reused instead of a new `TokenBudgetExceeded` (C3); cancellation
+error `Agents.RunNotActive` replaces the contract's `Agents.InvalidTransition` (C5); an extra 409 `Refinement.QuestionsUnanswered`
+(C11); analyst availability on the round list instead of a new operation (C14); final invalid output escalates `Blocked` (an
+Analyst run has no stage) (C4); 60 implemented operations instead of the expected 57 (M5); logging through the `IAgentRunLog` port
+because no package may be added to Domain.Impl (M2); duration = last attempt (R1-09). From the wireframes (Figma 2:257 / 15:293):
+answers through an inline checklist instead of threaded replies (question comments have no Reply, they link to the answer box),
+"Analysing…" spelling, the Backlog card "n questions" chip deferred (R1-14). TFG report: not in this repository, so Table 1
+(modules 7 and 10), goal G3 and section 1.3 could not be compared line by line; what they should reflect: module 7 (analyst) is
+built with refinement rounds, score proposal and automatic Backlog -> ToDo promotion; module 10 (agent runtime / traceability) is
+built with bounded runs (rounds, tokens, time, retries), cancellation, crash recovery and per-run metrics (tokens, time, model, cost)
+queryable from SQL (activity.md G6 query); section 1.3 holds: agents run only on explicit user action, the sole automatic trigger is
+the re-evaluation that follows a human answering the last question; repository text and task text reach the model only as delimited
+data, and with Ollama nothing leaves the machine.
+
+**For Pablo to review afterwards.** PR from `feat/analyst-agent` (52 commits on `main`, nothing pushed); CI's e2e job needs
+`docker-compose.e2e.yml` (llm-stub) and the raised rate limits for the analyst specs; the no-provider 409 case only runs on a stack
+whose provider was never configured; the live model quality (table above) is the open G6 question; multi-Worker deployments need a
+distributed lock for the sweeper (documented); the local `.env` still lacks `Secrets__EncryptionKey` (3.5a L1); leftover volumes
+`feat-git-repositories-ws4_*` and the probe branches `Pablovide/git-repos-codex-probe` / the 3.6 probe branch (deleting needs `-D`);
+the Orca worker chats of this run are still open.
