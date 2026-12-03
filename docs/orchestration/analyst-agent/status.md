@@ -40,7 +40,7 @@ every open point is a DECISION line below. Contract: `contract.md` (R1-R12 verba
 | 2 | Dispatch WS0; integrate; migration (R5/R8 fields, indexes); db/init; checks | done: WS0 merged f8e2694; migration `AnalystRuntime` (M1) |
 | 3 | Dispatch WS1-WS4 + WS5a in parallel; integrate WS1, WS2, WS3, WS5a, WS4 | done: WS1 + WS2 7b94a0a, WS3 86d3e53, WS5a 4388295, WS4 9767d02 (M3-M5) |
 | 4 | Lead changes (ADR index, coverage.md, parity, overview.md, SDK and logging greps) | done: da7915b (M6) |
-| 5 | Dispatch WS5b against the e2e stack; integrate | WS5b dispatched from 5f50e31 (stack: fresh volumes + e2e override, all healthy) |
+| 5 | Dispatch WS5b against the e2e stack; integrate | done: WS5b merged 4669581; two defects fixed by the lead 4cd5695 (M7) |
 | 6 | Cross-review (max 2 cycles) | pending |
 | 7 | Verification + final summary | pending |
 
@@ -112,3 +112,19 @@ every open point is a DECISION line below. Contract: `contract.md` (R1-R12 verba
   Microsoft.Extensions.AI / OllamaSharp / LibGit2Sharp in the Domain projects; the runtime's Information/Warning lines carry codes and
   counts only (prompts and outputs go only to `IAgentRunLog.Detail`, Debug in Development). Parity tests green (authorization and
   runtime-vs-contract are part of Api.Tests). Domain 1980 + Api 756 passed, 14 skipped.
+- WS5b (Claude Code, e87218b; stopped once at the session limit and once ended its turn during the suite, resumed with `send`):
+  api-analyst.spec.ts (13) and analyst-ui.spec.ts (5), four screenshots, ADR 0122 spec part. Whole suite on the e2e stack: 234
+  passed, 1 failed (smoke login rate-limit flake, 4/4 on rerun), 23 skipped. Live smoke not run (needs profile `ai`: phase 7).
+- DECISION M7 (phase 5, 4cd5695): the two defects WS5b found, fixed by the lead.
+  (1) Worker: every re-evaluation of an Open round (NeedsAnotherRound or Ready) ended Failed "The run failed unexpectedly." Root
+  cause, found with a Debug log of the full exception (added to `AgentRunConsumer` at Debug only): `AnalystRunHandler` evaluated a
+  round read by `GetByTaskAsync` (AsNoTracking), so the attached round had no row version and EF saved `UPDATE RefinementRounds ...
+  WHERE Version IS NULL` -> no row -> PreconditionFailed. Fix: the open round is read tracked (`GetLatestOpenByTaskAsync`). The
+  unit fakes do not model tracking or row versions, which is why WS2's tests passed; the E2E is the regression test (max rounds,
+  ask2 re-evaluation). The API services already read tracked rounds (checked).
+  (2) Stub: `[stub:ask2]` counted the "Answer:" lines of the analyst.v1 few-shots in the system text. It now reads only the user
+  messages' `previous-rounds` section and counts answered `Answer n:` lines; its test uses the real prompt shape and a new test
+  `ChatAsk2IgnoresAnswersOutsideThePreviousRoundsSection` (12/12).
+  The three `test.fail` markers are gone and the max-rounds UI test runs the real path (no `page.route`). Analyst specs: 17 passed,
+  1 skipped (no-provider case: a provider is configured by then; needs a fresh volume ordering, see WS5b report). Build 0 warnings,
+  format clean, Domain 1980 + Api 756 passed.
