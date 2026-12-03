@@ -40,7 +40,7 @@ every open point is a DECISION line below. Contract: `contract.md` (R1-R12 verba
 | 2 | Dispatch WS0; integrate; migration (R5/R8 fields, indexes); db/init; checks | done: WS0 merged f8e2694; migration `AnalystRuntime` (M1) |
 | 3 | Dispatch WS1-WS4 + WS5a in parallel; integrate WS1, WS2, WS3, WS5a, WS4 | done: WS1 + WS2 7b94a0a, WS3 86d3e53, WS5a 4388295, WS4 9767d02 (M3-M5) |
 | 4 | Lead changes (ADR index, coverage.md, parity, overview.md, SDK and logging greps) | done: da7915b (M6) |
-| 5 | Dispatch WS5b against the e2e stack; integrate | pending |
+| 5 | Dispatch WS5b against the e2e stack; integrate | WS5b dispatched from 5f50e31 (stack: fresh volumes + e2e override, all healthy) |
 | 6 | Cross-review (max 2 cycles) | pending |
 | 7 | Verification + final summary | pending |
 
@@ -55,6 +55,7 @@ every open point is a DECISION line below. Contract: `contract.md` (R1-R12 verba
 | 3 | Codex | task_0ed893885eb1 | ctx_571174079cd8 | `~/orca/workspaces/TaskPilot/feat-analyst-agent-ws3` (from 35c865e) |
 | 4 | Claude Code | task_2ed27b8fad76 | ctx_6eb093009593 | `~/orca/workspaces/TaskPilot/feat-analyst-agent-ws4` (from 35c865e) |
 | 3 (send-back) | Codex | task_78cae8ec8461 | ctx_204c1a91feeb | same worktree (follow-up of ctx_571174079cd8) |
+| 5b | Claude Code | task_1ffb2aed2daa | ctx_c809b0b23a4e | `~/orca/workspaces/TaskPilot/feat-analyst-agent-ws5b` (from 5f50e31) |
 | 5a | Codex | task_7c5efdf02379 | ctx_214560bdd3e9 | `~/orca/workspaces/TaskPilot/feat-analyst-agent-ws5a` (from 35c865e) |
 
 ## DECISION lines (lead)
