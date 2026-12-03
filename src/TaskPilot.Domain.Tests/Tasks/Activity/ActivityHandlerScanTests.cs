@@ -1,10 +1,11 @@
+using TaskPilot.Domain.Agents.Refinement;
 using TaskPilot.Domain.Common.Messaging;
 using TaskPilot.Domain.Tasks.Activity;
 using TaskPilot.Domain.Tasks.TaskItems;
 
 namespace TaskPilot.Domain.Tests.Tasks.Activity;
 
-/// <summary>A4: the twelve events have exactly one handler each in Domain.Impl; the agent types have none (3.6/3.7).</summary>
+/// <summary>A4: the twelve events have exactly one handler each in Domain.Impl; 3.6 adds the agent events one by one.</summary>
 public class ActivityHandlerScanTests
 {
     private static readonly Type[] ActivityEvents =
@@ -12,6 +13,12 @@ public class ActivityHandlerScanTests
         typeof(TaskCreated), typeof(TaskStatusChanged), typeof(TaskAssigned), typeof(TaskReassigned), typeof(TaskBlocked),
         typeof(TaskUnblocked), typeof(CommentAdded), typeof(CommentEdited), typeof(TaskDetailsEdited), typeof(AttachmentAdded),
         typeof(TaskLinkAdded), typeof(TaskLinkRemoved),
+    ];
+
+    // 3.6 (WS2, C16): the RefinementEvaluated type is written from RefinementRoundEvaluated by a handler named after the type.
+    private static readonly (Type Event, string Handler)[] AgentActivityEvents =
+    [
+        (typeof(RefinementRoundEvaluated), nameof(RefinementEvaluatedActivityHandler)),
     ];
 
     private static List<(Type Handler, Type Event)> Handlers() =>
@@ -40,20 +47,26 @@ public class ActivityHandlerScanTests
         var inActivityNamespace = Handlers().Where(h => h.Handler.Namespace == typeof(TaskCreatedActivityHandler).Namespace);
 
         Assert.Equal(
-            ActivityEvents.Select(e => e.FullName).Order(StringComparer.Ordinal),
+            ActivityEvents.Concat(AgentActivityEvents.Select(a => a.Event)).Select(e => e.FullName).Order(StringComparer.Ordinal),
             inActivityNamespace.Select(h => h.Event.FullName).Order(StringComparer.Ordinal));
     }
 
     [Fact]
-    public void NoHandlerExistsForAgentActivityTypes()
+    public void EachAgentActivityEventHasItsNamedHandler()
     {
-        // The agent types 7-9 are reserved for 3.6/3.7: no handler may write them yet.
-        var writers = typeof(TaskCreatedActivityHandler).Assembly.GetTypes()
-            .Where(t => t.Namespace == typeof(TaskCreatedActivityHandler).Namespace)
-            .Select(t => t.Name);
+        var handlers = Handlers();
 
-        Assert.DoesNotContain(writers, n => n.Contains("Refinement", StringComparison.Ordinal) || n.Contains("AgentRun", StringComparison.Ordinal));
-        Assert.DoesNotContain(Handlers(), h => h.Event.Namespace!.StartsWith("TaskPilot.Domain.Agents", StringComparison.Ordinal));
+        foreach (var (eventType, handler) in AgentActivityEvents)
+        {
+            Assert.Equal(handler, Assert.Single(handlers, h => h.Event == eventType).Handler.Name);
+        }
+
+        // Only the listed agent events are handled so far; the run entries (AgentRun*) arrive with the runtime (WS1).
+        Assert.DoesNotContain(
+            Handlers(),
+            h => h.Event.Namespace!.StartsWith("TaskPilot.Domain.Agents", StringComparison.Ordinal)
+                && h.Handler.Namespace == typeof(TaskCreatedActivityHandler).Namespace
+                && !AgentActivityEvents.Any(a => a.Event == h.Event));
     }
 
     [Fact]
