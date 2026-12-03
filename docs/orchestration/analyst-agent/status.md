@@ -38,7 +38,7 @@ every open point is a DECISION line below. Contract: `contract.md` (R1-R12 verba
 |---|---|---|
 | 1 | Ground (baseline, branch, Codex probe, Ollama models, contract, status, briefs) | done |
 | 2 | Dispatch WS0; integrate; migration (R5/R8 fields, indexes); db/init; checks | done: WS0 merged f8e2694; migration `AnalystRuntime` (M1) |
-| 3 | Dispatch WS1-WS4 + WS5a in parallel; integrate WS1, WS2, WS3, WS5a, WS4 | dispatched from 35c865e |
+| 3 | Dispatch WS1-WS4 + WS5a in parallel; integrate WS1, WS2, WS3, WS5a, WS4 | dispatched from 35c865e; WS1 merged, WS2 merged 7b94a0a |
 | 4 | Lead changes (ADR index, coverage.md, parity, overview.md, SDK and logging greps) | pending |
 | 5 | Dispatch WS5b against the e2e stack; integrate | pending |
 | 6 | Cross-review (max 2 cycles) | pending |
@@ -86,3 +86,12 @@ every open point is a DECISION line below. Contract: `contract.md` (R1-R12 verba
   `node --test <dir>` fails on Node 26 (directory treated as a module): run the file path.
 - WS4 done: a039d65 (Figma MCP run for 2:257; 15:293 / 8:292 from the PNGs). Requests: `TaskCard.activeRun` on the board read model
   and tasks.yaml (lead, at integration), ADR index row 0121.
+- DECISION M3 (phase 3, WS1 + WS2 integration, 7b94a0a): WS1 (2b4461a; Domain 1889 + Api 745) and WS2 (Domain 1865 + Api 745)
+  merged. Conflicts in `DependencyConventionTests` (kept both allowances: runtime -> Tasks, analyst -> Tasks, Projects; activity ->
+  Agents with both comments) and `ActivityHandlerScanTests` (WS1's agent-run list kept, WS2's check rewritten as
+  `RefinementRoundEvaluatedHasItsActivityHandler`). Lead wiring: `EmbeddedResource Agents\**\Prompts\*.md` in Domain.Impl;
+  Worker `AddAgentWorker` + `AddAnalystAgent(bound options)` + `AddPromptTemplates`. The golden prompt test now renders with the
+  real `PromptBuilder` and the embedded template (WS2 had a double); the example file changed only in blank lines between sections,
+  the reserved empty `memory` section and the trusted `limits` heading. Checked: the executor discards the handler's staged effects
+  on every non-success path (`FinishAsync`), and the helper commits each attempt's usage with `CancellationToken.None`. ADR index rows
+  0116-0119. Build 0 warnings, format clean, Domain 1948 + Api 745 passed (14 skipped).
