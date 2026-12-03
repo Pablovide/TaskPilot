@@ -11,6 +11,7 @@ public class DependencyConventionTests
     private const string TaskActivityNamespace = "TaskPilot.Domain.Tasks.Activity";
     private const string AgentRuntimeAbstractionsNamespace = "TaskPilot.Domain.Agents.Runtime.Abstractions";
     private const string AgentRuntimeNamespace = "TaskPilot.Domain.Agents.Runtime";
+    private const string AnalystNamespace = "TaskPilot.Domain.Agents.Analyst";
 
     private const BindingFlags AllMembers =
         BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
@@ -108,12 +109,17 @@ public class DependencyConventionTests
             // (task key "TP-42") and the display name of a person, so they read the Projects and Identity ports, and nothing else.
             // DECISION (ADR 0116, task 3.6 WS1): the agent-run activity handlers read the run (model, template, duration) and the
             // provider kind for the cost (ILlmPricing), so the namespace may also reach the Agents module.
+            // DECISION (ADR 0119, task 3.6): RefinementEvaluated is written from the refinement round event, so the activity
+            // namespace also reads the Agents model.
             [TaskActivityNamespace] = ["Tasks", "Projects", "Identity", "Agents"],
             // DECISION (ADR 0115, task 3.6): the agent runtime contract hands a handler the run's task (C8), so the abstractions
             // may name the Tasks model; the runtime and handler namespaces (WS1, WS2) add their own entries when they need them.
             [AgentRuntimeAbstractionsNamespace] = ["Tasks"],
             // DECISION (ADR 0116, task 3.6 WS1): the executor loads the run's task (ITaskItemRepository) to hand it to the handler.
             [AgentRuntimeNamespace] = ["Tasks"],
+            // DECISION (ADR 0119, task 3.6): the analyst handler stages comments and the promotion on the task, reads the
+            // project's repository link and adds the promotion-failure activity entry.
+            [AnalystNamespace] = ["Tasks", "Projects"],
         };
 
         foreach (var type in DomainAssembly.AllTypes)
@@ -155,7 +161,10 @@ public class DependencyConventionTests
     [Fact]
     public void DomainNeverReadsTheSystemClock()
     {
+        // DECISION (ADR 0119, task 3.6): a run handler reads its time from the run clock it is handed (AgentRunContext.Clock, an
+        // injected TimeProvider faked in tests, C8), so TimeProvider.GetUtcNow is allowed in the analyst namespace only.
         var reads = DomainAssembly.AllTypes
+            .Where(type => !(type.Namespace == AnalystNamespace && type.FullName!.StartsWith(AnalystNamespace + ".AnalystRunHandler", StringComparison.Ordinal)))
             .SelectMany(ClockReads.AllMethods)
             .SelectMany(method => ClockReads.In(method).Select(call => $"{method.DeclaringType!.FullName}.{method.Name} calls {call}"));
 

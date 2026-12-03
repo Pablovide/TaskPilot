@@ -9,6 +9,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- 3.6: versioned prompt templates (Agents/<Agent>/Prompts/<id>.md), read by EmbeddedPromptTemplateStore. -->
+    <EmbeddedResource Include="Agents\**\Prompts\*.md" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\TaskPilot.Domain.Contracts\TaskPilot.Domain.Contracts.csproj" />
   </ItemGroup>
 

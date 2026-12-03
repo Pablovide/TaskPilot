@@ -1,3 +1,4 @@
+using TaskPilot.Domain.Agents.Refinement;
 using TaskPilot.Domain.Common.Messaging;
 using TaskPilot.Domain.Tasks.Activity;
 using TaskPilot.Domain.Tasks.TaskItems;
@@ -66,6 +67,15 @@ public class ActivityHandlerScanTests
             .OrderBy(h => h.Name, StringComparer.Ordinal);
 
         Assert.Equal(AgentRunHandlers.OrderBy(h => h.Handler, StringComparer.Ordinal), agentHandlers);
+    }
+
+    [Fact]
+    public void RefinementRoundEvaluatedHasItsActivityHandler()
+    {
+        var found = Assert.Single(Handlers(), h => h.Event == typeof(RefinementRoundEvaluated));
+
+        Assert.Equal(nameof(RefinementEvaluatedActivityHandler), found.Handler.Name);
+        Assert.Equal(typeof(TaskCreatedActivityHandler).Namespace, found.Handler.Namespace);
     }
 
     [Fact]
