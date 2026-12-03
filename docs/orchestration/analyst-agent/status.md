@@ -41,7 +41,7 @@ every open point is a DECISION line below. Contract: `contract.md` (R1-R12 verba
 | 3 | Dispatch WS1-WS4 + WS5a in parallel; integrate WS1, WS2, WS3, WS5a, WS4 | done: WS1 + WS2 7b94a0a, WS3 86d3e53, WS5a 4388295, WS4 9767d02 (M3-M5) |
 | 4 | Lead changes (ADR index, coverage.md, parity, overview.md, SDK and logging greps) | done: da7915b (M6) |
 | 5 | Dispatch WS5b against the e2e stack; integrate | done: WS5b merged 4669581; two defects fixed by the lead 4cd5695 (M7) |
-| 6 | Cross-review (max 2 cycles) | review 1 dispatched from b4c63b7 |
+| 6 | Cross-review (max 2 cycles) | review 1 merged (15 findings: 2 high, 4 med, 9 low); fixes dispatched from 24e8567 (M8) |
 | 7 | Verification + final summary | pending |
 
 ## Dispatch
@@ -57,6 +57,7 @@ every open point is a DECISION line below. Contract: `contract.md` (R1-R12 verba
 | 3 (send-back) | Codex | task_78cae8ec8461 | ctx_204c1a91feeb | same worktree (follow-up of ctx_571174079cd8) |
 | 5b | Claude Code | task_1ffb2aed2daa | ctx_c809b0b23a4e | `~/orca/workspaces/TaskPilot/feat-analyst-agent-ws5b` (from 5f50e31) |
 | review1 | Claude Code | task_9fd725283184 | ctx_911c8eb18f74 | `~/orca/workspaces/TaskPilot/feat-analyst-agent-review1` (from b4c63b7; e2e stack running) |
+| review1-fix | Claude Code | task_b5e19318e597 | ctx_147b2f6127f1 | `~/orca/workspaces/TaskPilot/feat-analyst-agent-review1-fix` (from 24e8567) |
 | 5a | Codex | task_7c5efdf02379 | ctx_214560bdd3e9 | `~/orca/workspaces/TaskPilot/feat-analyst-agent-ws5a` (from 35c865e) |
 
 ## DECISION lines (lead)
@@ -129,3 +130,9 @@ every open point is a DECISION line below. Contract: `contract.md` (R1-R12 verba
   The three `test.fail` markers are gone and the max-rounds UI test runs the real path (no `page.route`). Analyst specs: 17 passed,
   1 skipped (no-provider case: a provider is configured by then; needs a fresh volume ordering, see WS5b report). Build 0 warnings,
   format clean, Domain 1980 + Api 756 passed.
+- DECISION M8 (phase 6, review 1): 15 findings (review1.md). Fix all except: R1-08 (sweeper re-publishing a waiting Queued run every
+  sweep: acked no-ops, documented), R1-09 (duration = last attempt: documented, no column), R1-14 (board "n questions" chip: deferred,
+  needs a board field). R1-01/02 (high): effects applied on fresh tracked state after the call with up to 3 re-applies, never a second
+  model call; a block or move during the call takes the R8 promotion-failure branch. R1-03: new reason "The project is archived.".
+  R1-04/05: run-only usage commit and a proposal on `Succeeded` (keep the executor closed for 3.8). R1-06: detached `UpdateAsync`
+  throws, fakes get the same guard. Fix brief: review1-fix-brief.md (one Claude Code worker, lead runs the E2E after merge).
