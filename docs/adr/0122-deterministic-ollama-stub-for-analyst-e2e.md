@@ -35,3 +35,11 @@ Compose stack must stay independent of model services by default.
 
 Analyst API and UI E2E can exercise retry, question, ready and cancellation cases without model downloads. The stub implements
 only the subset used by this adapter and is not a general Ollama replacement.
+
+## Analyst E2E coverage (WS5b)
+
+The API and browser scenarios are implemented in `web/e2e/api-analyst.spec.ts`, `web/e2e/analyst-ui.spec.ts`, and the opt-in
+`web/e2e/analyst-live.spec.ts`. They configure the Ollama provider through the admin API and restore its prior value when one
+was present. The live smoke is gated by `E2E_ANALYST_LIVE=1` and writes observations to `test-results/analyst-live.json`; model
+verdicts are recorded rather than judged. The normal deterministic tests use the compose stub, while the live smoke targets the
+configured real Ollama endpoint.
