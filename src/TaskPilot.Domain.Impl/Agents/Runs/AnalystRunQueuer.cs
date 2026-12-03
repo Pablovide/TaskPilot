@@ -24,6 +24,7 @@ public sealed class AnalystRunQueuer(
     IAiProviderConfigRepository providers,
     IOptimisticUnitOfWork unitOfWork,
     IAgentRunDispatcher dispatcher,
+    IAgentRunLog log,
     AnalystOptions options)
 {
     public async Task<Result<AgentRun>> QueueAsync(TaskItemId taskId, UserId userId, DateTimeOffset now,
@@ -37,8 +38,8 @@ public sealed class AnalystRunQueuer(
         var provider = await providers.GetAsync(cancellationToken);
         if (provider is null) return Result.Failure<AgentRun>(AgentErrors.ProviderNotConfiguredConflict);
         var count = await rounds.CountByTaskAsync(taskId, cancellationToken);
-        if (count >= options.MaxRounds) return Result.Failure<AgentRun>(RefinementErrors.MaxRoundsReached);
         var open = await rounds.GetLatestOpenByTaskAsync(taskId, cancellationToken);
+        if (count >= options.MaxRounds && open is null) return Result.Failure<AgentRun>(RefinementErrors.MaxRoundsReached);
         if (open is not null && open.Questions.Any(q => !q.IsAnswered))
             return Result.Failure<AgentRun>(RefinementErrors.QuestionsUnanswered);
         if (task.Status != TaskStatus.Backlog || task.Blocked is not null)
@@ -60,10 +61,9 @@ public sealed class AnalystRunQueuer(
             await dispatcher.DispatchAsync(queued.Value.Id, 0, CancellationToken.None)
                 .WaitAsync(TimeSpan.FromSeconds(10), CancellationToken.None);
         }
-        catch (Exception exception)
+        catch (Exception)
         {
-            System.Diagnostics.Trace.TraceWarning("Agent run {0} was committed but dispatch failed; sweep will recover it. {1}",
-                queued.Value.Id, exception.GetType().Name);
+            log.Warning("AgentRunPublishFailed", queued.Value.Id, "sweeper-recovery");
         }
 
         return queued;

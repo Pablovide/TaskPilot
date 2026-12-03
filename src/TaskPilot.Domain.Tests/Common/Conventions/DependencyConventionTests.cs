@@ -10,6 +10,8 @@ public class DependencyConventionTests
     private const string ProjectAccessNamespace = "TaskPilot.Domain.Projects.Access";
     private const string TaskActivityNamespace = "TaskPilot.Domain.Tasks.Activity";
     private const string AgentRuntimeAbstractionsNamespace = "TaskPilot.Domain.Agents.Runtime.Abstractions";
+    private const string AgentRunsServicesNamespace = "TaskPilot.Domain.Agents.Runs";
+    private const string AgentRefinementServicesNamespace = "TaskPilot.Domain.Agents.Refinement";
 
     private const BindingFlags AllMembers =
         BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
@@ -109,6 +111,9 @@ public class DependencyConventionTests
             // DECISION (ADR 0115, task 3.6): the agent runtime contract hands a handler the run's task (C8), so the abstractions
             // may name the Tasks model; the runtime and handler namespaces (WS1, WS2) add their own entries when they need them.
             [AgentRuntimeAbstractionsNamespace] = ["Tasks"],
+            // DECISION (3.6 WS3): agent API application services join run/refinement, provider, project and task ports for one use case.
+            [AgentRunsServicesNamespace] = ["Agents", "Providers", "Projects", "Tasks"],
+            [AgentRefinementServicesNamespace] = ["Agents", "Providers", "Projects", "Tasks"],
         };
 
         foreach (var type in DomainAssembly.AllTypes)

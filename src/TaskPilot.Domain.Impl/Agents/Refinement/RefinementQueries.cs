@@ -23,7 +23,9 @@ public sealed class RefinementQueries(ProjectAccessGuard access, IRefinementRoun
         var used = roundItems.Count;
         var activeRuns = await runs.GetActiveByTaskAsync(taskId, ct);
         var active = activeRuns.Count == 0 ? null : activeRuns[0];
-        var config = await QueueCheck(taskId, guarded.Value.Project.Archived, task.Status, task.Blocked is not null, used, active, ct);
+        var open = await rounds.GetLatestOpenByTaskAsync(taskId, ct);
+        var maxReached = used >= options.MaxRounds && open is null;
+        var config = await QueueCheck(guarded.Value.Project.Archived, task.Status, task.Blocked is not null, maxReached, open, active, ct);
         return Result.Success(new RefinementRoundsReadModel(roundItems,
             new AnalystAvailabilityReadModel(config is null, config?.Code, active?.Id.Value, used, options.MaxRounds)));
     }
@@ -36,14 +38,13 @@ public sealed class RefinementQueries(ProjectAccessGuard access, IRefinementRoun
         return guarded.IsFailure ? Result.Failure<RefinementRound>(guarded.Error) : Result.Success(round);
     }
 
-    private async Task<DomainError?> QueueCheck(TaskItemId taskId, bool archived, TaskStatus status, bool blocked, int used,
-        AgentRun? active, CancellationToken ct)
+    private async Task<DomainError?> QueueCheck(bool archived, TaskStatus status, bool blocked, bool maxReached,
+        RefinementRound? open, AgentRun? active, CancellationToken ct)
     {
         if (archived) return ProjectErrors.Archived;
         var provider = await providers.GetAsync(ct);
         if (provider is null) return AgentErrors.ProviderNotConfiguredConflict;
-        if (used >= options.MaxRounds) return RefinementErrors.MaxRoundsReached;
-        var open = await rounds.GetLatestOpenByTaskAsync(taskId, ct);
+        if (maxReached) return RefinementErrors.MaxRoundsReached;
         if (open is not null && open.Questions.Any(q => !q.IsAnswered)) return RefinementErrors.QuestionsUnanswered;
         if (status != TaskStatus.Backlog || blocked) return TaskErrors.InvalidTransition;
         if (active is not null) return AgentErrors.RunAlreadyActive;

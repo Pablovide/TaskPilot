@@ -2,6 +2,7 @@ using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.OpenApi;
 using TaskPilot.Api.Auth;
+using TaskPilot.Api;
 using TaskPilot.Api.Health;
 using TaskPilot.Api.Http;
 using Microsoft.Extensions.Options;
@@ -64,6 +65,7 @@ builder.Services.AddOpenApi(options =>
         return Task.CompletedTask;
     }));
 builder.Services.AddDomain();
+builder.Services.AddAnalystApiOptions(builder.Configuration);
 builder.Services.AddInfrastructure(builder.Configuration);
 // The one reader of Attachments:MaxSizeBytes for the upload: the attachment service, the multipart reader and the request limit all take it from here (C12).
 builder.Services.AddSingleton(provider =>

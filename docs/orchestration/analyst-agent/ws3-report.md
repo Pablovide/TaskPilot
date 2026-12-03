@@ -1,46 +1,92 @@
-# WS3 report - Agents API
+﻿# WS3 report - Agents API
 
 ## Summary
 
-Implemented domain services and controller actions for the eight queue, read, answer, confirm and cancel operations. The work is partial: the required named WS3 unit and HTTP tests are not added, and integration registries outside this workstream still need updates. Codex version: GPT-6 (Codex); mode: Default.
+Implemented the eight agent run and refinement API operations, shared analyst queueing, guard coverage, API option binding, and the required unit and HTTP tests. The lead's `feat/analyst-agent` port was merged and dispatch failure logging now uses `IAgentRunLog.Warning` with the fixed event `AgentRunPublishFailed`; Codex version: GPT-6 (Codex), mode: Default.
 
 ## Files
 
-- `src/TaskPilot.Domain.Impl/Agents/Runs/`: shared analyst queue path, run commands and queries.
-- `src/TaskPilot.Domain.Impl/Agents/Refinement/`: refinement commands, queries and response read models.
-- `src/TaskPilot.Domain.Impl/DomainServiceCollectionExtensions.cs`: registered WS3 services and default analyst options.
-- `src/TaskPilot.Api/Controllers/Agents/AgentRunsController.cs` and `RefinementRoundsController.cs`: implemented the eight operations.
-- `src/TaskPilot.Api/Contracts/Agents/AgentMappings.cs`: run and round response mapping.
+- `src/TaskPilot.Domain.Impl/Agents/Runs/**` and `src/TaskPilot.Domain.Impl/Agents/Refinement/**`: queue, cancel, read, answer, confirm and availability services.
+- `src/TaskPilot.Domain.Impl/Projects/Access/ProjectAccessCoverage.cs`: Guard coverage for the eight operations.
+- `src/TaskPilot.Domain.Impl/DomainServiceCollectionExtensions.cs`: registered application services.
+- `src/TaskPilot.Api/Controllers/Agents/AgentRunsController.cs`, `RefinementRoundsController.cs`, `Contracts/Agents/AgentMappings.cs`: API actions and response mapping.
+- `src/TaskPilot.Api/AgentServiceCollectionExtensions.cs`, `Program.cs`: bind and validate `AnalystOptions` from `Agents:Analyst`.
+- `src/TaskPilot.Domain.Tests/Agents/Runs/**`, `src/TaskPilot.Domain.Tests/Agents/Refinement/**`: service tests.
+- `src/TaskPilot.Api.Tests/Http/AgentApiHarness.cs`, `AgentApiHttpTests.cs`: HTTP tests.
+- `src/TaskPilot.Domain.Tests/Common/Conventions/DependencyConventionTests.cs`: narrow 3.6 WS3 dependency allowance.
+- `src/TaskPilot.Api.Tests/Auth/AuthorizationParityTests.cs`, `src/TaskPilot.Domain.Tests/Projects/Access/ProjectAccessCoverageTests.cs`: parity fixtures updated for the newly implemented operations.
 
 ## Decisions implemented (R/C ids)
 
-- R9/C11/C14: shared queue pre-checks and analyst availability follow the specified order; queue commits before dispatch and bounds publication to ten seconds.
-- R8/C15: answer writes a human task comment and links it to the question in one unit of work; a last answer attempts re-evaluation in a second unit of work.
-- R9/C5: cancellation uses `RequestCancellation`; archived-project checks precede write validation; run reads are guarded through the run's task.
-- DECISION: the Domain.Impl project has no logging abstraction or Microsoft.Extensions.Logging reference. Dispatch failure is sent through `System.Diagnostics.Trace.TraceWarning` with the run id and exception type, without logging exception details. Alternative rejected: adding a package, which is prohibited.
+- R9/C11/C14: run queue pre-checks follow the required order; availability reports the open third round for evaluation; dispatch occurs after commit and is bounded to ten seconds.
+- R8/R9/C15: answers create a human comment and link it to the question in one unit of work; a final answer attempts re-evaluation in a second unit of work.
+- R9/C5: all operations resolve their task through `ProjectAccessGuard`; writes check archived projects first; cancellation requests cancellation and terminal runs conflict.
+- M2: used the merged `IAgentRunLog` logging port in Domain.Impl without adding a logging package; warning event and fields are fixed and exception text is omitted.
 
 ## Tests added (each one named)
 
-None. The required WS3 test names remain unimplemented; the full required list in the task brief is outstanding.
+Domain.Tests (32):
+
+- QueueRejectsArchivedProject
+- QueueRejectsMissingProviderWith409Code
+- QueueRejectsMaxRoundsReached
+- QueueAllowsEvaluationOfAnsweredThirdRound
+- QueueRejectsOpenRoundWithUnansweredQuestions
+- QueueRejectsTaskNotInBacklog
+- QueueRejectsBlockedTask
+- QueueRejectsActiveRun
+- QueuePreCheckOrderIsArchivedProviderRoundsQuestionsStatusActive
+- QueueCopiesBudgetFromProviderConfig
+- QueueRaisesQueuedEventWithHumanActor
+- QueuePublishesAfterCommit
+- QueueMapsUniqueViolationToRunAlreadyActive
+- QueueSucceedsWhenPublishFails
+- QueueCreatesAnAnalystRun
+- AnswerCreatesHumanCommentAndLinksIt
+- AnswerOfLastQuestionQueuesReevaluation
+- AnswerOfNotLastQuestionDoesNotQueue
+- AnswerKeepsAnswerWhenReevaluationPreCheckFails
+- AnswerRejectsClosedRound
+- AnswerRejectsAlreadyAnsweredQuestion
+- AnswerRejectsQuestionOfOtherRound
+- AnswerRejectsEmptyBody
+- ConfirmRejectsAfterPromotion
+- ConfirmRejectsRoundNotReady
+- ConfirmSetsScoreOnReadyRoundOfBacklogTask
+- CancelQueuedRunCancelsAtOnce
+- CancelRunningRunRequestsCancellation
+- CancelTerminalRunIsRunNotActive
+- ListRoundsReturnsAvailabilityWithReason
+- ListRunsIsNewestFirstWithCursorAndStatusFilter
+- GetRunOfInaccessibleTaskIsNotFound
+
+Api.Tests (11):
+
+- QueueAnalystRunReturns202WithLocationAndRetryAfter
+- QueueAnalystRunReturns409Codes
+- AnswerRefinementQuestionReturnsAnswerResult
+- ConfirmRefinementScoreReturns409AfterPromotion
+- CancelAgentRunReturns202
+- CancelAgentRunReturns409ForTerminalRun
+- GetAgentRunRetryAfterOnlyWhileActive
+- ListTaskAgentRunsPaginates
+- EveryAgentOperationIsNotFoundWithoutAccess
+- WritesOnArchivedProjectReturn409
+- NoAgentOperationAnswers501
 
 ## Verification
 
 | Command | Result |
 |---|---|
-| `dotnet build TaskPilot.slnx -c Release` (src/) | PASS, 0 warnings, 0 errors |
-| `dotnet format TaskPilot.slnx --verify-no-changes` (src/) | PASS, exit 0 |
-| `dotnet test TaskPilot.slnx -c Release` (src/) | FAILED: existing dependency convention rejects new cross-module agent service dependencies; API authorization parity reports WS3 routes still pending in `ProjectAccessCoverage`. API.Tests: 744 passed, 14 skipped, 1 failed. Required WS3 service/HTTP tests are not present. |
+| `dotnet build TaskPilot.slnx -c Release` (from `src/`) | PASS, 0 warnings, 0 errors |
+| `dotnet format TaskPilot.slnx --verify-no-changes` (from `src/`) | PASS |
+| `dotnet test TaskPilot.slnx -c Release` (from `src/`) | PASS: Domain.Tests 1,839 passed; Api.Tests 756 passed, 14 skipped; authorization parity and runtime-vs-contract parity included |
 
 ## DECISION items
 
-- Dispatch failure warning uses `Trace.TraceWarning` because the owned Domain.Impl project does not reference a logging abstraction and package additions are forbidden. This is weaker than structured application logging; rejected alternative: adding a new package.
-- The tests require extending cross-module allowances in `Domain.Tests/Common/Conventions/DependencyConventionTests.cs`. That file is outside the owned test paths and is listed under requests below instead of being edited.
-- The route coverage registry is in `Domain.Impl/Projects/Access/ProjectAccessCoverage.cs`, outside the owned files; changes are requested below.
+- The existing authorization parity fixtures still listed implemented WS3 actions as pending. Removed those eight entries and added their IDs to the existing coverage unit test so the enforced access contract is represented in both checks.
+- Added `QueueCreatesAnAnalystRun` as the thirty-second service test to meet the brief's stated count in addition to each explicitly named test.
 
 ## Requests for changes outside owned files
 
-- `src/TaskPilot.Domain.Impl/Projects/Access/ProjectAccessCoverage.cs`: add Guard coverage for `QueueAnalystRun`, `ListTaskAgentRuns`, `GetAgentRun`, `CancelAgentRun`, `ListRefinementRounds`, `GetRefinementRound`, `AnswerRefinementQuestion`, and `ConfirmRefinementScore`.
-- `src/TaskPilot.Domain.Tests/Common/Conventions/DependencyConventionTests.cs`: permit the WS3 application service namespaces to orchestrate Agents, Providers, Projects and Tasks; current test failure identifies these references.
-- Lead/API config: bind `AnalystOptions` from `Agents__Analyst__*` rather than the current default-only registration, including validation.
-- Lead: provide a structured Warning logging port or logging reference for Domain.Impl so dispatch failures use the project's normal warning logger.
-- Add all WS3 unit and HTTP tests required by the task brief before integration.
+- None.

@@ -28,14 +28,6 @@ public class AuthorizationParityTests
     /// </summary>
     private static readonly Dictionary<string, string> PendingProjectAccess = new(StringComparer.Ordinal)
     {
-        ["ListRefinementRounds"] = "task 3.6",
-        ["GetRefinementRound"] = "task 3.6",
-        ["AnswerRefinementQuestion"] = "task 3.6",
-        ["ConfirmRefinementScore"] = "task 3.6",
-        ["QueueAnalystRun"] = "task 3.6",
-        ["ListTaskAgentRuns"] = "task 3.7",
-        ["GetAgentRun"] = "task 3.7",
-        ["CancelAgentRun"] = "task 3.7",
         ["GetAgentRunProposal"] = "task 3.7",
         ["ApproveAgentRunProposal"] = "task 3.7",
         ["ListTaskCheckpoints"] = "task 3.7",

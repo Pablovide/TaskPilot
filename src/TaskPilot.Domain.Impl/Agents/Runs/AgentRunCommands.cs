@@ -18,7 +18,7 @@ public sealed class AgentRunCommands(AnalystRunQueuer queuer, AgentRunQueries qu
         if (project.Archived) return Result.Failure<AgentRun>(ProjectErrors.Archived);
         var canceled = run.RequestCancellation(userId, now);
         if (canceled.IsFailure) return Result.Failure<AgentRun>(AgentErrors.RunNotActive);
-        await queries.SaveRunAsync(run, ct);
-        return Result.Success(run);
+        var saved = await queries.SaveRunAsync(run, ct);
+        return saved.IsFailure ? Result.Failure<AgentRun>(saved.Error) : Result.Success(run);
     }
 }
