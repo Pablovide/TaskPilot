@@ -47,3 +47,16 @@ everything the run changed when it ends. The board has to show which cards are b
 - The board chip appears only once the lead adds `activeRun` to `TaskCard` (tasks.yaml + Api projection).
 - A run finished while the page was closed is shown from `ListTaskAgentRuns`, without a refresh trigger; its effects are already
   in the freshly loaded task.
+
+## Amendment - review 1 fixes (2026-12-03, R1-13, R1-14, R1-15)
+
+- **R1-13.** An agent question comment of a refinement round has no Reply (a reply is an ordinary comment and would not answer
+  the question). While the question is open and answerable (round Open, question unanswered, task in Backlog) it shows "Answer in
+  refinement", which scrolls to and focuses that question's answer box (`answerBoxId(questionId)`, a stable DOM id). Other
+  comments keep Reply.
+- **R1-14. DECISION: deferred.** Figma 15:293's Backlog-card chip "n questions" needs a board field (`openQuestions` on
+  `TaskCard`, one grouped query) that the 3.6 board contract does not carry; it is out of 3.6 scope and left for a later board
+  task. The "Analysing…" / "Queued" chips stay as built.
+- **R1-15.** A `RefinementEvaluated` entry with `promotion: "Failed"` reads "evaluated refinement round n: ready with score s, but
+  it could not be moved to ToDo (the task is blocked)" (`Tasks.InvalidTransition`: "the task is no longer in Backlog"; any other
+  code: no cause). There is no second entry any more.

@@ -53,3 +53,28 @@ Interfaces and records only, in `src/TaskPilot.Domain.Impl/Agents/Runtime/Abstra
 
 - Handlers committing their own effects: two units of work per run and a window where effects exist on a run that later fails.
 - A generic `Result<T>` for the helper: it cannot carry the escalation kind the executor needs.
+
+## Amendment - review 1 fixes (2026-12-03, R1-01, R1-04, R1-05)
+
+Review 1 found that a success committed the task instance the handler had loaded at start, so any human write during the call
+made the commit conflict and the whole run (model call included) execute again (R1-01), and that the per-attempt usage commit
+saved every tracked change of the shared unit of work (R1-04). The contract changes as follows; the rest stands.
+
+- `AgentRunOutcome.Succeeded(ChangeProposal? proposal = null, IAgentRunEffects? effects = null)`. The executor passes
+  `Proposal` to `AgentRun.Succeed` (R1-05: a Pipeline success no longer needs an executor change).
+- New `IAgentRunEffects { Task<AgentRunOutcome> ApplyAsync(AgentRunApplyContext, CancellationToken) }` and
+  `AgentRunApplyContext(Run, Task, Now)`. A handler **never stages** in the shared unit of work: it keeps its validated output in
+  memory and returns it as effects. After the last model call the executor discards its unit of work, re-reads the run and the
+  task tracked, calls `ApplyAsync` (which re-reads anything else it needs, tracked, re-checks the business rules and stages on
+  those fresh instances, or returns a non-success outcome when nothing may be written) and commits with `Succeed`. On
+  `PreconditionFailed` it discards and applies the same effects again on newer state (ADR 0116). Effects must therefore be
+  idempotent with respect to fresh state and never keep tracked instances between applications.
+- The helper's usage commit (`StructuredCallHooks.CommitRun`) now receives a `RunUsageCommit(template, usage, model, at)` and
+  writes only the run row, in a scope of its own (ADR 0116). Staged work of a handler can no longer be committed mid-run; work
+  staged outside the effects is simply dropped by the success path.
+- 3.8: `PipelineRunHandler` keeps its stage results in memory and returns `Succeeded(proposal, effects)` whose effects replay
+  `RecordStage` on the fresh run with zero usage (the helper already added every attempt's usage, so recording it again would
+  count the tokens twice).
+
+Rejected: re-running the handler on a conflict (a second model call, double tokens); a commit that ignores the task's row version
+(it would overwrite the human's write); the handler re-reading after the call itself (every handler would repeat the retry loop).

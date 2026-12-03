@@ -200,6 +200,19 @@ function finishedSentence(d: Json): string | undefined {
   return `reported ${subject} ${status}${escalation}${duration ? ` after ${duration}` : ""}${reason ? `: ${reason.trim()}` : ""}`;
 }
 
+// R8 + 3.6 review 1 R1-15: the analyst's automatic promotion failed; the round's one entry carries `promotion: "Failed"` and the
+// domain error code. Known codes read as a cause, any other code only says the promotion failed.
+const PROMOTION_ERROR_WORDS: Record<string, string> = {
+  "Tasks.Blocked": "the task is blocked",
+  "Tasks.InvalidTransition": "the task is no longer in Backlog",
+};
+
+function promotionFailure(d: Json): string {
+  if (d.promotion !== "Failed") return "";
+  const cause = typeof d.error === "string" ? PROMOTION_ERROR_WORDS[d.error] : undefined;
+  return `, but it could not be moved to ToDo${cause ? ` (${cause})` : ""}`;
+}
+
 /** "evaluated refinement round 1: ready with score 5", "…: needs another round (proposed score 8, 2 questions)". */
 function refinementSentence(d: Json): string | undefined {
   const outcome = typeof d.outcome === "string" ? OUTCOME_WORDS[d.outcome] : undefined;
@@ -207,7 +220,7 @@ function refinementSentence(d: Json): string | undefined {
   const round = `refinement round ${d.roundNumber}`;
   if (d.outcome === "Ready") {
     const score = typeof d.confirmedScore === "number" ? d.confirmedScore : typeof d.proposedScore === "number" ? d.proposedScore : undefined;
-    return `evaluated ${round}: ready${score !== undefined ? ` with score ${score}` : ""}`;
+    return `evaluated ${round}: ready${score !== undefined ? ` with score ${score}` : ""}${promotionFailure(d)}`;
   }
   const parts = [
     typeof d.proposedScore === "number" ? `proposed score ${d.proposedScore}` : undefined,

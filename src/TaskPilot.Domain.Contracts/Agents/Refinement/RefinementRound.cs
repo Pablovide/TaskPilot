@@ -201,6 +201,23 @@ public sealed class RefinementRound : AggregateRoot<RefinementRoundId>
         return Result.Success();
     }
 
+    /// <summary>
+    /// The analyst could not promote the task after evaluating this round Ready (R8: blocked or no longer in Backlog). The pending
+    /// <see cref="RefinementRoundEvaluated"/> of that evaluation carries <paramref name="errorCode"/>, so the timeline shows one
+    /// entry (review 1 R1-15). Valid only on a Ready round whose evaluation was not saved yet; otherwise a programming error.
+    /// </summary>
+    public void RecordPromotionFailure(string errorCode)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(errorCode);
+        var pending = DomainEvents.OfType<RefinementRoundEvaluated>().LastOrDefault();
+        if (Outcome != RefinementOutcome.Ready || pending is null)
+        {
+            throw new InvalidOperationException("Only a Ready evaluation that is not saved yet can record a promotion failure.");
+        }
+
+        ReplacePendingEvent(pending, pending with { PromotionError = errorCode.Trim() });
+    }
+
     /// <summary>A human may overwrite the proposed score while the round is Ready.</summary>
     // DECISION: the domain cannot know whether the task was already promoted; the application must not confirm after promotion (A-5).
     public Result ConfirmScore(Score score, UserId human)

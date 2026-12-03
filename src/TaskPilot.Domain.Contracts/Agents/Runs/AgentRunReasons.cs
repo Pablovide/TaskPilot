@@ -39,6 +39,12 @@ public static class AgentRunReasons
     /// <summary>The task is blocked when the run starts (R7): <c>Fail</c>, nothing posted.</summary>
     public const string TaskBlocked = "Task is blocked.";
 
+    /// <summary>
+    /// The task's project is archived (R9): checked when the run starts (no model call) and again before the effects are
+    /// written (nothing written). <c>Fail</c>.
+    /// </summary>
+    public const string ProjectArchived = "The project is archived.";
+
     /// <summary>A Pipeline run before task 3.8 registers its handler: <c>Fail</c>.</summary>
     public const string PipelineNotAvailable = "Pipeline arrives with task 3.8.";
 

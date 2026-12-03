@@ -66,3 +66,11 @@ it is tested with a manual clock, a counting commit and recorded delays.
 - Committing usage only at the end of the run: a crash or cancellation would lose it and the budget would be wrong.
 - Retrying `ContextTooLarge` with a smaller prompt: the builder already fits the budget; a provider window smaller than the
   configured budget is a configuration error to surface.
+
+## Amendment - review 1 fixes (2026-12-03, R1-04, R1-11)
+
+- The `CommitRun` hook takes a `RunUsageCommit(template, usage, model, at)`; the executor's implementation writes only the run
+  row in a scope of its own (ADR 0116), never the handler's unit of work.
+- `IAgentRunLog.LlmCall(runId, runAttempt, callNumber, model, usage, latency, outcome)`: the call number inside the structured
+  call and the run attempt are separate fields; the line reads `LLM call run {id} call {n} run attempt {a} ...`, so the calls of
+  a recovered run (attempt 2) can be told apart from the first execution's. Replaces the DECISION on `attempt` above.

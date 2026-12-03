@@ -1,10 +1,12 @@
 using System.Collections.Concurrent;
+using System.Reflection;
 using Microsoft.Extensions.DependencyInjection;
 using TaskPilot.Domain.Agents.Llm;
 using TaskPilot.Domain.Agents.Providers;
 using TaskPilot.Domain.Agents.Runs;
 using TaskPilot.Domain.Agents.Runtime;
 using TaskPilot.Domain.Agents.Runtime.Abstractions;
+using TaskPilot.Domain.Common;
 using TaskPilot.Domain.Common.Ids;
 using TaskPilot.Domain.Common.Messaging;
 using TaskPilot.Domain.Common.Primitives;
@@ -88,12 +90,16 @@ internal sealed class TestScope(TestServices services) : IServiceScope, IService
 }
 
 /// <summary>
-/// The shared "database" of the runtime tests: runs (one instance per id, like a tracked load), what units of work committed,
-/// and a timeline of commits and model calls so ordering can be asserted.
+/// The shared "database" of the runtime tests: one stored instance ("row") per run with a row version, what units of work
+/// committed, and a timeline of commits and model calls so ordering can be asserted. Tests hold the stored instances (what
+/// <see cref="Add"/> returns) and may change them directly, like a write by another process; the code under test only sees
+/// per-scope copies (<see cref="FakeAgentRunRepository"/>), as with EF (review 1 R1-06: fakes stop hiding tracking).
 /// </summary>
 internal sealed class RuntimeStore
 {
     public ConcurrentDictionary<AgentRunId, AgentRun> Runs { get; } = new();
+
+    public ConcurrentDictionary<AgentRunId, long> Versions { get; } = new();
 
     public List<string> CommittedEffects { get; } = [];
 
@@ -105,9 +111,14 @@ internal sealed class RuntimeStore
     /// <summary>Errors the next checked saves (any scope) answer with, then success.</summary>
     public ConcurrentQueue<DomainError> SaveFailures { get; } = new();
 
+    /// <summary>Runs before each checked save (any scope), before the failures above: lets a test write "concurrently".</summary>
+    public Action<int>? BeforeSave { get; set; }
+
     public int Commits;
 
     public int Discards;
+
+    public int SaveAttempts;
 
     public void Note(string entry)
     {
@@ -129,22 +140,57 @@ internal sealed class RuntimeStore
     {
         run.ClearDomainEvents();
         Runs[run.Id] = run;
+        Versions[run.Id] = 1;
         return run;
+    }
+
+    /// <summary>A write by another process: bumps the row version so a tracked copy loaded earlier conflicts.</summary>
+    public void Touch(AgentRunId id) => Versions.AddOrUpdate(id, 1, (_, v) => v + 1);
+
+    public long VersionOf(AgentRunId id) => Versions.GetOrAdd(id, 1);
+}
+
+/// <summary>What one scope's unit of work tracks: the run copies it loaded (with their versions), the ones marked updated.</summary>
+internal sealed class RunTracking
+{
+    public Dictionary<AgentRunId, (AgentRun Run, long Version)> Loaded { get; } = [];
+
+    public HashSet<AgentRunId> Updated { get; } = [];
+
+    public void Clear()
+    {
+        Loaded.Clear();
+        Updated.Clear();
     }
 }
 
-internal sealed class FakeAgentRunRepository(RuntimeStore store) : IAgentRunRepository
+/// <summary>
+/// <see cref="IAgentRunRepository"/> over <see cref="RuntimeStore"/> with EF-like tracking per scope: a tracked read returns this
+/// scope's copy of the stored run (the same copy until DiscardChanges); the untracked <see cref="GetByTaskAsync"/> returns copies
+/// that are not tracked; <see cref="UpdateAsync"/> refuses an instance this scope did not hand out, like the EF repository
+/// refuses a detached aggregate (R1-06).
+/// </summary>
+internal sealed class FakeAgentRunRepository(RuntimeStore store, RunTracking tracking) : IAgentRunRepository
 {
     public Task<AgentRun?> GetByIdAsync(AgentRunId id, CancellationToken cancellationToken = default) =>
-        Task.FromResult(store.Runs.TryGetValue(id, out var run) ? run : null);
+        Task.FromResult(Track(id));
 
     public Task AddAsync(AgentRun run, CancellationToken cancellationToken = default)
     {
-        store.Runs[run.Id] = run;
+        store.Add(run);
         return Task.CompletedTask;
     }
 
-    public Task UpdateAsync(AgentRun run, CancellationToken cancellationToken = default) => Task.CompletedTask;
+    public Task UpdateAsync(AgentRun run, CancellationToken cancellationToken = default)
+    {
+        if (!tracking.Loaded.TryGetValue(run.Id, out var loaded) || !ReferenceEquals(loaded.Run, run))
+        {
+            throw new InvalidOperationException("Detached aggregate: load it tracked before updating it.");
+        }
+
+        tracking.Updated.Add(run.Id);
+        return Task.CompletedTask;
+    }
 
     public Task RemoveAsync(AgentRun run, CancellationToken cancellationToken = default)
     {
@@ -153,10 +199,12 @@ internal sealed class FakeAgentRunRepository(RuntimeStore store) : IAgentRunRepo
     }
 
     public Task<IReadOnlyList<AgentRun>> GetActiveByTaskAsync(TaskItemId taskItemId, CancellationToken cancellationToken = default) =>
-        Task.FromResult<IReadOnlyList<AgentRun>>([.. store.Runs.Values.Where(r => r.TaskItemId == taskItemId && r.IsActive)]);
+        Task.FromResult<IReadOnlyList<AgentRun>>(
+            [.. store.Runs.Values.Where(r => r.TaskItemId == taskItemId && r.IsActive).Select(r => Track(r.Id)!)]);
 
     public Task<IReadOnlyList<AgentRun>> GetByTaskAsync(TaskItemId taskItemId, CancellationToken cancellationToken = default) =>
-        Task.FromResult<IReadOnlyList<AgentRun>>([.. store.Runs.Values.Where(r => r.TaskItemId == taskItemId)]);
+        Task.FromResult<IReadOnlyList<AgentRun>>(
+            [.. store.Runs.Values.Where(r => r.TaskItemId == taskItemId).Select(AggregateCopy.Of)]);
 
     public Task<IReadOnlyList<AgentRun>> GetStaleAsync(
         DateTimeOffset queuedBefore,
@@ -166,7 +214,76 @@ internal sealed class FakeAgentRunRepository(RuntimeStore store) : IAgentRunRepo
     {
         var predicate = AgentRunStaleness.Predicate(queuedBefore, heartbeatBefore).Compile();
         return Task.FromResult<IReadOnlyList<AgentRun>>(
-            [.. store.Runs.Values.Where(predicate).OrderBy(r => r.QueuedAt).Take(max)]);
+            [.. store.Runs.Values.Where(predicate).OrderBy(r => r.QueuedAt).Take(max).Select(r => Track(r.Id)!)]);
+    }
+
+    private AgentRun? Track(AgentRunId id)
+    {
+        lock (tracking)
+        {
+            if (tracking.Loaded.TryGetValue(id, out var loaded))
+            {
+                return loaded.Run;
+            }
+
+            if (!store.Runs.TryGetValue(id, out var stored))
+            {
+                return null;
+            }
+
+            var copy = AggregateCopy.Of(stored);
+            tracking.Loaded[id] = (copy, store.VersionOf(id));
+            return copy;
+        }
+    }
+}
+
+/// <summary>Copies aggregates field by field (lists copied, pending events dropped), like a load and a save through EF.</summary>
+internal static class AggregateCopy
+{
+    private static readonly MethodInfo MemberwiseCloneMethod =
+        typeof(object).GetMethod("MemberwiseClone", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+    public static T Of<T>(T source)
+        where T : AggregateRoot<AgentRunId>
+    {
+        var copy = (T)MemberwiseCloneMethod.Invoke(source, null)!;
+        foreach (var field in Fields(source.GetType()))
+        {
+            if (IsList(field.FieldType))
+            {
+                field.SetValue(copy, Activator.CreateInstance(field.FieldType, field.GetValue(source)));
+            }
+        }
+
+        copy.ClearDomainEvents();
+        return copy;
+    }
+
+    /// <summary>Writes every field of <paramref name="source"/> into <paramref name="target"/> (the stored row).</summary>
+    public static void Into<T>(T source, T target)
+        where T : AggregateRoot<AgentRunId>
+    {
+        foreach (var field in Fields(source.GetType()))
+        {
+            var value = field.GetValue(source);
+            field.SetValue(target, IsList(field.FieldType) && value is not null ? Activator.CreateInstance(field.FieldType, value) : value);
+        }
+
+        target.ClearDomainEvents();
+    }
+
+    private static bool IsList(Type type) => type.IsGenericType && type.GetGenericTypeDefinition() == typeof(List<>);
+
+    private static IEnumerable<FieldInfo> Fields(Type type)
+    {
+        for (var current = type; current is not null && current != typeof(object); current = current.BaseType)
+        {
+            foreach (var field in current.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+            {
+                yield return field;
+            }
+        }
     }
 }
 
@@ -179,13 +296,16 @@ internal sealed class EffectSink
 }
 
 /// <summary>
-/// Per-scope unit of work: a save records "commit:&lt;status of every run&gt;" on the timeline, moves the scope's staged effects
-/// to <see cref="RuntimeStore.CommittedEffects"/> and clears the runs' events (as EfUnitOfWork does after dispatch).
+/// Per-scope unit of work over <see cref="RuntimeStore"/>: a save checks the version of every run the scope updated (a
+/// mismatch answers PreconditionFailed and writes nothing), writes those runs into the stored rows (bumping their versions),
+/// records "commit:&lt;status of every stored run&gt;" on the timeline, moves the scope's staged effects to
+/// <see cref="RuntimeStore.CommittedEffects"/> and clears the copies' events (as EfUnitOfWork does after dispatch).
 /// </summary>
-internal sealed class TestUnitOfWork(RuntimeStore store, EffectSink effects) : IOptimisticUnitOfWork
+internal sealed class TestUnitOfWork(RuntimeStore store, EffectSink effects, RunTracking tracking) : IOptimisticUnitOfWork
 {
     public long GetLoadedVersion<TId>(AggregateRoot<TId> aggregate)
-        where TId : notnull => 1;
+        where TId : notnull =>
+        aggregate is AgentRun run && tracking.Loaded.TryGetValue(run.Id, out var loaded) ? loaded.Version : 1;
 
     public async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
@@ -194,31 +314,64 @@ internal sealed class TestUnitOfWork(RuntimeStore store, EffectSink effects) : I
     }
 
     public Task<Result> SaveChangesAsync<TId>(AggregateRoot<TId> aggregate, long expectedVersion, CancellationToken cancellationToken = default)
-        where TId : notnull => SaveCheckedAsync(cancellationToken);
+        where TId : notnull
+    {
+        if (aggregate is AgentRun run && tracking.Loaded.ContainsKey(run.Id))
+        {
+            tracking.Loaded[run.Id] = (run, expectedVersion);
+            tracking.Updated.Add(run.Id);
+        }
+
+        return SaveCheckedAsync(cancellationToken);
+    }
 
     public Task<Result> SaveCheckedAsync(CancellationToken cancellationToken = default)
     {
+        var attempt = Interlocked.Increment(ref store.SaveAttempts);
+        store.BeforeSave?.Invoke(attempt);
         if (store.SaveFailures.TryDequeue(out var error))
         {
             return Task.FromResult(Result.Failure(error));
         }
 
-        Interlocked.Increment(ref store.Commits);
-        store.Note("commit:" + string.Join(",", store.Runs.Values.Select(r => r.Status)));
-        lock (store.CommittedEffects)
+        lock (store)
         {
-            store.CommittedEffects.AddRange(effects.Pending);
-        }
-
-        effects.Pending.Clear();
-        foreach (var run in store.Runs.Values)
-        {
-            lock (store.Events)
+            var updated = tracking.Updated.Select(id => (Id: id, tracking.Loaded[id].Run, tracking.Loaded[id].Version)).ToList();
+            if (updated.Any(u => store.VersionOf(u.Id) != u.Version))
             {
-                store.Events.AddRange(run.DomainEvents);
+                return Task.FromResult(Result.Failure(ConcurrencyErrors.PreconditionFailed));
             }
 
-            run.ClearDomainEvents();
+            lock (store.Events)
+            {
+                store.Events.AddRange(tracking.Loaded.Values.SelectMany(l => l.Run.DomainEvents));
+            }
+
+            foreach (var (id, run, _) in updated)
+            {
+                if (store.Runs.TryGetValue(id, out var row))
+                {
+                    AggregateCopy.Into(run, row);
+                }
+
+                store.Touch(id);
+                tracking.Loaded[id] = (run, store.VersionOf(id));
+            }
+
+            foreach (var loaded in tracking.Loaded.Values)
+            {
+                loaded.Run.ClearDomainEvents();
+            }
+
+            tracking.Updated.Clear();
+            Interlocked.Increment(ref store.Commits);
+            store.Note("commit:" + string.Join(",", store.Runs.Values.Select(r => r.Status)));
+            lock (store.CommittedEffects)
+            {
+                store.CommittedEffects.AddRange(effects.Pending);
+            }
+
+            effects.Pending.Clear();
         }
 
         return Task.FromResult(Result.Success());
@@ -228,6 +381,10 @@ internal sealed class TestUnitOfWork(RuntimeStore store, EffectSink effects) : I
     {
         Interlocked.Increment(ref store.Discards);
         effects.Pending.Clear();
+        lock (tracking)
+        {
+            tracking.Clear();
+        }
     }
 }
 
@@ -255,7 +412,8 @@ internal sealed class FakeTemplateStore : IPromptTemplateStore
 
 internal sealed class RecordingRuntimeLog : IAgentRunLog
 {
-    public List<(AgentRunId RunId, int Attempt, string? Model, TokenUsage? Usage, string Outcome)> Calls { get; } = [];
+    /// <summary>Every LLM call line: <c>Attempt</c> is the call number inside the structured call, <c>RunAttempt</c> the run's.</summary>
+    public List<(AgentRunId RunId, int Attempt, string? Model, TokenUsage? Usage, string Outcome, int RunAttempt)> Calls { get; } = [];
 
     /// <summary>Every Information and Warning line, as "event|detail".</summary>
     public List<string> Lines { get; } = [];
@@ -263,11 +421,11 @@ internal sealed class RecordingRuntimeLog : IAgentRunLog
     /// <summary>Every Detail (Debug, Development only) text.</summary>
     public List<string> Details { get; } = [];
 
-    public void LlmCall(AgentRunId runId, int attempt, string? model, TokenUsage? usage, TimeSpan latency, string outcome)
+    public void LlmCall(AgentRunId runId, int runAttempt, int callNumber, string? model, TokenUsage? usage, TimeSpan latency, string outcome)
     {
         lock (Calls)
         {
-            Calls.Add((runId, attempt, model, usage, outcome));
+            Calls.Add((runId, callNumber, model, usage, outcome, runAttempt));
         }
     }
 

@@ -58,7 +58,7 @@ public sealed class StructuredCallHelper(
 
             if (!templateRecorded)
             {
-                // R3: the template id and version are recorded on the run (committed with the first attempt's usage).
+                // R3: the template id and version are recorded on the run (committed with each attempt's usage).
                 _ = run.RecordPromptTemplate(plan.Template.ToString());
                 templateRecorded = true;
             }
@@ -84,18 +84,21 @@ public sealed class StructuredCallHelper(
 
             // C3/C8: every attempt's usage is added (success or not) and committed at once, so a crash never loses spent tokens.
             // The commit ignores the call's token: usage spent before a cancellation is kept (R5).
+            // Review 1 R1-04: the commit writes only the run row (template, usage, model) and never the handler's staged work.
             var overrun = false;
+            var at = hooks.Now();
             if (usage is not null)
             {
-                overrun = run.AddUsage(usage, model, hooks.Now()).IsFailure && run.Status == AgentRunStatus.Escalated;
+                overrun = run.AddUsage(usage, model, at).IsFailure && run.Status == AgentRunStatus.Escalated;
             }
 
-            await hooks.CommitRun(CancellationToken.None);
+            await hooks.CommitRun(new RunUsageCommit(plan.Template.ToString(), usage, model, at), CancellationToken.None);
 
             var step = Classify(result, validate, ref providerRetries);
             var outcomeClass = overrun ? AgentCallOutcome.TokenBudgetExceeded : step.Outcome;
-            // DECISION: the logged attempt is the provider attempt of this call (1..n); the run attempt is on the run's own lines.
-            log.LlmCall(run.Id, calls, model, usage, latency, outcomeClass.ToString());
+            // Review 1 R1-11: the provider call of this structured call (1..n) and the run attempt are separate fields, so the
+            // calls of a re-executed run can be told apart.
+            log.LlmCall(run.Id, run.Attempt, calls, model, usage, latency, outcomeClass.ToString());
 
             if (overrun)
             {

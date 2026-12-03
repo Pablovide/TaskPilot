@@ -18,6 +18,35 @@ public sealed class AgentRuntimeOptionsTests
     }
 
     [Fact]
+    public void DefaultsFitTwoHeartbeatsInTheSweepTimeout()
+    {
+        Assert.Empty(AgentRuntimeOptions.Default.ValidateAgainst(TaskPilot.Domain.Common.Messaging.AgentRunSweepOptions.Default));
+    }
+
+    [Theory]
+    [InlineData(60, 60)]
+    [InlineData(31, 60)]
+    [InlineData(15, 20)]
+    public void AHeartbeatTooCloseToTheSweepTimeoutIsReported(int heartbeatSeconds, int timeoutSeconds)
+    {
+        // Review 1 R1-07: Heartbeat x 2 must not exceed the sweeper's heartbeat timeout.
+        var options = AgentRuntimeOptions.Default with { Heartbeat = TimeSpan.FromSeconds(heartbeatSeconds) };
+        var sweep = new TaskPilot.Domain.Common.Messaging.AgentRunSweepOptions(
+            TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(120), TimeSpan.FromSeconds(timeoutSeconds));
+
+        var problem = Assert.Single(options.ValidateAgainst(sweep));
+        Assert.Contains("Heartbeat x 2", problem, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ExactlyTwoHeartbeatsPerTimeoutIsAccepted()
+    {
+        var options = AgentRuntimeOptions.Default with { Heartbeat = TimeSpan.FromSeconds(30) };
+
+        Assert.Empty(options.ValidateAgainst(TaskPilot.Domain.Common.Messaging.AgentRunSweepOptions.Default));
+    }
+
+    [Fact]
     public void NonPositiveIntervalsAreReported()
     {
         var options = new AgentRuntimeOptions { RunTimeout = TimeSpan.Zero, Heartbeat = TimeSpan.FromSeconds(-1), CancellationPoll = TimeSpan.Zero };

@@ -20,15 +20,11 @@ internal sealed class AgentRunRepository(TaskPilotDbContext context) : IAgentRun
     }
 
     // DECISION: same as RefinementRoundRepository.UpdateAsync: tracked runs rely on change detection so that new
-    // stages and the proposal are inserted; only a detached run is attached (as Modified).
+    // stages and the proposal are inserted; a detached run (no loaded row version) is refused (review 1 R1-06).
     public Task UpdateAsync(AgentRun run, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(run);
-        if (context.Entry(run).State == EntityState.Detached)
-        {
-            context.Set<AgentRun>().Update(run);
-        }
-
+        DetachedAggregate.ThrowIfDetached(context, run);
         return Task.CompletedTask;
     }
 

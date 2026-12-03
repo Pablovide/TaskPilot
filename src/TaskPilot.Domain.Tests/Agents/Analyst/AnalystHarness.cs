@@ -83,10 +83,35 @@ internal sealed class AnalystHarness
     public static AnalystOutput NotReady(params string[] questions) => new(questions, ScoreOf(5), false, Rationale);
 
     public AnalystRunHandler Handler() =>
-        new(Rounds, Tasks, Projects, Repository, Activity, Options, Log);
+        new(Rounds, Tasks, Projects, Repository, Options, Log);
 
-    public Task<AgentRunOutcome> RunAsync(CancellationToken cancellationToken = default) =>
-        Handler().ExecuteAsync(new AgentRunContext(Run, Task, Project.Id, Provider, Calls, Prompts, Clock), cancellationToken);
+    /// <summary>The handler's own outcome (its effects not applied yet), as the executor receives it.</summary>
+    public AgentRunOutcome? HandlerOutcome { get; private set; }
+
+    /// <summary>
+    /// Runs the handler, then, like the executor's success path, applies its effects (the fakes hand out the stored instances, so
+    /// the "fresh" task is the same object the test may have changed during the call). Returns the final outcome.
+    /// </summary>
+    public async Task<AgentRunOutcome> RunAsync(CancellationToken cancellationToken = default)
+    {
+        var outcome = await Handler().ExecuteAsync(
+            new AgentRunContext(Run, Task, Project.Id, Provider, Calls, Prompts, Clock), cancellationToken);
+        return await ApplyAsync(outcome);
+    }
+
+    /// <summary>Applies the effects of a handler outcome as the executor does (no effects: the outcome unchanged).</summary>
+    public async Task<AgentRunOutcome> ApplyAsync(AgentRunOutcome outcome)
+    {
+        HandlerOutcome = outcome;
+        if (outcome.Effects is not { } effects)
+        {
+            return outcome;
+        }
+
+        // A tracked read, as the executor does (the fake hands out the stored instance).
+        var fresh = await Tasks.GetByIdAsync(Task.Id) ?? throw new InvalidOperationException("The task is gone.");
+        return await effects.ApplyAsync(new AgentRunApplyContext(Run, fresh, Clock.GetUtcNow()), CancellationToken.None);
+    }
 
     public AgentRunOutcome Script(params AnalystOutput[] outputs)
     {

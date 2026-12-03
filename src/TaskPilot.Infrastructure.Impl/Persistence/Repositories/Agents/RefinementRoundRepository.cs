@@ -18,16 +18,13 @@ internal sealed class RefinementRoundRepository(TaskPilotDbContext context) : IR
     }
 
     // DECISION: keys are client-assigned, so DbSet.Update on a tracked graph would mark new children Modified (UPDATE
-    // of a missing row). A tracked round is left to change detection, which inserts new children; only a detached
-    // round is attached (as Modified).
+    // of a missing row); a tracked round is left to change detection, which inserts new children. A detached round (for
+    // example one from the untracked GetByTaskAsync) has no loaded row version: attaching it would save `WHERE Version IS NULL`
+    // and fail as a fake concurrency conflict (3.6 M7), so it is refused (review 1 R1-06).
     public Task UpdateAsync(RefinementRound round, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(round);
-        if (context.Entry(round).State == EntityState.Detached)
-        {
-            context.Set<RefinementRound>().Update(round);
-        }
-
+        DetachedAggregate.ThrowIfDetached(context, round);
         return Task.CompletedTask;
     }
 

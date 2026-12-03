@@ -3,6 +3,7 @@ using TaskPilot.Domain.Agents.Llm;
 using TaskPilot.Domain.Agents.Providers;
 using TaskPilot.Domain.Agents.Runs;
 using TaskPilot.Domain.Agents.Runtime.Abstractions;
+using TaskPilot.Domain.Common;
 using TaskPilot.Domain.Common.Ids;
 using TaskPilot.Domain.Common.Messaging;
 using TaskPilot.Domain.Common.Primitives;
@@ -20,8 +21,12 @@ namespace TaskPilot.Domain.Agents.Runtime;
 /// (<see cref="AgentRunDeliveryDecision"/> InterruptThenStart) only when the message is the one that started it and its heartbeat is
 /// stale, or when the consumer retries its own failed execution; anything else is acknowledged as a no-op. <c>Start</c> is committed
 /// before any model call.</para>
-/// <para>Outcomes: Succeeded commits the handler's staged effects with <c>Succeed</c> in one unit of work (R8); every other outcome
-/// discards them and commits only the terminal transition. Host stop leaves the run Running (never Failed on shutdown).</para>
+/// <para>Outcomes: Succeeded applies the handler's effects (<see cref="AgentRunOutcome.Effects"/>) on FRESH tracked reads of the run
+/// and the task, after the last model call, and commits them with <c>Succeed</c> in one unit of work (R8); a concurrency conflict
+/// at that commit re-reads and re-applies (<see cref="SuccessCommitRetries"/>) with the output kept in memory, so a validated
+/// output is never thrown away and the model is never called twice for one execution (3.6 review 1 R1-01). Every other outcome
+/// discards whatever is tracked and commits only the terminal transition. Host stop leaves the run Running (never Failed on
+/// shutdown).</para>
 /// </remarks>
 public sealed class AgentRunExecutor(
     IServiceScopeFactory scopes,
@@ -38,6 +43,15 @@ public sealed class AgentRunExecutor(
     AgentRunSweepOptions sweepOptions,
     TimeProvider clock)
 {
+    /// <summary>
+    /// How many times a success commit that failed with <c>PreconditionFailed</c> (a human wrote to the task, round or run while
+    /// the model answered) is re-read and re-applied before the run fails with the generic reason.
+    /// </summary>
+    public const int SuccessCommitRetries = 3;
+
+    /// <summary>Warning event when the success commit kept conflicting and the run was failed.</summary>
+    public const string SuccessCommitConflictEvent = "SuccessCommitConflict";
+
     /// <summary>The run attempt this execution started (committed), or null; the consumer passes it back when it retries.</summary>
     public int? StartedAttempt { get; private set; }
 
@@ -214,7 +228,7 @@ public sealed class AgentRunExecutor(
             return await FinishAsync(run, AgentRunOutcome.Failed(AgentRunReasons.Unexpected), null, now);
         }
 
-        using var session = new AgentRunSession(scopes, unitOfWork, run, now);
+        using var session = new AgentRunSession(scopes, run, now);
         using var watcher = new AgentRunCancellationWatcher(session, log, clock, options.CancellationPoll);
         using var timeout = new CancellationTokenSource(options.RunTimeout, clock);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, timeout.Token, watcher.Token);
@@ -227,7 +241,7 @@ public sealed class AgentRunExecutor(
             log,
             options,
             clock,
-            new StructuredCallHooks(now, session.CommitAsync, watcher.CheckAsync, (delay, token) => Task.Delay(delay, clock, token)));
+            new StructuredCallHooks(now, session.CommitUsageAsync, watcher.CheckAsync, (delay, token) => Task.Delay(delay, clock, token)));
         var context = new AgentRunContext(run, task, task.ProjectId, provider, helper, prompts, clock);
 
         var heartbeat = HeartbeatLoopAsync(session, loops.Token);
@@ -271,28 +285,88 @@ public sealed class AgentRunExecutor(
 
         if (outcome.IsSuccess)
         {
-            // DECISION: a request that arrived after the last poll still wins over a success (R5: partial results are discarded).
-            var latest = await session.ReadAsync(CancellationToken.None);
-            if (latest is { IsCancellationRequested: true })
-            {
-                outcome = AgentRunOutcome.Cancelled();
-            }
-        }
-
-        if (outcome.IsSuccess && run.Status == AgentRunStatus.Running)
-        {
-            if (run.Succeed(null, now()).IsSuccess)
-            {
-                await runs.UpdateAsync(run, CancellationToken.None);
-                await session.CommitAsync(CancellationToken.None);
-                return AgentRunExecutionResult.Finished;
-            }
-
-            // DECISION: a success the run refuses (a Pipeline without its proposal before 3.8) is a handler bug.
-            outcome = AgentRunOutcome.Failed(AgentRunReasons.Unexpected);
+            return await SucceedAsync(run, outcome, watcher.RequestedBy, now);
         }
 
         return await FinishAsync(run, outcome, watcher.RequestedBy, now);
+    }
+
+    // Success (R8, review 1 R1-01/R1-02): everything the handler read before and during the call may be stale (a human commented,
+    // blocked or moved the task meanwhile), so its tracked instances are dropped. The run and the task are read again tracked, the
+    // effects are applied on them and committed with Succeed. A conflict at that commit means another writer got in between the
+    // read and the save: discard and repeat, the validated output stays in memory and the model is not called again.
+    private async Task<AgentRunExecutionResult> SucceedAsync(
+        AgentRun run,
+        AgentRunOutcome outcome,
+        UserId? requestedBy,
+        Func<DateTimeOffset> now)
+    {
+        for (var retry = 0; ; retry++)
+        {
+            unitOfWork.DiscardChanges();
+            var fresh = await runs.GetByIdAsync(run.Id, CancellationToken.None);
+            if (fresh is null || fresh.Status != AgentRunStatus.Running || fresh.Attempt != run.Attempt)
+            {
+                // Already terminal (an overrun escalated it, C3) or owned by another execution (the sweeper recovered it).
+                return fresh is { IsTerminal: true } ? AgentRunExecutionResult.Finished : AgentRunExecutionResult.Ignored;
+            }
+
+            // DECISION: a request that arrived after the last poll still wins over a success (R5: partial results are discarded).
+            if (fresh.IsCancellationRequested)
+            {
+                return await FinishAsync(run, AgentRunOutcome.Cancelled(), requestedBy, now);
+            }
+
+            KeepPromptTemplate(run, fresh);
+            if (outcome.Effects is { } effects)
+            {
+                var task = await tasks.GetByIdAsync(fresh.TaskItemId, CancellationToken.None);
+                var applied = task is null
+                    ? AgentRunOutcome.Failed(AgentRunReasons.Unexpected)
+                    : await effects.ApplyAsync(new AgentRunApplyContext(fresh, task, now()), CancellationToken.None);
+                if (!applied.IsSuccess)
+                {
+                    // The effects found a state where nothing may be written (for example the project was archived, R9).
+                    return await FinishAsync(run, applied, requestedBy, now);
+                }
+            }
+
+            if (fresh.Succeed(outcome.Proposal, now()).IsFailure)
+            {
+                // DECISION: a success the run refuses (a Pipeline success without its proposal) is a handler bug.
+                return await FinishAsync(run, AgentRunOutcome.Failed(AgentRunReasons.Unexpected), requestedBy, now);
+            }
+
+            await runs.UpdateAsync(fresh, CancellationToken.None);
+            var saved = await unitOfWork.SaveCheckedAsync(CancellationToken.None);
+            if (saved.IsSuccess)
+            {
+                return AgentRunExecutionResult.Finished;
+            }
+
+            if (saved.Error.Code != ConcurrencyErrors.PreconditionFailed.Code)
+            {
+                throw new InvalidOperationException($"The run could not be finished ({saved.Error.Code}).");
+            }
+
+            if (retry == SuccessCommitRetries)
+            {
+                // DECISION: a task rewritten faster than the effects can be applied (4 conflicts in a row) fails the run with the
+                // generic reason instead of looping; the usage stays committed and the human can queue it again.
+                log.Warning(SuccessCommitConflictEvent, run.Id, $"retries {SuccessCommitRetries}");
+                return await FinishAsync(run, AgentRunOutcome.Failed(AgentRunReasons.Unexpected), requestedBy, now);
+            }
+        }
+    }
+
+    // Review 1 R1-10: the template id the handler or the helper recorded on the execution's run reaches the fresh run even when
+    // nothing was committed before the terminal transition (a budget escalation before the first call).
+    private static void KeepPromptTemplate(AgentRun executed, AgentRun fresh)
+    {
+        if (executed.PromptTemplate is { } template && fresh.PromptTemplate != template && fresh.Status == AgentRunStatus.Running)
+        {
+            _ = fresh.RecordPromptTemplate(template);
+        }
     }
 
     // Non-success (and the early failures): the handler's staged effects are discarded (the tracked unit of work is cleared),
@@ -312,6 +386,7 @@ public sealed class AgentRunExecutor(
             return fresh is { IsTerminal: true } ? AgentRunExecutionResult.Finished : AgentRunExecutionResult.Ignored;
         }
 
+        KeepPromptTemplate(run, fresh);
         var at = now();
         var applied = outcome.Kind switch
         {
