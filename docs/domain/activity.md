@@ -52,13 +52,14 @@ text of `data`.
 | 5 | `Unblocked` | `TaskUnblocked` | none | `{"v":1}` |
 | 6 | `CommentAdded` | `CommentAdded` | `commentId` (id), `replyTo?` (id of the parent comment) | `{"v":1,"commentId":"6a2d8f30-5e19-4b7c-9d04-e1c3a5b7f299"}` |
 | 7 | `RefinementEvaluated` | reserved for 3.6/3.7 | not written in this task | not written in this task |
-| 8 | `AgentRunStarted` | reserved for 3.6/3.7 | not written in this task | not written in this task |
-| 9 | `AgentRunFinished` | reserved for 3.6/3.7 | not written in this task | not written in this task |
+| 8 | `AgentRunStarted` | `AgentRunStatusChanged` into `Running` (3.6) | `kind` (`"Analyst"` or `"Pipeline"`), `attempt` (integer, the run's attempt after the start; a restart after an interruption writes a new entry) | `{"v":1,"kind":"Analyst","attempt":1}` |
+| 9 | `AgentRunFinished` | `AgentRunStatusChanged` into `Succeeded`, `Failed`, `Escalated` or `Cancelled` (3.6) | `kind`, `status` (`"Succeeded"`, `"Failed"`, `"Escalated"`, `"Cancelled"`), `escalationKind?` (the `EscalationKind` name, Escalated only), `reason?` (the run's sanitized reason, Failed and Escalated only), `tokens` (`{input, output, total}`, the run totals), `durationMs` (integer, `FinishedAt - StartedAt`; 0 for a run cancelled while Queued), `promptTemplate?` (for example `"analyst.v1"`) | `{"v":1,"kind":"Analyst","status":"Escalated","escalationKind":"Blocked","reason":"The model output was invalid after 3 attempts.","tokens":{"input":3600,"output":900,"total":4500},"durationMs":42500,"promptTemplate":"analyst.v1"}` |
 | 10 | `DetailsEdited` | `TaskDetailsEdited` | `fields` (array of the changed field names, in this order, at least one: `"title"`, `"description"`) | `{"v":1,"fields":["title","description"]}` |
 | 11 | `CommentEdited` | `CommentEdited` | `commentId` (id) | `{"v":1,"commentId":"6a2d8f30-5e19-4b7c-9d04-e1c3a5b7f299"}` |
 | 12 | `AttachmentAdded` | `AttachmentAdded` | `attachmentId` (id), `fileName` (string, the sanitised display name as stored on the attachment, at most 255 chars), `sizeBytes` (integer) | `{"v":1,"attachmentId":"1b4d7e92-0a68-4c3f-8e5b-d2f9a1c6b377","fileName":"design.pdf","sizeBytes":245760}` |
 | 13 | `LinkAdded` | `TaskLinkAdded` | `linkId` (id), `targetTaskId` (id), `targetKey?` (`<ProjectKey>-<Number>` of the target, omitted when it cannot be resolved), `linkType` (link type) | `{"v":1,"linkId":"0c9f2e41-8d37-4b5a-a6e0-3f1b7d9c5a44","targetTaskId":"7d1c4a90-2b6e-4f35-9a18-c0e5b3d2f711","targetKey":"TP-43","linkType":"Blocks"}` |
 | 14 | `LinkRemoved` | `TaskLinkRemoved` | same as `LinkAdded` | `{"v":1,"linkId":"0c9f2e41-8d37-4b5a-a6e0-3f1b7d9c5a44","targetTaskId":"7d1c4a90-2b6e-4f35-9a18-c0e5b3d2f711","targetKey":"TP-43","linkType":"Blocks"}` |
+| 15 | `AgentRunQueued` | `AgentRunQueued` (3.6, closes G1) | `kind`, `tokenBudget` (integer, the budget copied from the provider configuration) | `{"v":1,"kind":"Analyst","tokenBudget":20000}` |
 
 Decisions behind the rows:
 
@@ -72,7 +73,68 @@ Decisions behind the rows:
 - **Titles are not stored.** The `LinkAdded` and `AttachmentAdded` lines show a key and a file name, which are short labels the
   attachments and links sections show anyway.
 - **Comment entries link to the comment by id** (`commentId`) so the UI can scroll to it; the body is never copied.
-- Agent types 7-9 are reserved: their schemas are defined by tasks 3.6 and 3.7, which add rows here.
+- Agent types 8, 9 and 15 are written by 3.6 (WS1 handlers, ADR 0116); type 7 (`RefinementEvaluated`) is the analyst's (WS2,
+  `{roundNumber, outcome, proposedScore, confirmedScore?, questions}`, C16).
+
+## Agent-run entries (task 3.6, C16)
+
+- **Actors.** `AgentRunQueued`: the human who asked for the run (QueueAnalystRun, or the answer that triggered the re-evaluation).
+  `AgentRunStarted`: the agent. `AgentRunFinished`: the agent, or the human who cancelled (the event's actor).
+- **Columns.** Only `AgentRunFinished` fills `TokenUsage` (the run total), `Model` (the run's last model; null when no call was
+  made) and `EstimatedCostUsd` (`ILlmPricing` with the configured provider kind; always 0 for Ollama; null when no provider is
+  configured or the price of the model is unknown). `AgentRunQueued` and `AgentRunStarted` leave all three null.
+- **Reason.** `reason` is the run's `FailureReason`, which is always one of the fixed sanitized texts of `AgentRunReasons` (C4) or
+  a fixed pipeline text; it never contains model output, prompts, exception messages or secrets.
+- DECISION: an interruption (Running back to Queued, by the sweeper or a redelivery) writes no entry; the following start writes
+  `AgentRunStarted` with the new attempt. Rejected: a fourth type for "interrupted" (no contract row, the attempt number tells it).
+- DECISION: the cost uses the provider kind configured when the run finishes (there is one installation-wide configuration).
+
+## Goal G6: per-run evaluation query
+
+Each `AgentRuns` row stores the totals (R6), so the evaluation of goal G6 (tokens, duration, model and outcome per run) needs no
+activity parsing. Enum columns are stored as numbers: `Kind` 0 Analyst, 1 Pipeline; `Status` 0 Queued, 1 Running, 2 Succeeded,
+3 Failed, 4 Escalated, 5 Cancelled; `EscalationKind` 0 MissingContext, 1 Blocked, 2 ReviewLoopLimit, 3 TestLoopLimit,
+4 StageLimit, 5 TokenBudget.
+
+```sql
+-- One row per finished agent run: tokens, duration, model, outcome (goal G6).
+SELECT
+    r.[Id]                                         AS RunId,
+    p.[Key] + '-' + CAST(t.[Number] AS nvarchar(10)) AS TaskKey,
+    CASE r.[Kind] WHEN 0 THEN 'Analyst' WHEN 1 THEN 'Pipeline' END AS Kind,
+    CASE r.[Status] WHEN 2 THEN 'Succeeded' WHEN 3 THEN 'Failed' WHEN 4 THEN 'Escalated' WHEN 5 THEN 'Cancelled' END AS Outcome,
+    CASE r.[EscalationKind] WHEN 0 THEN 'MissingContext' WHEN 1 THEN 'Blocked' WHEN 2 THEN 'ReviewLoopLimit'
+        WHEN 3 THEN 'TestLoopLimit' WHEN 4 THEN 'StageLimit' WHEN 5 THEN 'TokenBudget' END AS EscalationKind,
+    r.[FailureReason]                              AS Reason,
+    r.[Model],
+    r.[PromptTemplate],
+    r.[Attempt],
+    r.[TokensIn],
+    r.[TokensOut],
+    r.[TokensIn] + r.[TokensOut]                   AS TokensTotal,
+    r.[TokenBudget],
+    DATEDIFF_BIG(millisecond, r.[StartedAt], r.[FinishedAt]) AS DurationMs,   -- NULL when cancelled before it started
+    r.[QueuedAt],
+    r.[StartedAt],
+    r.[FinishedAt]
+FROM [agents].[AgentRuns] AS r
+JOIN [tasks].[TaskItems] AS t ON t.[Id] = r.[TaskItemId]
+JOIN [projects].[Projects] AS p ON p.[Id] = t.[ProjectId]
+WHERE r.[Status] IN (2, 3, 4, 5)
+ORDER BY r.[FinishedAt] DESC;
+
+-- Aggregate per model and outcome (median latency needs PERCENTILE_CONT over the same rows).
+SELECT r.[Model], r.[Status], COUNT(*) AS Runs,
+       AVG(CAST(r.[TokensIn] + r.[TokensOut] AS float)) AS AvgTokens,
+       AVG(CAST(DATEDIFF_BIG(millisecond, r.[StartedAt], r.[FinishedAt]) AS float)) AS AvgDurationMs
+FROM [agents].[AgentRuns] AS r
+WHERE r.[Status] IN (2, 3, 4, 5) AND r.[StartedAt] IS NOT NULL
+GROUP BY r.[Model], r.[Status];
+```
+
+The estimated cost per run is on the `AgentRunFinished` entry (`[tasks].[ActivityEntries]`, `Type = 9`, column
+`EstimatedCostUsd`). The entry stores the task, not the run, so join on `e.[TaskItemId] = r.[TaskItemId] AND e.[OccurredAt] =
+r.[FinishedAt] AND e.[Type] = 9` (one finish per run instant; the event time is the finish time).
 
 ## Ordering and paging
 

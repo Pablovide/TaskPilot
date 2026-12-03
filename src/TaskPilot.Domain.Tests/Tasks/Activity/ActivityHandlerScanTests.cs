@@ -4,7 +4,10 @@ using TaskPilot.Domain.Tasks.TaskItems;
 
 namespace TaskPilot.Domain.Tests.Tasks.Activity;
 
-/// <summary>A4: the twelve events have exactly one handler each in Domain.Impl; the agent types have none (3.6/3.7).</summary>
+/// <summary>
+/// A4: the twelve task events have exactly one handler each in Domain.Impl. 3.6 (R6, C16) adds the agent-run handlers:
+/// AgentRunQueued has one, AgentRunStatusChanged two (Started and Finished, each ignoring the other transitions).
+/// </summary>
 public class ActivityHandlerScanTests
 {
     private static readonly Type[] ActivityEvents =
@@ -12,6 +15,14 @@ public class ActivityHandlerScanTests
         typeof(TaskCreated), typeof(TaskStatusChanged), typeof(TaskAssigned), typeof(TaskReassigned), typeof(TaskBlocked),
         typeof(TaskUnblocked), typeof(CommentAdded), typeof(CommentEdited), typeof(TaskDetailsEdited), typeof(AttachmentAdded),
         typeof(TaskLinkAdded), typeof(TaskLinkRemoved),
+    ];
+
+    // 3.6 WS1: the agent-run handlers, by name and event. WS2 adds RefinementEvaluatedActivityHandler (RefinementRoundEvaluated).
+    private static readonly (string Handler, Type Event)[] AgentRunHandlers =
+    [
+        ("AgentRunQueuedActivityHandler", typeof(TaskPilot.Domain.Agents.Runs.AgentRunQueued)),
+        ("AgentRunStartedActivityHandler", typeof(TaskPilot.Domain.Agents.Runs.AgentRunStatusChanged)),
+        ("AgentRunFinishedActivityHandler", typeof(TaskPilot.Domain.Agents.Runs.AgentRunStatusChanged)),
     ];
 
     private static List<(Type Handler, Type Event)> Handlers() =>
@@ -37,7 +48,8 @@ public class ActivityHandlerScanTests
     [Fact]
     public void ActivityHandlersExistOnlyForTheTwelveEvents()
     {
-        var inActivityNamespace = Handlers().Where(h => h.Handler.Namespace == typeof(TaskCreatedActivityHandler).Namespace);
+        var inActivityNamespace = Handlers().Where(h => h.Handler.Namespace == typeof(TaskCreatedActivityHandler).Namespace
+            && !h.Event.Namespace!.StartsWith("TaskPilot.Domain.Agents", StringComparison.Ordinal));
 
         Assert.Equal(
             ActivityEvents.Select(e => e.FullName).Order(StringComparer.Ordinal),
@@ -45,15 +57,15 @@ public class ActivityHandlerScanTests
     }
 
     [Fact]
-    public void NoHandlerExistsForAgentActivityTypes()
+    public void AgentRunEventsHaveTheirActivityHandlers()
     {
-        // The agent types 7-9 are reserved for 3.6/3.7: no handler may write them yet.
-        var writers = typeof(TaskCreatedActivityHandler).Assembly.GetTypes()
-            .Where(t => t.Namespace == typeof(TaskCreatedActivityHandler).Namespace)
-            .Select(t => t.Name);
+        var agentHandlers = Handlers()
+            .Where(h => h.Handler.Namespace == typeof(TaskCreatedActivityHandler).Namespace
+                && h.Event.Namespace == typeof(TaskPilot.Domain.Agents.Runs.AgentRunQueued).Namespace)
+            .Select(h => (h.Handler.Name, h.Event))
+            .OrderBy(h => h.Name, StringComparer.Ordinal);
 
-        Assert.DoesNotContain(writers, n => n.Contains("Refinement", StringComparison.Ordinal) || n.Contains("AgentRun", StringComparison.Ordinal));
-        Assert.DoesNotContain(Handlers(), h => h.Event.Namespace!.StartsWith("TaskPilot.Domain.Agents", StringComparison.Ordinal));
+        Assert.Equal(AgentRunHandlers.OrderBy(h => h.Handler, StringComparer.Ordinal), agentHandlers);
     }
 
     [Fact]
