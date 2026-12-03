@@ -1029,3 +1029,168 @@ END;
 COMMIT;
 GO
 
+BEGIN TRANSACTION;
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261203164352_AnalystRuntime'
+)
+BEGIN
+    ALTER TABLE [tasks].[ActivityEntries] DROP CONSTRAINT [CK_ActivityEntries_Type];
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261203164352_AnalystRuntime'
+)
+BEGIN
+    ALTER TABLE [agents].[RefinementRounds] ADD [EvaluatedByRunId] uniqueidentifier NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261203164352_AnalystRuntime'
+)
+BEGIN
+    ALTER TABLE [agents].[RefinementRounds] ADD [EvaluationRationale] nvarchar(2000) NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261203164352_AnalystRuntime'
+)
+BEGIN
+    ALTER TABLE [agents].[RefinementRounds] ADD [ProducedByRunId] uniqueidentifier NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261203164352_AnalystRuntime'
+)
+BEGIN
+    ALTER TABLE [agents].[RefinementRounds] ADD [Rationale] nvarchar(2000) NOT NULL DEFAULT N'';
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261203164352_AnalystRuntime'
+)
+BEGIN
+    ALTER TABLE [agents].[AgentRuns] ADD [CancellationRequestedAt] datetimeoffset(3) NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261203164352_AnalystRuntime'
+)
+BEGIN
+    ALTER TABLE [agents].[AgentRuns] ADD [CancellationRequestedBy] uniqueidentifier NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261203164352_AnalystRuntime'
+)
+BEGIN
+    ALTER TABLE [agents].[AgentRuns] ADD [LastHeartbeatAt] datetimeoffset(3) NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261203164352_AnalystRuntime'
+)
+BEGIN
+    ALTER TABLE [agents].[AgentRuns] ADD [Model] nvarchar(200) NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261203164352_AnalystRuntime'
+)
+BEGIN
+    ALTER TABLE [agents].[AgentRuns] ADD [PromptTemplate] nvarchar(100) NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261203164352_AnalystRuntime'
+)
+BEGIN
+    CREATE INDEX [IX_RefinementRounds_EvaluatedByRunId] ON [agents].[RefinementRounds] ([EvaluatedByRunId]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261203164352_AnalystRuntime'
+)
+BEGIN
+    CREATE INDEX [IX_RefinementRounds_ProducedByRunId] ON [agents].[RefinementRounds] ([ProducedByRunId]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261203164352_AnalystRuntime'
+)
+BEGIN
+    CREATE INDEX [IX_AgentRuns_CancellationRequestedBy] ON [agents].[AgentRuns] ([CancellationRequestedBy]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261203164352_AnalystRuntime'
+)
+BEGIN
+    CREATE INDEX [IX_AgentRuns_Status_QueuedAt] ON [agents].[AgentRuns] ([Status], [QueuedAt]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261203164352_AnalystRuntime'
+)
+BEGIN
+    EXEC(N'CREATE UNIQUE INDEX [UX_AgentRuns_TaskItemId_Active] ON [agents].[AgentRuns] ([TaskItemId]) WHERE [Status] IN (0, 1)');
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261203164352_AnalystRuntime'
+)
+BEGIN
+    EXEC(N'ALTER TABLE [tasks].[ActivityEntries] ADD CONSTRAINT [CK_ActivityEntries_Type] CHECK ([Type] IN (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15))');
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261203164352_AnalystRuntime'
+)
+BEGIN
+    ALTER TABLE [agents].[AgentRuns] ADD CONSTRAINT [FK_AgentRuns_Users_CancellationRequestedBy] FOREIGN KEY ([CancellationRequestedBy]) REFERENCES [identity].[Users] ([Id]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261203164352_AnalystRuntime'
+)
+BEGIN
+    ALTER TABLE [agents].[RefinementRounds] ADD CONSTRAINT [FK_RefinementRounds_AgentRuns_EvaluatedByRunId] FOREIGN KEY ([EvaluatedByRunId]) REFERENCES [agents].[AgentRuns] ([Id]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261203164352_AnalystRuntime'
+)
+BEGIN
+    ALTER TABLE [agents].[RefinementRounds] ADD CONSTRAINT [FK_RefinementRounds_AgentRuns_ProducedByRunId] FOREIGN KEY ([ProducedByRunId]) REFERENCES [agents].[AgentRuns] ([Id]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261203164352_AnalystRuntime'
+)
+BEGIN
+    INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+    VALUES (N'20261203164352_AnalystRuntime', N'10.0.13');
+END;
+
+COMMIT;
+GO
+
