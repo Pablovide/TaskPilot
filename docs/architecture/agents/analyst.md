@@ -155,7 +155,8 @@ What the run ends with (`AgentRunReasons`, C4) and what the user sees on the tas
 | Worker crash, attempts left | back to Queued | (none) | the run resumes (Attempt + 1) |
 | Worker crash, attempts used up | Failed | Worker interrupted too many times. | the reason; nothing posted |
 | Repository provider error (not RepositoryNotSynced) | continues | (none) | normal result; the analyst saw "No repository linked" |
-| Promotion fails (task blocked or moved during the call) | Succeeded | (none) | ready comment, round Ready, task not promoted, one RefinementEvaluated entry "…, but it could not be moved to ToDo (…)"; Promote button |
+| Promotion fails: task blocked during the call | Succeeded | (none) | ready comment, round Ready, task not promoted, one RefinementEvaluated entry "…, but it could not be moved to ToDo (the task is blocked)"; Promote button once unblocked |
+| Promotion not applied: a human moved the task out of Backlog during the call | Succeeded | (none) | round Ready with the analyst's confirmed score (informational: the human's move and score win), one RefinementEvaluated entry "…, not applied: the task had already left Backlog" (review 2 R2-02) |
 | A human writes to the task during the call (comment, edit, move) | as decided by the output | (none) | effects applied on the fresh task; attempt 1, one call's usage |
 | The success commit conflicts 4 times in a row | Failed | The run failed unexpectedly. | the reason; nothing posted; usage kept |
 | Max rounds reached, still not ready | Succeeded | (none) | proposed-score comment and "maximum rounds reached" comment |

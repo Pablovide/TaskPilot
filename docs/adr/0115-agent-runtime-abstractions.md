@@ -72,9 +72,15 @@ saved every tracked change of the shared unit of work (R1-04). The contract chan
 - The helper's usage commit (`StructuredCallHooks.CommitRun`) now receives a `RunUsageCommit(template, usage, model, at)` and
   writes only the run row, in a scope of its own (ADR 0116). Staged work of a handler can no longer be committed mid-run; work
   staged outside the effects is simply dropped by the success path.
-- 3.8: `PipelineRunHandler` keeps its stage results in memory and returns `Succeeded(proposal, effects)` whose effects replay
-  `RecordStage` on the fresh run with zero usage (the helper already added every attempt's usage, so recording it again would
-  count the tokens twice).
+- 3.8 (corrected by review 2 R2-01): stages are NOT kept in memory and NOT replayed by the success effects. Replaying would lose
+  interrupt-and-resume (a crash would restart the pipeline from the Planner and pay every stage again), stage-driven escalations
+  (Blocked, review/test loop caps, StageLimit are raised by `RecordStage`) and per-stage usage. 3.8 adds a run-row progress commit
+  next to the usage commit, owned by the executor and exposed through `AgentRunContext` (for example
+  `RecordStageAsync(stage, output, outcome, findings, usage)`): a fresh read in a side scope, `RecordStage` on it, retried on
+  conflict, `AgentRunLostException` when the row is no longer this execution's. The helper's per-attempt usage and the stage's usage
+  must not be counted twice (zero usage on the stage, or a "commit as stage" variant of the helper: 3.8's ADR decides). A
+  stage-driven escalation then leaves a terminal row, which `FinishAsync` / `SucceedAsync` already treat as finished. The success
+  effects carry only the proposal and the task-side writes. This is the one runtime change 3.8 still needs.
 
 Rejected: re-running the handler on a conflict (a second model call, double tokens); a commit that ignores the task's row version
 (it would overwrite the human's write); the handler re-reading after the call itself (every handler would repeat the retry loop).

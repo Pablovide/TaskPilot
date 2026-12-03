@@ -188,7 +188,8 @@ export function CommentsSection({ task }: { task: TaskWithEtag }) {
     const replyId = `comment-reply-${c.id}`;
     const editId = `comment-edit-${c.id}`;
     const isEditing = editing === c.id;
-    const isQuestion = questionComments.has(c.id);
+    // 3.6 review 2 R2-04: until the rounds are known, an agent comment may be a question: offer no Reply on it yet.
+    const isQuestion = questionComments.has(c.id) || (rounds.isPending && c.author.kind === "Agent");
     const openQuestionId = questionComments.get(c.id) ?? null;
     return (
       <Comment

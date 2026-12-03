@@ -209,6 +209,8 @@ const PROMOTION_ERROR_WORDS: Record<string, string> = {
 
 function promotionFailure(d: Json): string {
   if (d.promotion !== "Failed") return "";
+  // 3.6 review 2 R2-02: a human moved the task out of Backlog during the run; their move and score win.
+  if (d.error === "Tasks.InvalidTransition") return ", not applied: the task had already left Backlog";
   const cause = typeof d.error === "string" ? PROMOTION_ERROR_WORDS[d.error] : undefined;
   return `, but it could not be moved to ToDo${cause ? ` (${cause})` : ""}`;
 }

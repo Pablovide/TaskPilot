@@ -133,9 +133,11 @@ Provider and Git neutral, in Domain.Impl (`TaskPilot.Domain.Agents.Runtime`), so
 | `IAgentRunLog` | Logging port (Infrastructure, ILogger): one Information line per provider call (run, `call n` inside the structured call, `run attempt a`, model, tokens in/out, latency, outcome class); prompt and output text only at Debug in Development. |
 
 Extension points: 3.8 registers a `PipelineRunHandler` (`IAgentRunHandler` with `Kind = Pipeline`) that calls the same helper
-per stage and keeps the stage results in memory; it returns `AgentRunOutcome.Succeeded(proposal, effects)`, whose effects replay
-`RecordStage` on the fresh run (with zero usage: the helper already counted the tokens) and the executor passes the proposal to
-`Succeed`. Nothing in the executor changes (ADR 0115, review 1 R1-04/R1-05). 3.7 fills the `memory`
+per stage and returns `AgentRunOutcome.Succeeded(proposal, effects)`; the executor passes the proposal to `Succeed` (review 1
+R1-05). Stages are committed one by one through a run-row side-scope commit that 3.8 adds next to the usage commit
+(`RecordStageAsync` on `AgentRunContext`), so interrupt-and-resume, stage-driven escalations and per-stage usage survive; the
+success effects do not replay stages (ADR 0115 amendment, review 2 R2-01). That side-scope stage commit is the one runtime
+addition 3.8 still needs. 3.7 fills the `memory`
 section in the handlers' section list; the builder, helper and executor do not change (ADR 0115).
 
 The retry rule above ("final failure -> StageOutcome.Blocked") applies to pipeline stages; an Analyst run has no stages, so the
