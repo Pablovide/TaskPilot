@@ -28,5 +28,9 @@ public static class BoardMappings
         task.AttachmentCount,
         task.LinkCount,
         task.BlockedByOpen,
-        task.AssigneeDisplayName);
+        task.AssigneeDisplayName,
+        task.ActiveRun is null ? null : new BoardActiveRun(
+            task.ActiveRun.Id,
+            Enum.Parse<TaskPilot.Domain.Agents.Runs.AgentRunKind>(task.ActiveRun.Kind),
+            Enum.Parse<TaskPilot.Domain.Agents.Runs.AgentRunStatus>(task.ActiveRun.Status)));
 }

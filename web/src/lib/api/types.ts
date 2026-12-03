@@ -70,13 +70,13 @@ export interface TaskCard {
   /** Incoming `Blocks` links whose source task is not Done (C9). */
   blockedByOpen: number;
   /**
-   * DECISION (task 3.6 WS4): NOT in the contract yet; requested from the lead (ws4-report.md). The board card shows the
-   * "Analysing" chip only when the server sends it; absent = no chip. The client never asks per card (no N+1 GetAgentRun).
+   * The Queued or Running agent run of the task (tasks.yaml `TaskCard.activeRun`, task 3.6 lead M4); null = no chip. The client
+   * never asks per card (no N+1 GetAgentRun).
    */
   activeRun?: BoardActiveRun | null;
 }
 
-/** Requested board-card field (task 3.6 WS4): the Queued or Running run of the task. */
+/** Board-card field `activeRun` (task 3.6): the Queued or Running run of the task. */
 export interface BoardActiveRun {
   id: string;
   kind: AgentRunKind;

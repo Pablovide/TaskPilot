@@ -5725,6 +5725,51 @@
           }
         ]
       },
+      "AgentRunKind": {
+        "type": "string",
+        "enum": [
+          "Analyst",
+          "Pipeline"
+        ]
+      },
+      "AgentRunStatus": {
+        "type": "string",
+        "enum": [
+          "Queued",
+          "Running",
+          "Succeeded",
+          "Failed",
+          "Escalated",
+          "Cancelled"
+        ]
+      },
+      "BoardActiveRun": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "kind",
+          "status"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/AgentRunKind"
+          },
+          "status": {
+            "$ref": "#/components/schemas/AgentRunStatus"
+          }
+        },
+        "examples": [
+          {
+            "id": "0e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3a4b",
+            "kind": "Analyst",
+            "status": "Running"
+          }
+        ]
+      },
       "TaskCard": {
         "type": "object",
         "description": "Summary projection of a task for the board (R9).",
@@ -5746,7 +5791,8 @@
           "attachmentCount",
           "assigneeDisplayName",
           "linkCount",
-          "blockedByOpen"
+          "blockedByOpen",
+          "activeRun"
         ],
         "properties": {
           "id": {
@@ -5826,6 +5872,17 @@
             "type": "integer",
             "minimum": 0,
             "description": "Number of incoming `Blocks` links whose source task is not Done (tasks that still block this one)."
+          },
+          "activeRun": {
+            "description": "The Queued or Running agent run of the task (task 3.6 R11; at most one per task, ADR 0044), for the board chip\n(\"Analysing\" / \"Queued\"). Null when the task has no active run. Poll `GetAgentRun` for the details.\n",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BoardActiveRun"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -6282,24 +6339,6 @@
             "description": "Required when a human hands the task to the agent."
           }
         }
-      },
-      "AgentRunKind": {
-        "type": "string",
-        "enum": [
-          "Analyst",
-          "Pipeline"
-        ]
-      },
-      "AgentRunStatus": {
-        "type": "string",
-        "enum": [
-          "Queued",
-          "Running",
-          "Succeeded",
-          "Failed",
-          "Escalated",
-          "Cancelled"
-        ]
       },
       "EscalationKind": {
         "type": "string",
@@ -8695,7 +8734,8 @@
                   "commentCount": 0,
                   "attachmentCount": 0,
                   "linkCount": 1,
-                  "blockedByOpen": 0
+                  "blockedByOpen": 0,
+                  "activeRun": null
                 }
               ]
             },
@@ -8728,7 +8768,8 @@
                   "commentCount": 3,
                   "attachmentCount": 1,
                   "linkCount": 1,
-                  "blockedByOpen": 0
+                  "blockedByOpen": 0,
+                  "activeRun": null
                 }
               ]
             },

@@ -137,3 +137,6 @@ Status is `Accepted`, `Proposed` (awaiting confirmation by Pablo) or `Superseded
 | [0117](0117-prompt-builder-sections-and-budgets.md) | Prompt builder: delimited sections, per-section budgets, shrink order and embedded templates | Accepted |
 | [0118](0118-structured-call-helper.md) | Structured call helper: retries, backoff, usage accounting and logging | Accepted |
 | [0119](0119-analyst-handler.md) | Analyst run handler: inputs, validation and effects | Accepted |
+| [0120](0120-agents-api-application-services.md) | Agents API: application services for runs and refinement | Accepted |
+| [0121](0121-analyst-refinement-ui.md) | Analyst refinement UI: run polling, availability, board chip | Accepted |
+| [0122](0122-deterministic-ollama-stub-for-analyst-e2e.md) | Deterministic Ollama stub for analyst E2E | Accepted |

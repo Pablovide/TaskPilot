@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using TaskPilot.Domain.Agents.Runs;
 using TaskPilot.Domain.Common.Ids;
 using TaskPilot.Domain.Common.ValueObjects;
 using TaskPilot.Domain.Identity.Teams;
@@ -62,6 +63,15 @@ internal sealed class BoardReadStore(TaskPilotDbContext db) : IBoardReadStore
         var blockedByOpen = boardLinks.Where(l => l.LinkType == LinkType.Blocks && l.SourceStatus != TaskStatus.Done)
             .GroupBy(l => l.TargetTaskId).ToDictionary(g => g.Key, g => g.Count());
 
+        // 3.6 R11: one query for the active (Queued or Running) runs of the board's tasks, for the card chip.
+        var taskIds = rows.Select(r => r.Id).ToList();
+        var activeRuns = (await db.Set<AgentRun>().AsNoTracking()
+                .Where(run => (run.Status == AgentRunStatus.Queued || run.Status == AgentRunStatus.Running) && taskIds.Contains(run.TaskItemId))
+                .Select(run => new { run.TaskItemId, Id = run.Id.Value, run.Kind, run.Status, run.QueuedAt })
+                .ToListAsync(cancellationToken))
+            .GroupBy(run => run.TaskItemId)
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(run => run.QueuedAt).Select(run => new BoardActiveRunReadModel(run.Id, run.Kind.ToString(), run.Status.ToString())).First());
+
         var assigneeIds = rows.Where(r => r.AssigneeUserId is not null).Select(r => r.AssigneeUserId!.Value.Value).Distinct().ToList();
         var names = (await db.Set<User>().AsNoTracking().Select(u => new { Id = u.Id.Value, Name = u.DisplayName.Value })
             .ToListAsync(cancellationToken)).Where(u => assigneeIds.Contains(u.Id)).ToDictionary(u => u.Id, u => u.Name);
@@ -72,7 +82,7 @@ internal sealed class BoardReadStore(TaskPilotDbContext db) : IBoardReadStore
                     row.AssigneeKind, row.AssigneeUserId?.Value, row.AssigneeKind == ActorKind.Agent ? "AI Agent" : row.AssigneeUserId is null ? null : names.GetValueOrDefault(row.AssigneeUserId.Value.Value), row.ReporterKind, row.ReporterUserId?.Value, row.Status,
                     row.IsBlocked, row.BlockedReason, row.BlockedAt, row.UpdatedAt, row.Position,
                     System.Buffers.Binary.BinaryPrimitives.ReadInt64BigEndian(row.VersionBytes), row.CommentCount, row.AttachmentCount,
-                    linkCounts.GetValueOrDefault(row.Id), blockedByOpen.GetValueOrDefault(row.Id))).ToList()))
+                    linkCounts.GetValueOrDefault(row.Id), blockedByOpen.GetValueOrDefault(row.Id), activeRuns.GetValueOrDefault(row.Id))).ToList()))
             .ToList();
         return new BoardReadModel(project.Id, project.Name, project.Key, columns);
     }
