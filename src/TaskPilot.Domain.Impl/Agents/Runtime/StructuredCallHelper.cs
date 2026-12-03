@@ -1,0 +1,198 @@
+using TaskPilot.Domain.Agents.Llm;
+using TaskPilot.Domain.Agents.Runs;
+using TaskPilot.Domain.Agents.Runtime.Abstractions;
+using TaskPilot.Domain.Common.ValueObjects;
+
+namespace TaskPilot.Domain.Agents.Runtime;
+
+/// <summary>
+/// One structured model call with the retry policy of R3 and the budget guard of R4 (ADR 0118), bound to one run and one
+/// provider client. See <see cref="IStructuredCallHelper"/> for the contract; the reasons are the fixed texts of C4.
+/// </summary>
+public sealed class StructuredCallHelper(
+    ILlmClient client,
+    IPromptBuilder prompts,
+    ITokenEstimator tokens,
+    IAgentRunLog log,
+    AgentRuntimeOptions options,
+    TimeProvider clock,
+    StructuredCallHooks hooks) : IStructuredCallHelper
+{
+    /// <summary>Invalid outputs tolerated after the initial call (R3): the third invalid output escalates.</summary>
+    public const int InvalidOutputRetries = 2;
+
+    public async Task<StructuredCallResult<T>> CallAsync<T>(
+        AgentRun run,
+        PromptPlan plan,
+        Func<T, string?> validate,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(run);
+        ArgumentNullException.ThrowIfNull(plan);
+        ArgumentNullException.ThrowIfNull(validate);
+
+        var retryMessages = new List<LlmMessage>();
+        var calls = 0;
+        var invalidOutputs = 0;
+        var providerRetries = 0;
+        var templateRecorded = false;
+
+        while (true)
+        {
+            // R5: a cancellation request is read afresh between calls.
+            await hooks.BeforeCall(cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (run.Status != AgentRunStatus.Running)
+            {
+                throw new InvalidOperationException("A structured call needs a Running run.");
+            }
+
+            // R4: estimated prompt + MaxOutputTokens must fit the remaining budget; never call with a non-positive remainder.
+            var remaining = (long)run.TokenBudget - run.TokenUsage.Total;
+            var allowance = remaining - plan.MaxOutputTokens - retryMessages.Sum(m => (long)tokens.Estimate(m.Content));
+            var rendered = allowance > 0 ? prompts.Render(plan, (int)Math.Min(allowance, int.MaxValue)) : null;
+            if (rendered is null)
+            {
+                return StructuredCallResult.Terminal<T>(TokenBudgetOutcome(), calls);
+            }
+
+            if (!templateRecorded)
+            {
+                // R3: the template id and version are recorded on the run (committed with the first attempt's usage).
+                _ = run.RecordPromptTemplate(plan.Template.ToString());
+                templateRecorded = true;
+            }
+
+            var request = retryMessages.Count == 0
+                ? rendered.Request
+                : rendered.Request with { Messages = [.. rendered.Request.Messages, .. retryMessages] };
+            calls++;
+            // Prompts and outputs go only to Detail (Debug, Development only, R6); never to the Information line.
+            log.Detail(run.Id, "prompt", PromptText(request));
+
+            var started = clock.GetTimestamp();
+            var result = await client.CompleteAsync<T>(request, cancellationToken);
+            var latency = clock.GetElapsedTime(started);
+
+            (TokenUsage? usage, string? model, string? rawText) = result.IsSuccess
+                ? (result.Completion.Usage, result.Completion.Model, result.Completion.RawText)
+                : (result.Failure.Usage, result.Failure.Model, result.Failure.RawText);
+            if (rawText is not null)
+            {
+                log.Detail(run.Id, "output", rawText);
+            }
+
+            // C3/C8: every attempt's usage is added (success or not) and committed at once, so a crash never loses spent tokens.
+            // The commit ignores the call's token: usage spent before a cancellation is kept (R5).
+            var overrun = false;
+            if (usage is not null)
+            {
+                overrun = run.AddUsage(usage, model, hooks.Now()).IsFailure && run.Status == AgentRunStatus.Escalated;
+            }
+
+            await hooks.CommitRun(CancellationToken.None);
+
+            var step = Classify(result, validate, ref providerRetries);
+            var outcomeClass = overrun ? AgentCallOutcome.TokenBudgetExceeded : step.Outcome;
+            // DECISION: the logged attempt is the provider attempt of this call (1..n); the run attempt is on the run's own lines.
+            log.LlmCall(run.Id, calls, model, usage, latency, outcomeClass.ToString());
+
+            if (overrun)
+            {
+                // The domain escalated the run (C3); the executor sees it terminal and only keeps what is committed.
+                return StructuredCallResult.Terminal<T>(TokenBudgetOutcome(), calls);
+            }
+
+            if (step.Outcome == AgentCallOutcome.Success)
+            {
+                return StructuredCallResult.Success(result.Completion.Value, calls);
+            }
+
+            if (step.RetryDetail is { } detail)
+            {
+                invalidOutputs++;
+                if (invalidOutputs > InvalidOutputRetries)
+                {
+                    return StructuredCallResult.Terminal<T>(
+                        AgentRunOutcome.Escalated(EscalationKind.Blocked, AgentRunReasons.InvalidOutput), calls);
+                }
+
+                retryMessages.Add(new LlmMessage(LlmMessageRole.User, RetryMessage(detail)));
+                continue;
+            }
+
+            if (step.Backoff is { } backoff)
+            {
+                await hooks.Delay(backoff, cancellationToken);
+                continue;
+            }
+
+            return StructuredCallResult.Terminal<T>(step.Terminal!, calls);
+        }
+    }
+
+    /// <summary>The user message appended after an invalid output. It carries the error, never the rejected model text.</summary>
+    public static string RetryMessage(string detail) =>
+        $"Your previous answer was rejected: {detail.Trim()} Answer again with only a JSON object that matches the requested schema.";
+
+    private static string PromptText(LlmRequest request) =>
+        "SYSTEM:\n" + request.SystemPrompt
+        + string.Concat(request.Messages.Select(m => $"\n{m.Role.ToString().ToUpperInvariant()}:\n{m.Content}"));
+
+    private static AgentRunOutcome TokenBudgetOutcome() =>
+        AgentRunOutcome.Escalated(EscalationKind.TokenBudget, AgentRunReasons.TokenBudgetExceeded);
+
+    private Step Classify<T>(LlmResult<T> result, Func<T, string?> validate, ref int providerRetries)
+    {
+        if (result.IsSuccess)
+        {
+            // The parsed value is model output (untrusted); the handler's rules count as InvalidOutput (R7).
+            var violation = validate(result.Completion.Value);
+            return violation is null
+                ? new Step(AgentCallOutcome.Success, null, null, null)
+                : new Step(AgentCallOutcome.ValidationFailed, string.IsNullOrWhiteSpace(violation) ? "The output broke a rule." : violation, null, null);
+        }
+
+        var code = result.Failure.Error.Code;
+        if (code == LlmErrors.InvalidOutput.Code)
+        {
+            var detail = result.Failure.Detail;
+            return new Step(
+                AgentCallOutcome.InvalidOutput,
+                string.IsNullOrWhiteSpace(detail) ? "The output did not match the schema." : $"The output did not match the schema at {detail}.",
+                null,
+                null);
+        }
+
+        if (code == LlmErrors.ProviderUnavailable.Code || code == LlmErrors.RateLimited.Code)
+        {
+            var unavailable = code == LlmErrors.ProviderUnavailable.Code;
+            var outcome = unavailable ? AgentCallOutcome.ProviderUnavailable : AgentCallOutcome.RateLimited;
+            if (providerRetries < options.ProviderRetryDelays.Count)
+            {
+                return new Step(outcome, null, options.ProviderRetryDelays[providerRetries++], null);
+            }
+
+            return new Step(
+                outcome,
+                null,
+                null,
+                AgentRunOutcome.Failed(unavailable ? AgentRunReasons.ProviderUnavailable : AgentRunReasons.RateLimited));
+        }
+
+        if (code == LlmErrors.ModelNotAvailable.Code)
+        {
+            return new Step(AgentCallOutcome.ModelNotAvailable, null, null, AgentRunOutcome.Failed(AgentRunReasons.ModelNotAvailable));
+        }
+
+        if (code == LlmErrors.ContextTooLarge.Code)
+        {
+            return new Step(AgentCallOutcome.ContextTooLarge, null, null, AgentRunOutcome.Failed(AgentRunReasons.ContextTooLarge));
+        }
+
+        // ProviderNotSupportedYet, InvalidRequest and anything unknown fail at once (C4).
+        return new Step(AgentCallOutcome.ProviderCannotRun, null, null, AgentRunOutcome.Failed(AgentRunReasons.ProviderCannotRun));
+    }
+
+    private sealed record Step(AgentCallOutcome Outcome, string? RetryDetail, TimeSpan? Backoff, AgentRunOutcome? Terminal);
+}
