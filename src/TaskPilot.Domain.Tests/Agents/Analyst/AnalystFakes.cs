@@ -1,10 +1,10 @@
 using System.Text;
-using TaskPilot.Domain.Agents.Analyst;
 using TaskPilot.Domain.Agents.Llm;
 using TaskPilot.Domain.Agents.Runs;
 using TaskPilot.Domain.Agents.Runtime.Abstractions;
 using TaskPilot.Domain.Common.Ids;
 using TaskPilot.Domain.Common.Results;
+using TaskPilot.Domain.Common.ValueObjects;
 
 namespace TaskPilot.Domain.Tests.Agents.Analyst;
 
@@ -120,12 +120,24 @@ internal sealed class FakeRepositoryContextProvider : IRepositoryContextProvider
     }
 }
 
-/// <summary>Records <see cref="IAnalystRunDiagnostics"/> calls.</summary>
-internal sealed class FakeAnalystDiagnostics : IAnalystRunDiagnostics
+/// <summary>Records <see cref="IAgentRunLog"/> Warning calls; the other levels are ignored.</summary>
+internal sealed class FakeAgentRunLog : IAgentRunLog
 {
-    public List<(AgentRunId RunId, string Code)> Warnings { get; } = [];
+    public List<(string Event, AgentRunId? RunId, string? Detail)> Warnings { get; } = [];
 
-    public void RepositoryContextUnavailable(AgentRunId runId, string errorCode) => Warnings.Add((runId, errorCode));
+    public void LlmCall(AgentRunId runId, int attempt, string? model, TokenUsage? usage, TimeSpan latency, string outcome)
+    {
+    }
+
+    public void Information(string eventName, AgentRunId? runId = null, string? detail = null)
+    {
+    }
+
+    public void Warning(string eventName, AgentRunId? runId = null, string? detail = null) => Warnings.Add((eventName, runId, detail));
+
+    public void Detail(AgentRunId runId, string kind, string text)
+    {
+    }
 }
 
 /// <summary>A clock frozen at <see cref="Now"/>.</summary>

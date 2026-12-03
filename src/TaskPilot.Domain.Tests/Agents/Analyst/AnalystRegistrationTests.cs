@@ -19,7 +19,6 @@ public sealed class AnalystRegistrationTests
         Assert.Equal(typeof(AnalystRunHandler), handler.ImplementationType);
         Assert.Equal(ServiceLifetime.Scoped, handler.Lifetime);
         Assert.Same(AnalystOptions.Default, Assert.Single(services, d => d.ServiceType == typeof(AnalystOptions)).ImplementationInstance);
-        Assert.Equal(typeof(NullAnalystRunDiagnostics), Assert.Single(services, d => d.ServiceType == typeof(IAnalystRunDiagnostics)).ImplementationType);
     }
 
     [Fact]

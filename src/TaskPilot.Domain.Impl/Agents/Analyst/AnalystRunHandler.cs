@@ -36,8 +36,11 @@ public sealed class AnalystRunHandler(
     IRepositoryContextProvider repositoryContext,
     IActivityEntryRepository activity,
     AnalystOptions options,
-    IAnalystRunDiagnostics diagnostics) : IAgentRunHandler
+    IAgentRunLog log) : IAgentRunHandler
 {
+    /// <summary>The Warning event name when the repository context is unavailable for another reason than RepositoryNotSynced.</summary>
+    public const string RepositoryContextUnavailableEvent = "Analyst.RepositoryContextUnavailable";
+
     public AgentRunKind Kind => AgentRunKind.Analyst;
 
     public async Task<AgentRunOutcome> ExecuteAsync(AgentRunContext context, CancellationToken cancellationToken)
@@ -131,7 +134,7 @@ public sealed class AnalystRunHandler(
             context.ProjectId, link.DefaultBranch.Value, query, Math.Min(repositoryBudget, RepositoryContextRequest.MaxTokenBudget));
         if (request.IsFailure)
         {
-            diagnostics.RepositoryContextUnavailable(context.Run.Id, request.Error.Code);
+            log.Warning(RepositoryContextUnavailableEvent, context.Run.Id, request.Error.Code);
             return AnalystPromptInput.NoRepositoryLinked;
         }
 
@@ -142,7 +145,7 @@ public sealed class AnalystRunHandler(
         {
             if (result.Error.Code != ProjectErrors.RepositoryNotSynced.Code)
             {
-                diagnostics.RepositoryContextUnavailable(context.Run.Id, result.Error.Code);
+                log.Warning(RepositoryContextUnavailableEvent, context.Run.Id, result.Error.Code);
             }
 
             return AnalystPromptInput.NoRepositoryLinked;

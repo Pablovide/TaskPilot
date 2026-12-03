@@ -62,7 +62,7 @@ internal sealed class AnalystHarness
 
     public FakeActivityEntryRepository Activity { get; } = new();
 
-    public FakeAnalystDiagnostics Diagnostics { get; } = new();
+    public FakeAgentRunLog Log { get; } = new();
 
     public FakeStructuredCallHelper Calls { get; } = new();
 
@@ -83,7 +83,7 @@ internal sealed class AnalystHarness
     public static AnalystOutput NotReady(params string[] questions) => new(questions, ScoreOf(5), false, Rationale);
 
     public AnalystRunHandler Handler() =>
-        new(Rounds, Tasks, Projects, Repository, Activity, Options, Diagnostics);
+        new(Rounds, Tasks, Projects, Repository, Activity, Options, Log);
 
     public Task<AgentRunOutcome> RunAsync(CancellationToken cancellationToken = default) =>
         Handler().ExecuteAsync(new AgentRunContext(Run, Task, Project.Id, Provider, Calls, Prompts, Clock), cancellationToken);

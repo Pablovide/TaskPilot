@@ -10,8 +10,8 @@ public static class AnalystServiceCollectionExtensions
 {
     /// <summary>
     /// Adds <see cref="AnalystRunHandler"/> as an <see cref="IAgentRunHandler"/> (scoped, like the repositories it uses), the
-    /// options (the bound <paramref name="options"/> or the defaults) and the null diagnostics unless the host registered its own.
-    /// The handler also needs <c>IRepositoryContextProvider</c> (Infrastructure, 3.5b) and the repositories.
+    /// options (the bound <paramref name="options"/> or the defaults). The handler also needs <c>IAgentRunLog</c> and
+    /// <c>IRepositoryContextProvider</c> (Infrastructure) and the repositories.
     /// </summary>
     public static IServiceCollection AddAnalystAgent(this IServiceCollection services, AnalystOptions? options = null)
     {
@@ -33,7 +33,6 @@ public static class AnalystServiceCollectionExtensions
             services.TryAddSingleton(AnalystOptions.Default);
         }
 
-        services.TryAddSingleton<IAnalystRunDiagnostics, NullAnalystRunDiagnostics>();
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IAgentRunHandler, AnalystRunHandler>());
         return services;
     }

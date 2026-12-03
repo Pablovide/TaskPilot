@@ -29,8 +29,7 @@ Read when the run starts, in this order (R7):
    `RepositoryContextShare` (default 0.4) of the call budget (see Limits). The section starts with `Commit:`, `Synced at:` and
    `Branch:` lines, then the provider's context. Without a link, or a link never synced, or `Projects.RepositoryNotSynced` from
    the provider, the section is exactly `No repository linked`; any other provider failure gives the same text and an
-   `IAnalystRunDiagnostics.RepositoryContextUnavailable(runId, errorCode)` call, which the Worker logs at Warning with the code
-   only. The analyst never triggers a sync. An exception from the provider is not caught (executor retry -> DLQ policy, R2).
+   `IAgentRunLog.Warning("Analyst.RepositoryContextUnavailable", runId, errorCode)`: the code only, never the query or content. The analyst never triggers a sync. An exception from the provider is not caught (executor retry -> DLQ policy, R2).
 6. **Limits** (trusted, from configuration): `This run evaluates the answers of round N of at most M.` (or `opens round N`) and
    `Ask at most Q questions when the task is not ready.`
 7. The reserved `memory` section is not supplied (the builder renders it empty until task 3.7).

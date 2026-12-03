@@ -22,8 +22,8 @@ and an automatic Backlog -> ToDo promotion, without ever persisting something th
 - Budgets: call budget = run budget - used - output tokens (at least 1); repository = `RepositoryContextShare` of it; shrink order
   repository (1), then conversation (2).
 - Repository context only from a successfully synced link on its default branch. `RepositoryNotSynced`, no link or never synced:
-  `No repository linked`. Any other failed `Result`: the same text plus `IAnalystRunDiagnostics.RepositoryContextUnavailable(runId,
-  code)`, a port the Worker implements with `ILogger` (Domain.Impl has no logging dependency). Exceptions propagate (R2 policy).
+  `No repository linked`. Any other failed `Result`: the same text plus `IAgentRunLog.Warning("Analyst.RepositoryContextUnavailable",
+  runId, code)` (the lead's logging port; Domain.Impl has no logging dependency). Exceptions propagate (R2 policy).
 - `AnalystOutputValidator` returns the first violation as a fixed short message with no model text; duplicates use a key that is
   trimmed, whitespace-collapsed and lower-cased (invariant).
 - Effects (`AnalystEffects`) are staged only after the call returned and a final cancellation check, on the tracked task and
@@ -45,7 +45,7 @@ and an automatic Backlog -> ToDo promotion, without ever persisting something th
 - The prompt is pinned by a golden file (`docs/architecture/agents/analyst.prompt-example.md`); any template or section change shows
   in review. The golden uses a local builder double until WS1's builder is integrated, then the lead may regenerate it with the real
   builder.
-- The Worker must register `AddAnalystAgent(boundOptions)` and a logging `IAnalystRunDiagnostics`; the template needs the
+- The Worker must register `AddAnalystAgent(boundOptions)` (it needs `IAgentRunLog`); the template needs the
   `EmbeddedResource` line in `TaskPilot.Domain.Impl.csproj`.
 
 ## Alternatives rejected

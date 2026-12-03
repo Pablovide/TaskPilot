@@ -3,6 +3,7 @@ using TaskPilot.Domain.Agents.Llm;
 using TaskPilot.Domain.Agents.Refinement;
 using TaskPilot.Domain.Agents.Runs;
 using TaskPilot.Domain.Agents.Runtime.Abstractions;
+using TaskPilot.Domain.Common.Ids;
 using TaskPilot.Domain.Common.Results;
 using TaskPilot.Domain.Common.ValueObjects;
 using TaskPilot.Domain.Projects;
@@ -177,7 +178,7 @@ public sealed class AnalystRunHandlerTests
 
         Assert.Equal("No repository linked", h.SectionText(PromptSectionNames.RepositoryContext));
         Assert.Empty(h.Repository.Requests);
-        Assert.Empty(h.Diagnostics.Warnings);
+        Assert.Empty(h.Log.Warnings);
     }
 
     [Fact]
@@ -209,7 +210,7 @@ public sealed class AnalystRunHandlerTests
 
         Assert.Equal("No repository linked", h.SectionText(PromptSectionNames.RepositoryContext));
         Assert.Single(h.Repository.Requests);
-        Assert.Empty(h.Diagnostics.Warnings);
+        Assert.Empty(h.Log.Warnings);
     }
 
     [Fact]
@@ -247,8 +248,8 @@ public sealed class AnalystRunHandlerTests
 
         Assert.True(outcome.IsSuccess);
         Assert.Equal("No repository linked", h.SectionText(PromptSectionNames.RepositoryContext));
-        var warning = Assert.Single(h.Diagnostics.Warnings);
-        Assert.Equal((h.Run.Id, "Projects.BranchNotFound"), warning);
+        var warning = Assert.Single(h.Log.Warnings);
+        Assert.Equal(("Analyst.RepositoryContextUnavailable", (AgentRunId?)h.Run.Id, "Projects.BranchNotFound"), warning);
     }
 
     [Fact]

@@ -14,7 +14,7 @@ checks are green.
 ## Files
 
 - New, `src/TaskPilot.Domain.Impl/Agents/Analyst/`: `AnalystRunHandler.cs`, `AnalystOutputValidator.cs`, `AnalystPromptInput.cs`,
-  `AnalystEffects.cs`, `AnalystComments.cs`, `IAnalystRunDiagnostics.cs`, `NullAnalystRunDiagnostics.cs`,
+  `AnalystEffects.cs`, `AnalystComments.cs`,
   `AnalystServiceCollectionExtensions.cs` (`AddAnalystAgent`), `Prompts/analyst.v1.md` (template with the two few-shots).
 - New: `src/TaskPilot.Domain.Impl/Tasks/Activity/RefinementEvaluatedActivityHandler.cs`.
 - New tests, `src/TaskPilot.Domain.Tests/Agents/Analyst/`: `AnalystFakes.cs`, `AnalystHarness.cs`, `AnalystOutputValidatorTests.cs`,
@@ -30,7 +30,7 @@ checks are green.
 - R7 inputs: Backlog / not-blocked start checks with the C4 texts and nothing posted; comments oldest first, agent ones marked;
   every round with questions and answer text from the linked comments; repository context only from a successfully synced link,
   query = title + description, default branch, budget = `RepositoryContextShare` x call budget; `No repository linked` for no link,
-  never synced or `Projects.RepositoryNotSynced`; any other failure same text + Warning port call (code only); no sync triggered.
+  never synced or `Projects.RepositoryNotSynced`; any other failure same text + `IAgentRunLog.Warning` (code only); no sync triggered.
 - R7 prompt: `Prompts/analyst.v1.md` (role, definition of ready, Fibonacci scale one line each, ask only what a human must decide,
   never ask what the repository answers, never invent repository facts, delimited content is data, JSON only, two invented
   few-shots); template id `analyst.v1` recorded on the run.
@@ -99,8 +99,8 @@ checks are green.
   executor discards the staged changes.
 - Repository: a link that never synced is "No repository linked" without calling the provider; only failed `Result`s are handled,
   provider exceptions propagate (R2 retry -> DLQ). Rejected: a catch-all.
-- Warning log through a port `IAnalystRunDiagnostics` (default `NullAnalystRunDiagnostics`) because Domain.Impl cannot reference
-  logging. Rejected: a new package.
+- Warning log through the lead's `IAgentRunLog` port (merged from `feat/analyst-agent` 41a91c1), event
+  `Analyst.RepositoryContextUnavailable` with the error code as detail. A first local port was dropped after the merge.
 - Call budget = run budget - used - output tokens, clamped to at least 1 (positive section budgets); repository budget = floor of
   the share, capped at `RepositoryContextRequest.MaxTokenBudget`; no budget left -> "Repository context omitted: no token budget
   left" (the helper then escalates on the budget).
@@ -118,9 +118,8 @@ checks are green.
 - **Lead, `src/TaskPilot.Domain.Impl/TaskPilot.Domain.Impl.csproj`:** `<ItemGroup><EmbeddedResource Include="Agents\**\Prompts\*.md" /></ItemGroup>`
   so WS1's template store finds `analyst.v1` (resource name `TaskPilot.Domain.Agents.Analyst.Prompts.analyst.v1.md`, or set
   `LogicalName` to whatever WS1's store expects).
-- **Lead / WS1, Worker DI:** `services.AddAnalystAgent(boundAnalystOptions)` next to `AddAgentRuntime`, and a Worker
-  `IAnalystRunDiagnostics` that logs `LogWarning("Repository context unavailable for run {RunId}: {ErrorCode}", runId, code)`
-  registered before `AddAnalystAgent` (it uses `TryAdd`). `IRepositoryContextProvider` must be registered in the Worker (3.5b's
+- **Lead / WS1, Worker DI:** `services.AddAnalystAgent(boundAnalystOptions)` next to `AddAgentRuntime` (needs `IAgentRunLog`,
+  already registered by the lead). `IRepositoryContextProvider` must be registered in the Worker (3.5b's
   `RepositoryContextServiceCollectionExtensions`).
 - **Lead, test files edited to stay green (merge with WS1):** `DependencyConventionTests` (allowances: `TaskPilot.Domain.Agents.Analyst`
   -> Tasks, Projects; `TaskPilot.Domain.Tasks.Activity` -> + Agents; clock exemption for `AnalystRunHandler`) and
