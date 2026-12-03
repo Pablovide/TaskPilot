@@ -12,6 +12,8 @@ public class DependencyConventionTests
     private const string AgentRuntimeAbstractionsNamespace = "TaskPilot.Domain.Agents.Runtime.Abstractions";
     private const string AgentRuntimeNamespace = "TaskPilot.Domain.Agents.Runtime";
     private const string AnalystNamespace = "TaskPilot.Domain.Agents.Analyst";
+    private const string AgentRunsServicesNamespace = "TaskPilot.Domain.Agents.Runs";
+    private const string AgentRefinementServicesNamespace = "TaskPilot.Domain.Agents.Refinement";
 
     private const BindingFlags AllMembers =
         BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
@@ -120,6 +122,9 @@ public class DependencyConventionTests
             // DECISION (ADR 0119, task 3.6): the analyst handler stages comments and the promotion on the task, reads the
             // project's repository link and adds the promotion-failure activity entry.
             [AnalystNamespace] = ["Tasks", "Projects"],
+            // DECISION (3.6 WS3): agent API application services join run/refinement, provider, project and task ports for one use case.
+            [AgentRunsServicesNamespace] = ["Agents", "Providers", "Projects", "Tasks"],
+            [AgentRefinementServicesNamespace] = ["Agents", "Providers", "Projects", "Tasks"],
         };
 
         foreach (var type in DomainAssembly.AllTypes)

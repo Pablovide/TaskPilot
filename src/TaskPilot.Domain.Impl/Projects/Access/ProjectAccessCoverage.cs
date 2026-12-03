@@ -47,5 +47,15 @@ public static class ProjectAccessCoverage
         ["ListComments"] = AccessEnforcement.VisibilityFilter,
         ["ListTaskActivity"] = AccessEnforcement.VisibilityFilter,
         ["ListAttachments"] = AccessEnforcement.VisibilityFilter,
+
+        // 3.6 WS3: all agent run and refinement application services resolve the task through ProjectAccessGuard.
+        ["QueueAnalystRun"] = AccessEnforcement.Guard,
+        ["ListTaskAgentRuns"] = AccessEnforcement.Guard,
+        ["GetAgentRun"] = AccessEnforcement.Guard,
+        ["CancelAgentRun"] = AccessEnforcement.Guard,
+        ["ListRefinementRounds"] = AccessEnforcement.Guard,
+        ["GetRefinementRound"] = AccessEnforcement.Guard,
+        ["AnswerRefinementQuestion"] = AccessEnforcement.Guard,
+        ["ConfirmRefinementScore"] = AccessEnforcement.Guard,
     };
 }
