@@ -18,4 +18,7 @@ public enum ActivityType
     AttachmentAdded = 12,
     LinkAdded = 13,
     LinkRemoved = 14,
+
+    /// <summary>A run was queued (3.6, R2/C16); the actor is the human who asked for it.</summary>
+    AgentRunQueued = 15,
 }

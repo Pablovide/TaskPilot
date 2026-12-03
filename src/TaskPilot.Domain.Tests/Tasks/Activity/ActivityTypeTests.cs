@@ -32,6 +32,7 @@ public class ActivityTypeTests
         Assert.Contains(nameof(ActivityType.RefinementEvaluated), names);
         Assert.Contains(nameof(ActivityType.AgentRunStarted), names);
         Assert.Contains(nameof(ActivityType.AgentRunFinished), names);
+        Assert.Contains(nameof(ActivityType.AgentRunQueued), names);
     }
 
     [Theory]
@@ -50,15 +51,16 @@ public class ActivityTypeTests
     [InlineData(ActivityType.AttachmentAdded, 12)]
     [InlineData(ActivityType.LinkAdded, 13)]
     [InlineData(ActivityType.LinkRemoved, 14)]
+    [InlineData(ActivityType.AgentRunQueued, 15)]
     public void EveryMemberKeepsItsStoredInteger(ActivityType type, int expected)
     {
         Assert.Equal(expected, (int)type);
     }
 
     [Fact]
-    public void ThereAreExactlyFifteenMembers()
+    public void ThereAreExactlySixteenMembers()
     {
-        Assert.Equal(15, Enum.GetValues<ActivityType>().Length);
+        Assert.Equal(16, Enum.GetValues<ActivityType>().Length);
     }
 
     [Theory]

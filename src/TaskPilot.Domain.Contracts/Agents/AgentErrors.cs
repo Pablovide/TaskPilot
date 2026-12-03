@@ -10,6 +10,12 @@ public static class AgentErrors
     public static readonly DomainError ProviderNotConfigured = DomainError.NotFound(
         "Agents.ProviderNotConfigured", "No AI provider has been configured yet.");
 
+    public static readonly DomainError RunAlreadyActive = DomainError.Conflict(
+        "Agents.RunAlreadyActive", "The task already has a queued or running agent run.");
+
+    public static readonly DomainError RunNotActive = DomainError.Conflict(
+        "Agents.RunNotActive", "The run already finished and cannot be cancelled.");
+
     public static readonly DomainError UserRequired = DomainError.Validation(
         "Agents.UserRequired", "A valid acting user is required.");
 
@@ -81,4 +87,13 @@ public static class AgentErrors
 
     public static readonly DomainError FailureReasonRequired = DomainError.Validation(
         "Agents.FailureReasonRequired", "A failure reason is required.");
+
+    // DECISION (C12): the Conflict copy is a property, not a field, so the catalogue keeps one entry per code (codes stay unique
+    // across catalogues) while QueueAnalystRun and the re-evaluation answer 409 with the same code and text.
+    /// <summary>
+    /// <see cref="ProviderNotConfigured"/> as a 409 (C12): QueueAnalystRun and the automatic re-evaluation answer it when no provider
+    /// is configured; the admin GET keeps the 404 field.
+    /// </summary>
+    public static DomainError ProviderNotConfiguredConflict { get; } =
+        ProviderNotConfigured with { Type = ErrorType.Conflict };
 }

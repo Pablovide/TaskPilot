@@ -3431,7 +3431,7 @@
       "get": {
         "operationId": "ListRefinementRounds",
         "summary": "List the refinement rounds of a task.",
-        "description": "Query. Returns every `RefinementRound` of the task ordered by `roundNumber`. A task has at most\n`RefinementRound.DefaultMaxRounds` (3) rounds (rule A-10), so the list is not paginated.\nThe analyst output (questions, proposed score, readiness) is exposed read-only (R11).\n",
+        "description": "Query. Returns every `RefinementRound` of the task ordered by `roundNumber`. A task has at most `Agents__Analyst__MaxRounds`\nrounds (default `RefinementRound.DefaultMaxRounds` = 3, at most 10; rule A-10), so the list is not paginated.\nThe analyst output (questions, proposed score, rationale, readiness) is exposed read-only (R11).\n\n`analyst` (task 3.6, C14) tells the client whether `QueueAnalystRun` would be accepted now: `canQueue` is false with\n`reason` = the 409 code the queue would answer first, in the pre-check order of `QueueAnalystRun`, so the UI can disable\n\"Ask analyst\" with the reason without an admin-only read.\n",
         "tags": [
           "agents"
         ],
@@ -3461,6 +3461,10 @@
                       "outcome": "Open",
                       "isReady": false,
                       "createdAt": "2026-10-22T09:30:00Z",
+                      "rationale": "The goal is clear but the payment providers are not named.",
+                      "evaluationRationale": null,
+                      "producedByRunId": "0e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3a4b",
+                      "evaluatedByRunId": null,
                       "questions": [
                         {
                           "id": "7c1d2e3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f",
@@ -3469,7 +3473,14 @@
                         }
                       ]
                     }
-                  ]
+                  ],
+                  "analyst": {
+                    "canQueue": false,
+                    "reason": "Refinement.QuestionsUnanswered",
+                    "activeRunId": null,
+                    "roundsUsed": 1,
+                    "maxRounds": 3
+                  }
                 }
               }
             }
@@ -3520,6 +3531,10 @@
                   "isReady": true,
                   "createdAt": "2026-10-22T09:30:00Z",
                   "evaluatedAt": "2026-10-22T09:45:00Z",
+                  "rationale": "The goal is clear but the payment providers are not named.",
+                  "evaluationRationale": "Providers are fixed; the change touches one client. Ready.",
+                  "producedByRunId": "0e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3a4b",
+                  "evaluatedByRunId": "6d7e8f90-1a2b-4c3d-8e4f-5a6b7c8d9e0f",
                   "questions": [
                     {
                       "id": "7c1d2e3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f",
@@ -3549,7 +3564,7 @@
       "post": {
         "operationId": "AnswerRefinementQuestion",
         "summary": "Answer a refinement question.",
-        "description": "Domain command `RefinementRound.AnswerQuestion`. Creates a human comment on the task from `body` and links it as\nthe answer, atomically (rules A-11, T-20). Append-only, no `If-Match`. Errors: `Refinement.NotOpen` (409, round already evaluated),\n`Refinement.AlreadyAnswered` (409), `Refinement.QuestionNotFound` (404, the question is not in this round),\n`Tasks.CommentBodyRequired` (400). The answer is applied when the analyst re-runs and evaluates the round.\n",
+        "description": "Domain command `RefinementRound.AnswerQuestion`. Creates a human comment on the task from `body` and links it as\nthe answer, atomically (rules A-11, T-20, ADR 0043). Append-only, no `If-Match`. Errors: `Projects.Archived` (409),\n`Refinement.NotOpen` (409, round already evaluated), `Refinement.AlreadyAnswered` (409), `Refinement.QuestionNotFound`\n(404, the question is not in this round), `Tasks.CommentBodyRequired` (400).\n\nAutomatic re-evaluation (task 3.6, R8, C15): when the answer closes the LAST open question of the round, the server\nqueues a new Analyst run with the caller as the queuing actor, running the same pre-checks as `QueueAnalystRun`. The\nanswer is saved and committed first; the re-evaluation is queued in a second unit of work, so a failed pre-check never\nrolls back the answer. The response says what happened: `reevaluationQueued` true with the queued `run`, or false with\n`reevaluationNotQueuedReason` = the pre-check's error code (null when the round still has open questions). This is the\nonly automatic analyst trigger (R1).\n",
         "tags": [
           "agents"
         ],
@@ -3579,29 +3594,66 @@
         },
         "responses": {
           "200": {
-            "description": "The round with the question marked answered.",
+            "description": "The round with the question marked answered, and whether the analyst was re-queued.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RefinementRound"
+                  "$ref": "#/components/schemas/RefinementAnswerResult"
                 },
                 "example": {
-                  "id": "5b0f6a52-8a0e-4f77-9a8f-5d3b0c1a7e11",
-                  "taskId": "3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10",
-                  "roundNumber": 1,
-                  "proposedScore": 5,
-                  "outcome": "Open",
-                  "isReady": false,
-                  "createdAt": "2026-10-22T09:30:00Z",
-                  "questions": [
-                    {
-                      "id": "7c1d2e3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f",
-                      "text": "Which payment providers must be supported?",
-                      "questionCommentId": "9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d",
-                      "answerCommentId": "1f2e3d4c-5b6a-4978-8a9b-0c1d2e3f4a5b",
-                      "answeredAt": "2026-10-22T09:40:00Z"
-                    }
-                  ]
+                  "round": {
+                    "id": "5b0f6a52-8a0e-4f77-9a8f-5d3b0c1a7e11",
+                    "taskId": "3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10",
+                    "roundNumber": 1,
+                    "proposedScore": 5,
+                    "outcome": "Open",
+                    "isReady": false,
+                    "createdAt": "2026-10-22T09:30:00Z",
+                    "rationale": "The goal is clear but the payment providers are not named.",
+                    "evaluationRationale": null,
+                    "producedByRunId": "0e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3a4b",
+                    "evaluatedByRunId": null,
+                    "questions": [
+                      {
+                        "id": "7c1d2e3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f",
+                        "text": "Which payment providers must be supported?",
+                        "questionCommentId": "9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d",
+                        "answerCommentId": "1f2e3d4c-5b6a-4978-8a9b-0c1d2e3f4a5b",
+                        "answeredAt": "2026-10-22T09:40:00Z"
+                      }
+                    ]
+                  },
+                  "reevaluationQueued": true,
+                  "reevaluationNotQueuedReason": null,
+                  "run": {
+                    "id": "6d7e8f90-1a2b-4c3d-8e4f-5a6b7c8d9e0f",
+                    "taskId": "3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10",
+                    "kind": "Analyst",
+                    "status": "Queued",
+                    "queuedAt": "2026-10-22T09:40:00Z",
+                    "attempt": 0,
+                    "tokenBudget": 100000,
+                    "tokenUsage": {
+                      "input": 0,
+                      "output": 0,
+                      "total": 0
+                    },
+                    "limits": {
+                      "maxReviewCycles": 3,
+                      "maxTestCycles": 3,
+                      "maxStageExecutions": 20,
+                      "maxAttempts": 3
+                    },
+                    "reviewCycles": 0,
+                    "testCycles": 0,
+                    "totalStageExecutions": 0,
+                    "stages": [],
+                    "hasProposal": false,
+                    "model": null,
+                    "promptTemplate": null,
+                    "cancellationRequestedAt": null,
+                    "lastHeartbeatAt": null
+                  }
                 }
               }
             }
@@ -3628,7 +3680,7 @@
       "put": {
         "operationId": "ConfirmRefinementScore",
         "summary": "Confirm or override the score of a Ready round.",
-        "description": "Domain command `RefinementRound.ConfirmScore` (rule A-13). Human only: the acting user always comes from the access\ntoken, so the domain's `Refinement.HumanRequired` cannot occur. Valid only while the round is `Ready` AND the task is\nstill in Backlog. The in-process handler `EvaluateRefinementOnAnalystSucceeded` promotes the task in the same unit of work\nthat makes the round Ready (ADR 0043), so in the normal flow the window is already closed: a confirmation after the task\nleft Backlog answers 409 `Refinement.AlreadyPromoted` (API-layer code), and a round that is not Ready answers 409\n`Refinement.NotReady`. The override is therefore meaningful only when the automatic promotion failed (for example\n`Tasks.Blocked`); the task then keeps the round's confirmed score when `PromoteTask` is retried. The score must be one of\n1, 2, 3, 5, 8, 13 (`Common.ScoreInvalid` 400).\n",
+        "description": "Domain command `RefinementRound.ConfirmScore` (rule A-13). Human only: the acting user always comes from the access\ntoken, so the domain's `Refinement.HumanRequired` cannot occur. Valid only while the round is `Ready` AND the task is\nstill in Backlog. The analyst run promotes the task in the same unit of work that makes the round Ready (task 3.6, R8),\nso in the normal flow the window is already closed. Errors, checked in this order: `Projects.Archived` (409),\n`Common.ScoreInvalid` (400, the score must be one of 1, 2, 3, 5, 8, 13), `Refinement.AlreadyPromoted` (409, the task\nalready left Backlog), `Refinement.NotReady` (409, the round is not Ready). The override is therefore meaningful only\nwhen the automatic promotion failed (for example `Tasks.Blocked`); the task then keeps the round's confirmed score when\n`PromoteTask` is retried.\n",
         "tags": [
           "agents"
         ],
@@ -3671,6 +3723,10 @@
                   "isReady": true,
                   "createdAt": "2026-10-22T09:30:00Z",
                   "evaluatedAt": "2026-10-22T09:45:00Z",
+                  "rationale": "Small change in one module.",
+                  "evaluationRationale": "Ready; promotion failed because the task was blocked.",
+                  "producedByRunId": "0e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3a4b",
+                  "evaluatedByRunId": "0e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3a4b",
                   "questions": []
                 }
               }
@@ -3698,7 +3754,7 @@
       "post": {
         "operationId": "QueueAnalystRun",
         "summary": "Trigger the analyst for a task.",
-        "description": "Domain command `AgentRun.Queue(taskId, Analyst, tokenBudget, limits, now)` (rules A-15, A-29). The token budget is\ncopied from the AI provider config (`MaxTokensPerRun`) by the server. Asynchronous (R7): returns `202` with\n`Location` of the queued run. The in-process handler `EvaluateRefinementOnAnalystSucceeded` later evaluates the open\nround and either creates the next one or promotes the task (state-machines/refinement-round.md).\n\nThe API runs these pre-checks, in this order, before calling `AgentRun.Queue` (the domain checks none of them), each\nfailing with exactly one 409 code: the AI provider is configured (`Agents.ProviderNotConfigured`); the task has rounds\nleft (`Refinement.MaxRoundsReached`, counted by the application because `RefinementRound.Create` raises it later in the\nworker); the task is in Backlog and not blocked (`Tasks.InvalidTransition`); no Queued or Running run exists for the\ntask (`Agents.RunAlreadyActive`, request for a new DomainError).\n",
+        "description": "Domain command `AgentRun.Queue(taskId, Analyst, tokenBudget, limits, queuedBy, now)` (rules A-15, A-29) with the caller\nas `queuedBy`; it raises `AgentRunQueued` (activity `AgentRunQueued`). The token budget is copied from the AI provider\nconfig (`MaxTokensPerRun`) by the server. The Queued run is committed, then `RunAgentRun` is published after the commit\n(messaging.md). Asynchronous (R7): returns `202` with `Location` of the queued run. The Worker's analyst run evaluates\nthe open round and either creates the next one or promotes the task (task 3.6, R8; state-machines/refinement-round.md).\n\nThe API runs these pre-checks, in this order, before calling `AgentRun.Queue`, each failing with exactly one 409 code\n(task 3.6, C11):\n1. the project is not archived (`Projects.Archived`);\n2. an AI provider is configured (`Agents.ProviderNotConfigured`, answered 409 here although the admin read answers 404);\n3. rounds are left: an Open round exists or the task has fewer than `MaxRounds` rounds (`Refinement.MaxRoundsReached`);\n4. the Open round, if any, has no unanswered question (`Refinement.QuestionsUnanswered`);\n5. the task is in Backlog and not blocked (`Tasks.InvalidTransition`);\n6. no Queued or Running run exists for the task, a pending cancellation request included (`Agents.RunAlreadyActive`).\n\nA concurrent queue that passes the pre-checks is stopped by the filtered unique index on the active run of a task; that\nviolation is answered 409 `Agents.RunAlreadyActive` too (C13).\n",
         "tags": [
           "agents"
         ],
@@ -3794,7 +3850,11 @@
                       "testCycles": 0,
                       "totalStageExecutions": 0,
                       "stages": [],
-                      "hasProposal": false
+                      "hasProposal": false,
+                      "model": "llama3.1:8b",
+                      "promptTemplate": "analyst.v1",
+                      "cancellationRequestedAt": null,
+                      "lastHeartbeatAt": "2026-10-22T09:31:05Z"
                     }
                   ],
                   "nextCursor": null
@@ -3891,7 +3951,11 @@
                       "at": "2026-10-22T10:00:40Z"
                     }
                   ],
-                  "hasProposal": false
+                  "hasProposal": false,
+                  "model": "llama3.1:8b",
+                  "promptTemplate": null,
+                  "cancellationRequestedAt": null,
+                  "lastHeartbeatAt": "2026-10-22T10:09:20Z"
                 }
               }
             }
@@ -3912,12 +3976,12 @@
       "post": {
         "operationId": "CancelAgentRun",
         "summary": "Cancel an agent run cooperatively.",
-        "description": "Domain command `AgentRun.Cancel(by, now)` with the caller as `by` (rule A-27, ADR 0013). Valid while the run is\nQueued or Running; the status flips to Cancelled immediately and a running worker stops at its next check, so a\nlate result is discarded. Returns `202` (R7) with the run and `Location`. Cancelling a terminal run returns 409\n`Agents.InvalidTransition`.\n",
+        "description": "Domain command `AgentRun.RequestCancellation(by, now)` with the caller as `by` (rule A-27, ADR 0013, task 3.6 C5).\nA Queued run is Cancelled at once (actor = the caller). A Running run keeps `status = Running` and gets\n`cancellationRequestedAt`; the Worker's watcher sees the request between model calls and at most every 2 s during a\ncall, cancels the run on behalf of the caller, discards partial results (questions not yet posted) and keeps the usage\nalready spent. A second request while one is pending is an idempotent success. While a request is pending the run is\nstill active (`QueueAnalystRun` answers `Agents.RunAlreadyActive`). Returns `202` (R7) with the run (Cancelled, or\nRunning with `cancellationRequestedAt` set) and `Location`. Errors: `Projects.Archived` (409), `Agents.RunNotActive`\n(409, the run already finished).\n",
         "tags": [
           "agents"
         ],
         "x-moscow": "must",
-        "x-domain-command": "AgentRun.Cancel",
+        "x-domain-command": "AgentRun.RequestCancellation",
         "x-authz": "ProjectAccess",
         "parameters": [
           {
@@ -6425,7 +6489,11 @@
           "testCycles",
           "totalStageExecutions",
           "stages",
-          "hasProposal"
+          "hasProposal",
+          "model",
+          "promptTemplate",
+          "cancellationRequestedAt",
+          "lastHeartbeatAt"
         ],
         "properties": {
           "id": {
@@ -6529,6 +6597,44 @@
           "hasProposal": {
             "type": "boolean",
             "description": "True when `GET /agent-runs/{runId}/proposal` returns a proposal."
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 200,
+            "description": "Model of the last provider call that reported usage (task 3.6); null before the first call."
+          },
+          "promptTemplate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 100,
+            "description": "Versioned prompt template the run used, for example `analyst.v1` (task 3.6); null before it is chosen."
+          },
+          "cancellationRequestedAt": {
+            "description": "When a human asked to cancel the run (task 3.6, C5). Set on a Running run that is still finishing its current call,\nand on a run that was Cancelled through the request; null otherwise.\n",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lastHeartbeatAt": {
+            "description": "Last sign of life of the Worker while Running (task 3.6, R5); the sweeper recovers runs whose heartbeat is stale.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "examples": [
@@ -6555,7 +6661,11 @@
             "testCycles": 0,
             "totalStageExecutions": 0,
             "stages": [],
-            "hasProposal": false
+            "hasProposal": false,
+            "model": null,
+            "promptTemplate": null,
+            "cancellationRequestedAt": null,
+            "lastHeartbeatAt": null
           }
         ]
       },
@@ -6759,6 +6869,7 @@
       },
       "ActivityType": {
         "type": "string",
+        "description": "Kind of activity entry; values are appended, never renumbered. The `data` JSON per type is in docs/domain/activity.md.\nAgent run entries (task 3.6, C16; all `\"v\": 1`):\n- `AgentRunQueued` (actor = the human who queued): `{kind, tokenBudget}`.\n- `AgentRunStarted` (actor = agent): `{kind, attempt}`.\n- `AgentRunFinished` (actor = agent, or the human who cancelled): `{kind, status, escalationKind?, reason?,\n  tokens: {input, output, total}, durationMs, promptTemplate?}`, with the entry's `model` and `estimatedCostUsd`\n  columns set (cost 0 for Ollama).\n- `RefinementEvaluated` (actor = agent): `{roundNumber, outcome, proposedScore, confirmedScore?, questions}`.\n",
         "enum": [
           "TaskCreated",
           "StatusChanged",
@@ -6774,7 +6885,8 @@
           "CommentEdited",
           "AttachmentAdded",
           "LinkAdded",
-          "LinkRemoved"
+          "LinkRemoved",
+          "AgentRunQueued"
         ]
       },
       "ActivityEntry": {
@@ -6916,7 +7028,7 @@
       },
       "RefinementRound": {
         "type": "object",
-        "description": "Refinement round with the analyst output (R11). `isReady` is true when the outcome is Ready.\nThe analyst `rationale` (R11) is not persisted on the round by the domain, so it is not exposed until the domain persists it (ADR 0045; request in the report).\n",
+        "description": "Refinement round with the analyst output (R11). `isReady` is true when the outcome is Ready. Since task 3.6 (C7, ADR 0114)\nthe round persists the analyst's `rationale` when it was opened and its `evaluationRationale` when it was evaluated, with\nthe runs that did each. `proposedScore` is the analyst's latest proposal: an evaluation replaces it, and a Ready\nevaluation also sets `confirmedScore` to it.\n",
         "additionalProperties": false,
         "required": [
           "id",
@@ -6926,7 +7038,11 @@
           "outcome",
           "isReady",
           "createdAt",
-          "questions"
+          "questions",
+          "rationale",
+          "evaluationRationale",
+          "producedByRunId",
+          "evaluatedByRunId"
         ],
         "properties": {
           "id": {
@@ -6938,7 +7054,8 @@
           "roundNumber": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 3
+            "maximum": 10,
+            "description": "1-based; at most `Agents__Analyst__MaxRounds` (default 3, configurable up to 10)."
           },
           "proposedScore": {
             "$ref": "#/components/schemas/Score"
@@ -6983,6 +7100,41 @@
             "items": {
               "$ref": "#/components/schemas/RefinementQuestion"
             }
+          },
+          "rationale": {
+            "type": "string",
+            "maxLength": 2000,
+            "description": "The analyst's reasoning for the proposed score when the round was opened (empty for rounds created before task 3.6)."
+          },
+          "evaluationRationale": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 2000,
+            "description": "The analyst's reasoning when it evaluated the round; null while Open."
+          },
+          "producedByRunId": {
+            "description": "The analyst run that opened the round; null for seeded rounds and rounds created before task 3.6.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "evaluatedByRunId": {
+            "description": "The analyst run that evaluated the round; null while Open.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "examples": [
@@ -6994,7 +7146,82 @@
             "outcome": "Open",
             "isReady": false,
             "createdAt": "2026-10-22T09:30:00Z",
-            "questions": []
+            "questions": [],
+            "rationale": "Small change in one module.",
+            "evaluationRationale": null,
+            "producedByRunId": "0e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3a4b",
+            "evaluatedByRunId": null
+          }
+        ]
+      },
+      "AnalystQueueBlocker": {
+        "type": "string",
+        "description": "The 409 code `QueueAnalystRun` would answer first (pre-check order of task 3.6 C11).",
+        "enum": [
+          "Projects.Archived",
+          "Agents.ProviderNotConfigured",
+          "Refinement.MaxRoundsReached",
+          "Refinement.QuestionsUnanswered",
+          "Tasks.InvalidTransition",
+          "Agents.RunAlreadyActive"
+        ]
+      },
+      "AnalystAvailability": {
+        "type": "object",
+        "description": "Whether `QueueAnalystRun` would be accepted now for the task (task 3.6, C14). Computed with the same pre-checks, in\nthe same order, as the queue; a race can still make the queue answer 409.\n",
+        "additionalProperties": false,
+        "required": [
+          "canQueue",
+          "reason",
+          "activeRunId",
+          "roundsUsed",
+          "maxRounds"
+        ],
+        "properties": {
+          "canQueue": {
+            "type": "boolean"
+          },
+          "reason": {
+            "description": "Null when `canQueue` is true.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AnalystQueueBlocker"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "activeRunId": {
+            "description": "The Queued or Running run of the task, if any (poll it with `GetAgentRun`).",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "roundsUsed": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Number of rounds the task already has."
+          },
+          "maxRounds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10,
+            "description": "The configured maximum (`Agents__Analyst__MaxRounds`)."
+          }
+        },
+        "examples": [
+          {
+            "canQueue": true,
+            "reason": null,
+            "activeRunId": null,
+            "roundsUsed": 0,
+            "maxRounds": 3
           }
         ]
       },
@@ -7002,7 +7229,8 @@
         "type": "object",
         "additionalProperties": false,
         "required": [
-          "items"
+          "items",
+          "analyst"
         ],
         "properties": {
           "items": {
@@ -7010,11 +7238,21 @@
             "items": {
               "$ref": "#/components/schemas/RefinementRound"
             }
+          },
+          "analyst": {
+            "$ref": "#/components/schemas/AnalystAvailability"
           }
         },
         "examples": [
           {
-            "items": []
+            "items": [],
+            "analyst": {
+              "canQueue": true,
+              "reason": null,
+              "activeRunId": null,
+              "roundsUsed": 0,
+              "maxRounds": 3
+            }
           }
         ]
       },
@@ -7035,6 +7273,69 @@
         "examples": [
           {
             "body": "Stripe and PayPal, nothing else for the MVP."
+          }
+        ]
+      },
+      "RefinementAnswerResult": {
+        "type": "object",
+        "description": "Response of `AnswerRefinementQuestion` (task 3.6, C15): the updated round and, when the answer closed the last open\nquestion, whether the analyst re-evaluation was queued.\n",
+        "additionalProperties": false,
+        "required": [
+          "round",
+          "reevaluationQueued",
+          "reevaluationNotQueuedReason",
+          "run"
+        ],
+        "properties": {
+          "round": {
+            "$ref": "#/components/schemas/RefinementRound"
+          },
+          "reevaluationQueued": {
+            "type": "boolean",
+            "description": "True when a new Analyst run was queued by this answer."
+          },
+          "reevaluationNotQueuedReason": {
+            "description": "The pre-check code that stopped the re-evaluation after the last answer; null when it was queued or when questions\nare still open.\n",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AnalystQueueBlocker"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "run": {
+            "description": "The queued run when `reevaluationQueued` is true; null otherwise.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AgentRun"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "examples": [
+          {
+            "round": {
+              "id": "5b0f6a52-8a0e-4f77-9a8f-5d3b0c1a7e11",
+              "taskId": "3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10",
+              "roundNumber": 1,
+              "proposedScore": 5,
+              "outcome": "Open",
+              "isReady": false,
+              "createdAt": "2026-10-22T09:30:00Z",
+              "questions": [],
+              "rationale": "Small change in one module.",
+              "evaluationRationale": null,
+              "producedByRunId": "0e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3a4b",
+              "evaluatedByRunId": null
+            },
+            "reevaluationQueued": false,
+            "reevaluationNotQueuedReason": "Agents.ProviderNotConfigured",
+            "run": null
           }
         ]
       },
@@ -8198,7 +8499,11 @@
               "testCycles": 0,
               "totalStageExecutions": 0,
               "stages": [],
-              "hasProposal": false
+              "hasProposal": false,
+              "model": null,
+              "promptTemplate": null,
+              "cancellationRequestedAt": null,
+              "lastHeartbeatAt": null
             }
           }
         }

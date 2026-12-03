@@ -13,8 +13,14 @@ internal static class RunTestData
 
     public static void Ok(Result result) => Assert.True(result.IsSuccess, result.Error.Code);
 
-    public static AgentRun Queued(AgentRunKind kind = AgentRunKind.Pipeline, int budget = 1_000_000, RunLimits? limits = null) =>
-        AgentRun.Queue(TaskItemId.New(), kind, budget, limits ?? RunLimits.Default, Now).Value;
+    public static readonly UserId Human = UserId.New();
+
+    public static AgentRun Queued(AgentRunKind kind = AgentRunKind.Pipeline, int budget = 1_000_000, RunLimits? limits = null)
+    {
+        var run = AgentRun.Queue(TaskItemId.New(), kind, budget, limits ?? RunLimits.Default, Actor.Human(Human), Now).Value;
+        run.ClearDomainEvents();
+        return run;
+    }
 
     public static AgentRun Running(AgentRunKind kind = AgentRunKind.Pipeline, int budget = 1_000_000, RunLimits? limits = null)
     {

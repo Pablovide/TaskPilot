@@ -1,0 +1,39 @@
+using TaskPilot.Domain.Agents.Runs;
+
+namespace TaskPilot.Domain.Tests.Agents.Runs;
+
+/// <summary>3.6 C4: the sanitized reasons are fixed texts shared by runtime, docs, UI and E2E.</summary>
+public sealed class AgentRunReasonsTests
+{
+    [Theory]
+    [InlineData(AgentRunReasons.InvalidOutput, "The model output was invalid after 3 attempts.")]
+    [InlineData(AgentRunReasons.ProviderUnavailable, "The AI provider is unavailable.")]
+    [InlineData(AgentRunReasons.RateLimited, "The AI provider rate limited the run.")]
+    [InlineData(AgentRunReasons.ModelNotAvailable, "The configured model is not available.")]
+    [InlineData(AgentRunReasons.ContextTooLarge, "The request is too large for the model context window.")]
+    [InlineData(AgentRunReasons.ProviderCannotRun, "The AI provider cannot run this request.")]
+    [InlineData(AgentRunReasons.TokenBudgetExceeded, "The run would exceed its token budget.")]
+    [InlineData(AgentRunReasons.TimedOut, "The run timed out.")]
+    [InlineData(AgentRunReasons.NoProviderConfigured, "No AI provider is configured.")]
+    [InlineData(AgentRunReasons.TaskNotInBacklog, "Task is no longer in Backlog.")]
+    [InlineData(AgentRunReasons.TaskBlocked, "Task is blocked.")]
+    [InlineData(AgentRunReasons.PipelineNotAvailable, "Pipeline arrives with task 3.8.")]
+    [InlineData(AgentRunReasons.WorkerInterrupted, "Worker interrupted too many times.")]
+    [InlineData(AgentRunReasons.Unexpected, "The run failed unexpectedly.")]
+    public void EveryReasonHasTheContractText(string actual, string expected)
+    {
+        Assert.Equal(expected, actual);
+    }
+
+    [Fact]
+    public void ReasonsAreDistinctAndFitTheFailureReasonColumn()
+    {
+        var reasons = typeof(AgentRunReasons).GetFields()
+            .Select(f => (string)f.GetRawConstantValue()!)
+            .ToList();
+
+        Assert.Equal(14, reasons.Count);
+        Assert.Equal(reasons.Count, reasons.Distinct(StringComparer.Ordinal).Count());
+        Assert.All(reasons, r => Assert.InRange(r.Length, 1, 2000));
+    }
+}

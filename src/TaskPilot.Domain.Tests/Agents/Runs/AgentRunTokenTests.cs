@@ -29,7 +29,7 @@ public sealed class AgentRunTokenTests
     }
 
     [Fact]
-    public void AddUsageEscalatesWithTokenBudgetWhenBudgetWouldBeExceeded()
+    public void AddUsageOverrunAddsTheUsageAndEscalatesWithTokenBudget()
     {
         var run = Running(AgentRunKind.Analyst, 100);
         Ok(run.AddUsage(Usage(50, 40), Now));
@@ -37,23 +37,24 @@ public sealed class AgentRunTokenTests
         var result = run.AddUsage(Usage(1, 10), Now);
 
         Assert.Equal(AgentErrors.TokenBudgetExceeded, result.Error);
-        Assert.Equal(90, run.TokenUsage.Total);
+        Assert.Equal(101, run.TokenUsage.Total);
+        Assert.Equal(AgentRunReasons.TokenBudgetExceeded, run.FailureReason);
         Assert.Equal(AgentRunStatus.Escalated, run.Status);
         Assert.Equal(EscalationKind.TokenBudget, run.EscalationKind);
         Assert.NotNull(run.FailureReason);
         Assert.Equal(Now, run.FinishedAt);
         var raised = Assert.IsType<AgentRunStatusChanged>(Assert.Single(run.DomainEvents));
         Assert.Equal(EscalationKind.TokenBudget, raised.EscalationKind);
-        Assert.Equal(90, raised.TokenUsage.Total);
+        Assert.Equal(101, raised.TokenUsage.Total);
     }
 
     [Fact]
-    public void AddUsageEscalatesWhenSingleUsageExceedsBudget()
+    public void AddUsageEscalatesWhenSingleUsageExceedsBudgetAndKeepsIt()
     {
         var run = Running(AgentRunKind.Analyst, 100);
 
         Assert.Equal(AgentErrors.TokenBudgetExceeded, run.AddUsage(Usage(long.MaxValue / 2, 1), Now).Error);
-        Assert.Equal(0, run.TokenUsage.Total);
+        Assert.Equal((long.MaxValue / 2) + 1, run.TokenUsage.Total);
         Assert.Equal(EscalationKind.TokenBudget, run.EscalationKind);
     }
 
@@ -86,7 +87,7 @@ public sealed class AgentRunTokenTests
     }
 
     [Fact]
-    public void RecordStageEscalatesWhenItsUsageExceedsBudgetAndRecordsNothing()
+    public void RecordStageOverrunAddsTheUsageEscalatesAndRecordsNoStage()
     {
         var run = Running(AgentRunKind.Pipeline, 100);
         Ok(run.AddUsage(Usage(60, 30), Now));
@@ -95,7 +96,7 @@ public sealed class AgentRunTokenTests
 
         Assert.Equal(AgentErrors.TokenBudgetExceeded, result.Error);
         Assert.Empty(run.Stages);
-        Assert.Equal(90, run.TokenUsage.Total);
+        Assert.Equal(101, run.TokenUsage.Total);
         Assert.Equal(PipelineStage.Planner, run.NextStage);
         Assert.Equal(AgentRunStatus.Escalated, run.Status);
         Assert.Equal(EscalationKind.TokenBudget, run.EscalationKind);

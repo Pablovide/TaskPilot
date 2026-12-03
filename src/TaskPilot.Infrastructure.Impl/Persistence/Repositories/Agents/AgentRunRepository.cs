@@ -57,4 +57,27 @@ internal sealed class AgentRunRepository(TaskPilotDbContext context) : IAgentRun
             .Where(r => r.TaskItemId == taskItemId)
             .OrderByDescending(r => r.QueuedAt)
             .ToListAsync(cancellationToken);
+
+    // Tracked (the sweeper changes and saves them); oldest QueuedAt first, served by the (Status, QueuedAt) index.
+    public async Task<IReadOnlyList<AgentRun>> GetStaleAsync(
+        DateTimeOffset queuedBefore,
+        DateTimeOffset heartbeatBefore,
+        int max,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(max, 1);
+
+        return await StaleQuery(queuedBefore, heartbeatBefore, max)
+            .Include(r => r.Stages)
+            .Include(r => r.Proposal)
+            .AsSplitQuery()
+            .ToListAsync(cancellationToken);
+    }
+
+    internal IQueryable<AgentRun> StaleQuery(DateTimeOffset queuedBefore, DateTimeOffset heartbeatBefore, int max) =>
+        context.Set<AgentRun>()
+            .Where(AgentRunStaleness.Predicate(queuedBefore, heartbeatBefore))
+            .OrderBy(r => r.QueuedAt)
+            .ThenBy(r => r.Id)
+            .Take(max);
 }

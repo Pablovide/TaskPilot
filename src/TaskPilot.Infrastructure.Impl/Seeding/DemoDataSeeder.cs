@@ -31,6 +31,9 @@ public sealed class DemoDataSeeder(
     IPasswordHasher passwordHasher,
     TimeProvider clock) : IDemoDataSeeder
 {
+    // 3.6 (C7): rounds need a rationale; seeded rounds have no analyst run.
+    private const string SeedRationale = "Demo data: estimated when the sample project was seeded.";
+
     public const string TeamNameValue = "Demo Team";
 
     private const string AdaEmail = "ada@taskpilot.example";
@@ -170,8 +173,9 @@ public sealed class DemoDataSeeder(
         if (spec.Status != TaskStatus.Backlog)
         {
             var score = Must(Score.Create(spec.Score));
-            var round = Must(RefinementRound.Create(task.Id, 0, RefinementRound.DefaultMaxRounds, score, [], now));
-            Must(round.Evaluate(RefinementOutcome.Ready, now));
+            var round = Must(RefinementRound.Create(
+                task.Id, 0, RefinementRound.DefaultMaxRounds, score, [], SeedRationale, producedBy: null, now));
+            Must(round.Evaluate(RefinementOutcome.Ready, score, SeedRationale, evaluatedBy: null, now));
             await rounds.AddAsync(round, cancellationToken);
             Must(task.PromoteToToDo(Must(round.ToReadyRefinement()), reporter, Next()));
         }

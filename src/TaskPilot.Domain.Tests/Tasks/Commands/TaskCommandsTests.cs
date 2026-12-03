@@ -623,7 +623,7 @@ public class TaskCommandsTests
     public async Task PromoteWithAnOpenRoundIsNotReady()
     {
         var task = AddTask();
-        var round = RefinementRound.Create(task.Id, 0, 3, Score.Create(5).Value, [], TaskTestData.Now).Value;
+        var round = RefinementRound.Create(task.Id, 0, 3, Score.Create(5).Value, [], "Rationale.", AgentRunId.New(), TaskTestData.Now).Value;
         _rounds.Items.Add(round);
 
         AssertFailed(RefinementErrors.NotReady, await _commands.PromoteAsync(task.Id, 1, round.Id, _user, Now));
@@ -640,8 +640,8 @@ public class TaskCommandsTests
 
     private RefinementRound ReadyRound(TaskItem task)
     {
-        var round = RefinementRound.Create(task.Id, 0, 3, Score.Create(8).Value, [], TaskTestData.Now).Value;
-        TaskTestData.AssertSuccess(round.Evaluate(RefinementOutcome.Ready, TaskTestData.Now));
+        var round = RefinementRound.Create(task.Id, 0, 3, Score.Create(8).Value, [], "Rationale.", AgentRunId.New(), TaskTestData.Now).Value;
+        TaskTestData.AssertSuccess(round.Evaluate(RefinementOutcome.Ready, round.ProposedScore, "Rationale.", AgentRunId.New(), TaskTestData.Now));
         _rounds.Items.Add(round);
         return round;
     }
