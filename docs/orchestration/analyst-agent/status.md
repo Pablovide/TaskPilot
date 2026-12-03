@@ -41,7 +41,7 @@ every open point is a DECISION line below. Contract: `contract.md` (R1-R12 verba
 | 3 | Dispatch WS1-WS4 + WS5a in parallel; integrate WS1, WS2, WS3, WS5a, WS4 | done: WS1 + WS2 7b94a0a, WS3 86d3e53, WS5a 4388295, WS4 9767d02 (M3-M5) |
 | 4 | Lead changes (ADR index, coverage.md, parity, overview.md, SDK and logging greps) | done: da7915b (M6) |
 | 5 | Dispatch WS5b against the e2e stack; integrate | done: WS5b merged 4669581; two defects fixed by the lead 4cd5695 (M7) |
-| 6 | Cross-review (max 2 cycles) | review 1 merged (15 findings: 2 high, 4 med, 9 low); fixes dispatched from 24e8567 (M8) |
+| 6 | Cross-review (max 2 cycles) | review 1 merged (15 findings: 2 high, 4 med, 9 low); fixes merged 5ac1c7e (M9); review 2 dispatched from ae23c77 |
 | 7 | Verification + final summary | pending |
 
 ## Dispatch
@@ -58,6 +58,7 @@ every open point is a DECISION line below. Contract: `contract.md` (R1-R12 verba
 | 5b | Claude Code | task_1ffb2aed2daa | ctx_c809b0b23a4e | `~/orca/workspaces/TaskPilot/feat-analyst-agent-ws5b` (from 5f50e31) |
 | review1 | Claude Code | task_9fd725283184 | ctx_911c8eb18f74 | `~/orca/workspaces/TaskPilot/feat-analyst-agent-review1` (from b4c63b7; e2e stack running) |
 | review1-fix | Claude Code | task_b5e19318e597 | ctx_147b2f6127f1 | `~/orca/workspaces/TaskPilot/feat-analyst-agent-review1-fix` (from 24e8567) |
+| review2 | Claude Code | task_610d3311013d | ctx_f2f1c20b7925 | `~/orca/workspaces/TaskPilot/feat-analyst-agent-review2` (from ae23c77; scope `d014cda..5ac1c7e`) |
 | 5a | Codex | task_7c5efdf02379 | ctx_214560bdd3e9 | `~/orca/workspaces/TaskPilot/feat-analyst-agent-ws5a` (from 35c865e) |
 
 ## DECISION lines (lead)
@@ -136,3 +137,9 @@ every open point is a DECISION line below. Contract: `contract.md` (R1-R12 verba
   model call; a block or move during the call takes the R8 promotion-failure branch. R1-03: new reason "The project is archived.".
   R1-04/05: run-only usage commit and a proposal on `Succeeded` (keep the executor closed for 3.8). R1-06: detached `UpdateAsync`
   throws, fakes get the same guard. Fix brief: review1-fix-brief.md (one Claude Code worker, lead runs the E2E after merge).
+- DECISION M9 (review 1 fixes merged, 5ac1c7e): 13 fixed in code and docs, R1-08 accepted, R1-14 deferred (ADR 0121). Validated output
+  is applied by the executor on fresh tracked state through the new `IAgentRunEffects` seam, re-applied up to 3 times on conflict,
+  never a second model call; side-scope usage commits; proposal on `Succeeded`; reason "The project is archived."; one
+  promotion-failure entry; detached-update guards in the three repositories and EF-like fakes. Fix worker: Domain 2006 + Api 760.
+  Lead after merge: stack rebuilt (e2e override), analyst specs 20 passed, 1 skipped (no-provider case), including the three new
+  tests (comment / block / archive during `[stub:slow]`). Review 2 dispatched (last cycle) on the fix diff, because the seam is new.
