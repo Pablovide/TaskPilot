@@ -5,6 +5,7 @@ using Microsoft.Extensions.Http;
 using Microsoft.Extensions.Options;
 using TaskPilot.Domain.Agents.Llm;
 using TaskPilot.Domain.Agents.Providers;
+using TaskPilot.Domain.Agents.Runs;
 using TaskPilot.Domain.Common.Messaging;
 
 namespace TaskPilot.Infrastructure.Ai;
@@ -27,6 +28,12 @@ public static class AiServiceCollectionExtensions
         services.AddSingleton<LlmClientFactory>();
         services.AddSingleton<ILlmClientFactory>(sp => sp.GetRequiredService<LlmClientFactory>());
         services.AddScoped<IDomainEventHandler<AiProviderConfigChanged>, AiProviderConfigChangedHandler>();
+
+        // 3.6 R6: the agent runtime logs through a Domain port; prompt text only in Development (lead M2).
+        var environment = configuration["DOTNET_ENVIRONMENT"] ?? configuration["ASPNETCORE_ENVIRONMENT"] ?? configuration["environment"];
+        var isDevelopment = string.Equals(environment, "Development", StringComparison.OrdinalIgnoreCase);
+        services.AddSingleton<IAgentRunLog>(sp => new LoggerAgentRunLog(
+            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<LoggerAgentRunLog>>(), isDevelopment));
 
         return services;
     }
