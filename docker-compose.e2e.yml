@@ -1,0 +1,14 @@
+services:
+  llm-stub:
+    image: node:22-alpine
+    command: ["node", "/stub/server.mjs"]
+    volumes:
+      - ./web/e2e/fixtures/llm-stub:/stub:ro
+    expose:
+      - "11434"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:11434/api/tags').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+      start_period: 2s
