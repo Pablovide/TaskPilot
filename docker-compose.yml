@@ -86,6 +86,7 @@ services:
       Ai__Ollama__ConnectTimeoutSeconds: ${Ai__Ollama__ConnectTimeoutSeconds:-5}
       Git__AllowedHosts: ${Git__AllowedHosts:-github.com,gitlab.com,bitbucket.org}
       Git__ClonesRoot: ${Git__ClonesRoot:-/var/lib/taskpilot/repos}
+      Agents__Analyst__MaxRounds: ${Agents__Analyst__MaxRounds:-3}
       Git__SyncTimeoutSeconds: ${Git__SyncTimeoutSeconds:-300}
       Git__MaxRepositorySizeMB: ${Git__MaxRepositorySizeMB:-500}
       Messaging__RabbitMq__Host: rabbitmq
@@ -129,6 +130,18 @@ services:
       Ai__Ollama__ConnectTimeoutSeconds: ${Ai__Ollama__ConnectTimeoutSeconds:-5}
       Git__AllowedHosts: ${Git__AllowedHosts:-github.com,gitlab.com,bitbucket.org}
       Git__ClonesRoot: ${Git__ClonesRoot:-/var/lib/taskpilot/repos}
+      Agents__RunTimeoutSeconds: ${Agents__RunTimeoutSeconds:-900}
+      Agents__HeartbeatSeconds: ${Agents__HeartbeatSeconds:-15}
+      Agents__CancellationPollSeconds: ${Agents__CancellationPollSeconds:-2}
+      Agents__ProviderRetryDelaysSeconds: ${Agents__ProviderRetryDelaysSeconds:-2,8}
+      Agents__Sweep__IntervalSeconds: ${Agents__Sweep__IntervalSeconds:-60}
+      Agents__Sweep__QueuedOlderThanSeconds: ${Agents__Sweep__QueuedOlderThanSeconds:-120}
+      Agents__Sweep__HeartbeatTimeoutSeconds: ${Agents__Sweep__HeartbeatTimeoutSeconds:-60}
+      Agents__Analyst__Temperature: ${Agents__Analyst__Temperature:-0.2}
+      Agents__Analyst__MaxOutputTokens: ${Agents__Analyst__MaxOutputTokens:-1024}
+      Agents__Analyst__MaxQuestionsPerRound: ${Agents__Analyst__MaxQuestionsPerRound:-5}
+      Agents__Analyst__MaxRounds: ${Agents__Analyst__MaxRounds:-3}
+      Agents__Analyst__RepositoryContextShare: ${Agents__Analyst__RepositoryContextShare:-0.4}
       Git__SyncTimeoutSeconds: ${Git__SyncTimeoutSeconds:-300}
       Git__MaxRepositorySizeMB: ${Git__MaxRepositorySizeMB:-500}
     volumes:

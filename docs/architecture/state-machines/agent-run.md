@@ -79,9 +79,18 @@ sequenceDiagram
 When `Attempt` has reached `MaxAttempts`, `Interrupt` fails the run instead and the message goes to the DLQ. Recorded
 stages, token usage and loop counters survive an interrupt; only `Status` and `StartedAt` change.
 
-## Cooperative cancel
+## Cooperative cancel (task 3.6, ADRs 0113 and 0116)
 
-`Cancel` on a Running run only flips the status; nothing stops the worker mid-call. The worker reloads the run (or checks
-`Status`) between stages and before saving a result; when the status is no longer Running it stops. `RecordStage`,
-`AddUsage`, `Succeed`, `Fail` and `Escalate` then fail with `NotRunning`/`InvalidTransition`, so a late result of a
-cancelled run is discarded. No extra state exists (ADR 0013).
+`CancelAgentRun` calls `RequestCancellation(by, now)`: a Queued run is Cancelled at once (actor = the human); a Running run keeps
+its status and records `CancellationRequestedAt` / `CancellationRequestedBy`; a terminal run answers `Agents.RunNotActive`. The
+executor's watcher reads the request between model calls and every 2 s during a call, cancels the call's token, discards the
+handler's staged effects and calls `Cancel(Actor.Human(requestedBy), now)`. Usage committed before (one commit per provider attempt)
+is kept. While the request is pending the run still counts as active (one active run per task). A stale Running run with a pending
+request is cancelled by the sweeper or by `Interrupt`, never re-queued.
+
+## Heartbeat and recovery (task 3.6)
+
+`Start` sets `LastHeartbeatAt`; the executor calls `Heartbeat(now)` every `Agents__HeartbeatSeconds` in its own scope. The sweeper
+(`messaging.md`, Sweep recovery) interrupts a Running run whose heartbeat is older than the timeout; a redelivered message for a
+Running run with a fresh heartbeat is acknowledged without effect. When an overrunning call's actual usage passes the budget, the
+usage is still added and the run is Escalated with `TokenBudget` (C3).

@@ -12,3 +12,11 @@ services:
       timeout: 3s
       retries: 15
       start_period: 2s
+
+  # Lead (3.6 phase 4): fast recovery for the analyst E2E (Worker restart during a slow run, WS5b).
+  worker:
+    environment:
+      Agents__HeartbeatSeconds: "5"
+      Agents__Sweep__IntervalSeconds: "5"
+      Agents__Sweep__QueuedOlderThanSeconds: "15"
+      Agents__Sweep__HeartbeatTimeoutSeconds: "20"
