@@ -145,6 +145,8 @@ public sealed partial class AgentRunConsumer(
             {
                 // Only the type: the message of an exception may quote prompts, model output or the database.
                 LogAttemptFailed(exception.GetType().Name, attempt, message.AgentRunId);
+                // Lead (3.6 phase 5): the full exception only at Debug, for diagnosis on a developer machine.
+                LogAttemptFailedDetail(exception, message.AgentRunId);
             }
 
             if (attempt == MaxDeliveryAttempts) break;
@@ -223,6 +225,9 @@ public sealed partial class AgentRunConsumer(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Agent run {AgentRunId} execution failed ({ExceptionType}), delivery attempt {Attempt}")]
     private partial void LogAttemptFailed(string exceptionType, int attempt, AgentRunId agentRunId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Agent run {AgentRunId} execution failure detail")]
+    private partial void LogAttemptFailedDetail(Exception exception, AgentRunId agentRunId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Agent run {AgentRunId} message attempt {Attempt}: {Result}")]
     private partial void LogHandled(AgentRunId agentRunId, int attempt, AgentRunExecutionResult result);

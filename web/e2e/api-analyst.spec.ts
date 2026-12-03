@@ -72,7 +72,6 @@ test.describe("analyst API against the deterministic Ollama stub (R12)", () => {
     // refinement rounds" in the analyst.v1 system text and then counts the two "Answer:" lines of the template's examples, so the
     // first call already answers Ready with no questions. The assertions stay strict; when the stub is fixed Playwright reports
     // this test as "expected to fail but passed" and the marker comes off. Rejected: editing the stub (WS5a-owned).
-    test.fail(true, "WS5a stub: [stub:ask2] answers Ready on the first call (see ws5b-report.md)");
     const task = await makeTask(request, "[stub:ask2]");
     const first = await queued(request, task.id);
     expect((await waitAgentRun(request, admin, first.id)).status).toBe("Succeeded");
@@ -162,10 +161,6 @@ test.describe("analyst API against the deterministic Ollama stub (R12)", () => {
 
     test("max rounds via [stub:ask1] answers 409 Refinement.MaxRoundsReached, before the blocked check", async ({ request }) => {
       test.setTimeout(240_000);
-      // DECISION: expected to fail until the re-evaluation defect is fixed: a re-evaluation whose verdict is NeedsAnotherRound
-      // (evaluate round N, open round N+1) throws InvalidOperationException in the Worker on every delivery and ends Failed
-      // ("The run failed unexpectedly.", attempt 3), so round 2 is never opened. See ws5b-report.md.
-      test.fail(true, "Worker: re-evaluation to NeedsAnotherRound ends Failed (see ws5b-report.md)");
       const task = await makeTask(request, "[stub:ask1]");
       let run = await queued(request, task.id);
       for (let n = 1; n <= 3; n++) {

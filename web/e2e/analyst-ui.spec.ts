@@ -67,7 +67,6 @@ test.describe("analyst refinement UI (R11/R12)", () => {
   test("two questions answered in the checklist trigger a re-evaluation that promotes the task to ToDo", async ({ page, request }) => {
     // DECISION: expected to fail until the WS5a stub's ask2 detector is fixed (it answers Ready on the first call, see
     // api-analyst.spec.ts and ws5b-report.md). Rejected: editing the stub (WS5a-owned).
-    test.fail(true, "WS5a stub: [stub:ask2] answers Ready on the first call (see ws5b-report.md)");
     const task = await seed(request, "[stub:ask2]");
     await open(page, task.id, task.title);
     await askButton(page).click();
@@ -102,28 +101,23 @@ test.describe("analyst refinement UI (R11/R12)", () => {
     await expect(refinement(page).getByText("Cancelled", { exact: true }).first()).toBeVisible({ timeout: 30_000 });
   });
 
-  test("max rounds reached: Ask analyst is disabled with the reason (round list mocked)", async ({ page, request }) => {
-    // DECISION: the real max-rounds state cannot be reached on this build (a re-evaluation to NeedsAnotherRound ends Failed in
-    // the Worker, see api-analyst.spec.ts), so this UI test takes a real Open round from [stub:ask1] and serves the C14 list as
-    // three closed rounds with `reason: Refinement.MaxRoundsReached` through page.route. It checks the rendering of the reason
-    // (R11) and captures the screenshot; the API test covers the real path. Rejected: skipping the screen.
+  test("max rounds reached: Ask analyst is disabled with the reason", async ({ page, request }) => {
+    test.setTimeout(240_000);
+    // Real path (lead, after the re-evaluation fix): three [stub:ask1] rounds, each answered, the third evaluated NeedsAnotherRound.
     const task = await seed(request, "[stub:ask1]");
-    const run = await request.post(`${API}/tasks/${task.id}/analyst-runs`, { headers: as(admin) });
-    expect(run.status(), await run.text()).toBe(202);
-    expect((await waitAgentRun(request, admin, (await run.json()).id)).status).toBe("Succeeded");
-    const real = await apiRounds(request, admin, task.id);
-    const base = real.items[0];
-    const rounds = [1, 2, 3].map((n) => ({
-      ...base,
-      id: n === 1 ? base.id : `${base.id.slice(0, -1)}${n}`,
-      roundNumber: n,
-      outcome: "NeedsAnotherRound",
-      evaluationRationale: `One new decision remains for refinement round ${n + 1}.`,
-      questions: (base.questions as Json[]).map((q) => ({ ...q, id: `${q.id.slice(0, -1)}${n}`, text: `Which acceptance detail should be fixed for refinement round ${n + 1}?` })),
-    }));
-    const analyst = { canQueue: false, reason: "Refinement.MaxRoundsReached", activeRunId: null, roundsUsed: 3, maxRounds: 3 };
-    await page.route(`**/api/v1/tasks/${task.id}/refinement-rounds`, (route) =>
-      route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: rounds, analyst }) }));
+    const queuedRun = await request.post(`${API}/tasks/${task.id}/analyst-runs`, { headers: as(admin) });
+    expect(queuedRun.status(), await queuedRun.text()).toBe(202);
+    let runId: string = (await queuedRun.json()).id;
+    for (let n = 1; n <= 3; n++) {
+      expect((await waitAgentRun(request, admin, runId)).status).toBe("Succeeded");
+      const rounds = await apiRounds(request, admin, task.id);
+      const round = rounds.items[rounds.items.length - 1];
+      const answered = await request.post(`${API}/refinement-rounds/${round.id}/questions/${round.questions[0].id}/answer`, {
+        headers: as(admin), data: { body: `Decision for round ${n}.` } });
+      expect(answered.status(), await answered.text()).toBe(200);
+      runId = (await answered.json()).run.id;
+    }
+    expect((await waitAgentRun(request, admin, runId)).status).toBe("Succeeded");
     await open(page, task.id, task.title);
     await expect(refinement(page).getByText("The maximum number of refinement rounds was reached. A human has to decide.")).toBeVisible({ timeout: 30_000 });
     await expect(askButton(page)).toHaveAttribute("aria-disabled", "true");

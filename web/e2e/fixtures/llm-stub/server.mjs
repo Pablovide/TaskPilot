@@ -26,11 +26,16 @@ function roundsIn(messages) {
 }
 
 function hasTwoAnswers(messages) {
-  const text = (Array.isArray(messages) ? messages : []).map((message) => String(message?.content ?? '')).join('\n');
-  const roundSection = text.split(/previous rounds|rounds section|refinement rounds/i).slice(1).join('\n');
-  const answerCount = [...roundSection.matchAll(/\banswer(?:\s+\d+)?\s*:/gi)].length;
-  return answerCount >= 2 || /which payment providers[^\n]*\n[^\n]*stripe/i.test(roundSection)
-    && /what currencies[^\n]*\n[^\n]*\w/i.test(roundSection);
+  // Lead fix (3.6 phase 5, WS5b defect): read only the user messages' `previous-rounds` section, never the system text (the
+  // analyst.v1 few-shot examples contain "Answer:" lines), and count answered entries only.
+  const user = (Array.isArray(messages) ? messages : [])
+    .filter((message) => message?.role === 'user')
+    .map((message) => String(message?.content ?? ''))
+    .join('\n');
+  const match = user.match(/<section name="previous-rounds">([\s\S]*?)<\/section>/);
+  if (!match) return false;
+  const answered = [...match[1].matchAll(/^Answer \d+: (.*)$/gm)].filter((m) => m[1].trim() !== '(not answered)');
+  return answered.length >= 2;
 }
 
 function analystOutput(scenario, messages) {

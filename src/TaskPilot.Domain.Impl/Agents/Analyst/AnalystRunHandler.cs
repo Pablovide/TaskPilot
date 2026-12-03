@@ -62,7 +62,12 @@ public sealed class AnalystRunHandler(
         }
 
         var taskRounds = await rounds.GetByTaskAsync(task.Id, cancellationToken);
-        var open = taskRounds.Where(r => r.Outcome == RefinementOutcome.Open).MaxBy(r => r.RoundNumber);
+        // Lead fix (3.6 phase 5, WS5b defect): GetByTaskAsync reads without tracking, so its rounds carry no row version and an
+        // Evaluate on one of them saved `WHERE Version IS NULL` (no row, PreconditionFailed). The open round, the only one the
+        // effects change, is read tracked so its version is the one loaded.
+        var open = taskRounds.Any(r => r.Outcome == RefinementOutcome.Open)
+            ? await rounds.GetLatestOpenByTaskAsync(task.Id, cancellationToken)
+            : null;
 
         // DECISION: the queue pre-checks (C10, C11) exclude both cases below; if a run still starts in one (a race with another
         // writer), the model is not called and the run fails with the generic C4 text. Rejected: calling the model and failing at

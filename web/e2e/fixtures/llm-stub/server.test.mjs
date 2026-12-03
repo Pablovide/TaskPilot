@@ -47,10 +47,23 @@ test('ChatAsk2FirstCallReturnsTwoQuestions', async () => {
 });
 
 test('ChatAsk2WithAnswersReturnsReady', async () => {
-  const { body } = await chat('[stub:ask2]', 'Previous rounds\nRound 1\nQuestion 1: Which payment providers must be supported?\nAnswer: Stripe and PayPal.\nQuestion 2: Which currencies must the first release support?\nAnswer: USD and EUR.');
+  // The real prompt shape (analyst.v1, PromptBuilder): a `previous-rounds` section with numbered answers (lead fix, 3.6 phase 5).
+  const { body } = await chat('[stub:ask2]', '<section name="previous-rounds">\nRound 1 (Open), proposed score 5\nQuestion 1: Which payment providers must be supported?\nAnswer 1: Stripe and PayPal.\nQuestion 2: Which currencies must the first release support?\nAnswer 2: USD and EUR.\n</section>');
   assert.equal(output(body).isReady, true);
   assert.deepEqual(output(body).questions, []);
   assert.equal(output(body).proposedScore, 5);
+});
+
+test('ChatAsk2IgnoresAnswersOutsideThePreviousRoundsSection', async () => {
+  // The analyst.v1 few-shot examples in the system text contain "Answer:" lines; they must not count as answers.
+  const response = await fetch(`${base}/api/chat`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ model: 'test-model', stream: false, messages: [
+      { role: 'system', content: 'Example\nAnswer 1: yes\nAnswer 2: no' },
+      { role: 'user', content: '[stub:ask2]\n<section name="previous-rounds">\nNo previous rounds.\n</section>' },
+    ] }),
+  });
+  assert.equal(output(await response.json()).isReady, false);
 });
 
 test('ChatReadyReturnsScore5', async () => {
