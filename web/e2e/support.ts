@@ -321,6 +321,9 @@ export type DragTarget = { column: (typeof COLUMNS)[number]; before?: string };
  */
 export async function dragCard(page: Page, title: string, target: DragTarget, opts: { release?: boolean } = {}) {
   const source = cardLink(page, title);
+  // A card with a move in flight (F5, data-pending) is not draggable: the press would start nothing. The previous drop is shown
+  // optimistically before its response, so a chained drag waits here for that move to finish.
+  await expect(page.locator("li[data-task-id]").filter({ has: source })).not.toHaveAttribute("data-pending", "");
   await source.scrollIntoViewIfNeeded();
   const from = await source.boundingBox();
   expect(from, `card "${title}" is visible`).toBeTruthy();
