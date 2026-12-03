@@ -38,8 +38,23 @@ only the subset used by this adapter and is not a general Ollama replacement.
 
 ## Analyst E2E coverage (WS5b)
 
-The API and browser scenarios are implemented in `web/e2e/api-analyst.spec.ts`, `web/e2e/analyst-ui.spec.ts`, and the opt-in
-`web/e2e/analyst-live.spec.ts`. They configure the Ollama provider through the admin API and restore its prior value when one
-was present. The live smoke is gated by `E2E_ANALYST_LIVE=1` and writes observations to `test-results/analyst-live.json`; model
-verdicts are recorded rather than judged. The normal deterministic tests use the compose stub, while the live smoke targets the
-configured real Ollama endpoint.
+- **Specs.** `web/e2e/api-analyst.spec.ts` (API, R12 and the C11 pre-check order), `web/e2e/analyst-ui.spec.ts` (R11 UI and the
+  screenshots in `docs/orchestration/analyst-agent/screens/`) and the opt-in `web/e2e/analyst-live.spec.ts`. Each deterministic
+  spec PUTs the stub as the provider (`Ollama`, `http://llm-stub:11434`, `stub-model`, budget 20000) in `beforeAll` and restores
+  the previous configuration in `afterAll` when one existed. Helpers are appended to `web/e2e/support.ts`.
+- **Scenario selection.** The stub marker lives in the task title, so it reaches the prompt through the task section (data, never
+  instructions); usage is asserted exactly (110 in + 50 out per first-round call).
+- **Stub counters and the Worker restart.** The stub port stays unpublished (above). The specs read `/__stub/calls` inside the stub
+  container with `docker exec` and restart the Worker with `docker restart`; container names default to the compose project
+  `taskpilot` (`E2E_STUB_CONTAINER`, `E2E_WORKER_CONTAINER` override them). Without the Docker CLI the count assertion is
+  skipped with an annotation and the restart test skips with the reason. The restart test relies on the sweep thresholds of
+  `docker-compose.e2e.yml` (interval 5 s, heartbeat timeout 20 s) and expects the run to finish with `attempt: 2`.
+- **Provider not configured.** There is no operation that removes the singleton provider, so the C11 "provider configured" case
+  is observed only when no provider exists before the API spec runs (fresh volumes, spec run first) and skips otherwise.
+- **Known defects as expected failures.** Tests blocked by a defect outside the spec files keep their strict assertions and are
+  marked `test.fail(...)` with the reason, so the suite stays green and the marker must come off when the defect is fixed
+  (Playwright then reports "expected to fail but passed"). The max-rounds screenshot is taken with the round list served through
+  `page.route` while the real path is blocked; the API test keeps the real path.
+- **Live smoke.** `E2E_ANALYST_LIVE=1` with profile `ai` and `${OLLAMA_MODEL}`: three tasks (vague, medium, clear), one queue each,
+  ten minutes per run, observations (outcome, questions, score, tokens, latency, attempts) written to
+  `web/test-results/analyst-live.json`. Model verdicts are recorded, never asserted; only infrastructure errors fail it.

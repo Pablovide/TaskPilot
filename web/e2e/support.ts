@@ -486,3 +486,75 @@ export async function outboundSkipReason(request: APIRequestContext): Promise<st
     return `no outbound network to ${PUBLIC_REPO_URL}: ${(error as Error).message.split("\n")[0]}`;
   }
 }
+
+// ---- Analyst agent helpers (api-analyst.spec.ts, analyst-ui.spec.ts, task 3.6 WS5b, ADR 0122) ----
+// DECISION: the LLM stub's port is not published (C19), so its call counters are read inside its container with `docker exec`,
+// and the Worker restart test restarts its container the same way. Both need the Docker CLI on the test host; without it the
+// count assertion and the restart test skip with the reason. Rejected: publishing port 11434 (changes the compose contract).
+export const STUB_CONTAINER = process.env.E2E_STUB_CONTAINER ?? "taskpilot-llm-stub-1";
+export const WORKER_CONTAINER = process.env.E2E_WORKER_CONTAINER ?? "taskpilot-worker-1";
+export const STUB_PROVIDER = { kind: "Ollama", endpoint: "http://llm-stub:11434", model: "stub-model", maxTokensPerRun: 20_000 };
+export const TERMINAL_RUN = ["Succeeded", "Failed", "Escalated", "Cancelled"];
+
+function docker(args: string[], timeout = 60_000): string {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { execFileSync } = require("node:child_process") as typeof import("node:child_process");
+  return execFileSync("docker", args, { encoding: "utf8", timeout, stdio: ["ignore", "pipe", "pipe"] });
+}
+
+/** Null when the Docker CLI can reach the given container, else why not. */
+export function dockerSkipReason(container: string): string | null {
+  try {
+    return docker(["inspect", "-f", "{{.State.Running}}", container], 15_000).trim() === "true" ? null : `${container} is not running`;
+  } catch (error) {
+    return `docker cannot reach ${container}: ${(error as Error).message.split("\n")[0]}`;
+  }
+}
+
+/** The stub's per-scenario call counters (GET /__stub/calls inside its container). */
+export function stubCalls(): Record<string, number> {
+  const script = "fetch('http://127.0.0.1:11434/__stub/calls').then(r=>r.text()).then(t=>process.stdout.write(t))";
+  return JSON.parse(docker(["exec", STUB_CONTAINER, "node", "-e", script])) as Record<string, number>;
+}
+
+/** Restarts the Worker container (the lead's override shortens the sweep: interval 5 s, heartbeat timeout 20 s). */
+export function restartWorker() {
+  docker(["restart", WORKER_CONTAINER], 120_000);
+}
+
+/** PUT the deterministic stub as the provider; returns the previous config (null when none) for `restoreProvider`. */
+export async function useStubProvider(request: APIRequestContext, admin: ApiSession): Promise<Json | null> {
+  const got = await request.get(`${API}/admin/ai-provider`, { headers: as(admin) });
+  const previous = got.ok() ? ((await got.json()) as Json) : null;
+  const put = await request.put(`${API}/admin/ai-provider`, { headers: as(admin), data: STUB_PROVIDER });
+  expect([200, 201], await put.text()).toContain(put.status());
+  return previous;
+}
+
+export async function restoreProvider(request: APIRequestContext, admin: ApiSession, previous: Json | null) {
+  if (!previous) return;
+  const { kind, endpoint, model, maxTokensPerRun } = previous;
+  await request.put(`${API}/admin/ai-provider`, { headers: as(admin), data: { kind, endpoint, model, maxTokensPerRun } });
+}
+
+/** GET /agent-runs/{id} until `done` holds (default: a terminal status). */
+export async function waitAgentRun(request: APIRequestContext, s: ApiSession, runId: string, timeout = 90_000,
+  done: (run: Json) => boolean = (run) => TERMINAL_RUN.includes(run.status)): Promise<Json> {
+  const until = Date.now() + timeout;
+  let run: Json = {};
+  while (Date.now() < until) {
+    const res = await request.get(`${API}/agent-runs/${runId}`, { headers: as(s) });
+    expect(res.status(), await res.text()).toBe(200);
+    run = (await res.json()) as Json;
+    if (done(run)) return run;
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  throw new Error(`run ${runId} did not reach the expected state within ${timeout} ms (last: ${run.status})`);
+}
+
+/** The task's refinement rounds and the C14 availability, newest round first as the API serves it. */
+export async function apiRounds(request: APIRequestContext, s: ApiSession, taskId: string): Promise<{ items: Json[]; analyst: Json }> {
+  const res = await request.get(`${API}/tasks/${taskId}/refinement-rounds`, { headers: as(s) });
+  expect(res.status(), await res.text()).toBe(200);
+  return (await res.json()) as { items: Json[]; analyst: Json };
+}
