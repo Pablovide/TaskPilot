@@ -24,7 +24,7 @@ public sealed class RepositoryHttpTests : IAsyncLifetime
         return (response, await response.Content.ReadAsStringAsync());
     }
 
-    private static JsonElement Parse(string body) => JsonDocument.Parse(body).RootElement.Clone();
+    private static JsonElement Parse(string body) => JsonElement.Parse(body);
 
     [Fact]
     public async Task AllSixActionsReturnContractStatusesAndLocations()
@@ -114,7 +114,7 @@ public sealed class RepositoryHttpTests : IAsyncLifetime
         var (_, branchesBody) = await Send(HttpMethod.Get, "/branches");
         var (unlink, unlinkBody) = await Send(HttpMethod.Delete, "");
         Assert.Equal(HttpStatusCode.Accepted, sync.StatusCode);
-        Assert.Equal((int)HttpStatusCode.Conflict, JsonDocument.Parse(branchesBody).RootElement.GetProperty("status").GetInt32());
+        Assert.Equal((int)HttpStatusCode.Conflict, JsonElement.Parse(branchesBody).GetProperty("status").GetInt32());
         Assert.Equal(HttpStatusCode.NoContent, unlink.StatusCode);
         var (missing, missingBody) = await Send(HttpMethod.Get, "");
         Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
