@@ -93,3 +93,8 @@ project has a test runner (otherwise record it).
   Summary - Files - Decisions implemented (R/C ids) - Tests added (each one named) - Verification (each command, result) -
   DECISION items - Requests for changes outside owned files. Codex workers also state the Codex version and mode they ran with. A
   report without the tests its brief lists is sent back.
+
+## Lead note (phase 3)
+
+WS0 is merged (f8e2694) with the migration `AnalystRuntime` (26c4e12 base). Read `ws0-report.md` first: its DECISION items and
+the "Requests for changes outside owned files" addressed to your workstream are part of your brief.
