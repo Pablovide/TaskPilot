@@ -41,7 +41,7 @@ every open point is a DECISION line below. Contract: `contract.md` (R1-R12 verba
 | 3 | Dispatch WS1-WS4 + WS5a in parallel; integrate WS1, WS2, WS3, WS5a, WS4 | done: WS1 + WS2 7b94a0a, WS3 86d3e53, WS5a 4388295, WS4 9767d02 (M3-M5) |
 | 4 | Lead changes (ADR index, coverage.md, parity, overview.md, SDK and logging greps) | done: da7915b (M6) |
 | 5 | Dispatch WS5b against the e2e stack; integrate | done: WS5b merged 4669581; two defects fixed by the lead 4cd5695 (M7) |
-| 6 | Cross-review (max 2 cycles) | review 1 merged (15 findings: 2 high, 4 med, 9 low); fixes merged 5ac1c7e (M9); review 2 dispatched from ae23c77 |
+| 6 | Cross-review (max 2 cycles) | review 1 merged (15 findings: 2 high, 4 med, 9 low); fixes merged 5ac1c7e (M9); review 2 merged (0 high, 1 med, 3 nit), all addressed by the lead (M10) |
 | 7 | Verification + final summary | pending |
 
 ## Dispatch
@@ -143,3 +143,10 @@ every open point is a DECISION line below. Contract: `contract.md` (R1-R12 verba
   promotion-failure entry; detached-update guards in the three repositories and EF-like fakes. Fix worker: Domain 2006 + Api 760.
   Lead after merge: stack rebuilt (e2e override), analyst specs 20 passed, 1 skipped (no-provider case), including the three new
   tests (comment / block / archive during `[stub:slow]`). Review 2 dispatched (last cycle) on the fix diff, because the seam is new.
+- DECISION M10 (review 2, bf29dfa; last cycle): every R1 finding confirmed fixed (R1-01/02/03/11/13 live), re-apply loop bounded and
+  idempotent, cancellation discards everything, no API path hits the detached guard. R2-01 (med, 3.8 only): the documented 3.8 plan
+  (replay `RecordStage` in the success effects) would lose resume, stage escalations and per-stage usage; corrected in ADR 0115,
+  ai-layer.md and `AgentRunApplyContext`: 3.8 adds a side-scope `RecordStageAsync` commit, the one runtime addition it still needs
+  (no code now: the Analyst has no stages). R2-02: "not applied: the task had already left Backlog" wording + analyst.md row.
+  R2-03: activity.md row 7 filled. R2-04: no Reply on agent comments while the rounds load. No third review cycle (the prompt allows
+  two).
