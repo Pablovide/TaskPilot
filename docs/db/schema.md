@@ -53,7 +53,7 @@ Derived from `src/TaskPilot.Domain`. Source of truth is the EF Core Fluent API i
 | Attachments | Id, TaskItemId, FileName nvarchar(255), ContentType nvarchar(255), SizeBytes bigint, StorageKey nvarchar(1024), UploadedBy, UploadedAt | FK TaskItemId CASCADE; FK UploadedBy -> Users NO ACTION; IX TaskItemId, UploadedBy; CK SizeBytes > 0 |
 | Reassignments | Id, TaskItemId, From (FromKind, FromUserId), To (ToKind, ToUserId), ContextNote nvarchar(4000), Instruction nvarchar(4000) NULL, Branch nvarchar(255), By (ByKind, ByUserId), At | FK TaskItemId CASCADE; IX TaskItemId, FromUserId, ToUserId, ByUserId; CK From, To, By |
 | Checkpoints | Id, TaskItemId, Kind tinyint, Note nvarchar(4000), Author (AuthorKind, AuthorUserId), At | FK TaskItemId CASCADE; IX TaskItemId, AuthorUserId; CK Kind, Author |
-| TaskSummaries | Id, TaskItemId, Author (AuthorKind, AuthorUserId), Body nvarchar(max), Outcome tinyint, At | FK TaskItemId CASCADE; IX TaskItemId, AuthorUserId; CK Outcome, Author |
+| TaskSummaries | Id, TaskItemId, Author (AuthorKind, AuthorUserId), Body nvarchar(4000) (3.7, was max), Outcome tinyint, At, RunId uniqueidentifier NULL (3.7, C15: the pipeline run the summary closes; no FK, Tasks never references the Agents tables) | FK TaskItemId CASCADE; IX TaskItemId, AuthorUserId, RunId; CK Outcome, Author |
 | **ActivityEntries** R (append-only) | Id, TaskItemId, Actor (ActorKind, ActorUserId), Type tinyint, Data nvarchar(max), TokensIn bigint NULL, TokensOut bigint NULL, Model nvarchar(200) NULL, EstimatedCostUsd decimal(18,6) NULL (R12, task 3.5a), OccurredAt | FK TaskItemId -> TaskItems NO ACTION; IX (TaskItemId, OccurredAt DESC); IX ActorUserId; CK Type (0..14: ActivityType, migration `ActivityTypeAppend`, task 3.4), Actor; CK tokens both NULL or both set; CK EstimatedCostUsd NULL or >= 0 |
 
 ### agents (6)
@@ -63,9 +63,9 @@ Derived from `src/TaskPilot.Domain`. Source of truth is the EF Core Fluent API i
 | **AiProviderConfigs** R (single row) | Id, Kind tinyint, Model nvarchar(200), Endpoint nvarchar(2048) NULL, ApiKeyCiphertext nvarchar(4000) NULL, MaxTokensPerRun int, UpdatedBy, UpdatedAt | CK `Id = 'a1b2c3d4-0000-4000-8000-000000000001'` (AiProviderConfigId.Instance); FK UpdatedBy -> Users NO ACTION; IX UpdatedBy; CK Kind, MaxTokensPerRun > 0 |
 | **RefinementRounds** R | Id, TaskItemId, RoundNumber int, ProposedScore tinyint, Outcome tinyint, ConfirmedScore tinyint NULL, CreatedAt, EvaluatedAt NULL, Rationale nvarchar(2000) (3.6; existing rows get ''), EvaluationRationale nvarchar(2000) NULL, ProducedByRunId NULL, EvaluatedByRunId NULL | FK TaskItemId -> TaskItems NO ACTION; FK ProducedByRunId, EvaluatedByRunId -> AgentRuns NO ACTION (each indexed); UQ (TaskItemId, RoundNumber); CK Outcome, ProposedScore, ConfirmedScore, RoundNumber >= 1 |
 | RefinementQuestions | Id, RefinementRoundId, Text nvarchar(2000), QuestionCommentId, AnswerCommentId NULL, AnsweredAt NULL | FK RefinementRoundId CASCADE; FK QuestionCommentId, AnswerCommentId -> tasks.Comments NO ACTION; IX RefinementRoundId, QuestionCommentId, AnswerCommentId |
-| **AgentRuns** R | Id, TaskItemId, Kind tinyint, Status tinyint, QueuedAt, StartedAt NULL, FinishedAt NULL, TokensIn bigint, TokensOut bigint, TokenBudget int, FailureReason nvarchar(2000) NULL, LimitsMaxReviewCycles / LimitsMaxTestCycles / LimitsMaxStageExecutions / LimitsMaxAttempts int, ReviewCycles int, TestCycles int, NextStage tinyint NULL, Attempt int, EscalationKind tinyint NULL, LastHeartbeatAt NULL, Model nvarchar(200) NULL, PromptTemplate nvarchar(100) NULL, CancellationRequestedAt NULL, CancellationRequestedBy NULL (3.6) | FK TaskItemId -> TaskItems NO ACTION; FK CancellationRequestedBy -> Users NO ACTION (indexed); IX (TaskItemId, Status) (active runs, runs of a task); UX_AgentRuns_TaskItemId_Active UNIQUE (TaskItemId) WHERE [Status] IN (0, 1) (single active run, ADR 0044; violation -> `Agents.RunAlreadyActive`); IX (Status, QueuedAt) (sweeper stale query); CK Kind, Status, NextStage, EscalationKind (0..5), Attempt >= 0 |
-| StageExecutions | Id, AgentRunId, Stage tinyint, Cycle int, Output nvarchar(max), Outcome tinyint, Findings tinyint, TokensIn bigint, TokensOut bigint, At | FK AgentRunId CASCADE; IX AgentRunId; CK Stage, Outcome, Findings (0..7) |
-| ChangeProposals | Id, AgentRunId, Plan, DesignNotes, Patch, TestSummary (all nvarchar(max)), CreatedAt | FK AgentRunId CASCADE; UQ AgentRunId (0..1 per run) |
+| **AgentRuns** R | Id, TaskItemId, Kind tinyint, Status tinyint, QueuedAt, StartedAt NULL, FinishedAt NULL, TokensIn bigint, TokensOut bigint, TokenBudget int, FailureReason nvarchar(2000) NULL, LimitsMaxReviewCycles / LimitsMaxTestCycles / LimitsMaxStageExecutions / LimitsMaxAttempts int, Limits_Profile int (3.8, C3: PipelineProfile, Minimal = 0 for existing rows), ReviewCycles int, TestCycles int, NextStage tinyint NULL, Attempt int, EscalationKind tinyint NULL, LastHeartbeatAt NULL, Model nvarchar(200) NULL, PromptTemplate nvarchar(100) NULL, CancellationRequestedAt NULL, CancellationRequestedBy NULL (3.6), BaseCommit char(40) NULL, Branch nvarchar(255) NULL (3.8, C10) | FK TaskItemId -> TaskItems NO ACTION; FK CancellationRequestedBy -> Users NO ACTION (indexed); IX (TaskItemId, Status) (active runs, runs of a task); UX_AgentRuns_TaskItemId_Active UNIQUE (TaskItemId) WHERE [Status] IN (0, 1) (single active run, ADR 0044; violation -> `Agents.RunAlreadyActive`); IX (Status, QueuedAt) (sweeper stale query); CK Kind, Status, NextStage, EscalationKind (0..5), Attempt >= 0 |
+| StageExecutions | Id, AgentRunId, Stage tinyint, Cycle int, Output nvarchar(max) (3.8: camelCase JSON of the stage record, C6), Outcome tinyint, Findings tinyint, TokensIn bigint, TokensOut bigint, At, PromptTemplate nvarchar(100) NULL (3.8, C6) | FK AgentRunId CASCADE; IX AgentRunId; CK Stage, Outcome (0..3, MissingContext added in 3.8), Findings (0..7) |
+| ChangeProposals | Id, AgentRunId, Plan, DesignNotes, Patch, TestSummary, EditsJson (all nvarchar(max); EditsJson 3.8), BaseCommit char(40), Branch nvarchar(255) (3.8, C10), CreatedAt | FK AgentRunId CASCADE; UQ AgentRunId (0..1 per run) |
 
 Totals: identity 4, projects 3, tasks 8, agents 6 = **21 tables** (+ `__EFMigrationsHistory`).
 
@@ -210,9 +210,10 @@ erDiagram
         uniqueidentifier TaskItemId FK
         tinyint AuthorKind
         uniqueidentifier AuthorUserId FK
-        nvarchar_max Body
+        nvarchar4000 Body
         tinyint Outcome
         datetimeoffset At
+        uniqueidentifier RunId
     }
     tasks_ActivityEntries {
         uniqueidentifier Id PK
@@ -283,6 +284,9 @@ erDiagram
         nvarchar100 PromptTemplate
         datetimeoffset CancellationRequestedAt
         uniqueidentifier CancellationRequestedBy FK
+        int Limits_Profile
+        char40 BaseCommit
+        nvarchar255 Branch
         rowversion Version
     }
     agents_StageExecutions {
@@ -296,6 +300,7 @@ erDiagram
         bigint TokensIn
         bigint TokensOut
         datetimeoffset At
+        nvarchar100 PromptTemplate
     }
     agents_ChangeProposals {
         uniqueidentifier Id PK
@@ -304,6 +309,9 @@ erDiagram
         nvarchar_max DesignNotes
         nvarchar_max Patch
         nvarchar_max TestSummary
+        nvarchar_max EditsJson
+        char40 BaseCommit
+        nvarchar255 Branch
         datetimeoffset CreatedAt
     }
 
