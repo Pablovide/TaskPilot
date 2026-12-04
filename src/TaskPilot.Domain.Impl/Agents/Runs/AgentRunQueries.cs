@@ -56,6 +56,8 @@ public sealed class AgentRunQueries(ProjectAccessGuard access, IAgentRunReposito
 
     internal Task<Result> SaveRunAsync(AgentRun run, CancellationToken ct) => unitOfWork.SaveCheckedAsync(ct);
 
+    internal void DiscardChanges() => unitOfWork.DiscardChanges();
+
     private static bool TryOffset(string? cursor, out int offset)
     {
         offset = 0;

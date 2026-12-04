@@ -333,6 +333,10 @@ export function AssigneeControl({ task, person }: { task: TaskWithEtag; person: 
   // mutate-level onSuccess, so the dialog stayed open as "Reassign".
   const [mode, setMode] = useState<"assign" | "reassign" | null>(null);
   const [target, setTarget] = useState<Target>("human");
+  // DECISION (lead, 3.8 WS5b D2): whether the task was agent-assigned is also fixed when the dialog opens. Reading it from the live
+  // task flipped agentTarget to false as soon as the hand-over response put the agent in the cache, which unmounted AgentForm before
+  // its onClose ran, so the dialog stayed open (same pattern as the mode above).
+  const [openedOnAgent, setOpenedOnAgent] = useState(false);
   const open = mode !== null;
   const close = () => setMode(null);
   const opener = useRef<HTMLButtonElement>(null);
@@ -342,7 +346,7 @@ export function AssigneeControl({ task, person }: { task: TaskWithEtag; person: 
   const isAgent = assignee?.kind === "Agent";
   const runActive = (runs.data ?? []).some((r) => isRunActive(r.status));
   const locked = isAgent && runActive;
-  const agentTarget = target === "agent" && !isAgent;
+  const agentTarget = target === "agent" && !openedOnAgent;
   return (
     <>
       <div className="flex items-center justify-between gap-2">
@@ -355,6 +359,7 @@ export function AssigneeControl({ task, person }: { task: TaskWithEtag; person: 
           onClick={() => {
             if (locked) return;
             setTarget("human");
+            setOpenedOnAgent(isAgent);
             setMode(assignee ? "reassign" : "assign");
           }}
         >
@@ -392,7 +397,7 @@ export function AssigneeControl({ task, person }: { task: TaskWithEtag; person: 
         }
         returnFocusRef={opener}
       >
-        {!isAgent ? <TargetSwitch value={target} onChange={setTarget} /> : null}
+        {!openedOnAgent ? <TargetSwitch value={target} onChange={setTarget} /> : null}
         {agentTarget ? (
           <AgentForm task={task} firstAssignment={mode === "assign"} onClose={close} />
         ) : mode === "reassign" ? (

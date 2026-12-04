@@ -147,25 +147,25 @@ test('pipeline pass: planner, implementer, reviewer outputs match their schemas'
     assert.deepEqual(Object.keys(result).sort(), schemas[stage].required.slice().sort());
   }
   assert.deepEqual((await pipelineOutput('planner', '[stub:pipeline-pass]')).filesToChange, ['README', 'docs/taskpilot-e2e.md']);
-  assert.deepEqual((await pipelineOutput('implementer', '[stub:pipeline-pass]')).edits.map((e) => [e.path, e.kind]), [['README', 'Modify'], ['docs/taskpilot-e2e.md', 'Create']]);
-  assert.equal((await pipelineOutput('reviewer', '[stub:pipeline-pass]')).outcome, 'Pass');
+  assert.deepEqual((await pipelineOutput('implementer', '[stub:pipeline-pass]')).edits.map((e) => [e.path, e.kind]), [['README', 'modify'], ['docs/taskpilot-e2e.md', 'create']]);
+  assert.equal((await pipelineOutput('reviewer', '[stub:pipeline-pass]')).outcome, 'pass');
 });
 
 test('pipeline stage is detected from the schema name', async () => {
   assert.equal((await pipelineOutput('planner', '[stub:pipeline-pass]')).steps.length, 2);
   assert.equal((await pipelineOutput('implementer', '[stub:pipeline-pass]')).edits.length, 2);
-  assert.equal((await pipelineOutput('reviewer', '[stub:pipeline-pass]')).outcome, 'Pass');
+  assert.equal((await pipelineOutput('reviewer', '[stub:pipeline-pass]')).outcome, 'pass');
 });
 
 test('pipeline bounce1: first review bounces then passes', async () => {
   await reset();
-  assert.equal((await pipelineOutput('reviewer', '[stub:pipeline-bounce1]', 'TP-20')).outcome, 'Bounce');
-  assert.equal((await pipelineOutput('reviewer', '[stub:pipeline-bounce1]', 'TP-20')).outcome, 'Pass');
+  assert.equal((await pipelineOutput('reviewer', '[stub:pipeline-bounce1]', 'TP-20')).outcome, 'bounce');
+  assert.equal((await pipelineOutput('reviewer', '[stub:pipeline-bounce1]', 'TP-20')).outcome, 'pass');
 });
 
 test('pipeline loop: reviewer always bounces', async () => {
-  assert.equal((await pipelineOutput('reviewer', '[stub:pipeline-loop]', 'TP-21')).outcome, 'Bounce');
-  assert.equal((await pipelineOutput('reviewer', '[stub:pipeline-loop]', 'TP-21')).outcome, 'Bounce');
+  assert.equal((await pipelineOutput('reviewer', '[stub:pipeline-loop]', 'TP-21')).outcome, 'bounce');
+  assert.equal((await pipelineOutput('reviewer', '[stub:pipeline-loop]', 'TP-21')).outcome, 'bounce');
 });
 
 test('pipeline missing: planner asks a question', async () => {
@@ -202,5 +202,13 @@ test('analyst scripts unchanged', async () => {
 });
 
 test('unknown marker falls back to pass', async () => {
-  assert.equal((await pipelineOutput('reviewer', '[stub:unknown]')).outcome, 'Pass');
+  assert.equal((await pipelineOutput('reviewer', '[stub:unknown]')).outcome, 'pass');
+});
+
+test('pipeline enum values use the schema camelCase names (3.8 D1)', async () => {
+  const kinds = (await pipelineOutput('implementer', '[stub:pipeline-pass]')).edits.map((e) => e.kind);
+  for (const kind of kinds) assert.ok(['modify', 'create', 'delete'].includes(kind), kind);
+  const review = await pipelineOutput('reviewer', '[stub:pipeline-loop]', 'TP-D1');
+  assert.ok(['pass', 'bounce', 'blocked'].includes(review.outcome), review.outcome);
+  for (const finding of review.findings) assert.ok(['design', 'pattern', 'other'].includes(finding), finding);
 });

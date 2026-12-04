@@ -9,12 +9,8 @@ import {
 // Pipeline API integration (P3-P5, P8, P12, C13, C24-C25), on throwaway projects linked to octocat/Hello-World and the
 // deterministic Ollama stub (ADR 0134).
 //
-// Known defect (WS5b report, D1): the WS5a stub answers the Implementer and Reviewer stages with PascalCase enum values
-// ("Modify", "Create", "Pass", "Bounce") and the finding "Correctness". The Worker's schema validator compares enum members
-// exactly against the generated schema ("modify" / "create" / "delete", "pass" / "bounce" / "blocked", findings "design" /
-// "pattern" / "other"), so every Implementer answer is invalid and the run escalates Blocked after three attempts. Every case
-// that needs a valid Implementer answer is marked `test.fail` with this reason; an accidental fix shows up as an unexpected pass.
-const STUB_ENUM_DEFECT = "D1: the LLM stub's Implementer/Reviewer enum values are PascalCase, so the Worker rejects every Implementer answer";
+// Defects D1 (stub enum casing), D3 (cancellation racing the run start) and D4 (stage order) found by WS5b are fixed by the
+// lead (status.md); every case runs without `test.fail`.
 
 let sessions: KanbanSessions;
 let networkSkip: string | null = null;
@@ -112,7 +108,6 @@ test.describe("agent pipeline API (repository network required)", () => {
 
   test("handover runs Planner, Implementer, Reviewer and records a downloadable proposal and memory summary", async ({ request }) => {
     test.setTimeout(240_000);
-    test.fail(true, STUB_ENUM_DEFECT);
     const { task } = await readyTask(request, "pipeline-pass");
     const queued = await handOver(request, task.id, "pipeline-pass");
     expect(queued).toMatchObject({ kind: "Pipeline", status: "Queued", profile: "Minimal" });
@@ -156,7 +151,6 @@ test.describe("agent pipeline API (repository network required)", () => {
 
   test("review bounce loops once through Implementer and then succeeds", async ({ request }) => {
     test.setTimeout(240_000);
-    test.fail(true, STUB_ENUM_DEFECT);
     const { task } = await readyTask(request, "pipeline-bounce1");
     const queued = await handOver(request, task.id, "pipeline-bounce1");
     const run = await waitAgentRun(request, sessions.ada, queued.id as string, 180_000);
@@ -169,7 +163,6 @@ test.describe("agent pipeline API (repository network required)", () => {
 
   test("review loop escalates on the fourth bounce, flags the task blocked and keeps the agent assignee", async ({ request }) => {
     test.setTimeout(240_000);
-    test.fail(true, STUB_ENUM_DEFECT);
     const { task } = await readyTask(request, "pipeline-loop");
     const queued = await handOver(request, task.id, "pipeline-loop");
     const run = await waitAgentRun(request, sessions.ada, queued.id as string, 180_000);
@@ -183,9 +176,7 @@ test.describe("agent pipeline API (repository network required)", () => {
 
   test("an invalid repository search escalates as Blocked after three Implementer attempts", async ({ request }) => {
     test.setTimeout(180_000);
-    // DECISION: no test.fail. The P6 contract (the third invalid EditSet answer escalates Blocked through the helper, no
-    // Implementer stage recorded) currently holds, but D1 produces the same observable result for every scenario, so this case
-    // only discriminates the bad edit once the stub's enum casing is fixed.
+    // With D1 fixed, only the bad-edit search text makes the Implementer answer invalid (P6: three attempts, then Blocked).
     const { task } = await readyTask(request, "pipeline-bad-edit");
     const queued = await handOver(request, task.id, "pipeline-bad-edit");
     const run = await waitAgentRun(request, sessions.ada, queued.id as string, 120_000);
@@ -219,7 +210,6 @@ test.describe("agent pipeline API (repository network required)", () => {
     test.setTimeout(300_000);
     const dockerSkip = dockerSkipReason(WORKER_CONTAINER);
     test.skip(dockerSkip !== null, dockerSkip ?? "");
-    test.fail(true, STUB_ENUM_DEFECT);
     const { task } = await readyTask(request, "pipeline-slow");
     const queued = await handOver(request, task.id, "pipeline-slow");
     await waitAgentRun(request, sessions.ada, queued.id as string, 30_000, (run) => run.status === "Running");

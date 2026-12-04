@@ -50,12 +50,12 @@ function pipelineOutput(stage, scenario, bounceCount) {
   };
   if (stage === 'implementer') return {
     edits: [
-      { path: 'README', kind: 'Modify', search: scenario === 'pipeline-bad-edit' ? 'This text is not in README.' : 'Hello World!', replace: 'Hello TaskPilot!', content: null },
-      { path: 'docs/taskpilot-e2e.md', kind: 'Create', search: null, replace: null, content: 'TaskPilot end-to-end fixture note.' },
+      { path: 'README', kind: 'modify', search: scenario === 'pipeline-bad-edit' ? 'This text is not in README.' : 'Hello World!', replace: 'Hello TaskPilot!', content: null },
+      { path: 'docs/taskpilot-e2e.md', kind: 'create', search: null, replace: null, content: 'TaskPilot end-to-end fixture note.' },
     ], notes: 'Applied the requested greeting update.', missingContext: null,
   };
   const bounce = scenario === 'pipeline-loop' || (scenario === 'pipeline-bounce1' && bounceCount === 0);
-  return { outcome: bounce ? 'Bounce' : 'Pass', findings: bounce ? ['Correctness'] : [], rationale: bounce ? 'Please adjust the proposed change.' : 'The changes match the task and are reviewable.', comments: [{ path: 'README', note: 'Greeting update is clear.' }] };
+  return { outcome: bounce ? 'bounce' : 'pass', findings: bounce ? ['other'] : [], rationale: bounce ? 'Please adjust the proposed change.' : 'The changes match the task and are reviewable.', comments: [{ path: 'README', note: 'Greeting update is clear.' }] };
 }
 
 function roundsIn(messages) {

@@ -10,14 +10,8 @@ import {
 // Hand-over UI (P10, C20-C27): dialog 05 agent step, run panel, board chip, proposal and diff, task memory. Screenshots at
 // 1440x900 go to docs/orchestration/agent-pipeline/screens/.
 //
-// Known defects (WS5b report):
-// - D1: the LLM stub's PascalCase enum values make the Worker reject every Implementer answer, so no run reaches a proposal.
-// - D2: after a successful hand-over the dialog stays open. AssigneeControl derives `agentTarget` from the live task
-//   (`target === "agent" && !isAgent`); the 202 refreshes the task to the agent, AgentForm unmounts before its mutate-level
-//   `onSuccess: onClose` runs, and the dialog re-renders as the human ReassignForm.
+// WS5b defects D1 (stub enum casing) and D2 (dialog stayed open after the hand-over) are fixed by the lead (status.md).
 const SCREENS = "../docs/orchestration/agent-pipeline/screens";
-const D1 = "D1: the LLM stub's Implementer/Reviewer enum values are PascalCase, so the Worker rejects every Implementer answer";
-const D2 = "D2: the hand-over dialog stays open after the 202 and re-renders as the human reassignment form";
 
 let sessions: KanbanSessions;
 let project: ThrowawayProject;
@@ -109,10 +103,7 @@ test.describe("agent hand-over UI (P10, C20-C27)", () => {
     await expect(dialog.getByText("Task memory", { exact: false }).first()).toBeVisible();
     await screenshot(page, "handover-dialog");
     await submit.click();
-    // DECISION: D2 is asserted in its own expected-failure case; here the dialog is dismissed so the rest of the flow runs.
-    await expect(dialog.getByRole("button", { name: "Reassign to AI Agent" })).toBeHidden({ timeout: 15_000 });
-    if (await dialog.isVisible()) await page.keyboard.press("Escape");
-    await expect(dialog).toBeHidden();
+    await expect(dialog).toBeHidden({ timeout: 15_000 });
 
     const panel = runPanel(page);
     await expect(panel).toBeVisible({ timeout: 30_000 });
@@ -149,7 +140,6 @@ test.describe("agent hand-over UI (P10, C20-C27)", () => {
 
   test("the hand-over dialog closes once the agent run is queued", async ({ page, request }) => {
     test.setTimeout(120_000);
-    test.fail(true, D2);
     const task = await seed(request, "pipeline-slow");
     await gotoApp(page, `/projects/${project.id}/tasks/${task.id}`);
     const { dialog, submit } = await fillAgentStep(page);
@@ -185,13 +175,13 @@ test.describe("agent hand-over UI (P10, C20-C27)", () => {
 
   test("a successful run shows the proposal and its diff, downloads the patch and adds the summary to Task memory", async ({ page, request }) => {
     test.setTimeout(180_000);
-    test.fail(true, D1);
     const task = await seed(request, "pipeline-pass");
     const run = await apiHandOver(request, task);
     await gotoApp(page, `/projects/${project.id}/tasks/${task.id}`);
     const panel = runPanel(page);
     await expect(panel.getByText("Succeeded", { exact: true })).toBeVisible({ timeout: 120_000 });
-    for (const stage of ["Planner", "Implementer", "Reviewer"]) await expect(chip(panel, stage)).toContainText("done");
+    for (const stage of ["Planner", "Implementer"]) await expect(chip(panel, stage)).toContainText("done");
+    await expect(chip(panel, "Reviewer")).toContainText("passed");
 
     const proposal = page.getByRole("region", { name: "Change proposal" });
     await expect(proposal).toBeVisible();

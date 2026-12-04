@@ -8,7 +8,7 @@ internal sealed class AgentRunRepository(TaskPilotDbContext context) : IAgentRun
 {
     public Task<AgentRun?> GetByIdAsync(AgentRunId id, CancellationToken cancellationToken = default) =>
         context.Set<AgentRun>()
-            .Include(r => r.Stages)
+            .Include(r => r.Stages.OrderBy(s => s.At))
             .Include(r => r.Proposal)
             .AsSplitQuery()
             .SingleOrDefaultAsync(r => r.Id == id, cancellationToken);
@@ -37,7 +37,7 @@ internal sealed class AgentRunRepository(TaskPilotDbContext context) : IAgentRun
 
     public async Task<IReadOnlyList<AgentRun>> GetActiveByTaskAsync(TaskItemId taskItemId, CancellationToken cancellationToken = default) =>
         await context.Set<AgentRun>()
-            .Include(r => r.Stages)
+            .Include(r => r.Stages.OrderBy(s => s.At))
             .Include(r => r.Proposal)
             .AsSplitQuery()
             .Where(r => r.TaskItemId == taskItemId && (r.Status == AgentRunStatus.Queued || r.Status == AgentRunStatus.Running))
@@ -47,7 +47,7 @@ internal sealed class AgentRunRepository(TaskPilotDbContext context) : IAgentRun
     public async Task<IReadOnlyList<AgentRun>> GetByTaskAsync(TaskItemId taskItemId, CancellationToken cancellationToken = default) =>
         await context.Set<AgentRun>()
             .AsNoTracking()
-            .Include(r => r.Stages)
+            .Include(r => r.Stages.OrderBy(s => s.At))
             .Include(r => r.Proposal)
             .AsSplitQuery()
             .Where(r => r.TaskItemId == taskItemId)
@@ -64,7 +64,7 @@ internal sealed class AgentRunRepository(TaskPilotDbContext context) : IAgentRun
         ArgumentOutOfRangeException.ThrowIfLessThan(max, 1);
 
         return await StaleQuery(queuedBefore, heartbeatBefore, max)
-            .Include(r => r.Stages)
+            .Include(r => r.Stages.OrderBy(s => s.At))
             .Include(r => r.Proposal)
             .AsSplitQuery()
             .ToListAsync(cancellationToken);
