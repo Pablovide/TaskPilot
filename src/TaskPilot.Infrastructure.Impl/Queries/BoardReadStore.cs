@@ -67,10 +67,11 @@ internal sealed class BoardReadStore(TaskPilotDbContext db) : IBoardReadStore
         var taskIds = rows.Select(r => r.Id).ToList();
         var activeRuns = (await db.Set<AgentRun>().AsNoTracking()
                 .Where(run => (run.Status == AgentRunStatus.Queued || run.Status == AgentRunStatus.Running) && taskIds.Contains(run.TaskItemId))
-                .Select(run => new { run.TaskItemId, Id = run.Id.Value, run.Kind, run.Status, run.QueuedAt })
+                .Select(run => new { run.TaskItemId, Id = run.Id.Value, run.Kind, run.Status, run.QueuedAt, run.NextStage, run.ReviewCycles })
                 .ToListAsync(cancellationToken))
             .GroupBy(run => run.TaskItemId)
-            .ToDictionary(g => g.Key, g => g.OrderByDescending(run => run.QueuedAt).Select(run => new BoardActiveRunReadModel(run.Id, run.Kind.ToString(), run.Status.ToString())).First());
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(run => run.QueuedAt).Select(run => new BoardActiveRunReadModel(
+                run.Id, run.Kind.ToString(), run.Status.ToString(), run.NextStage?.ToString(), run.ReviewCycles)).First());
 
         var assigneeIds = rows.Where(r => r.AssigneeUserId is not null).Select(r => r.AssigneeUserId!.Value.Value).Distinct().ToList();
         var names = (await db.Set<User>().AsNoTracking().Select(u => new { Id = u.Id.Value, Name = u.DisplayName.Value })

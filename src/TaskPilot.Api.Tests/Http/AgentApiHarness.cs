@@ -18,6 +18,7 @@ using TaskPilot.Api.Http;
 using TaskPilot.Domain.Agents.Providers;
 using TaskPilot.Domain.Agents.Refinement;
 using TaskPilot.Domain.Agents.Runs;
+using TaskPilot.Domain.Agents.Memory;
 using TaskPilot.Domain.Common.Ids;
 using TaskPilot.Domain.Common.Messaging;
 using TaskPilot.Domain.Common.Primitives;
@@ -59,6 +60,7 @@ internal sealed class AgentApiHarness : IAsyncDisposable
         builder.Services.AddScoped<ProjectAccessGuard>(); builder.Services.AddScoped<AnalystRunQueuer>();
         builder.Services.AddScoped<AgentRunCommands>(); builder.Services.AddScoped<AgentRunQueries>();
         builder.Services.AddScoped<RefinementCommands>(); builder.Services.AddScoped<RefinementQueries>();
+        builder.Services.AddScoped<TaskSummaryCommands>(); builder.Services.AddScoped<TaskSummaryQueries>();
         builder.Services.AddTaskPilotAuth(builder.Configuration);
         foreach (var hosted in builder.Services.Where(d => d.ServiceType == typeof(IHostedService)).ToList()) builder.Services.Remove(hosted);
         var app = builder.Build(); app.UseTaskPilotAuth(); app.UseAuthorization(); app.MapControllers(); await app.StartAsync();
@@ -113,6 +115,27 @@ internal sealed class AgentApiStore : IProjectRepository, ITaskItemRepository, I
         var r = AgentRun.Queue(Task.Id, AgentRunKind.Analyst, 4000, RunLimits.Default, Actor.Human(User), DateTimeOffset.UtcNow).Value;
         if (terminal) { r.Start(DateTimeOffset.UtcNow); r.Succeed(null, DateTimeOffset.UtcNow); }
         Runs.Add(r); return r;
+    }
+    public AgentRun AddPipelineRun(bool proposal = false, bool includeImplementer = false)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var run = AgentRun.Queue(Task.Id, AgentRunKind.Pipeline, 4000, RunLimits.Default, Actor.Human(User), now).Value;
+        run.Start(now);
+        run.RecordBase(new string('a', 40), BranchName.Create("work").Value);
+        run.RecordStage(PipelineStage.Planner, """{"plan":"Plan","steps":["step"],"filesToRead":[],"filesToChange":["README"],"missingContext":null}""", StageOutcome.Pass, ReviewFindingKinds.None, TokenUsage.Zero, now);
+        if (includeImplementer || proposal)
+        {
+            run.RecordStage(PipelineStage.Implementer, """{"edits":[{"path":"README","kind":"modify","search":"secret source","replace":"private replacement","content":null}],"notes":"notes","missingContext":null}""", StageOutcome.Pass, ReviewFindingKinds.None, TokenUsage.Zero, now);
+        }
+        if (proposal)
+        {
+            run.RecordStage(PipelineStage.Reviewer, """{"outcome":"pass","findings":0,"rationale":"Looks good","comments":[]}""", StageOutcome.Pass, ReviewFindingKinds.None, TokenUsage.Zero, now);
+            var change = ChangeProposal.Create("Plan", "", "--- a/README\n+++ b/README\n@@ -1 +1 @@\n-old\n+new\n", ChangeProposal.TestsNotExecuted,
+                "[{\"path\":\"README\",\"kind\":\"modify\",\"search\":\"old\",\"replace\":\"new\",\"content\":null}]", new string('a', 40), BranchName.Create("work").Value, now).Value;
+            run.Succeed(change, now);
+        }
+        Runs.Add(run);
+        return run;
     }
     public Task<Project?> GetByIdAsync(ProjectId id, CancellationToken cancellationToken = default) => global::System.Threading.Tasks.Task.FromResult(id == Project.Id ? Project : null);
     public Task AddAsync(Project project, CancellationToken cancellationToken = default) => global::System.Threading.Tasks.Task.CompletedTask;

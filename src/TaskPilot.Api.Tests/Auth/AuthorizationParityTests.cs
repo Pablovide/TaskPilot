@@ -28,13 +28,9 @@ public class AuthorizationParityTests
     /// </summary>
     private static readonly Dictionary<string, string> PendingProjectAccess = new(StringComparer.Ordinal)
     {
-        ["GetAgentRunProposal"] = "task 3.7",
         ["ApproveAgentRunProposal"] = "task 3.7",
         ["ListTaskCheckpoints"] = "task 3.7",
         ["AddTaskCheckpoint"] = "task 3.7",
-        ["ListTaskSummaries"] = "task 3.7",
-        ["AddTaskSummary"] = "task 3.7",
-        ["DownloadAgentRunProposalPatch"] = "task 3.8 (WS3)",
     };
 
     private static readonly HashSet<string> Levels = ["Anonymous", "Authenticated", "Administrator", "ProjectAccess"];
