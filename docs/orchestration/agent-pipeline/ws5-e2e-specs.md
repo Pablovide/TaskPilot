@@ -27,6 +27,13 @@ diff, download the patch, see the summary in Task memory, cancel a slow run and 
 the board; screenshots 1440x900 (dialog 05 agent step, run panel running, proposal with diff, memory section, board with an agent
 card) to `docs/orchestration/agent-pipeline/screens/`.
 
+## Requests from WS4 (yours)
+
+- Cover the pure web helpers in `web/e2e/logic.spec.ts`: `parseUnifiedDiff`, `stageChipLabel` / `describePipelineStages`,
+  `patchFileName`, the activity copy of AgentStageCompleted, AgentHandover, SummaryAdded and `followUp`.
+- Update `web/e2e/smoke.spec.ts` (~line 79): Reassign is now enabled on an idle agent-assigned task.
+- Update the ActivityTypes logic test (15 -> 19 types).
+
 ## Required
 
 The new specs green; the WHOLE suite green on the e2e stack (report passed / skipped / failed counts); flaky results rerun once and

@@ -83,3 +83,6 @@ rules: `shared-rules.md` (section 0 + shared rules of the prompt, part of every 
   board fields and all named tests missing; the worker itself reported `failed`. Same Codex pattern as 3.5b and 3.6. Sent back
   (follow-up ctx_a735421421f3) with an ordered checklist and "finish the rest even if one item cannot be done".
 - WS5a (Codex) done: 6e1ec1e, every named stub test present (lead-checked by name), `node --test` 23/23 green, compose override valid, ADR 0134 (stub part). Waits for the integration order (after WS2, WS1, WS3).
+- WS4 (Claude Code) done: c1e9308, e1de6a8; lint/typecheck/build green, colour grep 0; Figma MCP read 2:445 and 2:257
+  (deviations in ws4-report.md); ADR 0133. Its test requests (pure helpers, smoke.spec Reassign, ActivityTypes 19) were added to the
+  WS5b brief. Waits for the integration order (last).
