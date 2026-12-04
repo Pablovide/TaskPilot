@@ -1,4 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
+using TaskPilot.Domain.Agents.Choreography;
+using TaskPilot.Domain.Agents.Handover;
+using TaskPilot.Domain.Agents.Memory;
 using TaskPilot.Domain.Agents.Providers;
 using TaskPilot.Domain.Agents.Runs;
 using TaskPilot.Domain.Agents.Refinement;
@@ -48,6 +51,11 @@ public static class DomainServiceCollectionExtensions
         services.AddScoped<AgentRunQueries>();
         services.AddScoped<RefinementCommands>();
         services.AddScoped<RefinementQueries>();
+        // Tasks 3.7/3.8 (WS1): the hand-over port of AssignTask (C12), the task memory provider (C17) and the follow-up note of
+        // the choreography handlers (C16).
+        services.AddAgentHandover();
+        services.AddTaskMemory();
+        services.AddAgentChoreography();
         // DECISION (3.5b WS2): a factory, because only the Worker resolves the handler and only the Worker has its ports (the Api must
         // not fail its start-up validation for it). Registered by Type: a typed lambda would put a Projects type in a signature here.
         services.AddScoped(typeof(RepositorySyncHandler), CreateRepositorySyncHandler);

@@ -27,7 +27,7 @@ public class AgentRunActivityHandlerTests
         _runs = new FakeAgentRunRepository(_store, new RunTracking());
     }
 
-    private AgentRunFinishedActivityHandler Finished() => new(_activity, _runs, _providers, _pricing);
+    private AgentRunFinishedActivityHandler Finished() => new(_activity, _runs, _providers, _pricing, new TaskPilot.Domain.Agents.Choreography.PipelineFollowUps());
 
     private AgentRun Queue()
     {

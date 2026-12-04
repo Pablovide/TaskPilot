@@ -125,6 +125,13 @@ public class DependencyConventionTests
             // DECISION (3.6 WS3): agent API application services join run/refinement, provider, project and task ports for one use case.
             [AgentRunsServicesNamespace] = ["Agents", "Providers", "Projects", "Tasks"],
             [AgentRefinementServicesNamespace] = ["Agents", "Providers", "Projects", "Tasks"],
+            // DECISION (ADR 0127, tasks 3.7/3.8 WS1): the hand-over service implements the Tasks port IAgentAssignment (C12): it
+            // loads the task through the project access guard, applies Assign/Reassign and answers the task read model.
+            ["TaskPilot.Domain.Agents.Handover"] = ["Tasks", "Projects"],
+            // DECISION (ADR 0128): task memory is built from the task (reassignments, summaries) and summaries are task entities.
+            ["TaskPilot.Domain.Agents.Memory"] = ["Tasks"],
+            // DECISION (ADR 0128, C16): the choreography handlers move, block, reassign and summarise the run's task.
+            ["TaskPilot.Domain.Agents.Choreography"] = ["Tasks"],
         };
 
         foreach (var type in DomainAssembly.AllTypes)

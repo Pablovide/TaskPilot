@@ -69,6 +69,10 @@ internal sealed class AnalystHarness
 
     public FakePromptBuilder Prompts { get; } = new();
 
+    /// <summary>The real task memory provider (task 3.7, C17) with the default share.</summary>
+    public TaskPilot.Domain.Agents.Memory.ITaskMemoryProvider Memory { get; set; } =
+        new TaskPilot.Domain.Agents.Memory.TaskMemoryProvider(new CharacterTokenEstimator(), AgentRuntimeOptions.DefaultMemoryShare);
+
     public FixedClock Clock { get; } = new(Now);
 
     public PromptPlan Plan => Assert.Single(Calls.Plans);
@@ -84,7 +88,7 @@ internal sealed class AnalystHarness
     public static AnalystOutput NotReady(params string[] questions) => new(questions, ScoreOf(5), false, Rationale);
 
     public AnalystRunHandler Handler() =>
-        new(Rounds, Tasks, Projects, Repository, Options, Log);
+        new(Rounds, Tasks, Projects, Repository, Options, Log, Memory);
 
     /// <summary>The handler's own outcome (its effects not applied yet), as the executor receives it.</summary>
     public AgentRunOutcome? HandlerOutcome { get; private set; }

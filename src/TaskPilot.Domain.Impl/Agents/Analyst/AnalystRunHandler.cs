@@ -1,4 +1,5 @@
 using TaskPilot.Domain.Agents.Llm;
+using TaskPilot.Domain.Agents.Memory;
 using TaskPilot.Domain.Agents.Llm.Schemas;
 using TaskPilot.Domain.Agents.Refinement;
 using TaskPilot.Domain.Agents.Runs;
@@ -33,7 +34,8 @@ public sealed class AnalystRunHandler(
     IProjectRepository projects,
     IRepositoryContextProvider repositoryContext,
     AnalystOptions options,
-    IAgentRunLog log) : IAgentRunHandler
+    IAgentRunLog log,
+    ITaskMemoryProvider memory) : IAgentRunHandler
 {
     /// <summary>The Warning event name when the repository context is unavailable for another reason than RepositoryNotSynced.</summary>
     public const string RepositoryContextUnavailableEvent = "Analyst.RepositoryContextUnavailable";
@@ -90,6 +92,14 @@ public sealed class AnalystRunHandler(
         var sections = AnalystPromptInput.BuildSections(
             task, TaskKey(project, task), taskRounds, repositoryText, roundNumber, options.MaxRounds, options.MaxQuestionsPerRound,
             callBudget, repositoryBudget);
+
+        // P4, C17 (task 3.7): the task's memory (hand-overs and run summaries) as the reserved, untrusted memory section. A task
+        // without history adds nothing, so its prompt is exactly the 3.6 one.
+        if (memory.Build(task, memory.BudgetFor(callBudget)) is { } memorySection)
+        {
+            sections = [.. sections, memorySection];
+        }
+
         var plan = context.Prompts.CreatePlan(
             AnalystPromptInput.Template, sections, LlmOutputSchemas.For<AnalystOutput>(), options.MaxOutputTokens, options.Temperature);
 
