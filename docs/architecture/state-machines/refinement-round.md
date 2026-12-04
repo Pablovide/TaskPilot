@@ -78,3 +78,10 @@ Gaps after task 3.6 (ADRs 0114, 0119):
 
 The sequence above shows the logical order; in the code the effects are staged by `AnalystRunHandler` and committed with `Succeed`
 by the executor (not by an `AgentRunStatusChanged` handler).
+
+Task memory in the analyst prompt (3.7, C17, ADR 0128): when the task has history (a reassignment or a summary),
+`AnalystRunHandler` appends the `memory` section from `ITaskMemoryProvider` after its own sections, with the configured share of
+the call budget (`Agents__Memory__Share`, 0.15). It is untrusted data like the description and the conversation, and the builder
+shrinks it last (after the repository context and the conversation). A task in refinement usually has no history, so the
+analyst prompt and its golden example (`agents/analyst.prompt-example.md`) are unchanged; nothing else in the round's machine
+changes.

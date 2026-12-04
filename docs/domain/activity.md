@@ -53,13 +53,16 @@ text of `data`.
 | 6 | `CommentAdded` | `CommentAdded` | `commentId` (id), `replyTo?` (id of the parent comment) | `{"v":1,"commentId":"6a2d8f30-5e19-4b7c-9d04-e1c3a5b7f299"}` |
 | 7 | `RefinementEvaluated` | `RefinementRoundEvaluated` (3.6) | `roundNumber`, `outcome` (`"Ready"` or `"NeedsAnotherRound"`), `proposedScore`, `confirmedScore?` (Ready only), `questions` (count of the round's questions), `promotion?` (`"Failed"` when the automatic promotion to ToDo failed, R8), `error?` (its domain error code, e.g. `Tasks.Blocked`, `Tasks.InvalidTransition`) | `{"v":1,"roundNumber":1,"outcome":"Ready","proposedScore":5,"confirmedScore":5,"questions":0,"promotion":"Failed","error":"Tasks.Blocked"}` |
 | 8 | `AgentRunStarted` | `AgentRunStatusChanged` into `Running` (3.6) | `kind` (`"Analyst"` or `"Pipeline"`), `attempt` (integer, the run's attempt after the start; a restart after an interruption writes a new entry) | `{"v":1,"kind":"Analyst","attempt":1}` |
-| 9 | `AgentRunFinished` | `AgentRunStatusChanged` into `Succeeded`, `Failed`, `Escalated` or `Cancelled` (3.6) | `kind`, `status` (`"Succeeded"`, `"Failed"`, `"Escalated"`, `"Cancelled"`), `escalationKind?` (the `EscalationKind` name, Escalated only), `reason?` (the run's sanitized reason, Failed and Escalated only), `tokens` (`{input, output, total}`, the run totals), `durationMs` (integer, `FinishedAt - StartedAt`, the last attempt only: a run re-executed after an interruption reports the duration of its final attempt; 0 for a run cancelled while Queued), `promptTemplate?` (for example `"analyst.v1"`) | `{"v":1,"kind":"Analyst","status":"Escalated","escalationKind":"Blocked","reason":"The model output was invalid after 3 attempts.","tokens":{"input":3600,"output":900,"total":4500},"durationMs":42500,"promptTemplate":"analyst.v1"}` |
+| 9 | `AgentRunFinished` | `AgentRunStatusChanged` into `Succeeded`, `Failed`, `Escalated` or `Cancelled` (3.6) | `kind`, `status` (`"Succeeded"`, `"Failed"`, `"Escalated"`, `"Cancelled"`), `escalationKind?` (the `EscalationKind` name, Escalated only), `reason?` (the run's sanitized reason, Failed and Escalated only), `tokens` (`{input, output, total}`, the run totals), `durationMs` (integer, `FinishedAt - StartedAt`, the last attempt only: a run re-executed after an interruption reports the duration of its final attempt; 0 for a run cancelled while Queued), `promptTemplate?` (for example `"analyst.v1"`); Pipeline runs only (3.7, C14): `profile` (`PipelineProfile` name), `reviewCycles` (integer, review loops used), `followUp?` (`"not-applied:<error code>"` when a choreography follow-up did not apply, P5) | `{"v":1,"kind":"Analyst","status":"Escalated","escalationKind":"Blocked","reason":"The model output was invalid after 3 attempts.","tokens":{"input":3600,"output":900,"total":4500},"durationMs":42500,"promptTemplate":"analyst.v1"}` |
 | 10 | `DetailsEdited` | `TaskDetailsEdited` | `fields` (array of the changed field names, in this order, at least one: `"title"`, `"description"`) | `{"v":1,"fields":["title","description"]}` |
 | 11 | `CommentEdited` | `CommentEdited` | `commentId` (id) | `{"v":1,"commentId":"6a2d8f30-5e19-4b7c-9d04-e1c3a5b7f299"}` |
 | 12 | `AttachmentAdded` | `AttachmentAdded` | `attachmentId` (id), `fileName` (string, the sanitised display name as stored on the attachment, at most 255 chars), `sizeBytes` (integer) | `{"v":1,"attachmentId":"1b4d7e92-0a68-4c3f-8e5b-d2f9a1c6b377","fileName":"design.pdf","sizeBytes":245760}` |
 | 13 | `LinkAdded` | `TaskLinkAdded` | `linkId` (id), `targetTaskId` (id), `targetKey?` (`<ProjectKey>-<Number>` of the target, omitted when it cannot be resolved), `linkType` (link type) | `{"v":1,"linkId":"0c9f2e41-8d37-4b5a-a6e0-3f1b7d9c5a44","targetTaskId":"7d1c4a90-2b6e-4f35-9a18-c0e5b3d2f711","targetKey":"TP-43","linkType":"Blocks"}` |
 | 14 | `LinkRemoved` | `TaskLinkRemoved` | same as `LinkAdded` | `{"v":1,"linkId":"0c9f2e41-8d37-4b5a-a6e0-3f1b7d9c5a44","targetTaskId":"7d1c4a90-2b6e-4f35-9a18-c0e5b3d2f711","targetKey":"TP-43","linkType":"Blocks"}` |
 | 15 | `AgentRunQueued` | `AgentRunQueued` (3.6, closes G1) | `kind`, `tokenBudget` (integer, the budget copied from the provider configuration) | `{"v":1,"kind":"Analyst","tokenBudget":20000}` |
+| 16 | `AgentStageCompleted` | `AgentStageRecorded` (3.7, C14) | `runId` (id), `stage` (`PipelineStage` name), `cycle` (integer, the review loop), `outcome` (`StageOutcome` name), `findings` (array of `ReviewFindingKinds` names, empty when none), `tokens` (`{input, output, total}`, the stage's own usage), `promptTemplate?` | `{"v":1,"runId":"5c7e1a2b-9d34-4f60-8b1e-2a3c4d5e6f70","stage":"Reviewer","cycle":1,"outcome":"Bounce","findings":["Other"],"tokens":{"input":100,"output":20,"total":120},"promptTemplate":"reviewer.v1"}` |
+| 17 | `AgentHandover` | Pipeline `AgentRunQueued` of a hand-over (3.7, C14) | `runId` (id), `from` (`ref`, the human), `to` (`ref`, the agent), `instruction` (one line, at most 140 characters, `…` when cut), `branch?` | `{"v":1,"runId":"5c7e1a2b-9d34-4f60-8b1e-2a3c4d5e6f70","from":{"kind":"Human","id":"3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10","name":"Priya Nair"},"to":{"kind":"Agent"},"instruction":"Fix the greeting in README.","branch":"tp-42-greeting"}` |
+| 18 | `SummaryAdded` | `TaskSummaryAdded` (3.7, C14) | `summaryId` (id), `outcome` (`SummaryOutcome` name), `authorKind` (`"Human"` or `"Agent"`), `runId?` (the run of a run summary) | `{"v":1,"summaryId":"8e1f3a5c-7b29-4d60-a1c3-e5f7091b2d34","outcome":"Completed","authorKind":"Agent","runId":"5c7e1a2b-9d34-4f60-8b1e-2a3c4d5e6f70"}` |
 
 Decisions behind the rows:
 
@@ -77,6 +80,14 @@ Decisions behind the rows:
   `{roundNumber, outcome, proposedScore, confirmedScore?, questions, promotion?, error?}`, C16). `promotion: "Failed"` and `error`
   (the domain error code, e.g. `Tasks.Blocked`) are present only when the analyst's automatic promotion of a Ready round failed;
   that failure is carried by this one entry, never by a second one (3.6 review 1 R1-15).
+
+- **Pipeline entries (3.7, C14, ADR 0127/0128).** A hand-over from a human to the agent writes ONE entry, `AgentHandover`
+  (actor: the human who handed over; time: the reassignment), never also `Reassigned`; agent -> human and human -> human stay
+  `Reassigned`. DECISION: the source is the Pipeline `AgentRunQueued` of the hand-over's unit of work (it carries the run id; the
+  new run is not yet visible to a query) and the task's last reassignment. The `instruction` excerpt is the one piece of free text
+  an entry carries, because the contract asks for it. `AgentStageCompleted` has actor the agent and fills `TokenUsage` (the stage's
+  usage) and `Model` (the run's last model) but not `EstimatedCostUsd` (DECISION: the run's cost is on `AgentRunFinished`; a
+  per-stage cost would be counted twice). `SummaryAdded` has the summary's author as actor; the summary body is never copied.
 
 ## Agent-run entries (task 3.6, C16)
 
@@ -142,6 +153,40 @@ GROUP BY r.[Model], r.[Status];
 The estimated cost per run is on the `AgentRunFinished` entry (`[tasks].[ActivityEntries]`, `Type = 9`, column
 `EstimatedCostUsd`). The entry stores the task, not the run, so join on `e.[TaskItemId] = r.[TaskItemId] AND e.[OccurredAt] =
 r.[FinishedAt] AND e.[Type] = 9` (one finish per run instant; the event time is the finish time).
+
+## Goal G6: per-stage evaluation query (3.7)
+
+Each recorded stage is a row of `[agents].[StageExecutions]` (C6), so tokens, outcome and findings per stage need no activity
+parsing. Enum columns are numbers: `Stage` 0 Planner, 1 Architect, 2 Implementer, 3 Reviewer, 4 Tester; `Outcome` 0 Pass, 1 Bounce,
+2 Blocked, 3 MissingContext; `Findings` is a flags value. The stage output (`Output`) is model data and stays out of the query.
+
+```sql
+-- One row per recorded pipeline stage: run, stage, cycle, outcome, tokens (goal G6).
+SELECT
+    s.[AgentRunId]                                AS RunId,
+    p.[Key] + '-' + CAST(t.[Number] AS nvarchar(10)) AS TaskKey,
+    CASE s.[Stage] WHEN 0 THEN 'Planner' WHEN 1 THEN 'Architect' WHEN 2 THEN 'Implementer' WHEN 3 THEN 'Reviewer'
+        WHEN 4 THEN 'Tester' END AS Stage,
+    s.[Cycle],
+    CASE s.[Outcome] WHEN 0 THEN 'Pass' WHEN 1 THEN 'Bounce' WHEN 2 THEN 'Blocked' WHEN 3 THEN 'MissingContext' END AS Outcome,
+    s.[Findings],
+    s.[PromptTemplate],
+    s.[TokensIn],
+    s.[TokensOut],
+    s.[TokensIn] + s.[TokensOut]                  AS TokensTotal,
+    r.[Model],
+    s.[At]
+FROM [agents].[StageExecutions] AS s
+JOIN [agents].[AgentRuns] AS r ON r.[Id] = s.[AgentRunId]
+JOIN [tasks].[TaskItems] AS t ON t.[Id] = r.[TaskItemId]
+JOIN [projects].[Projects] AS p ON p.[Id] = t.[ProjectId]
+ORDER BY s.[AgentRunId], s.[At];
+
+-- Aggregate per stage and outcome.
+SELECT s.[Stage], s.[Outcome], COUNT(*) AS Stages, AVG(CAST(s.[TokensIn] + s.[TokensOut] AS float)) AS AvgTokens
+FROM [agents].[StageExecutions] AS s
+GROUP BY s.[Stage], s.[Outcome];
+```
 
 ## Ordering and paging
 

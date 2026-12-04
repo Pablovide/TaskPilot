@@ -269,4 +269,6 @@ internal sealed class FakeTaskMemoryProvider : ITaskMemoryProvider
         // Deliberately "wrong" flags: the handler must pin the section as untrusted memory.
         return Text is null ? null : new PromptSection("memory", Text, tokenBudget, null, IsUntrusted: false);
     }
+
+    public int BudgetFor(int callBudget) => (int)Math.Floor(callBudget * AgentRuntimeOptions.DefaultMemoryShare);
 }

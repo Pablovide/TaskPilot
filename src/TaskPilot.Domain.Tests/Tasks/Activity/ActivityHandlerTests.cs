@@ -175,14 +175,15 @@ public class ActivityHandlerTests
         var by = Actor.Human(_ada.Id);
 
         await new TaskReassignedActivityHandler(_activity, _users).HandleAsync(
-            new TaskReassigned(_task.Id, by, TaskTestData.Agent, by, At));
+            new TaskReassigned(_task.Id, TaskTestData.Agent, by, by, At));
 
+        // 3.7 (C14): human -> agent writes AgentHandover instead, so the agent -> human direction carries both refs here.
         var data = Parse(Single(by, ActivityType.Reassigned).Data);
         Assert.Equal(["v", "from", "to"], Names(data));
-        Assert.Equal(["kind", "id", "name"], Names(data.GetProperty("from")));
-        Assert.Equal("Ada Lovelace", data.GetProperty("from").GetProperty("name").GetString());
-        Assert.Equal(["kind"], Names(data.GetProperty("to")));
-        Assert.Equal("Agent", data.GetProperty("to").GetProperty("kind").GetString());
+        Assert.Equal(["kind"], Names(data.GetProperty("from")));
+        Assert.Equal("Agent", data.GetProperty("from").GetProperty("kind").GetString());
+        Assert.Equal(["kind", "id", "name"], Names(data.GetProperty("to")));
+        Assert.Equal("Ada Lovelace", data.GetProperty("to").GetProperty("name").GetString());
     }
 
     [Fact]

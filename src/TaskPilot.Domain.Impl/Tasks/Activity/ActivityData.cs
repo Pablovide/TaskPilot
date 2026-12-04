@@ -83,6 +83,46 @@ internal static class ActivityData
         w.WriteString("linkType", linkType.ToString());
     });
 
+    /// <summary>Longest instruction excerpt of an AgentHandover entry (C14), ellipsis included.</summary>
+    public const int InstructionExcerptMaxLength = 140;
+
+    /// <summary>
+    /// AgentHandover (C14): <c>{runId, from, to, instruction (excerpt), branch}</c>. DECISION: the instruction excerpt is the one
+    /// piece of free text an entry carries, because C14 asks for it; it is cut to <see cref="InstructionExcerptMaxLength"/>.
+    /// </summary>
+    public static string AgentHandover(AgentRunId runId, ActivityActorRef from, ActivityActorRef to, string? instruction, string? branch) =>
+        Build(w =>
+        {
+            w.WriteString("runId", Id(runId.Value));
+            WriteRef(w, "from", from);
+            WriteRef(w, "to", to);
+            w.WriteString("instruction", Excerpt(instruction));
+            if (!string.IsNullOrWhiteSpace(branch))
+            {
+                w.WriteString("branch", branch);
+            }
+        });
+
+    /// <summary>SummaryAdded (C14): <c>{summaryId, outcome, authorKind, runId?}</c>; the summary body is never part of the entry.</summary>
+    public static string SummaryAdded(TaskSummaryId summaryId, SummaryOutcome outcome, Common.ValueObjects.ActorKind authorKind, AgentRunId? runId) =>
+        Build(w =>
+        {
+            w.WriteString("summaryId", Id(summaryId.Value));
+            w.WriteString("outcome", outcome.ToString());
+            w.WriteString("authorKind", authorKind.ToString());
+            if (runId is { } run)
+            {
+                w.WriteString("runId", Id(run.Value));
+            }
+        });
+
+    /// <summary>The instruction on one line, at most <see cref="InstructionExcerptMaxLength"/> characters with a trailing ellipsis when cut.</summary>
+    public static string Excerpt(string? instruction)
+    {
+        var flat = string.Join(' ', (instruction ?? string.Empty).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        return flat.Length <= InstructionExcerptMaxLength ? flat : flat[..(InstructionExcerptMaxLength - 1)].TrimEnd() + "…";
+    }
+
     private static void WriteRef(Utf8JsonWriter writer, string name, ActivityActorRef actor)
     {
         writer.WriteStartObject(name);
