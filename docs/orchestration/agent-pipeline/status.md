@@ -41,7 +41,7 @@ rules: `shared-rules.md` (section 0 + shared rules of the prompt, part of every 
 | 2 | Dispatch WS0; integrate; migrations; db/init; checks | done: WS0 merged 8097634; migration `AgentPipeline` + options binding 363b275 (M1) |
 | 3 | Dispatch WS1-WS4 + WS5a; integrate WS2, WS1, WS3, WS5a, WS4 | done: WS2 0a46b54, WS1 8346a9a, WS3, WS5a, WS4 merged; config + docs (M3, M4) |
 | 4 | Lead changes (ADR index, coverage, parity, overview, greps) | done (M5, M6) |
-| 5 | Dispatch WS5b against the e2e stack; integrate | WS5b dispatched (stack healthy from ee09f95) |
+| 5 | Dispatch WS5b against the e2e stack; integrate | DONE: WS5b merged (be755e6), defects D1-D4 fixed (8bca7d6); whole suite 264 passed / 23 skipped / 0 failed; Domain 2211 + Api 794 (14 skipped) |
 | 6 | Cross-review (max 2 cycles) | pending |
 | 7 | Verification + final summary | pending |
 
@@ -114,3 +114,8 @@ rules: `shared-rules.md` (section 0 + shared rules of the prompt, part of every 
   Network.Push, Index, ObjectDatabase.Create) in src/; Information/Warning logs of the pipeline, choreography, hand-over and
   memory code carry event names, run ids, codes and counts only.
 - WS5b first attempt (ctx_c8bccee5574e) hit the Claude session limit after committing 46a247d; the resume `send` was not delivered to the errored chat (idle 3 h). Stopped with `worker-stop` and retried on the same task and worktree (ctx_5467eef87bce) with a resume note.
+- DECISION D1 (WS5b): the LLM stub sent PascalCase enums (`Modify`, `Pass`, finding `Correctness`) that the schema validator rejects. Fixed in the stub (camelCase schema names, finding `other`) plus a stub test tying the values to the schema; the validator stays exact. Rejected: relaxing the validator to case-insensitive (Ollama models are constrained by the same schema, so the stub was wrong).
+- DECISION D2 (WS5b): the hand-over dialog stayed open because `agentTarget` read the live assignee, which unmounted AgentForm before its onSuccess. Fixed like the earlier mode bug: whether the task was agent-assigned is fixed when the dialog opens. Rejected: moving onClose to the hook (would close other callers' dialogs).
+- DECISION D3 (WS5b): CancelAgentRun (no If-Match) answered 412 when it raced the Worker's Start/heartbeat write. CancelAsync now re-reads and re-applies up to 3 times on PreconditionFailed (unit tests CancelRetriesAfterAConcurrentWorkerWrite, CancelGivesUpAfterThreeConflicts). Rejected: a raw SQL update bypassing the aggregate.
+- DECISION D4 (lead, found once D1 was fixed): GetAgentRun listed stages in storage order (Reviewer first). The repository includes `Stages.OrderBy(At)`. Rejected: sorting in the API mapper only (the handler's resume reads `Stages[^1]` too).
+- The UI spec expected the Reviewer chip to read "done"; the WS4 helper shows "passed · Review n/3" by design, so the spec was corrected.
