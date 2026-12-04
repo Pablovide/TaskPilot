@@ -20,15 +20,11 @@ internal sealed class AgentRunRepository(TaskPilotDbContext context) : IAgentRun
     }
 
     // DECISION: same as RefinementRoundRepository.UpdateAsync: tracked runs rely on change detection so that new
-    // stages and the proposal are inserted; only a detached run is attached (as Modified).
+    // stages and the proposal are inserted; a detached run (no loaded row version) is refused (review 1 R1-06).
     public Task UpdateAsync(AgentRun run, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(run);
-        if (context.Entry(run).State == EntityState.Detached)
-        {
-            context.Set<AgentRun>().Update(run);
-        }
-
+        DetachedAggregate.ThrowIfDetached(context, run);
         return Task.CompletedTask;
     }
 
@@ -57,4 +53,27 @@ internal sealed class AgentRunRepository(TaskPilotDbContext context) : IAgentRun
             .Where(r => r.TaskItemId == taskItemId)
             .OrderByDescending(r => r.QueuedAt)
             .ToListAsync(cancellationToken);
+
+    // Tracked (the sweeper changes and saves them); oldest QueuedAt first, served by the (Status, QueuedAt) index.
+    public async Task<IReadOnlyList<AgentRun>> GetStaleAsync(
+        DateTimeOffset queuedBefore,
+        DateTimeOffset heartbeatBefore,
+        int max,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(max, 1);
+
+        return await StaleQuery(queuedBefore, heartbeatBefore, max)
+            .Include(r => r.Stages)
+            .Include(r => r.Proposal)
+            .AsSplitQuery()
+            .ToListAsync(cancellationToken);
+    }
+
+    internal IQueryable<AgentRun> StaleQuery(DateTimeOffset queuedBefore, DateTimeOffset heartbeatBefore, int max) =>
+        context.Set<AgentRun>()
+            .Where(AgentRunStaleness.Predicate(queuedBefore, heartbeatBefore))
+            .OrderBy(r => r.QueuedAt)
+            .ThenBy(r => r.Id)
+            .Take(max);
 }

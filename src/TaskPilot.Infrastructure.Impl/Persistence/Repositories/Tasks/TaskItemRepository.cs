@@ -22,12 +22,9 @@ internal sealed class TaskItemRepository(TaskPilotDbContext context) : ITaskItem
         ArgumentNullException.ThrowIfNull(taskItem);
 
         // DECISION: a tracked aggregate is left to change detection so children added through its collections are
-        // INSERTed; Update() would mark them Modified. Only a detached root is attached through Update().
-        if (context.Entry(taskItem).State == EntityState.Detached)
-        {
-            context.Set<TaskItem>().Update(taskItem);
-        }
-
+        // INSERTed; Update() would mark them Modified. A detached root (for example from the untracked GetByProjectAsync) has
+        // no loaded row version, so it is refused instead of attached (review 1 R1-06).
+        DetachedAggregate.ThrowIfDetached(context, taskItem);
         return Task.CompletedTask;
     }
 

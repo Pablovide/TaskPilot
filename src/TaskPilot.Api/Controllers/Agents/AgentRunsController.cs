@@ -3,11 +3,17 @@ using Microsoft.AspNetCore.Mvc;
 using TaskPilot.Api.Contracts.Agents;
 using TaskPilot.Api.Contracts.Common;
 using TaskPilot.Domain.Agents.Runs;
+using TaskPilot.Domain.Common.Ids;
+using TaskPilot.Domain.Common.Results;
+using TaskPilot.Domain.Identity.Auth;
+using TaskPilot.Domain.Tasks;
+using TaskPilot.Api.Http;
 
 namespace TaskPilot.Api.Controllers.Agents;
 
 [Produces("application/json")]
-public sealed class AgentRunsController : ApiControllerBase
+public sealed class AgentRunsController(AgentRunCommands commands, AgentRunQueries queries, ICurrentUser currentUser,
+    TimeProvider clock) : ApiControllerBase
 {
     /// <summary>Trigger the analyst for a task.</summary>
     /// <remarks>
@@ -20,10 +26,13 @@ public sealed class AgentRunsController : ApiControllerBase
     [ProblemResponse(StatusCodes.Status404NotFound)]
     [ProblemResponse(StatusCodes.Status409Conflict)]
     [ProblemResponse(StatusCodes.Status429TooManyRequests)]
-    [ProblemResponse(StatusCodes.Status501NotImplemented)]
-    public ActionResult<AgentRunResponse> QueueAnalystRun(Guid taskId)
+    public async Task<IActionResult> QueueAnalystRun(Guid taskId, CancellationToken cancellationToken)
     {
-        return NotImplementedYet();
+        var result = await commands.QueueAnalystAsync(TaskItemId.From(taskId), currentUser.UserId, clock.GetUtcNow(), cancellationToken);
+        if (result.IsFailure) return result.Error.ToProblem(HttpContext);
+        Response.Headers.Location = $"/api/v1/agent-runs/{result.Value.Id.Value}";
+        Response.Headers.RetryAfter = "2";
+        return Accepted(Response.Headers.Location.ToString(), result.Value.ToResponse());
     }
 
     /// <summary>List the agent runs of a task, newest first.</summary>
@@ -34,14 +43,14 @@ public sealed class AgentRunsController : ApiControllerBase
     [ProblemResponse(StatusCodes.Status401Unauthorized)]
     [ProblemResponse(StatusCodes.Status404NotFound)]
     [ProblemResponse(StatusCodes.Status429TooManyRequests)]
-    [ProblemResponse(StatusCodes.Status501NotImplemented)]
-    public ActionResult<CursorPage<AgentRunResponse>> ListTaskAgentRuns(
+    public async Task<IActionResult> ListTaskAgentRuns(
         Guid taskId,
         [FromQuery, Range(1, 200)] int limit = 50,
         [FromQuery] string? cursor = null,
         [FromQuery] AgentRunStatus? status = null)
     {
-        return NotImplementedYet();
+        var result = await queries.ListAsync(TaskItemId.From(taskId), limit, cursor, status, HttpContext.RequestAborted);
+        return result.IsFailure ? result.Error.ToProblem(HttpContext) : Ok(new CursorPage<AgentRunResponse>(result.Value.Items.Select(x => x.ToResponse()).ToList(), result.Value.NextCursor));
     }
 
     /// <summary>Get an agent run (polling target).</summary>
@@ -54,10 +63,12 @@ public sealed class AgentRunsController : ApiControllerBase
     [ProblemResponse(StatusCodes.Status401Unauthorized)]
     [ProblemResponse(StatusCodes.Status404NotFound)]
     [ProblemResponse(StatusCodes.Status429TooManyRequests)]
-    [ProblemResponse(StatusCodes.Status501NotImplemented)]
-    public ActionResult<AgentRunResponse> GetAgentRun(Guid runId)
+    public async Task<IActionResult> GetAgentRun(Guid runId, CancellationToken cancellationToken)
     {
-        return NotImplementedYet();
+        var result = await queries.GetAsync(AgentRunId.From(runId), cancellationToken);
+        if (result.IsFailure) return result.Error.ToProblem(HttpContext);
+        if (result.Value.Status is AgentRunStatus.Queued or AgentRunStatus.Running) Response.Headers.RetryAfter = "2";
+        return Ok(result.Value.ToResponse());
     }
 
     /// <summary>Cancel an agent run cooperatively.</summary>
@@ -71,10 +82,13 @@ public sealed class AgentRunsController : ApiControllerBase
     [ProblemResponse(StatusCodes.Status404NotFound)]
     [ProblemResponse(StatusCodes.Status409Conflict)]
     [ProblemResponse(StatusCodes.Status429TooManyRequests)]
-    [ProblemResponse(StatusCodes.Status501NotImplemented)]
-    public ActionResult<AgentRunResponse> CancelAgentRun(Guid runId)
+    public async Task<IActionResult> CancelAgentRun(Guid runId, CancellationToken cancellationToken)
     {
-        return NotImplementedYet();
+        var result = await commands.CancelAsync(AgentRunId.From(runId), currentUser.UserId, clock.GetUtcNow(), cancellationToken);
+        if (result.IsFailure) return result.Error.ToProblem(HttpContext);
+        Response.Headers.Location = $"/api/v1/agent-runs/{runId}";
+        Response.Headers.RetryAfter = "2";
+        return Accepted(Response.Headers.Location.ToString(), result.Value.ToResponse());
     }
 
     /// <summary>Get the change proposal of a pipeline run.</summary>

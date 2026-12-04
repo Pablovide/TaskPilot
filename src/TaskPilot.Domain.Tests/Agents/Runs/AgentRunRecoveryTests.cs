@@ -68,7 +68,8 @@ public sealed class AgentRunRecoveryTests
         Ok(run.Interrupt(at));
 
         Assert.Equal(AgentRunStatus.Failed, run.Status);
-        Assert.Equal("The run was interrupted 2 times.", run.FailureReason);
+        Assert.Equal(AgentRunReasons.WorkerInterrupted, run.FailureReason);
+        Assert.Equal("Worker interrupted too many times.", run.FailureReason);
         Assert.Equal(at, run.FinishedAt);
         Assert.True(run.IsTerminal);
         var raised = Assert.IsType<AgentRunStatusChanged>(Assert.Single(run.DomainEvents));

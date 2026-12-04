@@ -15,7 +15,7 @@ public sealed class AgentRunLifecycleTests
     {
         var taskId = TaskItemId.New();
 
-        var result = AgentRun.Queue(taskId, kind, 500, RunLimits.Default, Now);
+        var result = AgentRun.Queue(taskId, kind, 500, RunLimits.Default, Actor.Human(Human), Now);
 
         Assert.True(result.IsSuccess);
         var run = result.Value;
@@ -38,7 +38,7 @@ public sealed class AgentRunLifecycleTests
     [InlineData(-1)]
     public void QueueFailsWhenBudgetIsNotPositive(int budget)
     {
-        var result = AgentRun.Queue(TaskItemId.New(), AgentRunKind.Analyst, budget, RunLimits.Default, Now);
+        var result = AgentRun.Queue(TaskItemId.New(), AgentRunKind.Analyst, budget, RunLimits.Default, Actor.Human(Human), Now);
 
         Assert.Equal(AgentErrors.TokenBudgetInvalid, result.Error);
     }
@@ -46,7 +46,7 @@ public sealed class AgentRunLifecycleTests
     [Fact]
     public void QueueFailsWithoutTask()
     {
-        var result = AgentRun.Queue(default, AgentRunKind.Analyst, 10, RunLimits.Default, Now);
+        var result = AgentRun.Queue(default, AgentRunKind.Analyst, 10, RunLimits.Default, Actor.Human(Human), Now);
 
         Assert.Equal(AgentErrors.TaskRequired, result.Error);
     }
@@ -54,8 +54,8 @@ public sealed class AgentRunLifecycleTests
     [Fact]
     public void QueueThrowsForProgrammingErrors()
     {
-        Assert.Throws<ArgumentNullException>(() => AgentRun.Queue(TaskItemId.New(), AgentRunKind.Analyst, 10, null!, Now));
-        Assert.Throws<ArgumentOutOfRangeException>(() => AgentRun.Queue(TaskItemId.New(), (AgentRunKind)9, 10, RunLimits.Default, Now));
+        Assert.Throws<ArgumentNullException>(() => AgentRun.Queue(TaskItemId.New(), AgentRunKind.Analyst, 10, null!, Actor.Human(Human), Now));
+        Assert.Throws<ArgumentOutOfRangeException>(() => AgentRun.Queue(TaskItemId.New(), (AgentRunKind)9, 10, RunLimits.Default, Actor.Human(Human), Now));
     }
 
     [Fact]

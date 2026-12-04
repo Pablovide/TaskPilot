@@ -11,10 +11,14 @@ namespace TaskPilot.Domain.Tests.Tasks.Commands.Fakes;
 /// <summary>
 /// In-memory <see cref="ITaskItemRepository"/> for the task command tests. Knobs: <see cref="Items"/> is the store (add
 /// tasks directly); <see cref="Added"/> lists what <c>AddAsync</c> received; <see cref="Updated"/> what <c>UpdateAsync</c>
-/// received. Reads return the same instances (like a tracked EF load). Do not edit: WS1/WS2 share it.
+/// received. Reads return the same instances (like a tracked EF load). Like the EF repository (3.6 review 1 R1-06),
+/// <c>UpdateAsync</c> refuses an instance the fake did not hand out through a tracked read (<c>GetByIdAsync</c>,
+/// <c>GetByNumberAsync</c>) or <c>AddAsync</c>: the untracked <c>GetByProjectAsync</c> does not count.
 /// </summary>
 internal sealed class FakeTaskItemRepository : ITaskItemRepository
 {
+    private readonly HashSet<TaskItem> _tracked = new(ReferenceEqualityComparer.Instance);
+
     public List<TaskItem> Items { get; } = [];
 
     public List<TaskItem> Added { get; } = [];
@@ -22,17 +26,19 @@ internal sealed class FakeTaskItemRepository : ITaskItemRepository
     public List<TaskItem> Updated { get; } = [];
 
     public Task<TaskItem?> GetByIdAsync(TaskItemId id, CancellationToken cancellationToken = default) =>
-        Task.FromResult(Items.FirstOrDefault(t => t.Id == id));
+        Task.FromResult(Track(Items.FirstOrDefault(t => t.Id == id)));
 
     public Task AddAsync(TaskItem taskItem, CancellationToken cancellationToken = default)
     {
         Items.Add(taskItem);
         Added.Add(taskItem);
+        Track(taskItem);
         return Task.CompletedTask;
     }
 
     public Task UpdateAsync(TaskItem taskItem, CancellationToken cancellationToken = default)
     {
+        TrackedGuard.ThrowIfNotHandedOut(_tracked, taskItem);
         Updated.Add(taskItem);
         return Task.CompletedTask;
     }
@@ -49,7 +55,30 @@ internal sealed class FakeTaskItemRepository : ITaskItemRepository
 
     public Task<TaskItem?> GetByNumberAsync(
         ProjectId projectId, TaskNumber number, CancellationToken cancellationToken = default) =>
-        Task.FromResult(Items.FirstOrDefault(t => t.ProjectId == projectId && t.Number == number));
+        Task.FromResult(Track(Items.FirstOrDefault(t => t.ProjectId == projectId && t.Number == number)));
+
+    private TaskItem? Track(TaskItem? task)
+    {
+        if (task is not null)
+        {
+            _tracked.Add(task);
+        }
+
+        return task;
+    }
+}
+
+/// <summary>The fakes' version of the EF repositories' detached-aggregate guard (3.6 review 1 R1-06).</summary>
+internal static class TrackedGuard
+{
+    public static void ThrowIfNotHandedOut<T>(HashSet<T> tracked, T aggregate)
+        where T : class
+    {
+        if (!tracked.Contains(aggregate))
+        {
+            throw new InvalidOperationException("Detached aggregate: load it tracked before updating it.");
+        }
+    }
 }
 
 /// <summary>In-memory <see cref="IProjectRepository"/>. Knobs: <see cref="Items"/> (add projects directly), <see cref="Added"/>, <see cref="Updated"/>.</summary>
@@ -120,21 +149,32 @@ internal sealed class FakeUserRepository : IUserRepository
         Task.FromResult<IReadOnlyList<User>>([]);
 }
 
-/// <summary>In-memory <see cref="IRefinementRoundRepository"/>. Knobs: <see cref="Items"/> (add rounds directly).</summary>
+/// <summary>
+/// In-memory <see cref="IRefinementRoundRepository"/>. Knobs: <see cref="Items"/> (add rounds directly). <c>UpdateAsync</c>
+/// refuses a round not handed out by a tracked read (<c>GetByIdAsync</c>, <c>GetLatestOpenByTaskAsync</c>) or
+/// <c>AddAsync</c>; <c>GetByTaskAsync</c> is untracked, as in EF (R1-06).
+/// </summary>
 internal sealed class FakeRefinementRoundRepository : IRefinementRoundRepository
 {
+    private readonly HashSet<RefinementRound> _tracked = new(ReferenceEqualityComparer.Instance);
+
     public List<RefinementRound> Items { get; } = [];
 
     public Task<RefinementRound?> GetByIdAsync(RefinementRoundId id, CancellationToken cancellationToken = default) =>
-        Task.FromResult(Items.FirstOrDefault(r => r.Id == id));
+        Task.FromResult(Track(Items.FirstOrDefault(r => r.Id == id)));
 
     public Task AddAsync(RefinementRound round, CancellationToken cancellationToken = default)
     {
         Items.Add(round);
+        Track(round);
         return Task.CompletedTask;
     }
 
-    public Task UpdateAsync(RefinementRound round, CancellationToken cancellationToken = default) => Task.CompletedTask;
+    public Task UpdateAsync(RefinementRound round, CancellationToken cancellationToken = default)
+    {
+        TrackedGuard.ThrowIfNotHandedOut(_tracked, round);
+        return Task.CompletedTask;
+    }
 
     public Task RemoveAsync(RefinementRound round, CancellationToken cancellationToken = default)
     {
@@ -149,5 +189,15 @@ internal sealed class FakeRefinementRoundRepository : IRefinementRoundRepository
         Task.FromResult<IReadOnlyList<RefinementRound>>(Items.Where(r => r.TaskItemId == taskItemId).ToList());
 
     public Task<RefinementRound?> GetLatestOpenByTaskAsync(TaskItemId taskItemId, CancellationToken cancellationToken = default) =>
-        Task.FromResult(Items.LastOrDefault(r => r.TaskItemId == taskItemId && r.Outcome == RefinementOutcome.Open));
+        Task.FromResult(Track(Items.LastOrDefault(r => r.TaskItemId == taskItemId && r.Outcome == RefinementOutcome.Open)));
+
+    private RefinementRound? Track(RefinementRound? round)
+    {
+        if (round is not null)
+        {
+            _tracked.Add(round);
+        }
+
+        return round;
+    }
 }

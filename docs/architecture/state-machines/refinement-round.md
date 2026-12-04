@@ -61,13 +61,20 @@ sequenceDiagram
     end
 ```
 
-Gaps / DECISIONs for WS4 / WS5:
+Gaps after task 3.6 (ADRs 0114, 0119):
 
-- **R1** `Evaluate` requires every question answered, so an Analyst run that produces new questions evaluates the previous round
-  (`NeedsAnotherRound`) and then `Create`s the next one, in one unit of work.
-- **R2** `Create` raises no event; humans see questions through the `CommentAdded` of the question comment.
-- **R3** `PromoteToToDo` can fail with `Blocked` or `InvalidTransition` (task no longer Backlog): the round stays Ready; the handler writes
-  an ActivityEntry and a retry after the block is cleared promotes.
-- **R4** On `MaxRoundsReached` the task stays in Backlog with no automatic outcome (request: notify a human).
-- **R5** A human `ConfirmScore` between `Evaluate` and `PromoteToToDo` is possible if they are separate units of work; handlers do both
-  in one unit, so the promoted score is the one current at `ToReadyRefinement()`.
+- **R1** Closed: the analyst evaluates the open round (`NeedsAnotherRound`) and `Create`s the next one with the new questions in the
+  same unit of work; a ready verdict evaluates it `Ready` with the analyst's latest score (`Evaluate(verdict, score, rationale, run)`).
+- **R2** Unchanged by design: `Create` raises no event; humans see the questions through the `CommentAdded` of the agent question
+  comments (`Question i/m: ...`) and the preface comment with the proposed score and rationale.
+- **R3** Closed as designed: a failed `PromoteToToDo` keeps the round Ready, writes an activity entry, and the run still succeeds;
+  the task detail offers `ConfirmRefinementScore` and `PromoteTask` for the retry.
+- **R4** Closed for the MVP: on the last allowed round still not ready, the round is `NeedsAnotherRound`, no new round is created and
+  an agent comment says "Refinement needs a human decision: maximum rounds reached."; `QueueAnalystRun` answers
+  `Refinement.MaxRoundsReached`. Notifications stay out of scope.
+- **R5** Closed: evaluation and promotion are one unit of work, and `ConfirmRefinementScore` refuses once the task left Backlog
+  (`Refinement.AlreadyPromoted`).
+- **R11** (rationale) closed: `Rationale`, `EvaluationRationale`, `ProducedByRunId`, `EvaluatedByRunId` are persisted.
+
+The sequence above shows the logical order; in the code the effects are staged by `AnalystRunHandler` and committed with `Succeed`
+by the executor (not by an `AgentRunStatusChanged` handler).

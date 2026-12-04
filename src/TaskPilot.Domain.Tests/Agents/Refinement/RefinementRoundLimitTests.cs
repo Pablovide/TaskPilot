@@ -16,7 +16,7 @@ public sealed class RefinementRoundLimitTests
     [Fact]
     public void ThirdRoundIsAllowedUnderTheDefaultMaximum()
     {
-        var result = RefinementRound.Create(TaskItemId.New(), 2, RefinementRound.DefaultMaxRounds, ScoreOf(5), [], Now);
+        var result = RefinementRound.Create(TaskItemId.New(), 2, RefinementRound.DefaultMaxRounds, ScoreOf(5), [], Rationale, AgentRunId.New(), Now);
 
         Assert.True(result.IsSuccess);
         Assert.Equal(3, result.Value.RoundNumber);
@@ -25,7 +25,7 @@ public sealed class RefinementRoundLimitTests
     [Fact]
     public void FourthRoundFailsUnderTheDefaultMaximum()
     {
-        var result = RefinementRound.Create(TaskItemId.New(), 3, RefinementRound.DefaultMaxRounds, ScoreOf(5), [], Now);
+        var result = RefinementRound.Create(TaskItemId.New(), 3, RefinementRound.DefaultMaxRounds, ScoreOf(5), [], Rationale, AgentRunId.New(), Now);
 
         Assert.True(result.IsFailure);
         Assert.Equal(RefinementErrors.MaxRoundsReached, result.Error);
@@ -35,7 +35,7 @@ public sealed class RefinementRoundLimitTests
     public void ConfirmScoreFailsWhenAnotherRoundIsNeeded()
     {
         var round = Round(0);
-        Ok(round.Evaluate(RefinementOutcome.NeedsAnotherRound, Now));
+        Ok(Evaluate(round, RefinementOutcome.NeedsAnotherRound));
 
         var result = round.ConfirmScore(ScoreOf(8), UserId.New());
 
@@ -67,7 +67,7 @@ public sealed class RefinementRoundLimitTests
     {
         var round = Round(1);
 
-        var result = round.Evaluate(RefinementOutcome.Ready, Now);
+        var result = Evaluate(round, RefinementOutcome.Ready);
 
         Assert.True(result.IsFailure);
         Assert.Null(round.EvaluatedAt);

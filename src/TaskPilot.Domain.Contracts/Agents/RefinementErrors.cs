@@ -39,4 +39,10 @@ public static class RefinementErrors
 
     public static readonly DomainError InvalidVerdict = DomainError.Validation(
         "Refinement.InvalidVerdict", "A round can only be evaluated as Ready or NeedsAnotherRound.");
+
+    public static readonly DomainError RationaleRequired = DomainError.Validation(
+        "Refinement.RationaleRequired", "A rationale of 1 to 2000 characters is required.");
+
+    public static readonly DomainError AlreadyPromoted = DomainError.Conflict(
+        "Refinement.AlreadyPromoted", "The task already left Backlog, so the refinement score can no longer change.");
 }

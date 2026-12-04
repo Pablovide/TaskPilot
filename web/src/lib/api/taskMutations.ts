@@ -14,6 +14,7 @@ import {
   editComment,
   etagFromVersion,
   moveTask,
+  promoteTask,
   removeLink,
   unblockTask,
   updateTask,
@@ -213,6 +214,12 @@ export const useAssignTask = (projectId: string) =>
 
 export const useBlockTask = (projectId: string) =>
   useTaskWrite<TaskWrite & { reason: string }>(projectId, (v, ifMatch) => blockTask(v.taskId, { reason: v.reason }, ifMatch));
+
+/** PromoteTask with a Ready round (task 3.6, R11: the retry path when the analyst's promotion failed). */
+export const usePromoteTask = (projectId: string) =>
+  useTaskWrite<TaskWrite & { refinementRoundId: string }>(projectId, (v, ifMatch) =>
+    promoteTask(v.taskId, { refinementRoundId: v.refinementRoundId }, ifMatch),
+  );
 
 export const useUnblockTask = (projectId: string) =>
   useTaskWrite<TaskWrite>(projectId, (v, ifMatch) => unblockTask(v.taskId, ifMatch));

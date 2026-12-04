@@ -92,8 +92,9 @@ src/TaskPilot.Domain.Contracts/   (model and ports; services live in src/TaskPil
     │   ├── AgentRun.cs, AgentRunKind.cs, AgentRunStatus.cs
     │   ├── StageExecution.cs, PipelineStage.cs, StageOutcome.cs, ReviewFindingKinds.cs
     │   ├── ChangeProposal.cs, RunLimits.cs
-    │   ├── IAgentRunRepository.cs
-    │   └── AgentRunStatusChanged.cs
+    │   ├── IAgentRunRepository.cs, AgentRunStaleness.cs
+    │   ├── AgentRunReasons.cs, AgentRuntimeOptions.cs, AnalystOptions.cs
+    │   └── AgentRunStatusChanged.cs, AgentRunQueued.cs
     ├── RefinementErrors.cs, AgentErrors.cs      TaskPilot.Domain.Agents
 ```
 
@@ -199,6 +200,10 @@ port = repository / unit-of-work interface, errors = static error catalog, infra
 | RunLimits | VO | Agents | proposed (A-9) |
 | IAgentRunRepository | port | Agents | proposed |
 | AgentRunStatusChanged | event | Agents | spec |
+| AgentRunQueued | event | Agents | 3.6 (C6, ADR 0113): raised by `Queue` with the queuing actor |
+| AgentRunReasons | constants | Agents | 3.6 (C4): the fixed sanitized failure / escalation reasons |
+| AgentRunStaleness | query predicate | Agents | 3.6 (C6): Queued older than a threshold, or Running with a stale `coalesce(LastHeartbeatAt, StartedAt)` |
+| AgentRuntimeOptions, AnalystOptions | options records | Agents | 3.6 (C9), with defaults and `Validate()` |
 | AgentErrors | errors | Agents | proposed (spec only names RefinementErrors) |
 
 ## 3. Class diagrams
@@ -769,6 +774,12 @@ classDiagram
         RefinementEvaluated
         AgentRunStarted
         AgentRunFinished
+        DetailsEdited
+        CommentEdited
+        AttachmentAdded
+        LinkAdded
+        LinkRemoved
+        AgentRunQueued
     }
     class ITaskItemRepository {
         <<port>>
@@ -1346,3 +1357,28 @@ Coordinator rulings applied after the first review of the implementation:
 - **`TaskErrors.RoundNotReady`** was removed (the Ready check is `RefinementErrors.NotReady`).
 - **`TaskItem.Move`** fails with `TaskErrors.TaskClosed` on a Done task.
 - **`AiProviderConfigChanged`** carries `Actor` as a positional record parameter.
+
+## Task 3.6 additions (WS0, ADRs 0113-0115)
+
+- **AgentRun.** `Queue(taskId, kind, budget, limits, Actor queuedBy, now)` raises `AgentRunQueued(RunId, TaskItemId, Kind, Actor,
+  TokenBudget, OccurredAt)`. New state: `LastHeartbeatAt` (set by `Start` and `Heartbeat(now)`, Running only, cleared when an
+  interruption re-queues the run), `Model` (max 200, `AddUsage(usage, model, now)`, last non-blank model wins; the old
+  `AddUsage(usage, now)` delegates with null), `PromptTemplate` (max 100, `RecordPromptTemplate(id)` while Running),
+  `CancellationRequestedAt` / `CancellationRequestedBy` (`RequestCancellation(UserId, now)`: Queued -> Cancelled at once by
+  that human; Running -> request recorded, idempotent; terminal -> `Agents.RunNotActive`). Computed: `IsActive`,
+  `IsCancellationRequested`, `Duration = FinishedAt - StartedAt`. An overrunning `AddUsage` / `RecordStage` adds the usage and
+  escalates with `TokenBudget` (C3; the overrunning stage is not recorded). `Interrupt` fails with "Worker interrupted too many
+  times." and cancels (never re-queues) a run with a pending cancellation request.
+- **RefinementRound.** `Create(..., string rationale, AgentRunId? producedBy, now)` stores `Rationale` (1-2000, trimmed) and
+  `ProducedByRunId`; `Evaluate(verdict, Score proposedScore, string rationale, AgentRunId? evaluatedBy, now)` replaces the old
+  overload, updates `ProposedScore`, sets `ConfirmedScore` to it when Ready, and stores `EvaluationRationale` and
+  `EvaluatedByRunId`. `RefinementRoundEvaluated` carries `RoundNumber`, `ProposedScore`, `ConfirmedScore` and `QuestionCount`.
+- **Errors.** `Agents.RunAlreadyActive` (409), `Agents.RunNotActive` (409), `AgentErrors.ProviderNotConfiguredConflict` (409
+  copy of `Agents.ProviderNotConfigured`, a property so codes stay unique), `Refinement.RationaleRequired` (400),
+  `Refinement.AlreadyPromoted` (409).
+- **Port.** `IAgentRunRepository.GetStaleAsync(queuedBefore, heartbeatBefore, max, ct)` (oldest `QueuedAt` first, tracked).
+- **ActivityType.** `AgentRunQueued = 15` appended.
+- **Runtime abstractions (Domain.Impl, `TaskPilot.Domain.Agents.Runtime.Abstractions`).** `IAgentRunHandler`, `AgentRunOutcome`
+  (+ `AgentRunOutcomeKind`), `AgentRunContext`, `IPromptBuilder`, `PromptPlan`, `RenderedPrompt`, `PromptSection`,
+  `PromptSectionNames`, `PromptTemplateId`, `IPromptTemplateStore`, `IStructuredCallHelper`, `StructuredCallResult<T>`
+  (ADR 0115).

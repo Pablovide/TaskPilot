@@ -14,6 +14,8 @@ export interface ActivityView {
   commentId?: string;
   /** False for an unknown type or unreadable data (the generic line). */
   known: boolean;
+  /** AgentRunFinished: `data.tokens`, the chip's fallback when the entry's `tokenUsage` column is null (C16). */
+  tokens?: { input: number; output: number; total: number };
 }
 
 export interface ActivityMetaInput {
@@ -144,6 +146,91 @@ export function formatRelativeTime(iso: string, now: number = Date.now()): strin
   return ABSOLUTE_DATE.format(new Date(time));
 }
 
+
+// ---- Agent run and refinement entries (task 3.6, C16). Fields are optional: without them the short sentences of 3.4 stay. ----
+
+const OUTCOME_WORDS: Record<string, string> = { Ready: "ready", NeedsAnotherRound: "needs another round", Open: "open" };
+const STATUS_WORDS: Record<string, string> = { Succeeded: "succeeded", Failed: "failed", Escalated: "escalated", Cancelled: "was cancelled" };
+const ESCALATION_WORDS: Record<string, string> = {
+  MissingContext: "missing context",
+  Blocked: "blocked",
+  ReviewLoopLimit: "review loop limit",
+  TestLoopLimit: "test loop limit",
+  StageLimit: "stage limit",
+  TokenBudget: "token budget",
+};
+
+const isCount = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value) && value >= 0;
+
+/** "the analyst" / "the pipeline" / "an agent run". */
+function runName(kind: unknown): string {
+  if (kind === "Analyst") return "the analyst";
+  if (kind === "Pipeline") return "the pipeline";
+  return "an agent run";
+}
+
+/** "1 min 05 s", "12 s"; undefined for a missing or negative value. */
+export function formatDuration(ms: unknown): string | undefined {
+  if (typeof ms !== "number" || !Number.isFinite(ms) || ms < 0) return undefined;
+  const total = Math.round(ms / 1000);
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return m > 0 ? `${m} min ${String(s).padStart(2, "0")} s` : `${s} s`;
+}
+
+function tokensOf(value: unknown): ActivityView["tokens"] {
+  if (!isObject(value) || !isCount(value.input) || !isCount(value.output) || !isCount(value.total)) return undefined;
+  return { input: value.input, output: value.output, total: value.total };
+}
+
+function startedSentence(d: Json): string | undefined {
+  if (d.kind === undefined) return undefined;
+  const attempt = isCount(d.attempt) && d.attempt > 1 ? ` (attempt ${d.attempt})` : "";
+  return `started ${runName(d.kind)}${attempt}`;
+}
+
+/** "the analyst run succeeded in 12 s", "the analyst run failed: The AI provider is unavailable.", "… escalated (token budget): …". */
+function finishedSentence(d: Json): string | undefined {
+  const status = typeof d.status === "string" ? STATUS_WORDS[d.status] : undefined;
+  if (!status) return undefined;
+  const subject = d.kind === "Analyst" ? "the analyst run" : d.kind === "Pipeline" ? "the pipeline run" : "the agent run";
+  const escalation = typeof d.escalationKind === "string" && ESCALATION_WORDS[d.escalationKind] ? ` (${ESCALATION_WORDS[d.escalationKind]})` : "";
+  const duration = formatDuration(d.durationMs);
+  const reason = text(d.reason);
+  return `reported ${subject} ${status}${escalation}${duration ? ` after ${duration}` : ""}${reason ? `: ${reason.trim()}` : ""}`;
+}
+
+// R8 + 3.6 review 1 R1-15: the analyst's automatic promotion failed; the round's one entry carries `promotion: "Failed"` and the
+// domain error code. Known codes read as a cause, any other code only says the promotion failed.
+const PROMOTION_ERROR_WORDS: Record<string, string> = {
+  "Tasks.Blocked": "the task is blocked",
+  "Tasks.InvalidTransition": "the task is no longer in Backlog",
+};
+
+function promotionFailure(d: Json): string {
+  if (d.promotion !== "Failed") return "";
+  // 3.6 review 2 R2-02: a human moved the task out of Backlog during the run; their move and score win.
+  if (d.error === "Tasks.InvalidTransition") return ", not applied: the task had already left Backlog";
+  const cause = typeof d.error === "string" ? PROMOTION_ERROR_WORDS[d.error] : undefined;
+  return `, but it could not be moved to ToDo${cause ? ` (${cause})` : ""}`;
+}
+
+/** "evaluated refinement round 1: ready with score 5", "…: needs another round (proposed score 8, 2 questions)". */
+function refinementSentence(d: Json): string | undefined {
+  const outcome = typeof d.outcome === "string" ? OUTCOME_WORDS[d.outcome] : undefined;
+  if (!outcome || !isCount(d.roundNumber)) return undefined;
+  const round = `refinement round ${d.roundNumber}`;
+  if (d.outcome === "Ready") {
+    const score = typeof d.confirmedScore === "number" ? d.confirmedScore : typeof d.proposedScore === "number" ? d.proposedScore : undefined;
+    return `evaluated ${round}: ready${score !== undefined ? ` with score ${score}` : ""}${promotionFailure(d)}`;
+  }
+  const parts = [
+    typeof d.proposedScore === "number" ? `proposed score ${d.proposedScore}` : undefined,
+    isCount(d.questions) ? (d.questions === 1 ? "1 question" : `${d.questions} questions`) : undefined,
+  ].filter(Boolean);
+  return `evaluated ${round}: ${outcome}${parts.length > 0 ? ` (${parts.join(", ")})` : ""}`;
+}
+
 const generic = (): ActivityView => ({ sentence: GENERIC_SENTENCE, known: false });
 
 /** One timeline line (A7) from the entry's type and `data`. Never throws: unknown type, bad JSON, wrong `v`, missing fields -> generic. */
@@ -166,11 +253,15 @@ function describe({ type, data }: ActivityInput): ActivityView {
     case "Unblocked":
       return wrongVersion ? generic() : { sentence: "cleared the block", known: true };
     case "RefinementEvaluated":
-      return wrongVersion ? generic() : { sentence: "evaluated the refinement", known: true };
+      return wrongVersion ? generic() : { sentence: (d && refinementSentence(d)) ?? "evaluated the refinement", known: true };
+    case "AgentRunQueued":
+      return wrongVersion ? generic() : { sentence: `queued ${runName(d?.kind)}`, known: true };
     case "AgentRunStarted":
-      return wrongVersion ? generic() : { sentence: "started an agent run", known: true };
+      return wrongVersion ? generic() : { sentence: (d && startedSentence(d)) ?? "started an agent run", known: true };
     case "AgentRunFinished":
-      return wrongVersion ? generic() : { sentence: "finished an agent run", known: true };
+      return wrongVersion
+        ? generic()
+        : { sentence: (d && finishedSentence(d)) ?? "finished an agent run", tokens: d ? tokensOf(d.tokens) : undefined, known: true };
   }
   if (!d) return generic();
   switch (type) {

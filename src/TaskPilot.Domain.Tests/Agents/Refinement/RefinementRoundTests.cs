@@ -13,7 +13,7 @@ public sealed class RefinementRoundTests
     {
         var taskId = TaskItemId.New();
 
-        var result = RefinementRound.Create(taskId, 1, 3, ScoreOf(8), [Draft("a"), Draft("b")], Now);
+        var result = RefinementRound.Create(taskId, 1, 3, ScoreOf(8), [Draft("a"), Draft("b")], Rationale, AgentRunId.New(), Now);
 
         Assert.True(result.IsSuccess);
         var round = result.Value;
@@ -29,7 +29,7 @@ public sealed class RefinementRoundTests
     [Fact]
     public void CreateFailsWhenMaxRoundsAlreadyReached()
     {
-        var result = RefinementRound.Create(TaskItemId.New(), 3, 3, ScoreOf(5), [], Now);
+        var result = RefinementRound.Create(TaskItemId.New(), 3, 3, ScoreOf(5), [], Rationale, AgentRunId.New(), Now);
 
         Assert.Equal(RefinementErrors.MaxRoundsReached, result.Error);
     }
@@ -37,7 +37,7 @@ public sealed class RefinementRoundTests
     [Fact]
     public void CreateAllowsLastRoundBelowCustomMax()
     {
-        var result = RefinementRound.Create(TaskItemId.New(), 4, 5, ScoreOf(5), [], Now);
+        var result = RefinementRound.Create(TaskItemId.New(), 4, 5, ScoreOf(5), [], Rationale, AgentRunId.New(), Now);
 
         Assert.True(result.IsSuccess);
         Assert.Equal(5, result.Value.RoundNumber);
@@ -46,7 +46,7 @@ public sealed class RefinementRoundTests
     [Fact]
     public void CreateFailsWhenCustomMaxIsReached()
     {
-        var result = RefinementRound.Create(TaskItemId.New(), 1, 1, ScoreOf(5), [], Now);
+        var result = RefinementRound.Create(TaskItemId.New(), 1, 1, ScoreOf(5), [], Rationale, AgentRunId.New(), Now);
 
         Assert.Equal(RefinementErrors.MaxRoundsReached, result.Error);
     }
@@ -54,7 +54,7 @@ public sealed class RefinementRoundTests
     [Fact]
     public void CreateFailsWithoutTask()
     {
-        var result = RefinementRound.Create(default, 0, 3, ScoreOf(5), [], Now);
+        var result = RefinementRound.Create(default, 0, 3, ScoreOf(5), [], Rationale, AgentRunId.New(), Now);
 
         Assert.Equal(RefinementErrors.TaskRequired, result.Error);
     }
@@ -62,7 +62,7 @@ public sealed class RefinementRoundTests
     [Fact]
     public void CreateFailsWithoutProposedScore()
     {
-        var result = RefinementRound.Create(TaskItemId.New(), 0, 3, default, [], Now);
+        var result = RefinementRound.Create(TaskItemId.New(), 0, 3, default, [], Rationale, AgentRunId.New(), Now);
 
         Assert.Equal(RefinementErrors.ScoreRequired, result.Error);
     }
@@ -70,7 +70,7 @@ public sealed class RefinementRoundTests
     [Fact]
     public void CreateFailsWhenQuestionTextIsBlank()
     {
-        var result = RefinementRound.Create(TaskItemId.New(), 0, 3, ScoreOf(5), [Draft(" ")], Now);
+        var result = RefinementRound.Create(TaskItemId.New(), 0, 3, ScoreOf(5), [Draft(" ")], Rationale, AgentRunId.New(), Now);
 
         Assert.Equal(RefinementErrors.QuestionTextRequired, result.Error);
     }
@@ -78,7 +78,7 @@ public sealed class RefinementRoundTests
     [Fact]
     public void CreateFailsWhenQuestionCommentIsMissing()
     {
-        var result = RefinementRound.Create(TaskItemId.New(), 0, 3, ScoreOf(5), [new QuestionDraft("text", default)], Now);
+        var result = RefinementRound.Create(TaskItemId.New(), 0, 3, ScoreOf(5), [new QuestionDraft("text", default)], Rationale, AgentRunId.New(), Now);
 
         Assert.Equal(RefinementErrors.CommentRequired, result.Error);
     }
@@ -86,9 +86,9 @@ public sealed class RefinementRoundTests
     [Fact]
     public void CreateThrowsForInvalidCounters()
     {
-        Assert.Throws<ArgumentOutOfRangeException>(() => RefinementRound.Create(TaskItemId.New(), -1, 3, ScoreOf(5), [], Now));
-        Assert.Throws<ArgumentOutOfRangeException>(() => RefinementRound.Create(TaskItemId.New(), 0, 0, ScoreOf(5), [], Now));
-        Assert.Throws<ArgumentNullException>(() => RefinementRound.Create(TaskItemId.New(), 0, 3, ScoreOf(5), null!, Now));
+        Assert.Throws<ArgumentOutOfRangeException>(() => RefinementRound.Create(TaskItemId.New(), -1, 3, ScoreOf(5), [], Rationale, AgentRunId.New(), Now));
+        Assert.Throws<ArgumentOutOfRangeException>(() => RefinementRound.Create(TaskItemId.New(), 0, 0, ScoreOf(5), [], Rationale, AgentRunId.New(), Now));
+        Assert.Throws<ArgumentNullException>(() => RefinementRound.Create(TaskItemId.New(), 0, 3, ScoreOf(5), null!, Rationale, AgentRunId.New(), Now));
     }
 
     [Fact]
@@ -147,7 +147,7 @@ public sealed class RefinementRoundTests
     {
         var round = Round(1);
         AnswerAll(round);
-        Ok(round.Evaluate(RefinementOutcome.NeedsAnotherRound, Now));
+        Ok(Evaluate(round, RefinementOutcome.NeedsAnotherRound));
 
         var result = round.AnswerQuestion(round.Questions[0].Id, CommentId.New(), Now);
 
@@ -160,7 +160,7 @@ public sealed class RefinementRoundTests
         var round = Round(2);
         Ok(round.AnswerQuestion(round.Questions[0].Id, CommentId.New(), Now));
 
-        var result = round.Evaluate(RefinementOutcome.Ready, Now);
+        var result = Evaluate(round, RefinementOutcome.Ready);
 
         Assert.Equal(RefinementErrors.QuestionsUnanswered, result.Error);
         Assert.Equal(RefinementOutcome.Open, round.Outcome);
@@ -173,7 +173,7 @@ public sealed class RefinementRoundTests
         var round = Round(2, 13);
         AnswerAll(round);
 
-        var result = round.Evaluate(RefinementOutcome.Ready, Now);
+        var result = Evaluate(round, RefinementOutcome.Ready);
 
         Assert.True(result.IsSuccess);
         Assert.Equal(RefinementOutcome.Ready, round.Outcome);
@@ -192,7 +192,7 @@ public sealed class RefinementRoundTests
         var round = Round(1);
         AnswerAll(round);
 
-        var result = round.Evaluate(RefinementOutcome.NeedsAnotherRound, Now);
+        var result = Evaluate(round, RefinementOutcome.NeedsAnotherRound);
 
         Assert.True(result.IsSuccess);
         Assert.Equal(RefinementOutcome.NeedsAnotherRound, round.Outcome);
@@ -205,7 +205,7 @@ public sealed class RefinementRoundTests
     {
         var round = Round(0);
 
-        Assert.True(round.Evaluate(RefinementOutcome.Ready, Now).IsSuccess);
+        Assert.True(Evaluate(round, RefinementOutcome.Ready).IsSuccess);
     }
 
     [Theory]
@@ -215,7 +215,7 @@ public sealed class RefinementRoundTests
     {
         var round = Round(0);
 
-        var result = round.Evaluate(verdict, Now);
+        var result = Evaluate(round, verdict);
 
         Assert.Equal(RefinementErrors.InvalidVerdict, result.Error);
         Assert.Equal(RefinementOutcome.Open, round.Outcome);
@@ -226,7 +226,7 @@ public sealed class RefinementRoundTests
     {
         var round = ReadyRound();
 
-        var result = round.Evaluate(RefinementOutcome.NeedsAnotherRound, Now);
+        var result = Evaluate(round, RefinementOutcome.NeedsAnotherRound);
 
         Assert.Equal(RefinementErrors.NotOpen, result.Error);
         Assert.Equal(RefinementOutcome.Ready, round.Outcome);
@@ -303,7 +303,7 @@ public sealed class RefinementRoundTests
     public void ToReadyRefinementFailsWhenAnotherRoundIsNeeded()
     {
         var round = Round(0);
-        Ok(round.Evaluate(RefinementOutcome.NeedsAnotherRound, Now));
+        Ok(Evaluate(round, RefinementOutcome.NeedsAnotherRound));
 
         var result = round.ToReadyRefinement();
 

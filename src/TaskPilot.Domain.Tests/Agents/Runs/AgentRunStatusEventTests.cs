@@ -11,9 +11,12 @@ public sealed class AgentRunStatusEventTests
         Assert.IsType<AgentRunStatusChanged>(Assert.Single(run.DomainEvents));
 
     [Fact]
-    public void QueuingRaisesNoStatusChange()
+    public void QueuingRaisesOnlyTheQueuedEventAndNoStatusChange()
     {
-        Assert.Empty(Queued().DomainEvents);
+        var run = AgentRun.Queue(TaskItemId.New(), AgentRunKind.Analyst, 500, RunLimits.Default, Actor.Agent(), Now).Value;
+
+        Assert.IsType<AgentRunQueued>(Assert.Single(run.DomainEvents));
+        Assert.DoesNotContain(run.DomainEvents, e => e is AgentRunStatusChanged);
     }
 
     [Fact]

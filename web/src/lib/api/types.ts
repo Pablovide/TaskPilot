@@ -69,6 +69,18 @@ export interface TaskCard {
   linkCount: number;
   /** Incoming `Blocks` links whose source task is not Done (C9). */
   blockedByOpen: number;
+  /**
+   * The Queued or Running agent run of the task (tasks.yaml `TaskCard.activeRun`, task 3.6 lead M4); null = no chip. The client
+   * never asks per card (no N+1 GetAgentRun).
+   */
+  activeRun?: BoardActiveRun | null;
+}
+
+/** Board-card field `activeRun` (task 3.6): the Queued or Running run of the task. */
+export interface BoardActiveRun {
+  id: string;
+  kind: AgentRunKind;
+  status: AgentRunStatus;
 }
 
 export interface BoardColumn {
@@ -199,7 +211,8 @@ export type ActivityType =
   | "CommentEdited"
   | "AttachmentAdded"
   | "LinkAdded"
-  | "LinkRemoved";
+  | "LinkRemoved"
+  | "AgentRunQueued";
 
 /** common.yaml TokenUsage. */
 export interface TokenUsage {
@@ -427,4 +440,110 @@ export interface RepositoryBranch {
 
 export interface RepositoryBranchList {
   items: RepositoryBranch[];
+}
+
+// Agents (docs/api/modules/agents.yaml, task 3.6: C5, C14-C16).
+export type AgentRunKind = "Analyst" | "Pipeline";
+export type AgentRunStatus = "Queued" | "Running" | "Succeeded" | "Failed" | "Escalated" | "Cancelled";
+export type EscalationKind = "MissingContext" | "Blocked" | "ReviewLoopLimit" | "TestLoopLimit" | "StageLimit" | "TokenBudget";
+
+export interface RunLimits {
+  maxReviewCycles: number;
+  maxTestCycles: number;
+  maxStageExecutions: number;
+  maxAttempts: number;
+}
+
+/** The run resource. Analyst runs have no stages. */
+export interface AgentRun {
+  id: string;
+  taskId: string;
+  kind: AgentRunKind;
+  status: AgentRunStatus;
+  queuedAt: string;
+  startedAt?: string | null;
+  finishedAt?: string | null;
+  /** Sanitized reason of a Failed / Escalated run (C4 texts). */
+  reason?: string | null;
+  escalationKind?: EscalationKind | null;
+  attempt: number;
+  tokenBudget: number;
+  tokenUsage: TokenUsage;
+  limits: RunLimits;
+  reviewCycles: number;
+  testCycles: number;
+  totalStageExecutions: number;
+  nextStage?: string | null;
+  stages: unknown[];
+  hasProposal: boolean;
+  model: string | null;
+  promptTemplate: string | null;
+  /** C5: set while a Running run is finishing its current call after a cancel request. */
+  cancellationRequestedAt: string | null;
+  lastHeartbeatAt: string | null;
+}
+
+export type AgentRunPage = CursorPage<AgentRun>;
+
+export interface RefinementQuestion {
+  id: string;
+  text: string;
+  questionCommentId: string;
+  answerCommentId?: string | null;
+  answeredAt?: string | null;
+}
+
+export type RefinementOutcome = "Open" | "Ready" | "NeedsAnotherRound";
+
+export interface RefinementRound {
+  id: string;
+  taskId: string;
+  roundNumber: number;
+  proposedScore: TaskScore;
+  confirmedScore?: TaskScore | null;
+  outcome: RefinementOutcome;
+  isReady: boolean;
+  createdAt: string;
+  evaluatedAt?: string | null;
+  questions: RefinementQuestion[];
+  /** Analyst reasoning when the round opened; empty for rounds older than task 3.6. */
+  rationale: string;
+  evaluationRationale: string | null;
+  producedByRunId: string | null;
+  evaluatedByRunId: string | null;
+}
+
+/** The 409 code QueueAnalystRun would answer first (C11 order). */
+export type AnalystQueueBlocker =
+  | "Projects.Archived"
+  | "Agents.ProviderNotConfigured"
+  | "Refinement.MaxRoundsReached"
+  | "Refinement.QuestionsUnanswered"
+  | "Tasks.InvalidTransition"
+  | "Agents.RunAlreadyActive";
+
+/** C14. */
+export interface AnalystAvailability {
+  canQueue: boolean;
+  reason: AnalystQueueBlocker | null;
+  activeRunId: string | null;
+  roundsUsed: number;
+  maxRounds: number;
+}
+
+export interface RefinementRoundList {
+  items: RefinementRound[];
+  analyst: AnalystAvailability;
+}
+
+/** C15: response of AnswerRefinementQuestion. */
+export interface RefinementAnswerResult {
+  round: RefinementRound;
+  reevaluationQueued: boolean;
+  reevaluationNotQueuedReason: AnalystQueueBlocker | null;
+  run: AgentRun | null;
+}
+
+export interface PromoteTaskRequest {
+  refinementRoundId: string;
 }

@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { FormMessage } from "@/components/common/FormMessage";
 import { Button, Comment } from "@/components/ui";
+import { useRefinementRounds } from "@/lib/api/agents";
+import { answerBoxId } from "@/lib/api/analyst";
 import type { WriteError } from "@/lib/api/problem";
 import { useAddComment, useEditComment } from "@/lib/api/taskMutations";
 import { useTaskComments } from "@/lib/api/tasks";
@@ -100,8 +102,10 @@ function Composer({ label, submitLabel, placeholder, initial = "", autoFocus, re
 }
 
 /**
- * Comments (F7): list with one level of replies, the composer, Reply on top-level comments and Edit on the signed-in user's own
- * human comments (ADR 0039; never on agent comments or other members' comments).
+ * Comments (F7): list with one level of replies, the composer, Reply on top-level comments (except the analyst's refinement
+ * questions, which link to their answer box: "Answer in refinement") and Edit on the signed-in user's own
+ * human comments (ADR 0039; never on agent comments or other members' comments). Agent comments use the Comment agent variant
+ * (violet, sparkle avatar, "AI" badge; task 3.6 R11).
  */
 export function CommentsSection({ task }: { task: TaskWithEtag }) {
   const { data, isPending, error, refetch } = useTaskComments(task.id);
@@ -109,6 +113,23 @@ export function CommentsSection({ task }: { task: TaskWithEtag }) {
   const add = useAddComment(task.projectId);
   const edit = useEditComment(task.projectId);
   const fail = useWriteFeedback();
+  const rounds = useRefinementRounds(task.id);
+  // Figma 2:257: refinement comments carry "Refinement round n · question i/m" (the agent's question) or "· answer i/m" tags.
+  const refinementTags = new Map<string, string>();
+  // 3.6 review 1 R1-13: an agent question comment never offers Reply (a reply would not answer the question); while the question
+  // is open and answerable, it links to its answer box in the refinement section instead. Value: the question id, or null.
+  const questionComments = new Map<string, string | null>();
+  for (const round of rounds.data?.items ?? []) {
+    const total = round.questions.length;
+    round.questions.forEach((q, i) => {
+      questionComments.set(
+        q.questionCommentId,
+        round.outcome === "Open" && !q.answerCommentId && task.status === "Backlog" ? q.id : null,
+      );
+      refinementTags.set(q.questionCommentId, `Refinement round ${round.roundNumber} · question ${i + 1}/${total}`);
+      if (q.answerCommentId) refinementTags.set(q.answerCommentId, `Refinement round ${round.roundNumber} · answer ${i + 1}/${total}`);
+    });
+  }
   const [replyingTo, setReplyingTo] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [focusId, setFocusId] = useState<string | null>(null);
@@ -167,16 +188,33 @@ export function CommentsSection({ task }: { task: TaskWithEtag }) {
     const replyId = `comment-reply-${c.id}`;
     const editId = `comment-edit-${c.id}`;
     const isEditing = editing === c.id;
+    // 3.6 review 2 R2-04: until the rounds are known, an agent comment may be a question: offer no Reply on it yet.
+    const isQuestion = questionComments.has(c.id) || (rounds.isPending && c.author.kind === "Agent");
+    const openQuestionId = questionComments.get(c.id) ?? null;
     return (
       <Comment
         author={c.authorDisplayName}
         authorKind={kindOf(c.author.kind)}
         initials={c.author.kind === "Human" ? initialsOf(c.authorDisplayName) : undefined}
         meta={`${DATE_TIME.format(new Date(c.createdAt))}${c.editedAt ? " · edited" : ""}`}
+        tag={refinementTags.get(c.id)}
         actions={
           isEditing ? undefined : (
             <>
-              {isReply ? null : (
+              {openQuestionId ? (
+                <Button
+                  variant="ghost"
+                  className="h-7 px-2"
+                  onClick={() => {
+                    const box = document.getElementById(answerBoxId(openQuestionId));
+                    box?.scrollIntoView({ block: "center" });
+                    box?.focus();
+                  }}
+                >
+                  Answer in refinement
+                </Button>
+              ) : null}
+              {isReply || isQuestion ? null : (
                 <Button
                   id={replyId}
                   variant="ghost"

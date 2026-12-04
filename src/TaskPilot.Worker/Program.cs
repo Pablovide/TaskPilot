@@ -1,4 +1,6 @@
 using TaskPilot.Domain;
+using TaskPilot.Domain.Agents.Analyst;
+using TaskPilot.Domain.Agents.Runtime;
 using TaskPilot.Infrastructure;
 using TaskPilot.Infrastructure.Git.Context;
 using TaskPilot.Worker;
@@ -10,6 +12,10 @@ builder.Services.AddDomain();
 builder.Services.AddInfrastructure(builder.Configuration);
 // 3.5b: the repository context for the agents reads the clones, which only the Worker has (ADR 0105, 0109).
 builder.Services.AddRepositoryContext();
+// 3.6: the agent runtime (executor, sweeper, options) and the Analyst handler with its embedded prompt templates (lead M3).
+builder.Services.AddAgentWorker(builder.Configuration);
+builder.Services.AddAnalystAgent(AgentWorkerServiceCollectionExtensions.BindAnalyst(builder.Configuration.GetSection("Agents:Analyst")));
+builder.Services.AddPromptTemplates(typeof(AnalystRunHandler).Assembly);
 // DECISION (3.5a phase 7, M16): AddDomain registers the Api's request services too (auth, attachments, ICurrentUser users...), which
 // the Worker never resolves and cannot satisfy. Build-time validation is therefore off for the Worker, as it always was in practice
 // (compose ran it as Production until review 1 R1-04 passed it the environment); scope validation stays on in Development.

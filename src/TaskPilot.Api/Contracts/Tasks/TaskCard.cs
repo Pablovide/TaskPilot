@@ -21,4 +21,5 @@ public sealed record TaskCard(
     int AttachmentCount,
     int LinkCount,
     int BlockedByOpen,
-    string? AssigneeDisplayName = null);
+    string? AssigneeDisplayName = null,
+    BoardActiveRun? ActiveRun = null);

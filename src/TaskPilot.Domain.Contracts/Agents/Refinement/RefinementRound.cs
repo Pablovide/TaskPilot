@@ -9,18 +9,30 @@ public sealed class RefinementRound : AggregateRoot<RefinementRoundId>
 {
     public const int DefaultMaxRounds = 3;
 
+    /// <summary>Maximum length of <see cref="Rationale"/> and <see cref="EvaluationRationale"/> (R7: 1-2000 characters).</summary>
+    public const int RationaleMaxLength = 2000;
+
     private readonly List<RefinementQuestion> _questions = [];
 
     private RefinementRound()
     {
+        Rationale = string.Empty;
     }
 
-    private RefinementRound(TaskItemId taskItemId, int roundNumber, Score proposedScore, DateTimeOffset createdAt)
+    private RefinementRound(
+        TaskItemId taskItemId,
+        int roundNumber,
+        Score proposedScore,
+        string rationale,
+        AgentRunId? producedByRunId,
+        DateTimeOffset createdAt)
         : base(RefinementRoundId.New())
     {
         TaskItemId = taskItemId;
         RoundNumber = roundNumber;
         ProposedScore = proposedScore;
+        Rationale = rationale;
+        ProducedByRunId = producedByRunId;
         Outcome = RefinementOutcome.Open;
         CreatedAt = createdAt;
     }
@@ -39,6 +51,18 @@ public sealed class RefinementRound : AggregateRoot<RefinementRoundId>
 
     public DateTimeOffset? EvaluatedAt { get; private set; }
 
+    /// <summary>The analyst's reasoning for the proposed score when the round was opened (C7, closes gap R11).</summary>
+    public string Rationale { get; private set; }
+
+    /// <summary>The analyst run that opened the round; null for rounds created outside a run (demo seed, rows before 3.6).</summary>
+    public AgentRunId? ProducedByRunId { get; private set; }
+
+    /// <summary>The analyst's reasoning when it evaluated the round; null while Open.</summary>
+    public string? EvaluationRationale { get; private set; }
+
+    /// <summary>The analyst run that evaluated the round; null while Open or when evaluated outside a run.</summary>
+    public AgentRunId? EvaluatedByRunId { get; private set; }
+
     public IReadOnlyList<RefinementQuestion> Questions => _questions.AsReadOnly();
 
     /// <summary>Opens a new round. <paramref name="existingRounds"/> is the number of rounds the task already has.</summary>
@@ -46,12 +70,15 @@ public sealed class RefinementRound : AggregateRoot<RefinementRoundId>
     // because only the round count is passed in; the application decides (A-5, suggested: no).
     // DECISION: a round may have zero questions and then be evaluated immediately (A-5).
     // DECISION: the domain does not check that the question comments belong to the task; the application does.
+    // DECISION (C7): producedBy is nullable so the demo seed (no run) keeps working; every analyst-created round passes its run.
     public static Result<RefinementRound> Create(
         TaskItemId taskItemId,
         int existingRounds,
         int maxRounds,
         Score proposed,
         IReadOnlyList<QuestionDraft> questions,
+        string rationale,
+        AgentRunId? producedBy,
         DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(questions);
@@ -73,6 +100,11 @@ public sealed class RefinementRound : AggregateRoot<RefinementRoundId>
             return Result.Failure<RefinementRound>(RefinementErrors.ScoreRequired);
         }
 
+        if (NormalizeRationale(rationale) is not { } trimmedRationale)
+        {
+            return Result.Failure<RefinementRound>(RefinementErrors.RationaleRequired);
+        }
+
         foreach (var draft in questions)
         {
             if (draft is null || string.IsNullOrWhiteSpace(draft.Text))
@@ -86,7 +118,7 @@ public sealed class RefinementRound : AggregateRoot<RefinementRoundId>
             }
         }
 
-        var round = new RefinementRound(taskItemId, existingRounds + 1, proposed, now);
+        var round = new RefinementRound(taskItemId, existingRounds + 1, proposed, trimmedRationale, producedBy, now);
         round._questions.AddRange(questions.Select(q => RefinementQuestion.Create(q.Text.Trim(), q.QuestionCommentId)));
         return round;
     }
@@ -118,8 +150,16 @@ public sealed class RefinementRound : AggregateRoot<RefinementRoundId>
         return Result.Success();
     }
 
-    /// <summary>The analyst agent decides the round: Ready (proposal becomes the confirmed score) or NeedsAnotherRound.</summary>
-    public Result Evaluate(RefinementOutcome verdict, DateTimeOffset now)
+    /// <summary>
+    /// The analyst agent decides the round (C7) and records its latest proposal: <paramref name="proposedScore"/> replaces
+    /// <see cref="ProposedScore"/>; Ready also sets <see cref="ConfirmedScore"/> to it, NeedsAnotherRound leaves it null.
+    /// </summary>
+    public Result Evaluate(
+        RefinementOutcome verdict,
+        Score proposedScore,
+        string rationale,
+        AgentRunId? evaluatedBy,
+        DateTimeOffset now)
     {
         if (Outcome != RefinementOutcome.Open)
         {
@@ -136,15 +176,46 @@ public sealed class RefinementRound : AggregateRoot<RefinementRoundId>
             return Result.Failure(RefinementErrors.QuestionsUnanswered);
         }
 
-        Outcome = verdict;
-        EvaluatedAt = now;
-        if (verdict == RefinementOutcome.Ready)
+        if (proposedScore.Value == 0)
         {
-            ConfirmedScore = ProposedScore;
+            return Result.Failure(RefinementErrors.ScoreRequired);
         }
 
-        Raise(new RefinementRoundEvaluated(Id, TaskItemId, verdict, Actor.Agent(), now));
+        if (NormalizeRationale(rationale) is not { } trimmedRationale)
+        {
+            return Result.Failure(RefinementErrors.RationaleRequired);
+        }
+
+        Outcome = verdict;
+        EvaluatedAt = now;
+        ProposedScore = proposedScore;
+        EvaluationRationale = trimmedRationale;
+        EvaluatedByRunId = evaluatedBy;
+        if (verdict == RefinementOutcome.Ready)
+        {
+            ConfirmedScore = proposedScore;
+        }
+
+        Raise(new RefinementRoundEvaluated(
+            Id, TaskItemId, RoundNumber, verdict, ProposedScore, ConfirmedScore, _questions.Count, Actor.Agent(), now));
         return Result.Success();
+    }
+
+    /// <summary>
+    /// The analyst could not promote the task after evaluating this round Ready (R8: blocked or no longer in Backlog). The pending
+    /// <see cref="RefinementRoundEvaluated"/> of that evaluation carries <paramref name="errorCode"/>, so the timeline shows one
+    /// entry (review 1 R1-15). Valid only on a Ready round whose evaluation was not saved yet; otherwise a programming error.
+    /// </summary>
+    public void RecordPromotionFailure(string errorCode)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(errorCode);
+        var pending = DomainEvents.OfType<RefinementRoundEvaluated>().LastOrDefault();
+        if (Outcome != RefinementOutcome.Ready || pending is null)
+        {
+            throw new InvalidOperationException("Only a Ready evaluation that is not saved yet can record a promotion failure.");
+        }
+
+        ReplacePendingEvent(pending, pending with { PromotionError = errorCode.Trim() });
     }
 
     /// <summary>A human may overwrite the proposed score while the round is Ready.</summary>
@@ -178,5 +249,11 @@ public sealed class RefinementRound : AggregateRoot<RefinementRoundId>
         }
 
         return ReadyRefinement.Create(Id, TaskItemId, confirmed);
+    }
+
+    private static string? NormalizeRationale(string? rationale)
+    {
+        var trimmed = rationale?.Trim();
+        return string.IsNullOrEmpty(trimmed) || trimmed.Length > RationaleMaxLength ? null : trimmed;
     }
 }

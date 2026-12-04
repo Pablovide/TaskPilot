@@ -80,7 +80,8 @@ jobs:
           RateLimiting__Login__PermitLimit: "200"
           # e2e only (3.3): the board specs reload pages often; each load refreshes the session (default 60 per minute).
           RateLimiting__Refresh__PermitLimit: "600"
-        run: docker compose up --build -d --wait
+        # e2e only (3.6, ADR 0122): the deterministic llm-stub and the fast Worker sweep for the analyst specs.
+        run: docker compose -f docker-compose.yml -f docker-compose.e2e.yml up --build -d --wait
       - name: Install web dependencies
         working-directory: web
         run: npm ci
@@ -103,7 +104,7 @@ jobs:
           if-no-files-found: ignore
       - name: Tear down compose stack
         if: always()
-        run: docker compose down -v
+        run: docker compose -f docker-compose.yml -f docker-compose.e2e.yml down -v
 
   # AI provider E2E (task 3.5a C14, ADR 0102): separate job so the main e2e job never depends on the Ollama image or a model download.
   e2e-ai:

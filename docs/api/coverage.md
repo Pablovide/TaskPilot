@@ -88,10 +88,11 @@ Domain command to operationId matrix. Public domain commands with no operation a
 `x-domain-command` may list alternatives (`A | B`); each alternative is a covered command. `MoveTask` is the `TaskTransitions.ForDrag` policy and runs `StartDoing`, `SendToReview`, `ReturnToDoing`, `Complete` or `ReturnToBacklog`.
 Requirements source: no document with MoSCoW priorities exists in the repository, so `x-moscow` was only checked for internal consistency.
 
-## Implementation status (runtime, after task 3.5b)
+## Implementation status (runtime, after task 3.6)
 
 Derived from the controllers: an operation is implemented when its action no longer returns `NotImplementedYet()` (501
-`Common.NotImplemented`). 52 of 66 operations are implemented (38 after 3.2, + 5 in 3.4, + 3 in 3.5a phase 1, + 6 in 3.5b).
+`Common.NotImplemented`). 60 of 66 operations are implemented (38 after 3.2, + 5 in 3.4, + 3 in 3.5a phase 1, + 6 in 3.5b, + 8 in 3.6). The prompt of 3.6
+expected 57; the real count is 60 because the eight 3.6 operations came on top of 52, not 49.
 
 | Status | Operations |
 |---|---|
@@ -100,7 +101,8 @@ Derived from the controllers: an operation is implemented when its action no lon
 | Implemented in 3.1 (Kanban backend) | `CreateTask`, `UpdateTask` (title, description, position), `MoveTask` (incl. manual Backlog -> ToDo with `score`, ADR 0069), `PromoteTask` (needs Ready rounds, reachable with 3.6), `BlockTask`, `UnblockTask`, `AssignTask` (human assignee only), `AddComment`, `EditComment` |
 | Partly 501 | `AssignTask` with an agent assignee or an agent current assignee: 501 "Agent hand-over arrives with task 3.7" |
 | Implemented in 3.4 (attachments, links, activity) | `UploadAttachment` (streamed multipart, 10 MiB, 413 before buffering, ADR 0090), `ListAttachments`, `DownloadAttachment` (always `attachment`, `nosniff`), `AddLink` (same-project target, `Tasks.LinkTargetInvalid`, ADR 0091), `RemoveLink` (If-Match). `ListTaskActivity` (since 2.7) now returns entries written by the in-process handlers (ADRs 0086, 0089) |
-| Still 501, tasks 3.6 / 3.7 (agents) | `ListRefinementRounds`, `GetRefinementRound`, `QueueAnalystRun`, `AnswerRefinementQuestion`, `ConfirmRefinementScore` (3.6); `ListTaskAgentRuns`, `GetAgentRun`, `CancelAgentRun`, `GetAgentRunProposal`, `ApproveAgentRunProposal`, `ListTaskCheckpoints`, `AddTaskCheckpoint`, `ListTaskSummaries`, `AddTaskSummary` (3.7) |
+| Implemented in 3.6 (analyst agent + shared runtime; ADRs 0113-0122) | `QueueAnalystRun` (202, pre-checks of C11, budget from the provider config), `ListRefinementRounds` (with `analyst` availability), `GetRefinementRound`, `AnswerRefinementQuestion` (`RefinementAnswerResult`, re-evaluation after the last answer), `ConfirmRefinementScore`, `ListTaskAgentRuns`, `GetAgentRun` (`Retry-After` while active), `CancelAgentRun` (cooperative, `Agents.RunNotActive`). `GetBoard` cards carry `activeRun` |
+| Still 501, tasks 3.7 / 3.8 | `ListTaskCheckpoints`, `AddTaskCheckpoint`, `ListTaskSummaries`, `AddTaskSummary` (3.7); `GetAgentRunProposal`, `ApproveAgentRunProposal` (3.8) |
 | Implemented in 3.2 (users, RBAC) | `ChangeMyPassword`, `CreateUser`, `ListUsers`, `GetUser` (with teams, ADR 0075), `ChangeUserRole`, `DeactivateUser`, `ReactivateUser`, `CreateProject`, `GetProject`, `ArchiveProject`, `UnarchiveProject`, `ListProjectAccess`, `GrantProjectAccess`, `RevokeProjectAccess`, `ListProjectMembers`, `ListTeams`, `CreateTeam`, `GetTeam`, `AddTeamMember`, `RemoveTeamMember`. Every action's authorization level is pinned to `x-authz` by `AuthorizationParityTests` (ADR 0072) |
 | Implemented in 3.5a phase 1 (AI provider, Ollama) | `GetAiProvider` (404 `Agents.ProviderNotConfigured` until configured), `ConfigureAiProvider` (upsert 201/200, write-only AES-GCM-protected `apiKey`, 409 after lost save races), `TestAiProvider` (real structured completion through `ILlmClient`, fixed sanitized messages, 5 per minute per administrator). Commercial is stored but answers "not supported yet" until phase 2 (Anthropic API) |
 | Implemented in 3.5b (Git repository access; ADRs 0103-0111) | `GetProjectRepository`, `LinkProjectRepository`, `UpdateProjectRepository`, `UnlinkProjectRepository`, `SyncProjectRepository`, `ListProjectRepositoryBranches` |
@@ -121,7 +123,9 @@ The 3.1 task operations now have a client in `web/` (ADRs 0080, 0082, 0084). `If
 | `AddComment` | task detail composer and Reply (`replyTo`) | none (contract) |
 | `EditComment` | task detail Edit on the current user's own human comments | task `ETag` (ADR 0039) |
 | `ListProjectMembers` | assignee picker (active members) | - |
-| `PromoteTask` | not used by the web yet (refinement UI, 3.6) | - |
+| `PromoteTask` | task detail refinement section: "Promote" on a Ready round of a task still in Backlog (3.6) | task `ETag` |
+| `QueueAnalystRun`, `CancelAgentRun`, `GetAgentRun` (polled every 2 s), `ListTaskAgentRuns` | task detail refinement section (3.6) | none |
+| `ListRefinementRounds`, `AnswerRefinementQuestion`, `ConfirmRefinementScore` | task detail refinement section (3.6) | none / per contract |
 
 ## Not exposed
 
@@ -134,11 +138,11 @@ The 3.1 task operations now have a client in `web/` (ADRs 0080, 0082, 0084). `If
 | Project rename/description/key edit, team rename/delete | No domain method |
 | `TaskItem.StartDoing`, `SendToReview`, `ReturnToDoing`, `Complete`, `ReturnToBacklog` | Reached only through `MoveTask` (R5) |
 | `TaskItem.EscalateForMissingContext` | Agent-driven; a human drag never maps to it (ADR 0015) |
-| `TaskItem.PromoteToToDo` (automatic) | Also run by the handler `EvaluateRefinementOnAnalystSucceeded`; `PromoteTask` is the manual retry path after `Tasks.Blocked` |
+| `TaskItem.PromoteToToDo` (automatic) | Also run by the Worker's `AnalystRunHandler` in the unit of work that makes the round Ready (3.6); `PromoteTask` is the manual retry path after `Tasks.Blocked` |
 | `ActivityEntry.Create` | Written by in-process event handlers; API reads only |
 | Task title/description edit (`TaskItem.Edit`), comment/attachment/task delete, manual score change | No domain command (`UpdateTask` patches `position` only) |
-| `AgentRun.Start`, `Interrupt`, `AddUsage`, `RecordStage`, `Succeed`, `Fail`, `Escalate` | Driven by the Worker |
-| `RefinementRound.Create`, `Evaluate`, `ToReadyRefinement` | Worker/handler commands after an Analyst run |
+| `AgentRun.Start`, `Interrupt`, `Heartbeat`, `AddUsage`, `RecordPromptTemplate`, `RecordStage`, `Succeed`, `Fail`, `Escalate`, `Cancel` (executor, after a request) | Driven by the Worker (executor and sweeper, 3.6) |
+| `RefinementRound.Create`, `Evaluate`, `ToReadyRefinement` | Worker commands of `AnalystRunHandler` (3.6) |
 | `AgentRun.ApproveProposal` | Requested, not in the domain: `ApproveAgentRunProposal` (Could) is contract-only until it exists |
 
 ## Domain changes requested by the workstreams
@@ -146,10 +150,10 @@ The 3.1 task operations now have a client in `web/` (ADRs 0080, 0082, 0084). `If
 Not edited in this task; see each `ws<N>-report.md` and `review1-coverage-notes.md`.
 
 - (Closed in 3.5a phase 1: R12, `ActivityEntry.Model` and `EstimatedCostUsd` with the `ILlmPricing` port; entries are written by the agents of 3.6/3.7.)
-- **Gap against R11:** the analyst `rationale` is not persisted on `RefinementRound`.
+- (Closed in 3.6 WS0: the analyst `rationale` is persisted on `RefinementRound`, with `EvaluationRationale` and the producing / evaluating run ids, ADR 0114.)
 - `ErrorType.Unauthenticated` (or confirm the Api owns 401), `IdentityErrors.InvalidCredentials`, single-token revoke (closed in 3.5a: `AgentErrors.ProviderNotConfigured`). (Closed in 3.2: `IdentityErrors.UserNotFound`; refresh tokens revoked on password and role change, ADR 0073.)
 - (Closed in 3.5b: the keep / replace / clear option of `Project.UpdateRepositoryLink`, ADR 0103.) Project edit method (Won't in 3.2: project rename/edit, team rename/delete, user hard delete, self-registration).
 - `TaskItem.Edit(title, description, now)`; `TaskErrors.TaskNotFound`. (Closed in 3.4: `TaskErrors.AttachmentNotFound`, plus `AttachmentContentMissing` and `LinkTargetInvalid`.)
-- `AgentErrors.RunAlreadyActive`, `ProposalNotFound`, `ProposalAlreadyApproved`, `AgentRun.ApproveProposal`.
-- Domain rule for "task already promoted" (`Refinement.AlreadyPromoted`); a retry command or `SameAssignee` relaxation after a terminal pipeline run.
-- Task 2.7: after-commit publish hook and `AgentRunQueued` event so the `AssignTask` 202 carries a published run; gaps G4 (agent-run side only: the activity side is closed in 3.4 by `TaskAssigned`) and G7 of `task-status.md`.
+- `ProposalNotFound`, `ProposalAlreadyApproved`, `AgentRun.ApproveProposal` (3.8). (Closed in 3.6 WS0: `AgentErrors.RunAlreadyActive`, plus `AgentErrors.RunNotActive`.)
+- A retry command or `SameAssignee` relaxation after a terminal pipeline run. (Closed in 3.6 WS0: `Refinement.AlreadyPromoted` is a DomainError; the application still checks the task status because the round cannot see it.)
+- Task 2.7: after-commit publish hook so the `AssignTask` 202 carries a published run (the `AgentRunQueued` event is closed in 3.6 WS0, ADR 0113); gaps G4 (agent-run side only: the activity side is closed in 3.4 by `TaskAssigned`) and G7 of `task-status.md`.

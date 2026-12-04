@@ -124,11 +124,26 @@ namespace TaskPilot.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset?>("EvaluatedAt")
                         .HasColumnType("datetimeoffset(3)");
 
+                    b.Property<Guid?>("EvaluatedByRunId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("EvaluationRationale")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
                     b.Property<byte>("Outcome")
                         .HasColumnType("tinyint");
 
+                    b.Property<Guid?>("ProducedByRunId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<byte>("ProposedScore")
                         .HasColumnType("tinyint");
+
+                    b.Property<string>("Rationale")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
 
                     b.Property<int>("RoundNumber")
                         .HasColumnType("int");
@@ -142,6 +157,10 @@ namespace TaskPilot.Infrastructure.Persistence.Migrations
                         .HasColumnType("rowversion");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("EvaluatedByRunId");
+
+                    b.HasIndex("ProducedByRunId");
 
                     b.HasIndex("TaskItemId", "RoundNumber")
                         .IsUnique();
@@ -166,6 +185,12 @@ namespace TaskPilot.Infrastructure.Persistence.Migrations
                     b.Property<int>("Attempt")
                         .HasColumnType("int");
 
+                    b.Property<DateTimeOffset?>("CancellationRequestedAt")
+                        .HasColumnType("datetimeoffset(3)");
+
+                    b.Property<Guid?>("CancellationRequestedBy")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<byte?>("EscalationKind")
                         .HasColumnType("tinyint");
 
@@ -179,8 +204,19 @@ namespace TaskPilot.Infrastructure.Persistence.Migrations
                     b.Property<byte>("Kind")
                         .HasColumnType("tinyint");
 
+                    b.Property<DateTimeOffset?>("LastHeartbeatAt")
+                        .HasColumnType("datetimeoffset(3)");
+
+                    b.Property<string>("Model")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
                     b.Property<byte?>("NextStage")
                         .HasColumnType("tinyint");
+
+                    b.Property<string>("PromptTemplate")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
 
                     b.Property<DateTimeOffset>("QueuedAt")
                         .HasColumnType("datetimeoffset(3)");
@@ -243,6 +279,15 @@ namespace TaskPilot.Infrastructure.Persistence.Migrations
                         });
 
                     b.HasKey("Id");
+
+                    b.HasIndex("CancellationRequestedBy");
+
+                    b.HasIndex("TaskItemId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_AgentRuns_TaskItemId_Active")
+                        .HasFilter("[Status] IN (0, 1)");
+
+                    b.HasIndex("Status", "QueuedAt");
 
                     b.HasIndex("TaskItemId", "Status");
 
@@ -747,7 +792,7 @@ namespace TaskPilot.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_ActivityEntries_Tokens", "([TokensIn] IS NULL AND [TokensOut] IS NULL) OR ([TokensIn] IS NOT NULL AND [TokensOut] IS NOT NULL)");
 
-                            t.HasCheckConstraint("CK_ActivityEntries_Type", "[Type] IN (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14)");
+                            t.HasCheckConstraint("CK_ActivityEntries_Type", "[Type] IN (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15)");
                         });
                 });
 
@@ -1238,6 +1283,16 @@ namespace TaskPilot.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("TaskPilot.Domain.Agents.Refinement.RefinementRound", b =>
                 {
+                    b.HasOne("TaskPilot.Domain.Agents.Runs.AgentRun", null)
+                        .WithMany()
+                        .HasForeignKey("EvaluatedByRunId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("TaskPilot.Domain.Agents.Runs.AgentRun", null)
+                        .WithMany()
+                        .HasForeignKey("ProducedByRunId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
                     b.HasOne("TaskPilot.Domain.Tasks.TaskItems.TaskItem", null)
                         .WithMany()
                         .HasForeignKey("TaskItemId")
@@ -1247,6 +1302,11 @@ namespace TaskPilot.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("TaskPilot.Domain.Agents.Runs.AgentRun", b =>
                 {
+                    b.HasOne("TaskPilot.Domain.Identity.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("CancellationRequestedBy")
+                        .OnDelete(DeleteBehavior.NoAction);
+
                     b.HasOne("TaskPilot.Domain.Tasks.TaskItems.TaskItem", null)
                         .WithMany()
                         .HasForeignKey("TaskItemId")

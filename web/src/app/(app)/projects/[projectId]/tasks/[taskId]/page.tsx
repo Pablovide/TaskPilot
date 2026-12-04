@@ -10,6 +10,7 @@ import { AttachmentsSection } from "@/components/task/AttachmentsSection";
 import { BlockControl } from "@/components/task/BlockControl";
 import { CommentsSection } from "@/components/task/CommentsSection";
 import { LinksSection } from "@/components/task/LinksSection";
+import { RefinementSection } from "@/components/task/RefinementSection";
 import { STATUS_TONE } from "@/components/task/shared";
 import { DescriptionEditor, TaskTitleField, useTaskEdit, type TaskEdit } from "@/components/task/TaskEditor";
 import { LaterNote, PageHeader } from "@/components/shell/PageHeader";
@@ -170,6 +171,7 @@ function TaskDetail({ task, back }: { task: TaskWithEtag; back: ReactNode }) {
           <Section id="description-heading" title="Description">
             <DescriptionEditor edit={edit} task={task} />
           </Section>
+          <RefinementSection task={task} />
           <ReassignmentHistory task={task} />
           <CommentsSection task={task} />
           <ActivityTimeline taskId={task.id} />

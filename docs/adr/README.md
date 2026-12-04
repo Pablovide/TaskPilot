@@ -130,3 +130,13 @@ Status is `Accepted`, `Proposed` (awaiting confirmation by Pablo) or `Superseded
 | [0110](0110-git-clone-runtime-and-security.md) | Git clone runtime and security | Accepted |
 | [0111](0111-web-project-settings-and-repository-ui.md) | Web project settings and repository UI | Accepted |
 | [0112](0112-git-repository-e2e-strategy.md) | Git repository E2E strategy | Accepted |
+| [0113](0113-agent-run-lifecycle-additions.md) | Agent run lifecycle additions: queued event, heartbeat, cancellation request, overrun accounting | Accepted |
+| [0114](0114-refinement-round-rationale-and-answers.md) | Refinement round rationale, re-evaluation, analyst availability and the answer response | Accepted |
+| [0115](0115-agent-runtime-abstractions.md) | Agent runtime abstractions and extension points for 3.7 and 3.8 | Accepted |
+| [0116](0116-agent-run-executor-delivery-and-recovery.md) | Agent run executor: delivery and ack policy, heartbeat, cancellation watcher and sweeper | Accepted |
+| [0117](0117-prompt-builder-sections-and-budgets.md) | Prompt builder: delimited sections, per-section budgets, shrink order and embedded templates | Accepted |
+| [0118](0118-structured-call-helper.md) | Structured call helper: retries, backoff, usage accounting and logging | Accepted |
+| [0119](0119-analyst-handler.md) | Analyst run handler: inputs, validation and effects | Accepted |
+| [0120](0120-agents-api-application-services.md) | Agents API: application services for runs and refinement | Accepted |
+| [0121](0121-analyst-refinement-ui.md) | Analyst refinement UI: run polling, availability, board chip | Accepted |
+| [0122](0122-deterministic-ollama-stub-for-analyst-e2e.md) | Deterministic Ollama stub for analyst E2E | Accepted |
