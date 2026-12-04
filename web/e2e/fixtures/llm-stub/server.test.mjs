@@ -27,6 +27,17 @@ async function chat(marker = '', extra = '') {
 }
 function output(body) { return JSON.parse(body.message.content); }
 
+const schemas = {
+  planner: { type: 'object', properties: { plan: { type: 'string' }, steps: { type: 'array' }, filesToRead: { type: 'array' }, filesToChange: { type: 'array' }, missingContext: { type: ['string', 'null'] } }, required: ['plan', 'steps', 'filesToRead', 'filesToChange', 'missingContext'] },
+  implementer: { type: 'object', properties: { edits: { type: 'array' }, notes: { type: 'string' }, missingContext: { type: ['string', 'null'] } }, required: ['edits', 'notes', 'missingContext'] },
+  reviewer: { type: 'object', properties: { outcome: { type: 'string' }, findings: { type: 'array' }, rationale: { type: 'string' }, comments: { type: 'array' } }, required: ['outcome', 'findings', 'rationale', 'comments'] },
+};
+async function pipelineChat(stage, marker, taskKey = 'TP-12', extras = '') {
+  const response = await fetch(`${base}/api/chat`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'test-model', stream: false, format: { type: 'object', name: 'deliberately-ignored', schema: schemas[stage] }, messages: [{ role: 'user', content: `<section name="task">\nKey: ${taskKey}\nTitle: ${marker}\n</section>\n${extras}` }] }) });
+  return { response, body: await response.json() };
+}
+const pipelineOutput = async (stage, marker, taskKey) => output((await pipelineChat(stage, marker, taskKey)).body);
+
 test('TagsListsModel', async () => {
   const response = await fetch(`${base}/api/tags`);
   assert.equal(response.status, 200);
@@ -128,4 +139,68 @@ test('CallsCounterAndReset', async () => {
   await reset();
   counts = await (await fetch(`${base}/__stub/calls`)).json();
   assert.ok(Object.values(counts).every((count) => count === 0));
+});
+
+test('pipeline pass: planner, implementer, reviewer outputs match their schemas', async () => {
+  for (const stage of Object.keys(schemas)) {
+    const result = await pipelineOutput(stage, '[stub:pipeline-pass]');
+    assert.deepEqual(Object.keys(result).sort(), schemas[stage].required.slice().sort());
+  }
+  assert.deepEqual((await pipelineOutput('planner', '[stub:pipeline-pass]')).filesToChange, ['README', 'docs/taskpilot-e2e.md']);
+  assert.deepEqual((await pipelineOutput('implementer', '[stub:pipeline-pass]')).edits.map((e) => [e.path, e.kind]), [['README', 'Modify'], ['docs/taskpilot-e2e.md', 'Create']]);
+  assert.equal((await pipelineOutput('reviewer', '[stub:pipeline-pass]')).outcome, 'Pass');
+});
+
+test('pipeline stage is detected from the schema name', async () => {
+  assert.equal((await pipelineOutput('planner', '[stub:pipeline-pass]')).steps.length, 2);
+  assert.equal((await pipelineOutput('implementer', '[stub:pipeline-pass]')).edits.length, 2);
+  assert.equal((await pipelineOutput('reviewer', '[stub:pipeline-pass]')).outcome, 'Pass');
+});
+
+test('pipeline bounce1: first review bounces then passes', async () => {
+  await reset();
+  assert.equal((await pipelineOutput('reviewer', '[stub:pipeline-bounce1]', 'TP-20')).outcome, 'Bounce');
+  assert.equal((await pipelineOutput('reviewer', '[stub:pipeline-bounce1]', 'TP-20')).outcome, 'Pass');
+});
+
+test('pipeline loop: reviewer always bounces', async () => {
+  assert.equal((await pipelineOutput('reviewer', '[stub:pipeline-loop]', 'TP-21')).outcome, 'Bounce');
+  assert.equal((await pipelineOutput('reviewer', '[stub:pipeline-loop]', 'TP-21')).outcome, 'Bounce');
+});
+
+test('pipeline missing: planner asks a question', async () => {
+  assert.equal((await pipelineOutput('planner', '[stub:pipeline-missing]')).missingContext, 'Which file holds the greeting text?');
+});
+
+test('pipeline bad-edit: implementer search text not in README', async () => {
+  assert.notEqual((await pipelineOutput('implementer', '[stub:pipeline-bad-edit]')).edits[0].search, 'Hello World!');
+});
+
+test('pipeline slow: responses delayed', async () => {
+  const start = Date.now();
+  const { response } = await pipelineChat('planner', '[stub:pipeline-slow]', 'TP-SLOW');
+  assert.equal(response.status, 200);
+  assert.ok(Date.now() - start >= 7900);
+});
+
+test('memory hash endpoint returns the hash of the last memory section', async () => {
+  await pipelineChat('planner', '[stub:pipeline-pass]', 'TP-900', '<section name="memory">\nremember this\n</section>');
+  const result = await (await fetch(`${base}/__stub/last-memory-hash?taskKey=TP-900`)).json();
+  const { createHash } = await import('node:crypto');
+  assert.equal(result.hash, createHash('sha256').update('remember this').digest('hex').slice(0, 16));
+});
+
+test('memory hash is null without memory', async () => {
+  await pipelineChat('planner', '[stub:pipeline-pass]', 'TP-901');
+  assert.equal((await (await fetch(`${base}/__stub/last-memory-hash?taskKey=TP-901`)).json()).hash, null);
+});
+
+test('analyst scripts unchanged', async () => {
+  const { body } = await chat('[stub:ask1]');
+  assert.equal(output(body).isReady, false);
+  assert.match(output(body).questions[0], /refinement round/i);
+});
+
+test('unknown marker falls back to pass', async () => {
+  assert.equal((await pipelineOutput('reviewer', '[stub:unknown]')).outcome, 'Pass');
 });
