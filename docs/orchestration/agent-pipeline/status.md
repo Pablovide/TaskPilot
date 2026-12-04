@@ -40,7 +40,7 @@ rules: `shared-rules.md` (section 0 + shared rules of the prompt, part of every 
 | 1 | Ground (baseline, branch, Codex probe, Ollama models, contract, status, briefs) | done |
 | 2 | Dispatch WS0; integrate; migrations; db/init; checks | done: WS0 merged 8097634; migration `AgentPipeline` + options binding 363b275 (M1) |
 | 3 | Dispatch WS1-WS4 + WS5a; integrate WS2, WS1, WS3, WS5a, WS4 | done: WS2 0a46b54, WS1 8346a9a, WS3, WS5a, WS4 merged; config + docs (M3, M4) |
-| 4 | Lead changes (ADR index, coverage, parity, overview, greps) | pending |
+| 4 | Lead changes (ADR index, coverage, parity, overview, greps) | done (M5, M6) |
 | 5 | Dispatch WS5b against the e2e stack; integrate | pending |
 | 6 | Cross-review (max 2 cycles) | pending |
 | 7 | Verification + final summary | pending |
@@ -101,3 +101,13 @@ rules: `shared-rules.md` (section 0 + shared rules of the prompt, part of every 
   smoke: the live spec creates its own task through the API, as 3.6's analyst-live spec did (rejected: a DemoDataSeeder change
   that every environment would carry). WS4's optional asks (wider dialog size, "Patch ready" card chip) not done: no contract or
   component change for polish within the time box (P10 does not require them).
+- DECISION M5 (operation count): 64 of 67 implemented, not the 65 the prompt expected. The four 501 operations that became real are
+  GetAgentRunProposal, DownloadAgentRunProposalPatch, ListTaskSummaries, AddTaskSummary; AssignTask was already counted (only its
+  agent branch was 501). Still 501: ApproveAgentRunProposal (M14), ListTaskCheckpoints / AddTaskCheckpoint (8b).
+- DECISION M6 (phase 4): coverage.md status and requested-changes rows (ProposalNotFound, G4, G7, AssignTask 202 closed);
+  overview.md (pipeline paragraph, hand-over + pipeline sequence replacing the "target flow", module map ports); architecture
+  index row for agents/pipeline.md. Parity: runtime-vs-contract and authorization parity green at 67 in Api.Tests. Greps: no
+  Microsoft.Extensions.AI / OllamaSharp / LibGit2Sharp in the Domain projects; `Process.Start` only in the P12 test that runs
+  `git apply --check` when git exists (EditSetTests); no Git write API (Commands.Checkout/Commit/Stage/Push/Fetch,
+  Network.Push, Index, ObjectDatabase.Create) in src/; Information/Warning logs of the pipeline, choreography, hand-over and
+  memory code carry event names, run ids, codes and counts only.

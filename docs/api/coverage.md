@@ -89,21 +89,20 @@ Domain command to operationId matrix. Public domain commands with no operation a
 `x-domain-command` may list alternatives (`A | B`); each alternative is a covered command. `MoveTask` is the `TaskTransitions.ForDrag` policy and runs `StartDoing`, `SendToReview`, `ReturnToDoing`, `Complete` or `ReturnToBacklog`.
 Requirements source: no document with MoSCoW priorities exists in the repository, so `x-moscow` was only checked for internal consistency.
 
-## Implementation status (runtime, after task 3.6)
+## Implementation status (runtime, after tasks 3.7 + 3.8)
 
 Derived from the controllers: an operation is implemented when its action no longer returns `NotImplementedYet()` (501
-`Common.NotImplemented`). 67 operations since 3.7/3.8 WS0 added `DownloadAgentRunProposalPatch` (501 until WS3). 60 of 67 operations are implemented (38 after 3.2, + 5 in 3.4, + 3 in 3.5a phase 1, + 6 in 3.5b, + 8 in 3.6). The prompt of 3.6
-expected 57; the real count is 60 because the eight 3.6 operations came on top of 52, not 49.
+`Common.NotImplemented`). 67 operations since 3.7/3.8 added `DownloadAgentRunProposalPatch`. 64 of 67 operations are implemented (38 after 3.2, + 5 in 3.4, + 3 in 3.5a phase 1, + 6 in 3.5b, + 8 in 3.6, + 4 in 3.7/3.8: `GetAgentRunProposal`, `DownloadAgentRunProposalPatch`, `ListTaskSummaries`, `AddTaskSummary`; `AssignTask` was already counted and now also serves the agent paths). The prompt of 3.7/3.8 expected 65; the real count is 64 because `AssignTask` was not a 501 operation before (only its agent branch was).
 
 | Status | Operations |
 |---|---|
 | Implemented in 2.7 (walking skeleton) | `Login`, `RefreshSession`, `Logout`, `GetMe`, `ListProjects`, `GetBoard` |
 | Implemented in task detail (2.7 extension) | `GetTask`, `ListComments`, `ListTaskActivity` |
 | Implemented in 3.1 (Kanban backend) | `CreateTask`, `UpdateTask` (title, description, position), `MoveTask` (incl. manual Backlog -> ToDo with `score`, ADR 0069), `PromoteTask` (needs Ready rounds, reachable with 3.6), `BlockTask`, `UnblockTask`, `AssignTask` (human assignee only), `AddComment`, `EditComment` |
-| Partly 501 | `AssignTask` with an agent assignee or an agent current assignee: 501 "Agent hand-over arrives with task 3.7" |
+| Implemented in 3.7/3.8 | `AssignTask` agent paths (human -> agent hand-over and first assignment to the agent: 202 with the queued Pipeline run; agent -> human refused with 409 `Tasks.AgentRunActive` while a run is active, ADR 0127), `GetAgentRunProposal`, `DownloadAgentRunProposalPatch`, `ListTaskSummaries`, `AddTaskSummary` (ADR 0132) |
 | Implemented in 3.4 (attachments, links, activity) | `UploadAttachment` (streamed multipart, 10 MiB, 413 before buffering, ADR 0090), `ListAttachments`, `DownloadAttachment` (always `attachment`, `nosniff`), `AddLink` (same-project target, `Tasks.LinkTargetInvalid`, ADR 0091), `RemoveLink` (If-Match). `ListTaskActivity` (since 2.7) now returns entries written by the in-process handlers (ADRs 0086, 0089) |
 | Implemented in 3.6 (analyst agent + shared runtime; ADRs 0113-0122) | `QueueAnalystRun` (202, pre-checks of C11, budget from the provider config), `ListRefinementRounds` (with `analyst` availability), `GetRefinementRound`, `AnswerRefinementQuestion` (`RefinementAnswerResult`, re-evaluation after the last answer), `ConfirmRefinementScore`, `ListTaskAgentRuns`, `GetAgentRun` (`Retry-After` while active), `CancelAgentRun` (cooperative, `Agents.RunNotActive`). `GetBoard` cards carry `activeRun` |
-| Still 501, tasks 3.7 / 3.8 | `ListTaskCheckpoints`, `AddTaskCheckpoint`, `ListTaskSummaries`, `AddTaskSummary` (3.7); `GetAgentRunProposal`, `DownloadAgentRunProposalPatch`, `ApproveAgentRunProposal` (3.8). Contract settled by 3.7/3.8 WS0; WS1/WS3 implement all but `ApproveAgentRunProposal` and the checkpoints (expected 65 of 67) |
+| Still 501 | `ApproveAgentRunProposal` (Could; M14, applying a patch is the post-CAT3 feature buffer), `ListTaskCheckpoints` and `AddTaskCheckpoint` (8b, Should) |
 | Implemented in 3.2 (users, RBAC) | `ChangeMyPassword`, `CreateUser`, `ListUsers`, `GetUser` (with teams, ADR 0075), `ChangeUserRole`, `DeactivateUser`, `ReactivateUser`, `CreateProject`, `GetProject`, `ArchiveProject`, `UnarchiveProject`, `ListProjectAccess`, `GrantProjectAccess`, `RevokeProjectAccess`, `ListProjectMembers`, `ListTeams`, `CreateTeam`, `GetTeam`, `AddTeamMember`, `RemoveTeamMember`. Every action's authorization level is pinned to `x-authz` by `AuthorizationParityTests` (ADR 0072) |
 | Implemented in 3.5a phase 1 (AI provider, Ollama) | `GetAiProvider` (404 `Agents.ProviderNotConfigured` until configured), `ConfigureAiProvider` (upsert 201/200, write-only AES-GCM-protected `apiKey`, 409 after lost save races), `TestAiProvider` (real structured completion through `ILlmClient`, fixed sanitized messages, 5 per minute per administrator). Commercial is stored but answers "not supported yet" until phase 2 (Anthropic API) |
 | Implemented in 3.5b (Git repository access; ADRs 0103-0111) | `GetProjectRepository`, `LinkProjectRepository`, `UpdateProjectRepository`, `UnlinkProjectRepository`, `SyncProjectRepository`, `ListProjectRepositoryBranches` |
@@ -119,7 +118,7 @@ The 3.1 task operations now have a client in `web/` (ADRs 0080, 0082, 0084). `If
 | `CreateTask` | board "+ New task" dialog | none (contract) |
 | `MoveTask` | board drag and drop, keyboard drag, "Move to..." menu, Backlog -> ToDo score dialog | board card `version` |
 | `UpdateTask` | board reorder inside a column (`position`); task detail title / description edit | card `version` / task `ETag` |
-| `AssignTask` | task detail Assign / Reassign (human only; branch + context note on reassign); board drop on Doing without assignee | task `ETag` / card `version` |
+| `AssignTask` | task detail Assign / Reassign (human, and the AI Agent step of dialog 05 since 3.7/3.8: instruction, branch, context note); board drop on Doing without assignee | task `ETag` / card `version` |
 | `BlockTask`, `UnblockTask` | task detail "Flag as blocked" / "Clear block" | task `ETag` |
 | `AddComment` | task detail composer and Reply (`replyTo`) | none (contract) |
 | `EditComment` | task detail Edit on the current user's own human comments | task `ETag` (ADR 0039) |
@@ -155,6 +154,6 @@ Not edited in this task; see each `ws<N>-report.md` and `review1-coverage-notes.
 - `ErrorType.Unauthenticated` (or confirm the Api owns 401), `IdentityErrors.InvalidCredentials`, single-token revoke (closed in 3.5a: `AgentErrors.ProviderNotConfigured`). (Closed in 3.2: `IdentityErrors.UserNotFound`; refresh tokens revoked on password and role change, ADR 0073.)
 - (Closed in 3.5b: the keep / replace / clear option of `Project.UpdateRepositoryLink`, ADR 0103.) Project edit method (Won't in 3.2: project rename/edit, team rename/delete, user hard delete, self-registration).
 - `TaskItem.Edit(title, description, now)`; `TaskErrors.TaskNotFound`. (Closed in 3.4: `TaskErrors.AttachmentNotFound`, plus `AttachmentContentMissing` and `LinkTargetInvalid`.)
-- `ProposalNotFound`, `ProposalAlreadyApproved`, `AgentRun.ApproveProposal` (3.8). (Closed in 3.6 WS0: `AgentErrors.RunAlreadyActive`, plus `AgentErrors.RunNotActive`.)
+- `ProposalAlreadyApproved`, `AgentRun.ApproveProposal` (M14, post-CAT3). (Closed in 3.6 WS0: `AgentErrors.RunAlreadyActive`, plus `AgentErrors.RunNotActive`; closed in 3.7/3.8: `Agents.ProposalNotFound` (404, ADR 0132).)
 - A retry command or `SameAssignee` relaxation after a terminal pipeline run. (Closed in 3.6 WS0: `Refinement.AlreadyPromoted` is a DomainError; the application still checks the task status because the round cannot see it.)
-- Task 2.7: after-commit publish hook so the `AssignTask` 202 carries a published run (the `AgentRunQueued` event is closed in 3.6 WS0, ADR 0113); gaps G4 (agent-run side only: the activity side is closed in 3.4 by `TaskAssigned`) and G7 of `task-status.md`.
+- (Closed in 3.7/3.8: the `AssignTask` 202 carries the queued run, published after commit by the hand-over service (ADR 0127); gap G4 (first assignment to the agent = `Assign(caller)` + `Reassign(Agent)`) and G7 (hand-over allowed only from ToDo or Doing, `Tasks.AgentHandoverNotAllowed`) of `task-status.md`.)
