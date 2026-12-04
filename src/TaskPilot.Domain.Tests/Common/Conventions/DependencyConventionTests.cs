@@ -14,6 +14,7 @@ public class DependencyConventionTests
     private const string AnalystNamespace = "TaskPilot.Domain.Agents.Analyst";
     private const string AgentRunsServicesNamespace = "TaskPilot.Domain.Agents.Runs";
     private const string AgentRefinementServicesNamespace = "TaskPilot.Domain.Agents.Refinement";
+    private const string AgentMemoryServicesNamespace = "TaskPilot.Domain.Agents.Memory";
 
     private const BindingFlags AllMembers =
         BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
@@ -125,6 +126,7 @@ public class DependencyConventionTests
             // DECISION (3.6 WS3): agent API application services join run/refinement, provider, project and task ports for one use case.
             [AgentRunsServicesNamespace] = ["Agents", "Providers", "Projects", "Tasks"],
             [AgentRefinementServicesNamespace] = ["Agents", "Providers", "Projects", "Tasks"],
+            [AgentMemoryServicesNamespace] = ["Agents", "Projects", "Tasks", "Identity"],
         };
 
         foreach (var type in DomainAssembly.AllTypes)
