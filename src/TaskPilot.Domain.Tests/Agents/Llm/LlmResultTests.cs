@@ -10,16 +10,16 @@ public sealed class LlmResultTests
     [Fact]
     public void CompletionDefaultsToMeasuredUsage()
     {
-        var completion = new LlmCompletion<PlannerOutput>(new PlannerOutput("p"), "{}", Usage, "m");
+        var completion = new LlmCompletion<PlannerOutput>(new PlannerOutput("p", ["s"], [], ["README"], null), "{}", Usage, "m");
 
         Assert.False(completion.UsageEstimated);
-        Assert.True(new LlmCompletion<PlannerOutput>(new PlannerOutput("p"), "{}", Usage, "m", true).UsageEstimated);
+        Assert.True(new LlmCompletion<PlannerOutput>(new PlannerOutput("p", ["s"], [], ["README"], null), "{}", Usage, "m", true).UsageEstimated);
     }
 
     [Fact]
     public void SuccessExposesTheCompletionAndNoFailure()
     {
-        var completion = new LlmCompletion<PlannerOutput>(new PlannerOutput("p"), "{}", Usage, "m");
+        var completion = new LlmCompletion<PlannerOutput>(new PlannerOutput("p", ["s"], [], ["README"], null), "{}", Usage, "m");
 
         var result = LlmResult.Success(completion);
 

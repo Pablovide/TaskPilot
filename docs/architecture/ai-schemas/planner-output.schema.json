@@ -3,10 +3,38 @@
   "properties": {
     "plan": {
       "type": "string"
+    },
+    "steps": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "filesToRead": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "filesToChange": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "missingContext": {
+      "type": [
+        "string",
+        "null"
+      ]
     }
   },
   "required": [
-    "plan"
+    "plan",
+    "steps",
+    "filesToRead",
+    "filesToChange",
+    "missingContext"
   ],
   "additionalProperties": false
 }

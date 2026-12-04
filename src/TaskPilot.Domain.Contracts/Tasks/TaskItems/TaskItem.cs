@@ -589,7 +589,13 @@ public sealed class TaskItem : AggregateRoot<TaskItemId>
         return Result.Success(checkpoint);
     }
 
-    public Result<TaskSummary> AddSummary(Actor author, string? body, SummaryOutcome outcome, DateTimeOffset now)
+    /// <summary>
+    /// Appends a summary to the task's memory (P4, C15) and raises <see cref="TaskSummaryAdded"/>. <paramref name="runId"/> is the
+    /// pipeline run the summary closes (the run-summary handler), null for a human note. The trimmed body is 1 to
+    /// <see cref="TaskSummary.BodyMaxLength"/> characters.
+    /// </summary>
+    public Result<TaskSummary> AddSummary(
+        Actor author, string? body, SummaryOutcome outcome, DateTimeOffset now, AgentRunId? runId = null)
     {
         ArgumentNullException.ThrowIfNull(author);
 
@@ -603,9 +609,16 @@ public sealed class TaskItem : AggregateRoot<TaskItemId>
             return Result.Failure<TaskSummary>(TaskErrors.SummaryBodyRequired);
         }
 
-        var summary = TaskSummary.Create(author, body.Trim(), outcome, now);
+        var trimmed = body.Trim();
+        if (trimmed.Length > TaskSummary.BodyMaxLength)
+        {
+            return Result.Failure<TaskSummary>(TaskErrors.SummaryBodyTooLong);
+        }
+
+        var summary = TaskSummary.Create(author, trimmed, outcome, now, runId);
         _summaries.Add(summary);
         UpdatedAt = now;
+        Raise(new TaskSummaryAdded(Id, summary.Id, outcome, author, runId, now));
 
         return Result.Success(summary);
     }

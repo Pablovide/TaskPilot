@@ -115,6 +115,22 @@ public static class TaskErrors
     public static readonly DomainError SummaryBodyRequired = DomainError.Validation(
         "Tasks.SummaryBodyRequired", "A task summary needs a non-empty body.");
 
+    /// <summary>C15, C30: a summary body is at most 4000 characters (400).</summary>
+    public static readonly DomainError SummaryBodyTooLong = DomainError.Validation(
+        "Tasks.SummaryBodyTooLong", "A task summary body can have at most 4000 characters.");
+
+    /// <summary>C30: AddTaskSummary without an outcome (400; request validation, the domain takes a defined enum).</summary>
+    public static readonly DomainError SummaryOutcomeRequired = DomainError.Validation(
+        "Tasks.SummaryOutcomeRequired", "A task summary needs an outcome.");
+
+    /// <summary>P3, C13: a hand-over to the agent needs the task in ToDo or Doing (409).</summary>
+    public static readonly DomainError AgentHandoverNotAllowed = DomainError.Conflict(
+        "Tasks.AgentHandoverNotAllowed", "Only a task in ToDo or Doing can be handed over to the agent.");
+
+    /// <summary>P3, C13: an agent-assigned task cannot go back to a human while a run of any kind is Queued or Running (409).</summary>
+    public static readonly DomainError AgentRunActive = DomainError.Conflict(
+        "Tasks.AgentRunActive", "The task has an active agent run; cancel the agent run first.");
+
     public static readonly DomainError ActivityDataRequired = DomainError.Validation(
         "Tasks.ActivityDataRequired", "An activity entry needs data.");
 

@@ -70,7 +70,7 @@ public class LiveOllamaTests(ITestOutputHelper output)
 
     [LiveOllamaFact]
     public async Task Planner() => AssertParsed(await Run<PlannerOutput>(
-        "You plan software tasks. Reply with JSON only: plan (string).",
+        "You plan software tasks. Reply with JSON only: plan (string), steps (array of strings), filesToRead (array of paths), filesToChange (array of paths), missingContext (null).",
         "Task: 'Add a logout button to the header'. Write a three-step plan."));
 
     [LiveOllamaFact]
@@ -80,12 +80,12 @@ public class LiveOllamaTests(ITestOutputHelper output)
 
     [LiveOllamaFact]
     public async Task Implementer() => AssertParsed(await Run<ImplementerOutput>(
-        "You write patches. Reply with JSON only: patch (string, a unified diff of at most five lines).",
+        "You write edits. Reply with JSON only: edits (array of objects with path, kind (modify, create or delete), search, replace, content; null when unused), notes (string), missingContext (null).",
         "Change the line 'int x = 1;' to 'int count = 1;' in a.cs."));
 
     [LiveOllamaFact]
     public async Task Reviewer() => AssertParsed(await Run<ReviewerOutput>(
-        "You review patches. Reply with JSON only: outcome (one of pass, bounce, blocked), findings (array of design, pattern, or empty), rationale (string).",
+        "You review patches. Reply with JSON only: outcome (one of pass, bounce, blocked), findings (array of design, pattern, or empty), rationale (string), comments (array of objects with path and note, may be empty).",
         "Review this patch: renames x to count. It looks correct."));
 
     [LiveOllamaFact]

@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using TaskPilot.Domain.Agents.Runs;
+using TaskPilot.Domain.Common.ValueObjects;
 using TaskPilot.Domain.Identity.Users;
 using TaskPilot.Domain.Tasks.TaskItems;
 using TaskPilot.Infrastructure.Persistence.Conventions;
@@ -34,10 +35,19 @@ internal sealed class AgentRunConfiguration : IEntityTypeConfiguration<AgentRun>
             limits.Property(l => l.MaxTestCycles).HasColumnName("LimitsMaxTestCycles");
             limits.Property(l => l.MaxStageExecutions).HasColumnName("LimitsMaxStageExecutions");
             limits.Property(l => l.MaxAttempts).HasColumnName("LimitsMaxAttempts");
+
+            // C3: stored as int; Minimal = 0, so the migration's default for existing rows reads as Minimal.
+            limits.Property(l => l.Profile).HasColumnName("Limits_Profile");
         });
         builder.Property(r => r.FailureReason).HasMaxLength(2000);
         builder.Property(r => r.Model).HasMaxLength(AgentRun.ModelMaxLength);
         builder.Property(r => r.PromptTemplate).HasMaxLength(AgentRun.PromptTemplateMaxLength);
+        builder.Property(r => r.BaseCommit).HasMaxLength(AgentRun.BaseCommitLength).IsFixedLength().IsUnicode(false);
+        builder.ComplexProperty(r => r.Branch, c =>
+        {
+            c.IsRequired(false);
+            c.Property(b => b!.Value).HasColumnName("Branch").HasMaxLength(BranchName.MaxLength);
+        });
 
         builder.HasOne<TaskItem>().WithMany().HasForeignKey(r => r.TaskItemId).OnDelete(DeleteBehavior.NoAction);
         builder.HasIndex(r => new { r.TaskItemId, r.Status });

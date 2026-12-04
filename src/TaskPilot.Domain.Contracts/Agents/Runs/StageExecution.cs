@@ -19,9 +19,11 @@ public sealed class StageExecution : Entity<StageExecutionId>
         StageOutcome outcome,
         ReviewFindingKinds findings,
         TokenUsage tokenUsage,
-        DateTimeOffset at)
+        DateTimeOffset at,
+        string? promptTemplate)
         : base(StageExecutionId.New())
     {
+        PromptTemplate = promptTemplate;
         Stage = stage;
         Cycle = cycle;
         Output = output;
@@ -46,6 +48,9 @@ public sealed class StageExecution : Entity<StageExecutionId>
 
     public DateTimeOffset At { get; private set; }
 
+    /// <summary>The versioned prompt template of the stage call (C6), for example <c>planner.v1</c>; null when not recorded.</summary>
+    public string? PromptTemplate { get; private set; }
+
     internal static StageExecution Create(
         PipelineStage stage,
         int cycle,
@@ -53,6 +58,7 @@ public sealed class StageExecution : Entity<StageExecutionId>
         StageOutcome outcome,
         ReviewFindingKinds findings,
         TokenUsage tokenUsage,
-        DateTimeOffset at) =>
-        new(stage, cycle, output, outcome, findings, tokenUsage, at);
+        DateTimeOffset at,
+        string? promptTemplate = null) =>
+        new(stage, cycle, output, outcome, findings, tokenUsage, at, promptTemplate);
 }
