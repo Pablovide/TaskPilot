@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using TaskPilot.Domain.Common.Ids;
+using TaskPilot.Domain.Agents;
 using TaskPilot.Domain.Common.Primitives;
 using TaskPilot.Domain.Common.Results;
 using TaskPilot.Domain.Projects.Access;
@@ -31,6 +32,16 @@ public sealed class AgentRunQueries(ProjectAccessGuard access, IAgentRunReposito
     {
         var loaded = await LoadAccessibleAsync(id, ct);
         return loaded.IsFailure ? Result.Failure<AgentRun>(loaded.Error) : Result.Success(loaded.Value.Run);
+    }
+
+    public async Task<Result<(AgentRun Run, string TaskKey)>> GetProposalAsync(AgentRunId id, CancellationToken ct = default)
+    {
+        var run = await runs.GetByIdAsync(id, ct);
+        if (run is null) return Result.Failure<(AgentRun, string)>(TaskErrors.NotFound);
+        var accessible = await access.GetTaskAsync(run.TaskItemId, ct);
+        if (accessible.IsFailure) return Result.Failure<(AgentRun, string)>(accessible.Error);
+        if (run.Proposal is null) return Result.Failure<(AgentRun, string)>(AgentErrors.ProposalNotFound);
+        return Result.Success((run, $"{accessible.Value.Project.Key.Value}-{accessible.Value.Task.Number.Value}"));
     }
 
     public async Task<Result<(AgentRun Run, Project Project)>> LoadAccessibleAsync(AgentRunId id, CancellationToken ct = default)

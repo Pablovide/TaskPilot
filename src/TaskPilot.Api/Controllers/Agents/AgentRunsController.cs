@@ -8,6 +8,9 @@ using TaskPilot.Domain.Common.Results;
 using TaskPilot.Domain.Identity.Auth;
 using TaskPilot.Domain.Tasks;
 using TaskPilot.Api.Http;
+using TaskPilot.Domain.Agents.Llm;
+using System.Text.Json;
+using TaskPilot.Domain.Agents.Llm.Schemas;
 
 namespace TaskPilot.Api.Controllers.Agents;
 
@@ -68,7 +71,7 @@ public sealed class AgentRunsController(AgentRunCommands commands, AgentRunQueri
         var result = await queries.GetAsync(AgentRunId.From(runId), cancellationToken);
         if (result.IsFailure) return result.Error.ToProblem(HttpContext);
         if (result.Value.Status is AgentRunStatus.Queued or AgentRunStatus.Running) Response.Headers.RetryAfter = "2";
-        return Ok(result.Value.ToResponse());
+        return Ok(result.Value.ToResponse(includeStageDetails: true));
     }
 
     /// <summary>Cancel an agent run cooperatively.</summary>
@@ -98,10 +101,20 @@ public sealed class AgentRunsController(AgentRunCommands commands, AgentRunQueri
     [ProblemResponse(StatusCodes.Status401Unauthorized)]
     [ProblemResponse(StatusCodes.Status404NotFound)]
     [ProblemResponse(StatusCodes.Status429TooManyRequests)]
-    [ProblemResponse(StatusCodes.Status501NotImplemented)]
-    public ActionResult<ChangeProposalDto> GetAgentRunProposal(Guid runId)
+    public async Task<IActionResult> GetAgentRunProposal(Guid runId, CancellationToken cancellationToken)
     {
-        return NotImplementedYet();
+        var result = await queries.GetProposalAsync(AgentRunId.From(runId), cancellationToken);
+        if (result.IsFailure) return result.Error.ToProblem(HttpContext);
+        var (run, _) = result.Value;
+        var proposal = run.Proposal!;
+        var planner = run.Stages.LastOrDefault(s => s.Stage == PipelineStage.Planner);
+        var steps = planner is null ? [] : JsonSerializer.Deserialize<PlannerOutput>(planner.Output, JsonOptions)?.Steps ?? [];
+        var edits = JsonSerializer.Deserialize<IReadOnlyList<ProposedEdit>>(proposal.EditsJson, JsonOptions) ?? [];
+        var counts = DiffCounts(proposal.Patch);
+        var files = edits.GroupBy(e => e.Path, StringComparer.Ordinal).Select(g =>
+            new ProposalFileDto(g.Key, g.Last().Kind, counts.GetValueOrDefault(g.Key).Added, counts.GetValueOrDefault(g.Key).Removed)).ToList();
+        return Ok(new ChangeProposalDto(run.Id.Value, proposal.Plan, steps, files, proposal.Patch, proposal.BaseCommit,
+            proposal.Branch.Value, proposal.TestSummary, proposal.CreatedAt));
     }
 
     /// <summary>Download the proposal of a pipeline run as a patch file.</summary>
@@ -109,17 +122,20 @@ public sealed class AgentRunsController(AgentRunCommands commands, AgentRunQueri
     /// moscow: must; command: query; authz: ProjectAccess.
     /// Response headers: Content-Disposition (attachment; filename="TP-&lt;n&gt;-run-&lt;short id&gt;.diff"), X-Content-Type-Options.
     /// </remarks>
-    // DECISION (WS0): a 501 placeholder so the contract and the runtime list the same 67 operations; WS3 implements it.
     [HttpGet("agent-runs/{runId:guid}/proposal/patch", Name = "DownloadAgentRunProposalPatch")]
-    [Produces("text/x-diff")]
+    [Produces("text/x-diff; charset=utf-8")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProblemResponse(StatusCodes.Status401Unauthorized)]
     [ProblemResponse(StatusCodes.Status404NotFound)]
     [ProblemResponse(StatusCodes.Status429TooManyRequests)]
-    [ProblemResponse(StatusCodes.Status501NotImplemented)]
-    public IActionResult DownloadAgentRunProposalPatch(Guid runId)
+    public async Task<IActionResult> DownloadAgentRunProposalPatch(Guid runId, CancellationToken cancellationToken)
     {
-        return NotImplementedYet();
+        var result = await queries.GetProposalAsync(AgentRunId.From(runId), cancellationToken);
+        if (result.IsFailure) return result.Error.ToProblem(HttpContext);
+        var (run, taskKey) = result.Value;
+        Response.Headers.ContentDisposition = ContentDispositionHeader.Attachment($"{taskKey}-run-{run.Id.Value.ToString("N")[..8]}.diff");
+        Response.Headers.XContentTypeOptions = "nosniff";
+        return File(new System.Text.UTF8Encoding(false).GetBytes(run.Proposal!.Patch), "text/x-diff; charset=utf-8");
     }
 
     /// <summary>Explicitly approve the change proposal of a run.</summary>
@@ -134,5 +150,22 @@ public sealed class AgentRunsController(AgentRunCommands commands, AgentRunQueri
     public ActionResult<ProposalApproval> ApproveAgentRunProposal(Guid runId)
     {
         return NotImplementedYet();
+    }
+
+    private static JsonSerializerOptions JsonOptions => LlmJson.Options;
+
+    private static Dictionary<string, (int Added, int Removed)> DiffCounts(string patch)
+    {
+        var result = new Dictionary<string, (int Added, int Removed)>(StringComparer.Ordinal);
+        string? path = null;
+        foreach (var line in patch.Split('\n'))
+        {
+            if (line.StartsWith("+++ b/", StringComparison.Ordinal)) { path = line[6..].TrimEnd('\r'); result.TryAdd(path, (0, 0)); }
+            else if (path is not null && line.Length > 0 && line[0] == '+' && !line.StartsWith("+++", StringComparison.Ordinal))
+                result[path] = (result[path].Added + 1, result[path].Removed);
+            else if (path is not null && line.Length > 0 && line[0] == '-' && !line.StartsWith("---", StringComparison.Ordinal))
+                result[path] = (result[path].Added, result[path].Removed + 1);
+        }
+        return result;
     }
 }

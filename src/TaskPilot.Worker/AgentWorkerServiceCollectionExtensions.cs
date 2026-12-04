@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using TaskPilot.Domain.Agents.Runs;
 using TaskPilot.Domain.Agents.Runtime;
 using TaskPilot.Domain.Common.Messaging;
+using TaskPilot.Infrastructure.Git.Files;
 
 namespace TaskPilot.Worker;
 
@@ -45,6 +46,7 @@ public static class AgentWorkerServiceCollectionExtensions
         services.TryAddSingleton(analyst);
         services.TryAddSingleton(pipeline);
         services.AddAgentRuntime();
+        services.AddRepositoryFileReader();
         services.AddHostedService<AgentRunSweeper>();
         return services;
     }

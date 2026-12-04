@@ -56,6 +56,8 @@ public static class DomainServiceCollectionExtensions
         services.AddAgentHandover();
         services.AddTaskMemory();
         services.AddAgentChoreography();
+        services.AddScoped<TaskSummaryCommands>();
+        services.AddScoped<TaskSummaryQueries>();
         // DECISION (3.5b WS2): a factory, because only the Worker resolves the handler and only the Worker has its ports (the Api must
         // not fail its start-up validation for it). Registered by Type: a typed lambda would put a Projects type in a signature here.
         services.AddScoped(typeof(RepositorySyncHandler), CreateRepositorySyncHandler);

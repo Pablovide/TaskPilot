@@ -13,7 +13,6 @@ public class DependencyConventionTests
     private const string AgentRuntimeNamespace = "TaskPilot.Domain.Agents.Runtime";
     private const string AnalystNamespace = "TaskPilot.Domain.Agents.Analyst";
     private const string PipelineNamespace = "TaskPilot.Domain.Agents.Pipeline";
-    private const string MemoryNamespace = "TaskPilot.Domain.Agents.Memory";
     private const string AgentRunsServicesNamespace = "TaskPilot.Domain.Agents.Runs";
     private const string AgentRefinementServicesNamespace = "TaskPilot.Domain.Agents.Refinement";
 
@@ -133,8 +132,8 @@ public class DependencyConventionTests
             // DECISION (ADR 0127, tasks 3.7/3.8 WS1): the hand-over service implements the Tasks port IAgentAssignment (C12): it
             // loads the task through the project access guard, applies Assign/Reassign and answers the task read model.
             ["TaskPilot.Domain.Agents.Handover"] = ["Tasks", "Projects"],
-            // DECISION (ADR 0128): task memory is built from the task (reassignments, summaries) and summaries are task entities.
-            ["TaskPilot.Domain.Agents.Memory"] = ["Tasks"],
+            // DECISION (ADR 0128, 0132): task memory is built from the task; the summary services (WS3) also read projects, runs and users.
+            ["TaskPilot.Domain.Agents.Memory"] = ["Agents", "Projects", "Tasks", "Identity"],
             // DECISION (ADR 0128, C16): the choreography handlers move, block, reassign and summarise the run's task.
             ["TaskPilot.Domain.Agents.Choreography"] = ["Tasks"],
         };
