@@ -51,6 +51,8 @@ services:
 
 If Ollama is stopped or unreachable, the API and worker continue running. `TestAiProvider` reports the connection failure; application startup does not depend on Ollama.
 
+The agent pipeline (tasks 3.7/3.8: hand a ToDo or Doing task to the AI Agent) needs a configured provider and a project repository that has synced successfully; it produces a downloadable patch and never writes to Git. Its settings are `Agents__Pipeline__*` and `Agents__Memory__Share` (commented in `.env.example` with their defaults; compose passes them to the Worker, and `Agents__Pipeline__Profile` to the API too). `Agents__Pipeline__Profile` must stay `Minimal`: `Full` stops the API and the Worker at startup until the architect and tester stages exist.
+
 | Service | URL |
 | --- | --- |
 | Web app | http://localhost:3000 |

@@ -39,7 +39,7 @@ rules: `shared-rules.md` (section 0 + shared rules of the prompt, part of every 
 |---|---|---|
 | 1 | Ground (baseline, branch, Codex probe, Ollama models, contract, status, briefs) | done |
 | 2 | Dispatch WS0; integrate; migrations; db/init; checks | done: WS0 merged 8097634; migration `AgentPipeline` + options binding 363b275 (M1) |
-| 3 | Dispatch WS1-WS4 + WS5a; integrate WS2, WS1, WS3, WS5a, WS4 | dispatched (5 workers in parallel) |
+| 3 | Dispatch WS1-WS4 + WS5a; integrate WS2, WS1, WS3, WS5a, WS4 | done: WS2 0a46b54, WS1 8346a9a, WS3, WS5a, WS4 merged; config + docs (M3, M4) |
 | 4 | Lead changes (ADR index, coverage, parity, overview, greps) | pending |
 | 5 | Dispatch WS5b against the e2e stack; integrate | pending |
 | 6 | Cross-review (max 2 cycles) | pending |
@@ -87,3 +87,17 @@ rules: `shared-rules.md` (section 0 + shared rules of the prompt, part of every 
   (deviations in ws4-report.md); ADR 0133. Its test requests (pure helpers, smoke.spec Reassign, ActivityTypes 19) were added to the
   WS5b brief. Waits for the integration order (last).
 - DECISION M2 (WS2 integration, 0a46b54): WS2 (Claude Code; 4fa6461, a53349f, 476fb75) merged without conflict; all 37 named tests present (lead-checked by name), ADRs 0129-0131 (index rows added). Domain 2136 + Api 760 passed. The Worker's handler resolution needs WS1's `ITaskMemoryProvider` and WS3's `IRepositoryFileReader` registrations: the Worker host is not started before WS1 and WS3 are in. Its stub request (planner lists every edited file) matches WS5a's scripts.
+- DECISION M3 (WS1 + WS3 integration): WS1 (Claude Code; 92979cf, 48d206c, ee4fad1; all 51 named tests present, ADRs 0127-0128)
+  merged 8346a9a. Conflicts: `ITaskMemoryProvider` add/add (WS1's version with `BudgetFor` kept; WS2's test fake gained it),
+  ai-layer.md (WS2's "Pipeline handler"/"RecordStageAsync" and WS1's "Memory section" both kept), a duplicate `Agents.Memory`
+  convention allowance (CA2244) removed. WS3 second pass (Codex; 1928379, 6e8d1fb, 361b90f; all 25 named tests present, ADR 0132)
+  merged: domain DI conflict (both registrations kept), convention allowances (memory namespace: union of WS1's and WS3's,
+  unused constants removed). Worker wiring checked: memory provider (AddDomain), file reader (AddAgentWorker), pipeline handler
+  (AddPipelineAgent), templates embedded from the same assembly. Build 0 warnings, format clean (line endings of two lead-edited
+  files normalised), Domain 2209 + Api 794 passed, 14 skipped.
+- DECISION M4 (WS5a + WS4 integration, config): both merged without conflict; web lint/typecheck/build green on the integrated
+  branch, stub 23/23. ADR index rows 0127-0134. `Agents__Pipeline__*` and `Agents__Memory__Share` defaults in compose (Worker; the
+  Api gets `Agents__Pipeline__Profile`), commented in `.env.example`, a paragraph in running-locally.md. No seed task for the live
+  smoke: the live spec creates its own task through the API, as 3.6's analyst-live spec did (rejected: a DemoDataSeeder change
+  that every environment would carry). WS4's optional asks (wider dialog size, "Patch ready" card chip) not done: no contract or
+  component change for polish within the time box (P10 does not require them).
