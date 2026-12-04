@@ -3294,8 +3294,9 @@ paths:
       summary: Add a summary to the task memory.
       description: |
         Domain command `TaskItem.AddSummary(author, body, outcome, now)` with the caller as author (rules T-26, T-32, tasks 3.7/3.8),
-        e.g. a hand-off note when taking the task back from the agent. Errors: `Tasks.SummaryBodyRequired`,
-        `Tasks.SummaryBodyTooLong` (more than 4000 characters), `Tasks.SummaryOutcomeRequired` (400). Append-only, no `If-Match`
+        e.g. a hand-off note when taking the task back from the agent. Errors: 400 `Validation.Failed` with `errors.body` (empty or
+        more than 4000 characters; a missing `outcome` fails JSON binding, also under `errors.body`, naming `outcome` in the message); the domain codes `Tasks.SummaryBodyRequired`,
+        `Tasks.SummaryBodyTooLong` and `Tasks.SummaryOutcomeRequired` guard the same rules behind it. Append-only, no `If-Match`
         (same treatment as comments); raises `TaskSummaryAdded` (activity `SummaryAdded`). Entries written here
         are human-authored: they are distinguishable by `author.kind = Human` and are included in agent prompts as
         human-authored notes, never as the agent's own memory.
