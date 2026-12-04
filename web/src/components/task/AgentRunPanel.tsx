@@ -1,0 +1,251 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { FormMessage } from "@/components/common/FormMessage";
+import { Badge, Button, PipelineStage } from "@/components/ui";
+import { useAgentRun, useCancelAgentRun, useTaskAgentRuns } from "@/lib/api/agents";
+import { formatElapsed, formatTokens, isRunActive } from "@/lib/api/analyst";
+import { describePipelineStages, missingContextQuestion, reviewLabel } from "@/lib/api/pipeline";
+import type { AgentRun, AgentRunStage, TaskWithEtag } from "@/lib/api/types";
+import { ProposalView } from "./ProposalView";
+import { useWriteFeedback } from "./useWriteFeedback";
+
+/** DOM id of the run panel's Cancel button: the assignee control's "Cancel the agent run first" link focuses it (P10). */
+export const AGENT_RUN_CANCEL_ID = "agent-run-cancel";
+
+/** Re-renders every second while `on` (elapsed time of a running run). */
+function useNow(on: boolean) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!on) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [on]);
+  return now;
+}
+
+const STATUS_TONE: Record<AgentRun["status"], "neutral" | "agent" | "success" | "danger" | "warning"> = {
+  Queued: "neutral",
+  Running: "agent",
+  Succeeded: "success",
+  Failed: "danger",
+  Escalated: "warning",
+  Cancelled: "neutral",
+};
+
+const ESCALATION_TEXT: Record<string, string> = {
+  MissingContext: "The agent needs more context. The task went back to Backlog and to the person who handed it over.",
+  Blocked: "The agent was blocked. The task is flagged blocked and stays with the agent.",
+  ReviewLoopLimit: "The reviewer bounced the change too many times. The task is flagged blocked and stays with the agent.",
+  StageLimit: "The run reached its stage limit. The task is flagged blocked and stays with the agent.",
+  TokenBudget: "The run used up its token budget. The task is flagged blocked and stays with the agent.",
+};
+
+const OUTCOME_WORD: Record<AgentRunStage["outcome"], string> = {
+  Pass: "passed",
+  Bounce: "bounced",
+  Blocked: "blocked",
+  MissingContext: "asked for context",
+};
+
+function List({ label, items, mono }: { label: string; items: string[]; mono?: boolean }) {
+  if (items.length === 0) return null;
+  return (
+    <div className="flex flex-col gap-1">
+      <p className="text-caption-medium text-text-secondary">{label}</p>
+      <ul className="flex list-disc flex-col gap-0.5 pl-5">
+        {items.map((item, i) => (
+          <li key={i} className={mono ? "font-mono text-mono-sm text-text-primary" : "text-body-md text-text-primary"}>
+            {item}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** One recorded stage, expandable (P10: plan, steps, files; notes and edited paths; rationale and comments). Model output = text. */
+function StageDetails({ stage }: { stage: AgentRunStage }) {
+  const d = stage.detail;
+  return (
+    <details className="rounded-md border border-border-default bg-bg-surface px-3 py-2">
+      <summary className="focus-ring cursor-pointer rounded-sm text-body-md text-text-primary">
+        <span className="text-body-md-medium">{stage.stage}</span>
+        {stage.cycle > 1 ? ` · cycle ${stage.cycle}` : ""} · {OUTCOME_WORD[stage.outcome] ?? stage.outcome} ·{" "}
+        <span className="text-text-muted">{formatTokens(stage.tokens.total)} tokens</span>
+      </summary>
+      <div className="mt-2 flex flex-col gap-2 text-body-md">
+        {!d ? <p className="text-text-muted">No details recorded for this stage.</p> : null}
+        {d?.planner ? (
+          <>
+            {d.planner.plan ? <p className="whitespace-pre-wrap text-text-secondary">{d.planner.plan}</p> : null}
+            <List label="Steps" items={d.planner.steps} />
+            <List label="Files to read" items={d.planner.filesToRead} mono />
+            <List label="Files to change" items={d.planner.filesToChange} mono />
+            {d.planner.missingContext ? <Question text={d.planner.missingContext} /> : null}
+          </>
+        ) : null}
+        {d?.implementer ? (
+          <>
+            {d.implementer.notes ? <p className="whitespace-pre-wrap text-text-secondary">{d.implementer.notes}</p> : null}
+            <List label="Edited paths" items={d.implementer.edits.map((e) => `${e.kind} · ${e.path}`)} mono />
+            {d.implementer.missingContext ? <Question text={d.implementer.missingContext} /> : null}
+          </>
+        ) : null}
+        {d?.reviewer ? (
+          <>
+            {d.reviewer.rationale ? <p className="whitespace-pre-wrap text-text-secondary">{d.reviewer.rationale}</p> : null}
+            {d.reviewer.findings.length > 0 ? (
+              <p className="text-caption text-text-muted">Findings: {d.reviewer.findings.join(", ")}</p>
+            ) : null}
+            <List label="Comments" items={d.reviewer.comments.map((c) => (c.path ? `${c.path}: ${c.note}` : c.note))} />
+          </>
+        ) : null}
+        {stage.promptTemplate ? <p className="text-caption text-text-muted">Template {stage.promptTemplate}</p> : null}
+      </div>
+    </details>
+  );
+}
+
+function Question({ text }: { text: string }) {
+  return (
+    <p className="whitespace-pre-wrap rounded-md bg-bg-warning-subtle px-3 py-2 text-text-warning">
+      <span className="text-body-md-medium">Question for a human: </span>
+      {text}
+    </p>
+  );
+}
+
+function elapsedOf(run: AgentRun, now: number) {
+  const start = new Date(run.startedAt ?? run.queuedAt).getTime();
+  const end = run.finishedAt ? new Date(run.finishedAt).getTime() : now;
+  return formatElapsed(end - start);
+}
+
+/** Live region sentence (2.7 D7): changes with the status and the running stage, never with the ticking time. */
+function announce(run: AgentRun) {
+  if (run.status === "Queued") return "Agent run queued.";
+  if (run.status === "Running") {
+    if (run.cancellationRequestedAt) return "Cancelling the agent run.";
+    return run.nextStage ? `Agent run: ${run.nextStage} running.` : "Agent run running.";
+  }
+  return `Agent run ${run.status.toLowerCase()}.`;
+}
+
+/**
+ * Agent run panel (P10, Figma 2:257 "Agent run" block): the latest pipeline run of the task with the Planner / Implementer /
+ * Reviewer chips, "Review n/3", elapsed time, tokens vs budget and Cancel; polled every 2 s while active (C27, `useAgentRun`), the
+ * page's task / summaries / proposal / activity / board queries are refreshed once when it ends. Expandable stage outputs, the
+ * escalation or failure reason, and the proposal view when the run has one.
+ */
+export function AgentRunPanel({ task }: { task: TaskWithEtag }) {
+  const runs = useTaskAgentRuns(task.id);
+  const latest = runs.data?.find((r) => r.kind === "Pipeline") ?? null;
+  const query = useAgentRun(latest?.id ?? null, task.projectId, task.id);
+  const cancel = useCancelAgentRun(task.projectId, task.id);
+  const fail = useWriteFeedback();
+  const [error, setError] = useState<string | undefined>();
+  const run = query.data ?? latest;
+  const active = isRunActive(run?.status);
+  const now = useNow(active && run?.status === "Running");
+  if (!run) return null;
+
+  const chips = describePipelineStages(run);
+  const cancelling = run.status === "Running" && !!run.cancellationRequestedAt;
+  const question = missingContextQuestion(run.stages);
+  const escalation = run.status === "Escalated" && run.escalationKind ? ESCALATION_TEXT[run.escalationKind] : undefined;
+  const reason = typeof run.reason === "string" && run.reason.trim() !== "" ? run.reason.trim() : undefined;
+  const recorded = Array.isArray(run.stages) ? run.stages : [];
+
+  return (
+    <section aria-labelledby="agent-run-heading" className="flex flex-col gap-4 rounded-lg border border-border-default p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <h2 id="agent-run-heading" className="text-heading-sm text-text-primary">
+            Agent run
+          </h2>
+          <Badge tone={STATUS_TONE[run.status]}>{cancelling ? "Cancelling" : run.status}</Badge>
+          <span className="text-caption text-text-muted">{reviewLabel(run.reviewCycles, run.limits?.maxReviewCycles)}</span>
+        </div>
+        <span className="text-caption text-text-muted">
+          Tokens {formatTokens(run.tokenUsage.total)} / {formatTokens(run.tokenBudget)} budget · {elapsedOf(run, now)} · attempt{" "}
+          {Math.max(run.attempt, 1)}/{run.limits.maxAttempts}
+          {run.model ? ` · ${run.model}` : ""}
+        </span>
+      </div>
+      <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+        {announce(run)}
+      </div>
+
+      <ol aria-label="Pipeline stages" className="flex flex-wrap items-center gap-2">
+        {chips.map((chip, i) => (
+          <li key={chip.name} className="flex items-center gap-2">
+            {i > 0 ? (
+              <span aria-hidden="true" className="text-text-muted">
+                →
+              </span>
+            ) : null}
+            <PipelineStage name={chip.name} status={chip.status} detail={chip.detail} />
+          </li>
+        ))}
+      </ol>
+
+      {escalation || (reason && (run.status === "Failed" || run.status === "Escalated")) ? (
+        <div className="flex flex-col gap-1 rounded-md bg-bg-warning-subtle px-3 py-2 text-body-md text-text-warning">
+          {escalation ? <p>{escalation}</p> : null}
+          {reason ? <p>Reason: {reason}</p> : null}
+        </div>
+      ) : null}
+      {question ? <Question text={question} /> : null}
+
+      <div className="flex flex-wrap items-center gap-2">
+        {branchLine(run)}
+        {active ? (
+          <Button
+            id={AGENT_RUN_CANCEL_ID}
+            variant="secondary"
+            className="ml-auto"
+            disabled={cancel.isPending || cancelling}
+            onClick={() => {
+              setError(undefined);
+              cancel.mutate(run.id, { onError: (err) => setError(fail(err).message) });
+            }}
+          >
+            {cancelling ? "Cancelling…" : "Cancel run"}
+          </Button>
+        ) : null}
+      </div>
+      <FormMessage message={error} />
+
+      {recorded.length > 0 ? (
+        <div className="flex flex-col gap-2">
+          <h3 className="text-caption-medium text-text-secondary">Stage outputs</h3>
+          {recorded.map((stage, i) => (
+            <StageDetails key={`${stage.stage}-${stage.cycle}-${i}`} stage={stage} />
+          ))}
+        </div>
+      ) : null}
+
+      {run.hasProposal ? <ProposalView task={task} runId={run.id} /> : null}
+    </section>
+  );
+}
+
+function branchLine(run: AgentRun) {
+  if (!run.branch && !run.baseCommit) return null;
+  return (
+    <p className="text-caption text-text-muted">
+      {run.branch ? (
+        <>
+          Branch <span className="font-mono text-mono-sm">{run.branch}</span>
+        </>
+      ) : null}
+      {run.branch && run.baseCommit ? " · " : null}
+      {run.baseCommit ? (
+        <>
+          base <span className="font-mono text-mono-sm">{run.baseCommit.slice(0, 12)}</span>
+        </>
+      ) : null}
+    </p>
+  );
+}

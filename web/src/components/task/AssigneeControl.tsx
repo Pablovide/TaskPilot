@@ -4,11 +4,15 @@ import { useId, useRef, useState, type ReactNode } from "react";
 import { AssigneePicker } from "@/components/common/AssigneePicker";
 import { Dialog, DialogActions } from "@/components/common/Dialog";
 import { FormMessage } from "@/components/common/FormMessage";
-import { Button, Input } from "@/components/ui";
+import { Button, CheckIcon, Input, cx } from "@/components/ui";
+import { useHandOverToAgent, useRefinementRounds, useTaskAgentRuns, useTaskSummaries } from "@/lib/api/agents";
+import { isRunActive } from "@/lib/api/analyst";
+import { handoverBlockers } from "@/lib/api/pipeline";
 import type { WriteError } from "@/lib/api/problem";
-import { useBranchSuggestions } from "@/lib/api/repository";
+import { useBranchSuggestions, useProject, useProjectRepository } from "@/lib/api/repository";
 import { useAssignTask } from "@/lib/api/taskMutations";
 import type { ProjectMember, TaskWithEtag } from "@/lib/api/types";
+import { AGENT_RUN_CANCEL_ID } from "./AgentRunPanel";
 import { Textarea } from "./Textarea";
 import { useWriteFeedback } from "./useWriteFeedback";
 
@@ -129,21 +133,216 @@ function ReassignForm({ task, currentUserId, onClose }: { task: TaskWithEtag; cu
   );
 }
 
+/** Instruction limit of AssignTaskRequest (tasks.yaml). */
+const INSTRUCTION_MAX = 4000;
+
+/** First line of a summary body, for the "task memory" box of dialog 05. */
+const headline = (body: string) => (body.split("\n").find((l) => l.trim() !== "") ?? "").trim().slice(0, 160);
+
 /**
- * F6 / C10 assignee area: current assignee plus one action button.
- * Unassigned -> "Assign" (picker only); human -> "Reassign" (picker without the current assignee, working branch, context note);
- * agent -> "Reassign" disabled with the later-iteration note (the backend answers 501).
+ * Dialog 05 agent step (P10, Figma 2:445): instruction (required, multiline), working branch (prefilled from the task or
+ * `tp-<n>-<slug>`, datalist of the synced branches), context note (required for a reassignment; optional for a first assignment,
+ * the server defaults it to "First assignment"), the task-memory box, and the P3 pre-checks the page can already tell (archived,
+ * provider, repository sync, status, blocked, active run) shown inline before submit. Submit -> 202 -> the run panel appears.
  */
-export function AssigneeControl({ task, person, laterNoteId }: { task: TaskWithEtag; person: ReactNode; laterNoteId: string }) {
+function AgentForm({ task, firstAssignment, onClose }: { task: TaskWithEtag; firstAssignment: boolean; onClose: () => void }) {
+  const handOver = useHandOverToAgent(task.projectId, task.id);
+  const fail = useWriteFeedback();
+  const project = useProject(task.projectId);
+  const linked = project.data?.hasRepository;
+  const repository = useProjectRepository(task.projectId, linked === true);
+  const rounds = useRefinementRounds(task.id);
+  const runs = useTaskAgentRuns(task.id);
+  const summaries = useTaskSummaries(task.id);
+  const branches = useBranchSuggestions(task.projectId);
+  const branchListId = useId();
+  const blockersId = useId();
+  const [instruction, setInstruction] = useState("");
+  const [branch, setBranch] = useState(task.workingBranch ?? suggestBranch(task));
+  const [note, setNote] = useState("");
+  const [error, setError] = useState<WriteError | null>(null);
+
+  // DECISION: the provider check reuses the analyst availability already loaded for the task (its first blocker is the
+  // provider only after "archived"); anything the page cannot tell is left to the server's 409.
+  const providerMissing = rounds.data?.analyst.reason === "Agents.ProviderNotConfigured" ? true : undefined;
+  const blockers = handoverBlockers({
+    projectArchived: project.data?.archived,
+    providerMissing,
+    repository: linked === false ? null : repository.isSuccess ? repository.data : undefined,
+    taskStatus: task.status,
+    blocked: task.blocked !== null,
+    hasActiveRun: (runs.data ?? []).some((r) => isRunActive(r.status)),
+  });
+  const ready = instruction.trim() !== "" && branch.trim() !== "" && (firstAssignment || note.trim() !== "");
+  const canSubmit = ready && blockers.length === 0 && !handOver.isPending;
+  const fields = error?.fieldErrors ?? {};
+  const formLevel =
+    error && !fields.instruction && !fields.workingBranch && !fields.contextNote ? error.message : undefined;
+  const memory = summaries.data ?? [];
+  const lastSummary = memory[0];
+
+  return (
+    <form
+      className="flex flex-col gap-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!canSubmit) return;
+        setError(null);
+        handOver.mutate(
+          {
+            ifMatch: task.etag,
+            body: {
+              assignee: { kind: "Agent" },
+              instruction: instruction.trim(),
+              workingBranch: branch.trim(),
+              ...(note.trim() !== "" ? { contextNote: note.trim() } : {}),
+            },
+          },
+          { onSuccess: onClose, onError: (err) => setError(fail(err)) },
+        );
+      }}
+    >
+      <div className="flex flex-col gap-1 rounded-lg bg-bg-subtle px-3 py-2">
+        <p className="flex items-center justify-between gap-2 text-body-md-medium text-text-primary">
+          Task memory
+          <span className="flex items-center gap-1 text-caption-medium text-text-secondary">
+            <CheckIcon className="size-3.5" />
+            passed along
+          </span>
+        </p>
+        <p className="text-caption text-text-muted">
+          {memory.length === 1 ? "1 summary" : `${memory.length} summaries`}
+          {lastSummary ? ` · last: “${headline(lastSummary.body)}”` : ""} · {task.reassignments.length} hand-over
+          {task.reassignments.length === 1 ? "" : "s"}. Description, comments and history are passed along automatically.
+        </p>
+      </div>
+
+      {blockers.length > 0 ? (
+        <div id={blockersId} role="status" aria-live="polite" className="flex flex-col gap-1 rounded-md bg-bg-warning-subtle px-3 py-2">
+          <p className="text-body-md-medium text-text-warning">The agent cannot take this task yet:</p>
+          <ul className="flex list-disc flex-col gap-0.5 pl-5 text-body-md text-text-warning">
+            {blockers.map((b) => (
+              <li key={b.code}>{b.text}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
+      <Textarea
+        label="Instruction for the AI Agent"
+        hint="Required. What should the agent do? Scope, files, acceptance criteria, constraints."
+        rows={5}
+        value={instruction}
+        maxLength={INSTRUCTION_MAX}
+        onChange={(e) => setInstruction(e.target.value)}
+        error={fields.instruction}
+      />
+      <Input
+        label="Working branch"
+        hint="Metadata for the person who applies the patch; nothing is written to Git."
+        value={branch}
+        maxLength={255}
+        onChange={(e) => setBranch(e.target.value)}
+        error={fields.workingBranch}
+        className="w-full"
+        list={branches.length > 0 ? branchListId : undefined}
+        autoComplete="off"
+      />
+      {branches.length > 0 ? (
+        <datalist id={branchListId}>
+          {branches.map((name) => (
+            <option key={name} value={name} />
+          ))}
+        </datalist>
+      ) : null}
+      <Textarea
+        label="Context note"
+        hint={
+          firstAssignment
+            ? "Optional for a first assignment. Where the work stands."
+            : "Required. Tell the agent where the work stands."
+        }
+        rows={3}
+        value={note}
+        maxLength={4000}
+        onChange={(e) => setNote(e.target.value)}
+        error={fields.contextNote}
+      />
+      <FormMessage message={formLevel} />
+      <DialogActions>
+        <Button variant="secondary" onClick={onClose}>
+          Cancel
+        </Button>
+        <Button
+          type="submit"
+          aria-disabled={canSubmit ? undefined : true}
+          aria-describedby={blockers.length > 0 ? blockersId : undefined}
+          disabled={!ready || handOver.isPending}
+        >
+          {handOver.isPending ? "Working…" : firstAssignment ? "Assign to AI Agent" : "Reassign to AI Agent"}
+        </Button>
+      </DialogActions>
+    </form>
+  );
+}
+
+type Target = "human" | "agent";
+
+/** Figma 2:445 "NEW ASSIGNEE" segmented control, as a native radio group (arrow keys move between options). */
+function TargetSwitch({ value, onChange }: { value: Target; onChange: (t: Target) => void }) {
+  const legendId = useId();
+  return (
+    <fieldset aria-labelledby={legendId} className="flex flex-col gap-1">
+      <legend id={legendId} className="text-overline uppercase text-text-muted">
+        New assignee
+      </legend>
+      <div className="inline-flex w-fit gap-0.5 rounded-md bg-bg-muted p-0.5">
+        {(["human", "agent"] as const).map((t) => (
+          <label
+            key={t}
+            className={cx(
+              "cursor-pointer rounded-sm px-3.5 py-1.5 text-body-md has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-border-focus",
+              value === t ? "bg-bg-surface text-body-md-medium text-text-primary shadow-sm" : "text-text-muted",
+            )}
+          >
+            <input
+              type="radio"
+              name="assignee-target"
+              value={t}
+              checked={value === t}
+              onChange={() => onChange(t)}
+              className="sr-only"
+            />
+            {t === "human" ? "Human" : "AI Agent"}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
+/**
+ * F6 / C10 / P10 assignee area: current assignee plus one action button.
+ * Unassigned -> "Assign" (Human: picker; AI Agent: the agent step, a first assignment); human -> "Reassign" (Human: picker,
+ * working branch, context note; AI Agent: the agent step); agent -> "Reassign" to a human, disabled while a run is active with
+ * "Cancel the agent run first" and a link that focuses the run panel's Cancel button (P3: no run is cancelled implicitly).
+ */
+export function AssigneeControl({ task, person }: { task: TaskWithEtag; person: ReactNode; laterNoteId?: string }) {
   // DECISION (lead, WS3 assign-dialog-stays-open): the dialog's mode is fixed when it opens. Deriving it from the live task swapped
   // AssignForm for ReassignForm as soon as the assign response landed in the cache, which unmounted the form and dropped its
   // mutate-level onSuccess, so the dialog stayed open as "Reassign".
   const [mode, setMode] = useState<"assign" | "reassign" | null>(null);
+  const [target, setTarget] = useState<Target>("human");
   const open = mode !== null;
   const close = () => setMode(null);
   const opener = useRef<HTMLButtonElement>(null);
+  const runs = useTaskAgentRuns(task.id);
+  const noteId = useId();
   const assignee = task.assignee;
   const isAgent = assignee?.kind === "Agent";
+  const runActive = (runs.data ?? []).some((r) => isRunActive(r.status));
+  const locked = isAgent && runActive;
+  const agentTarget = target === "agent" && !isAgent;
   return (
     <>
       <div className="flex items-center justify-between gap-2">
@@ -151,23 +350,52 @@ export function AssigneeControl({ task, person, laterNoteId }: { task: TaskWithE
         <Button
           ref={opener}
           variant="secondary"
-          disabled={isAgent}
-          aria-describedby={isAgent ? laterNoteId : undefined}
-          onClick={() => setMode(assignee ? "reassign" : "assign")}
+          aria-disabled={locked ? true : undefined}
+          aria-describedby={locked ? noteId : undefined}
+          onClick={() => {
+            if (locked) return;
+            setTarget("human");
+            setMode(assignee ? "reassign" : "assign");
+          }}
         >
           {assignee ? "Reassign" : "Assign"}
         </Button>
       </div>
+      {locked ? (
+        <p id={noteId} className="text-caption text-text-muted">
+          Cancel the agent run first.{" "}
+          <a
+            href={`#${AGENT_RUN_CANCEL_ID}`}
+            className="focus-ring text-text-brand underline"
+            onClick={(e) => {
+              const button = document.getElementById(AGENT_RUN_CANCEL_ID);
+              if (!button) return;
+              e.preventDefault();
+              button.scrollIntoView({ block: "center" });
+              button.focus();
+            }}
+          >
+            Go to Cancel run
+          </a>
+        </p>
+      ) : null}
       <Dialog
         open={open}
         onClose={close}
         title={mode === "reassign" ? `Reassign ${task.key}` : `Assign ${task.key}`}
         description={
-          mode === "reassign" ? "Hand this task to another project member." : "Choose the project member who takes this task."
+          agentTarget
+            ? "Hand this task to the AI Agent. It plans, edits and reviews a change proposal; a human applies it."
+            : mode === "reassign"
+              ? "Hand this task to another project member."
+              : "Choose the project member who takes this task."
         }
         returnFocusRef={opener}
       >
-        {mode === "reassign" ? (
+        {!isAgent ? <TargetSwitch value={target} onChange={setTarget} /> : null}
+        {agentTarget ? (
+          <AgentForm task={task} firstAssignment={mode === "assign"} onClose={close} />
+        ) : mode === "reassign" ? (
           <ReassignForm task={task} currentUserId={assignee?.userId ?? null} onClose={close} />
         ) : (
           <AssignForm task={task} onClose={close} />
