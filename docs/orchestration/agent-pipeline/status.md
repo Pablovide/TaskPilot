@@ -38,7 +38,7 @@ rules: `shared-rules.md` (section 0 + shared rules of the prompt, part of every 
 | # | Phase | State |
 |---|---|---|
 | 1 | Ground (baseline, branch, Codex probe, Ollama models, contract, status, briefs) | done |
-| 2 | Dispatch WS0; integrate; migrations; db/init; checks | WS0 dispatched |
+| 2 | Dispatch WS0; integrate; migrations; db/init; checks | done: WS0 merged 8097634; migration `AgentPipeline` + options binding 363b275 (M1) |
 | 3 | Dispatch WS1-WS4 + WS5a; integrate WS2, WS1, WS3, WS5a, WS4 | pending |
 | 4 | Lead changes (ADR index, coverage, parity, overview, greps) | pending |
 | 5 | Dispatch WS5b against the e2e stack; integrate | pending |
@@ -65,3 +65,11 @@ rules: `shared-rules.md` (section 0 + shared rules of the prompt, part of every 
   port, pre-check order, activity, summary writer as an in-process handler, P5 handler details, memory provider, options, fixed
   reasons, contract shapes, patch name, stage budgets, start checks, fixture repository, stub echo, board chip, web data, agents,
   out of scope, errors).
+- DECISION M1 (phase 2): WS0 merged (8097634; Domain 2083 + Api 760 passed, 14 skipped; redocly 0/0, bundle without diff;
+  ADRs 0123-0126). Its 16 DECISIONs accepted; notable: test names without underscores (CA1707 is an error), schema names stay
+  kebab (`planner-output`) and the stub detects the stage by schema properties (Ollama sends only the schema body; WS5a brief
+  updated), every schema property required with nullable unions, `AssignTaskResult.Run` is the aggregate, `NotSupportedStageRecorder`
+  throws until WS2 replaces it. Lead: migration `AgentPipeline` (the scaffolder's data-loss warning is `TaskSummaries.Body`
+  nvarchar(max) -> nvarchar(4000), matching the domain cap; file-scoped namespace applied by `dotnet format`), db/init regenerated
+  idempotent (BOM/CRLF stripped), `PipelineOptions` bound from `Agents:Pipeline` and validated at Api and Worker startup (Full
+  refused with the C18 text), ADR index rows 0123-0126. Build 0 warnings, format clean, tests green.

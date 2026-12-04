@@ -14,8 +14,10 @@ pass that lacks the named tests or the ADR is sent back.
 
 Read the existing 3.6 stub (analyst scripts, `[stub:...]` markers, how it reads the Ollama `/api/chat` request and the JSON schema
 `format`). Extend it, Node built-ins only:
-- Recognise the stage from the schema name / shape in the request (WS0 recorded the real schema names for planner, implementer
-  and reviewer outputs in `docs/architecture/agents/pipeline.md` and `ws0-report.md`; use them).
+- Recognise the stage from the schema SHAPE in the request's `format` (WS0 DECISION 3: Ollama `/api/chat` carries only the schema
+  body, no name): a schema with property `steps` -> planner, `edits` -> implementer, `comments` -> reviewer; anything else keeps the
+  3.6 analyst behaviour. Every property is required and nullable ones are `[type, "null"]` unions (WS0 DECISION 4): your responses
+  must state every property (e.g. `"missingContext": null`).
 - Markers in the task title (inside the task section): `[stub:pipeline-pass]`, `[stub:pipeline-bounce1]` (reviewer Bounce on its
   first call for that task, Pass after), `[stub:pipeline-loop]` (reviewer always Bounce), `[stub:pipeline-missing]` (planner
   returns MissingContext `"Which file holds the greeting text?"`), `[stub:pipeline-bad-edit]` (implementer always returns a Modify
