@@ -82,3 +82,4 @@ rules: `shared-rules.md` (section 0 + shared rules of the prompt, part of every 
 - Finding W1 (WS3, Codex, first pass a7092ec): only the file reader and ADR 0132; proposal, patch download, summaries, run fields,
   board fields and all named tests missing; the worker itself reported `failed`. Same Codex pattern as 3.5b and 3.6. Sent back
   (follow-up ctx_a735421421f3) with an ordered checklist and "finish the rest even if one item cannot be done".
+- WS5a (Codex) done: 6e1ec1e, every named stub test present (lead-checked by name), `node --test` 23/23 green, compose override valid, ADR 0134 (stub part). Waits for the integration order (after WS2, WS1, WS3).
