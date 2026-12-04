@@ -144,6 +144,21 @@ public sealed class ChoreographyTests
     }
 
     [Fact]
+    public async Task HandBackGoesToTheLatestDelegatorWhateverTheLoadOrder()
+    {
+        var ada = TaskTestData.Human();
+        TaskTestData.AssertSuccess(_task.Reassign(ada, ada, "Taking it back.", null, TaskTestData.Branch("tp-1-fix"), TaskTestData.Now.AddMinutes(1)));
+        TaskTestData.AssertSuccess(_task.Reassign(Actor.Agent(), ada, "Second try.", "BRAVO", TaskTestData.Branch("tp-1-fix"), TaskTestData.Now.AddMinutes(2)));
+        MoveToDoing();
+        TaskTestData.ShuffleReassignments(_task);
+        var run = Add(PipelineRuns.EscalatedMissingContext(_task.Id));
+
+        TaskTestData.AssertSuccess(await HandBack().HandleAsync(Last(run)));
+
+        Assert.Equal(ada, _task.Assignee);
+    }
+
+    [Fact]
     public async Task HandBackOnMissingContextBacklogAndReassignedToDelegatorWithQuestionInNote()
     {
         MoveToDoing();

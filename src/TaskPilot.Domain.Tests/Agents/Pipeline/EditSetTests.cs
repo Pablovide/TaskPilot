@@ -46,6 +46,36 @@ public class EditSetTests
     }
 
     [Fact]
+    public void ModifyRawSearchWithGenericsAndAndAndReplaced()
+    {
+        var file = "if (a && b) { var x = new List<int>(); }\n";
+        var change = Single(EditSet.Apply([Modify("src/A.cs", "new List<int>()", "new List<long>()")], [Present("src/A.cs", file)], Cap));
+
+        Assert.Equal("if (a && b) { var x = new List<long>(); }\n", change.NewContent);
+    }
+
+    [Fact]
+    public void ModifyEscapedSearchCopiedFromThePromptIsDecoded()
+    {
+        // R1-01: the files section reaches the model escaped; a faithful copy of it still edits the raw file, replacement decoded.
+        var file = "if (a && b) { var x = new List<int>(); }\n";
+        var change = Single(EditSet.Apply(
+            [Modify("src/A.cs", "if (a &amp;&amp; b) { var x = new List&lt;int&gt;(); }", "if (a &amp;&amp; c) { var x = new List&lt;long&gt;(); }")],
+            [Present("src/A.cs", file)], Cap));
+
+        Assert.Equal("if (a && c) { var x = new List<long>(); }\n", change.NewContent);
+    }
+
+    [Fact]
+    public void ModifyLiteralEntityInFileIsNotDecoded()
+    {
+        // A file that really contains "&lt;" (HTML) is matched literally first, so the decoded fallback never changes its meaning.
+        var change = Single(EditSet.Apply([Modify("index.html", "a &lt; b", "a &lt; c")], [Present("index.html", "<p>a &lt; b</p>\n")], Cap));
+
+        Assert.Equal("<p>a &lt; c</p>\n", change.NewContent);
+    }
+
+    [Fact]
     public void ModifySearchMissingRejected()
     {
         var error = Error(EditSet.Apply([Modify("README", "Goodbye", "x")], [Present("README", "Hello World!\n")], Cap));

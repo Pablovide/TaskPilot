@@ -45,11 +45,13 @@ public sealed class TaskMemoryProvider(ITokenEstimator tokens, double memoryShar
             return new PromptSection(PromptSectionNames.Memory, string.Empty, 0, MemoryShrinkOrder, IsUntrusted: true);
         }
 
-        var handover = task.Reassignments.Select((r, i) => (r, i)).Where(x => x.r.To.IsAgent).Select(x => (int?)x.i).LastOrDefault();
+        // R1-02: a fresh load does not keep insertion order; work on the reassignments in time order (stable for equal times).
+        var history = task.Reassignments.OrderBy(r => r.At).ToList();
+        var handover = history.Select((r, i) => (r, i)).Where(x => x.r.To.IsAgent).Select(x => (int?)x.i).LastOrDefault();
         var blocks = new List<Block>();
         if (handover is { } handoverIndex)
         {
-            blocks.Add(new Block(task.Reassignments[handoverIndex].At, HandoverText(task.Reassignments[handoverIndex]), Fixed: true));
+            blocks.Add(new Block(history[handoverIndex].At, HandoverText(history[handoverIndex]), Fixed: true));
         }
 
         var summaries = task.Summaries.Select((s, i) => (s, i)).OrderByDescending(x => x.s.At).ThenByDescending(x => x.i).Select(x => x.s).ToList();
@@ -58,7 +60,7 @@ public sealed class TaskMemoryProvider(ITokenEstimator tokens, double memoryShar
             blocks.Add(new Block(summaries[i].At, i < FullSummaries ? SummaryText(summaries[i]) : SummaryHeadline(summaries[i]), Fixed: false));
         }
 
-        var reassignments = task.Reassignments.Select((r, i) => (r, i))
+        var reassignments = history.Select((r, i) => (r, i))
             .Where(x => x.i != handover)
             .OrderByDescending(x => x.r.At).ThenByDescending(x => x.i)
             .Select(x => x.r);

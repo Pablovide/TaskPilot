@@ -163,6 +163,18 @@ public static class EditSet
             count = Occurrences(content, search);
         }
 
+        // DECISION (3.8 review 1, R1-01): untrusted sections reach the model HTML-escaped (the delimiter defence), so a model may copy
+        // `&lt;` instead of `<`. A search that is not found literally but whose decoded form is, is applied decoded, replacement
+        // included. Rejected: dropping the escaping of the files section (it is the injection defence).
+        if (count == 0 && LooksEscaped(search))
+        {
+            var decoded = Unescape(search);
+            if (Occurrences(content, decoded) > 0)
+            {
+                return Replace(content, decoded, Unescape(replace));
+            }
+        }
+
         if (count == 0)
         {
             return (null, "the search text was not found");
@@ -176,6 +188,13 @@ public static class EditSet
         var index = content.IndexOf(search, StringComparison.Ordinal);
         return (string.Concat(content.AsSpan(0, index), replace, content.AsSpan(index + search.Length)), null);
     }
+
+    private static bool LooksEscaped(string text) =>
+        text.Contains("&lt;", StringComparison.Ordinal) || text.Contains("&gt;", StringComparison.Ordinal) || text.Contains("&amp;", StringComparison.Ordinal);
+
+    /// <summary>The inverse of <c>PromptBuilder.Escape</c>; <c>&amp;amp;</c> last so <c>&amp;amp;lt;</c> becomes <c>&amp;lt;</c>.</summary>
+    internal static string Unescape(string text) =>
+        text.Replace("&lt;", "<", StringComparison.Ordinal).Replace("&gt;", ">", StringComparison.Ordinal).Replace("&amp;", "&", StringComparison.Ordinal);
 
     // Overlapping occurrences count too ("aa" in "aaa" is ambiguous); stops at 2.
     private static int Occurrences(string content, string search)

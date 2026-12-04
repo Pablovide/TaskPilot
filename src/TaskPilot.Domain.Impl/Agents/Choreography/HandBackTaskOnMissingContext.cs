@@ -49,7 +49,7 @@ public sealed class HandBackTaskOnMissingContext(
 
         await tasks.UpdateAsync(task, cancellationToken);
 
-        var delegator = task.Reassignments.LastOrDefault(r => r.To.IsAgent && r.By.IsHuman)?.By;
+        var delegator = task.Reassignments.OrderBy(r => r.At).LastOrDefault(r => r.To.IsAgent && r.By.IsHuman)?.By;
         if (delegator is null)
         {
             return PipelineRunEvents.NotApplied(

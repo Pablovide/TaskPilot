@@ -32,8 +32,10 @@ public sealed class AddRunSummaryOnPipelineRunFinished(ITaskItemRepository tasks
             return Result.Success();
         }
 
-        var handover = task.Reassignments.LastOrDefault(r => r.To.IsAgent && r.At <= run.QueuedAt)
-            ?? task.Reassignments.LastOrDefault(r => r.To.IsAgent);
+        // R1-02: a fresh load does not keep insertion order, so the hand-over is chosen by time, not by position.
+        var ordered = task.Reassignments.OrderBy(r => r.At).ToList();
+        var handover = ordered.LastOrDefault(r => r.To.IsAgent && r.At <= run.QueuedAt)
+            ?? ordered.LastOrDefault(r => r.To.IsAgent);
         var summary = TaskSummaryComposer.Compose(run, task, handover);
         var added = task.AddSummary(Actor.Agent(), summary.Body, summary.Outcome, domainEvent.OccurredAt, run.Id);
         if (added.IsFailure)

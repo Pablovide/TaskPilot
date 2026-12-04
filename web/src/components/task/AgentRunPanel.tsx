@@ -165,7 +165,9 @@ export function AgentRunPanel({ task }: { task: TaskWithEtag }) {
             Agent run
           </h2>
           <Badge tone={STATUS_TONE[run.status]}>{cancelling ? "Cancelling" : run.status}</Badge>
-          <span className="text-caption text-text-muted">{reviewLabel(run.reviewCycles, run.limits?.maxReviewCycles)}</span>
+          {run.nextStage === "Reviewer" || run.stages.some((s) => s.stage === "Reviewer") ? (
+            <span className="text-caption text-text-muted">{reviewLabel(run.reviewCycles, run.limits?.maxReviewCycles)}</span>
+          ) : null}
         </div>
         <span className="text-caption text-text-muted">
           Tokens {formatTokens(run.tokenUsage.total)} / {formatTokens(run.tokenBudget)} budget · {elapsedOf(run, now)} · attempt{" "}

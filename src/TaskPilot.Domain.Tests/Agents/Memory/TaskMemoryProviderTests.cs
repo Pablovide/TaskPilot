@@ -91,6 +91,16 @@ public sealed class TaskMemoryProviderTests
     }
 
     [Fact]
+    public void MemoryLatestHandoverByTimeNotListPosition()
+    {
+        var task = History();
+        var ordered = Provider.Build(task, 10_000)!.Content;
+        TaskTestData.ShuffleReassignments(task);
+
+        Assert.Equal(ordered, Provider.Build(task, 10_000)!.Content);
+    }
+
+    [Fact]
     public void MemoryNewestThreeSummariesFullOlderAsHeadlines()
     {
         var content = Provider.Build(History(), 10_000)!.Content;

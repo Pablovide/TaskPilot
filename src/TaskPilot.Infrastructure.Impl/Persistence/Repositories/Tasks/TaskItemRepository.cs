@@ -62,11 +62,11 @@ internal sealed class TaskItemRepository(TaskPilotDbContext context) : ITaskItem
 
     private IQueryable<TaskItem> WholeAggregate() =>
         context.Set<TaskItem>()
-            .Include(t => t.Comments)
+            .Include(t => t.Comments.OrderBy(c => c.CreatedAt))
             .Include(t => t.Attachments)
             .Include(t => t.Links)
-            .Include(t => t.Reassignments)
+            .Include(t => t.Reassignments.OrderBy(r => r.At))
             .Include(t => t.Checkpoints)
-            .Include(t => t.Summaries)
+            .Include(t => t.Summaries.OrderBy(s => s.At))
             .AsSplitQuery();
 }

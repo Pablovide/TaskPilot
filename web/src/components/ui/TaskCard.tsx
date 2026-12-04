@@ -88,8 +88,8 @@ export function TaskCard({
           title
         )}
       </h3>
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 max-w-full shrink-0 items-center gap-2">
           <Avatar kind={assigneeKind} initials={assigneeInitials} label={assigneeName} />
           <span className={cx("truncate text-body-sm", agent ? "text-text-agent" : "text-text-secondary")}>
             {assigneeName}
