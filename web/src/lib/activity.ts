@@ -197,7 +197,68 @@ function finishedSentence(d: Json): string | undefined {
   const escalation = typeof d.escalationKind === "string" && ESCALATION_WORDS[d.escalationKind] ? ` (${ESCALATION_WORDS[d.escalationKind]})` : "";
   const duration = formatDuration(d.durationMs);
   const reason = text(d.reason);
-  return `reported ${subject} ${status}${escalation}${duration ? ` after ${duration}` : ""}${reason ? `: ${reason.trim()}` : ""}`;
+  const loops = d.kind === "Pipeline" && isCount(d.reviewCycles) && d.reviewCycles > 0 ? `, ${d.reviewCycles} review ${d.reviewCycles === 1 ? "loop" : "loops"}` : "";
+  return `reported ${subject} ${status}${escalation}${duration ? ` after ${duration}` : ""}${loops}${reason ? `: ${reason.trim()}` : ""}${followUpText(d.followUp)}`;
+}
+
+// ---- Pipeline and memory entries (tasks 3.7/3.8, C14, C16) ----
+
+/**
+ * C16: `followUp` = `not-applied:<error code>` when a choreography step after the run could not be applied. Known codes read as a
+ * cause, any other code is shown as is (it is a fixed server code, never model text). Anything else -> "".
+ */
+const FOLLOW_UP_WORDS: Record<string, string> = {
+  "Tasks.Blocked": "the task is blocked",
+  "Tasks.InvalidTransition": "the task had already moved",
+  "Tasks.SameAssignee": "the task already had that assignee",
+  "Tasks.TaskClosed": "the task is closed",
+};
+
+export function followUpText(value: unknown): string {
+  if (typeof value !== "string" || !value.startsWith("not-applied:")) return "";
+  const code = value.slice("not-applied:".length).trim();
+  if (code === "") return "; not applied";
+  return `; not applied: ${FOLLOW_UP_WORDS[code] ?? code}`;
+}
+
+const STAGE_WORDS: Record<string, string> = {
+  Planner: "planner",
+  Architect: "architect",
+  Implementer: "implementer",
+  Reviewer: "reviewer",
+  Tester: "tester",
+};
+const STAGE_OUTCOME_WORDS: Record<string, string> = {
+  Pass: "passed",
+  Bounce: "bounced the change back",
+  Blocked: "was blocked",
+  MissingContext: "asked for more context",
+};
+
+/** "completed the planner stage (passed)", "completed the reviewer stage, cycle 2 (bounced the change back)". */
+function stageSentence(d: Json): string | undefined {
+  const stage = typeof d.stage === "string" ? STAGE_WORDS[d.stage] : undefined;
+  if (!stage) return undefined;
+  const cycle = isCount(d.cycle) && d.cycle > 1 ? `, cycle ${d.cycle}` : "";
+  const outcome = typeof d.outcome === "string" ? STAGE_OUTCOME_WORDS[d.outcome] : undefined;
+  return `completed the ${stage} stage${cycle}${outcome ? ` (${outcome})` : ""}`;
+}
+
+/** "handed this to AI Agent on branch tp-12-x: “Add a retry…”" (the instruction excerpt is already <= 140 chars, C14). */
+function handoverSentence(d: Json): string {
+  const to = refName(d.to) ?? "AI Agent";
+  const branch = text(d.branch);
+  const instruction = text(d.instruction);
+  return `handed this to ${to}${branch ? ` on branch ${branch.trim()}` : ""}${instruction ? `: “${instruction.trim()}”` : ""}`;
+}
+
+const SUMMARY_OUTCOME_WORDS: Record<string, string> = { Completed: "completed", Partial: "partial", Failed: "failed" };
+
+/** "added a run summary (completed)", "added a note to the task memory (partial)". */
+function summarySentence(d: Json): string {
+  const outcome = typeof d.outcome === "string" ? SUMMARY_OUTCOME_WORDS[d.outcome] : undefined;
+  const what = d.authorKind === "Agent" || text(d.runId) ? "added a run summary" : "added a note to the task memory";
+  return `${what}${outcome ? ` (${outcome})` : ""}`;
 }
 
 // R8 + 3.6 review 1 R1-15: the analyst's automatic promotion failed; the round's one entry carries `promotion: "Failed"` and the
@@ -261,7 +322,14 @@ function describe({ type, data }: ActivityInput): ActivityView {
     case "AgentRunFinished":
       return wrongVersion
         ? generic()
-        : { sentence: (d && finishedSentence(d)) ?? "finished an agent run", tokens: d ? tokensOf(d.tokens) : undefined, known: true };
+        : { sentence: (d && finishedSentence(d)) ?? "finished an agent run", tokens: d ? tokensOf(d.tokens) : undefined, known: true };    case "AgentStageCompleted":
+      return wrongVersion
+        ? generic()
+        : { sentence: (d && stageSentence(d)) ?? "completed a pipeline stage", tokens: d ? tokensOf(d.tokens) : undefined, known: true };
+    case "AgentHandover":
+      return wrongVersion ? generic() : { sentence: d ? handoverSentence(d) : "handed this to AI Agent", known: true };
+    case "SummaryAdded":
+      return wrongVersion ? generic() : { sentence: d ? summarySentence(d) : "added a summary to the task memory", known: true };
   }
   if (!d) return generic();
   switch (type) {
