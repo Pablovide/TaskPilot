@@ -86,3 +86,4 @@ rules: `shared-rules.md` (section 0 + shared rules of the prompt, part of every 
 - WS4 (Claude Code) done: c1e9308, e1de6a8; lint/typecheck/build green, colour grep 0; Figma MCP read 2:445 and 2:257
   (deviations in ws4-report.md); ADR 0133. Its test requests (pure helpers, smoke.spec Reassign, ActivityTypes 19) were added to the
   WS5b brief. Waits for the integration order (last).
+- DECISION M2 (WS2 integration, 0a46b54): WS2 (Claude Code; 4fa6461, a53349f, 476fb75) merged without conflict; all 37 named tests present (lead-checked by name), ADRs 0129-0131 (index rows added). Domain 2136 + Api 760 passed. The Worker's handler resolution needs WS1's `ITaskMemoryProvider` and WS3's `IRepositoryFileReader` registrations: the Worker host is not started before WS1 and WS3 are in. Its stub request (planner lists every edited file) matches WS5a's scripts.
