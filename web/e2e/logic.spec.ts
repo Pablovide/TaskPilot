@@ -4,6 +4,7 @@ import { moveCardInBoard, replaceCardVersion } from "../src/lib/board/cache";
 import { MIN_GAP, fullIndexFromVisible, positionAt } from "../src/lib/board/position";
 import { GENERIC_SENTENCE, describeActivity, describeActivityChip, formatAbsoluteTime, formatEstimatedCost, formatBytes, formatDateUtc, formatRelativeTime, parseActivityData } from "../src/lib/activity";
 import { COLUMN_ORDER, REASON_BLOCKED, REASON_DONE, REASON_NOT_ALLOWED, canDrop, isForward } from "../src/lib/board/transitions";
+import { describePipelineStages, gitApplyCommand, patchFileName, parseUnifiedDiff, reviewLabel, stageChipLabel } from "../src/lib/api/pipeline";
 
 // DECISION: the pure board modules (C6) are imported straight from src/ and run under the Playwright runner without a page
 // (F13). Playwright transpiles the TypeScript itself, so the Next tsconfig is not an obstacle (these modules import only
@@ -248,7 +249,11 @@ test.describe("activity.describeActivity: one sentence per ActivityType", () => 
     ["LinkRemoved", "with key", { v: 1, linkId: "l1", targetTaskId: "t3", targetKey: "TP-3", linkType: "Blocks" }, "removed the link to TP-3 (blocks)"],
     ["RefinementEvaluated", "reserved type", { v: 1 }, "evaluated the refinement"],
     ["AgentRunStarted", "reserved type", { v: 1 }, "started an agent run"],
+    ["AgentRunQueued", "pipeline queued", { v: 1, kind: "Pipeline" }, "queued the pipeline"],
     ["AgentRunFinished", "reserved type", { v: 1 }, "finished an agent run"],
+    ["AgentStageCompleted", "review bounce", { v: 1, stage: "Reviewer", cycle: 2, outcome: "Bounce" }, "completed the reviewer stage, cycle 2 (bounced the change back)"],
+    ["AgentHandover", "agent handover", { v: 1, branch: "tp-1", instruction: "Add retry", to: { kind: "Agent" } }, `handed this to AI Agent on branch tp-1: ${String.fromCharCode(0x201c)}Add retry${String.fromCharCode(0x201d)}`],
+    ["SummaryAdded", "agent summary", { v: 1, authorKind: "Agent", runId: "r1", outcome: "Completed" }, "added a run summary (completed)"],
   ];
   for (const [type, label, data, expected] of cases) {
     test(`${type} (${label}) -> "${expected}"`, () => {
@@ -258,13 +263,14 @@ test.describe("activity.describeActivity: one sentence per ActivityType", () => 
     });
   }
 
-  test("all 15 ActivityTypes have a case", () => {
+  test("all 19 ActivityTypes have a case", () => {
     const all = [
-      "TaskCreated", "StatusChanged", "Assigned", "Reassigned", "Blocked", "Unblocked", "CommentAdded",
+      "TaskCreated", "StatusChanged", "Assigned", "Reassigned", "Blocked", "Unblocked", "CommentAdded", "AgentRunQueued",
       "RefinementEvaluated", "AgentRunStarted", "AgentRunFinished",
       "DetailsEdited", "CommentEdited", "AttachmentAdded", "LinkAdded", "LinkRemoved",
+      "AgentStageCompleted", "AgentHandover", "SummaryAdded",
     ];
-    expect(all).toHaveLength(15);
+    expect(all).toHaveLength(19);
     const covered = new Set(cases.map(([type]) => type));
     for (const type of all) expect(covered, type).toContain(type);
   });
@@ -273,6 +279,14 @@ test.describe("activity.describeActivity: one sentence per ActivityType", () => 
     expect(describeActivity(entry("CommentAdded", { v: 1, commentId: "c1" })).commentId).toBe("c1");
     expect(describeActivity(entry("CommentEdited", { v: 1, commentId: "c2" })).commentId).toBe("c2");
     expect(describeActivity(entry("CommentAdded", { v: 1 })).commentId).toBeUndefined();
+  });
+
+  test("run-finished copy explains choreography follow-up errors", () => {
+    expect(sentence("AgentRunFinished", { v: 1, kind: "Pipeline", status: "Escalated", followUp: "not-applied:Tasks.Blocked" }))
+      .toBe("reported the pipeline run escalated; not applied: the task is blocked");
+    expect(sentence("AgentRunFinished", { v: 1, kind: "Pipeline", status: "Succeeded", followUp: "not-applied:Future.Code" }))
+      .toBe("reported the pipeline run succeeded; not applied: Future.Code");
+    expect(sentence("SummaryAdded", { v: 1, authorKind: "Human", outcome: "Partial" })).toBe("added a note to the task memory (partial)");
   });
 
   test("an unknown type renders the generic line and is marked unknown", () => {
@@ -316,6 +330,62 @@ test.describe("activity.describeActivity: one sentence per ActivityType", () => 
     expect(parseActivityData('{"v":2}')).toBeNull();
     expect(parseActivityData("nope")).toBeNull();
     expect(parseActivityData("[1]")).toBeNull();
+  });
+});
+
+test.describe("agent pipeline pure helpers (P10, C20-C21, C26)", () => {
+  test("stage chip labels cover queued, analyst, pipeline stages, unknown stage, and terminal runs", () => {
+    expect(stageChipLabel({ kind: "Pipeline", status: "Queued", nextStage: "Planner", reviewCycles: 0 })).toBe("Queued");
+    expect(stageChipLabel({ kind: "Analyst", status: "Running", nextStage: null, reviewCycles: 0 })).toBe("Analysing\u2026");
+    expect(stageChipLabel({ kind: "Pipeline", status: "Running", nextStage: "Planner", reviewCycles: 0 })).toBe("Planning");
+    expect(stageChipLabel({ kind: "Pipeline", status: "Running", nextStage: "Implementer", reviewCycles: 0 })).toBe("Implementing");
+    expect(stageChipLabel({ kind: "Pipeline", status: "Running", nextStage: "Reviewer", reviewCycles: 1 })).toBe("Reviewing 2/3");
+    expect(stageChipLabel({ kind: "Pipeline", status: "Running", nextStage: null, reviewCycles: 0 })).toBe("Running\u2026");
+    expect(stageChipLabel({ kind: "Pipeline", status: "Succeeded", nextStage: null, reviewCycles: 0 })).toBeUndefined();
+    expect(stageChipLabel(null)).toBeUndefined();
+    expect(reviewLabel(99)).toBe("Review 3/3");
+  });
+
+  test("stage descriptions mark passes done, current stage running, bounce pending, and stopped stage blocked", () => {
+    const stage = (name: "Planner" | "Reviewer", outcome: "Pass" | "Bounce") => ({
+      stage: name, outcome, cycle: 1, findings: [], tokens: { input: 0, output: 0, total: 0 },
+      at: "2026-01-01T00:00:00Z", promptTemplate: null, detail: null,
+    });
+    const view = (run: Partial<Parameters<typeof describePipelineStages>[0]>) => describePipelineStages({
+      status: "Running", stages: [], nextStage: null, reviewCycles: 0, limits: { maxReviewCycles: 3, maxTestCycles: 0, maxStageExecutions: 20, maxAttempts: 3 }, ...run,
+    } as Parameters<typeof describePipelineStages>[0]);
+    expect(view({ status: "Running", nextStage: "Implementer", stages: [stage("Planner", "Pass"), stage("Reviewer", "Bounce")] }).map((s) => [s.status, s.detail]))
+      .toEqual([["done", "done"], ["running", "running"], ["pending", "bounced"]]);
+    expect(view({ status: "Escalated", nextStage: "Implementer", stages: [stage("Planner", "Pass")] }).map((s) => [s.status, s.detail]))
+      .toEqual([["done", "done"], ["blocked", "stopped"], ["pending", "not run"]]);
+  });
+
+  test("patch filename uses the task key and first eight run-id hex characters", () => {
+    expect(patchFileName("TP-12", "1A2B3C4D-EEEE-1111-2222-333344445555")).toBe("TP-12-run-1a2b3c4d.diff");
+    expect(patchFileName("", "---")).toBe("task-run-run.diff");
+    expect(gitApplyCommand("TP-12", "1A2B3C4D-EEEE")).toBe("git apply TP-12-run-1a2b3c4d.diff");
+  });
+
+  test("unified diff parser handles modify, create, delete, line numbers, notes, CRLF and removed header-like lines", () => {
+    const files = parseUnifiedDiff([
+      "diff --git a/a.txt b/a.txt", "index 111..222 100644", "--- a/a.txt", "+++ b/a.txt", "@@ -1,2 +1,2 @@",
+      "--- this is a removed line", "+replacement", " context", "\\ No newline at end of file",
+      "--- /dev/null", "+++ b/new.txt", "@@ -0,0 +1 @@", "+new",
+      "--- a/gone.txt", "+++ /dev/null", "@@ -1 +0,0 @@", "-gone",
+    ].join("\r\n"));
+    expect(files.map(({ path, kind, added, removed }) => ({ path, kind, added, removed }))).toEqual([
+      { path: "a.txt", kind: "Modify", added: 1, removed: 1 },
+      { path: "new.txt", kind: "Create", added: 1, removed: 0 },
+      { path: "gone.txt", kind: "Delete", added: 0, removed: 1 },
+    ]);
+    expect(files[0]?.hunks[0]?.lines).toEqual([
+      { type: "remove", text: "-- this is a removed line", oldLine: 1 },
+      { type: "add", text: "replacement", newLine: 1 },
+      { type: "context", text: "context", oldLine: 2, newLine: 2 },
+      { type: "note", text: "No newline at end of file" },
+    ]);
+    expect(parseUnifiedDiff("")).toEqual([]);
+    expect(parseUnifiedDiff(null as unknown as string)).toEqual([]);
   });
 });
 
@@ -365,7 +435,7 @@ test.describe("activity time formatting", () => {
   });
 });
 
-// The timeline chip of task 3.5a O9: "<model> · <n> tokens · <cost>", each part only when present (cases listed in ws4-report.md).
+// The timeline chip of task 3.5a O9: "<model> \u00b7 <n> tokens \u00b7 <cost>", each part only when present (cases listed in ws4-report.md).
 test.describe("activity.describeActivityChip and formatEstimatedCost", () => {
   const tokenUsage = { input: 1000, output: 200, total: 1200 };
 
@@ -375,9 +445,9 @@ test.describe("activity.describeActivityChip and formatEstimatedCost", () => {
   });
 
   test("model, tokens and cost: 0 reads as local, a priced call shows four decimals", () => {
-    expect(describeActivityChip({ tokenUsage, model: "qwen2.5:3b", estimatedCostUsd: 0 })).toBe("qwen2.5:3b · 1200 tokens · local");
-    expect(describeActivityChip({ tokenUsage, model: "m", estimatedCostUsd: 0.0123 })).toBe("m · 1200 tokens · $0.0123");
-    expect(describeActivityChip({ tokenUsage, model: "m", estimatedCostUsd: 0.00001 })).toBe("m · 1200 tokens · <$0.0001");
+    expect(describeActivityChip({ tokenUsage, model: "qwen2.5:3b", estimatedCostUsd: 0 })).toBe("qwen2.5:3b \u00b7 1200 tokens \u00b7 local");
+    expect(describeActivityChip({ tokenUsage, model: "m", estimatedCostUsd: 0.0123 })).toBe("m \u00b7 1200 tokens \u00b7 $0.0123");
+    expect(describeActivityChip({ tokenUsage, model: "m", estimatedCostUsd: 0.00001 })).toBe("m \u00b7 1200 tokens \u00b7 <$0.0001");
   });
 
   const costs: [unknown, string | undefined][] = [
@@ -396,18 +466,18 @@ test.describe("activity.describeActivityChip and formatEstimatedCost", () => {
   for (const [cost, expected] of costs) {
     test(`cost ${typeof cost === "string" ? `"${cost}"` : String(cost)} -> ${expected ?? "no cost part"}`, () => {
       expect(formatEstimatedCost(cost)).toBe(expected);
-      expect(describeActivityChip({ tokenUsage, estimatedCostUsd: cost })).toBe(expected ? `1200 tokens · ${expected}` : "1200 tokens");
+      expect(describeActivityChip({ tokenUsage, estimatedCostUsd: cost })).toBe(expected ? `1200 tokens \u00b7 ${expected}` : "1200 tokens");
     });
   }
 
   test("a null, blank or non-string model is skipped and a padded one is trimmed", () => {
     for (const model of [null, undefined, "", "   ", 42, {}]) expect(describeActivityChip({ tokenUsage, model })).toBe("1200 tokens");
-    expect(describeActivityChip({ tokenUsage, model: "  llama3.2:3b " })).toBe("llama3.2:3b · 1200 tokens");
+    expect(describeActivityChip({ tokenUsage, model: "  llama3.2:3b " })).toBe("llama3.2:3b \u00b7 1200 tokens");
   });
 
   test("a model without token usage still gives a chip; nothing at all gives none", () => {
     expect(describeActivityChip({ model: "qwen2.5:3b" })).toBe("qwen2.5:3b");
-    expect(describeActivityChip({ tokenUsage: null, model: "qwen2.5:3b", estimatedCostUsd: 0 })).toBe("qwen2.5:3b · local");
+    expect(describeActivityChip({ tokenUsage: null, model: "qwen2.5:3b", estimatedCostUsd: 0 })).toBe("qwen2.5:3b \u00b7 local");
     expect(describeActivityChip({})).toBe("");
     expect(describeActivityChip({ tokenUsage: null, model: null, estimatedCostUsd: null })).toBe("");
   });

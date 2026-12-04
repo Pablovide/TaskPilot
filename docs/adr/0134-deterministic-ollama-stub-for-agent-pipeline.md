@@ -31,5 +31,7 @@ need per-task reviewer state plus an observable memory echo.
 
 ## Consequences
 
-Pipeline API tests can assert strict output members and repeatable review-loop behavior without a model download. The fixture remains
-limited to the request shapes and test controls needed by TaskPilot.
+Pipeline API tests can assert strict output members and repeatable review-loop behavior without a model download. WS5b uses isolated
+projects linked to the public `octocat/Hello-World` repository; outbound-network tests skip with the observed reason when it cannot
+be reached. The tests verify proposal patches and memory hashes through this fixture. Worker restart tests use both E2E Compose
+files so recovery timings match the stack. The fixture remains limited to the request shapes and test controls needed by TaskPilot.

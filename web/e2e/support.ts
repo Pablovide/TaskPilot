@@ -517,9 +517,21 @@ export function stubCalls(): Record<string, number> {
   return JSON.parse(docker(["exec", STUB_CONTAINER, "node", "-e", script])) as Record<string, number>;
 }
 
+/** The most recent memory-section hash for a task key, captured by the deterministic stub. */
+export function stubMemoryHash(taskKey: string): string | null {
+  const script = "fetch('http://127.0.0.1:11434/__stub/last-memory-hash?taskKey='+encodeURIComponent(process.argv[1])).then(r=>r.text()).then(t=>process.stdout.write(t))";
+  return (JSON.parse(docker(["exec", STUB_CONTAINER, "node", "-e", script, taskKey])) as { hash: string | null }).hash;
+}
+
 /** Restarts the Worker container (the lead's override shortens the sweep: interval 5 s, heartbeat timeout 20 s). */
 export function restartWorker() {
-  docker(["restart", WORKER_CONTAINER], 120_000);
+  // The pipeline E2E restart is scoped to the taskpilot compose project and its e2e override.
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { execFileSync } = require("node:child_process") as typeof import("node:child_process");
+  const project = docker(["inspect", "-f", "{{ index .Config.Labels \"com.docker.compose.project\" }}", WORKER_CONTAINER]).trim();
+  execFileSync("docker", ["compose", "--project-name", project, "-f", "docker-compose.yml", "-f", "docker-compose.e2e.yml", "restart", "worker"], {
+    cwd: path.resolve(__dirname, "../.."), encoding: "utf8", timeout: 120_000, stdio: ["ignore", "pipe", "pipe"],
+  });
 }
 
 /** PUT the deterministic stub as the provider; returns the previous config (null when none) for `restoreProvider`. */

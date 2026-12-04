@@ -76,7 +76,7 @@ test.describe("walking skeleton smoke", () => {
     await expect(page.getByRole("heading", { level: 2, name: "Description" })).toBeVisible();
     await expect(page.getByRole("heading", { level: 2, name: /^Comments/ })).toBeVisible();
     await expect(page.getByRole("heading", { level: 2, name: "Activity" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Reassign" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Reassign" })).toBeEnabled();
 
     await page.getByRole("link", { name: "Back to board" }).click();
     await expect(page).toHaveURL(/\/projects\/[^/]+$/);
