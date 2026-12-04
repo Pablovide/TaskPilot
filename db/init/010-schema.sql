@@ -1194,3 +1194,134 @@ END;
 COMMIT;
 GO
 
+BEGIN TRANSACTION;
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261204090221_AgentPipeline'
+)
+BEGIN
+    ALTER TABLE [agents].[StageExecutions] DROP CONSTRAINT [CK_StageExecutions_Outcome];
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261204090221_AgentPipeline'
+)
+BEGIN
+    ALTER TABLE [tasks].[ActivityEntries] DROP CONSTRAINT [CK_ActivityEntries_Type];
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261204090221_AgentPipeline'
+)
+BEGIN
+    DECLARE @var nvarchar(max);
+    SELECT @var = QUOTENAME([d].[name])
+    FROM [sys].[default_constraints] [d]
+    INNER JOIN [sys].[columns] [c] ON [d].[parent_column_id] = [c].[column_id] AND [d].[parent_object_id] = [c].[object_id]
+    WHERE ([d].[parent_object_id] = OBJECT_ID(N'[tasks].[TaskSummaries]') AND [c].[name] = N'Body');
+    IF @var IS NOT NULL EXEC(N'ALTER TABLE [tasks].[TaskSummaries] DROP CONSTRAINT ' + @var + ';');
+    ALTER TABLE [tasks].[TaskSummaries] ALTER COLUMN [Body] nvarchar(4000) NOT NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261204090221_AgentPipeline'
+)
+BEGIN
+    ALTER TABLE [tasks].[TaskSummaries] ADD [RunId] uniqueidentifier NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261204090221_AgentPipeline'
+)
+BEGIN
+    ALTER TABLE [agents].[StageExecutions] ADD [PromptTemplate] nvarchar(100) NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261204090221_AgentPipeline'
+)
+BEGIN
+    ALTER TABLE [agents].[ChangeProposals] ADD [BaseCommit] char(40) NOT NULL DEFAULT '';
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261204090221_AgentPipeline'
+)
+BEGIN
+    ALTER TABLE [agents].[ChangeProposals] ADD [Branch] nvarchar(255) NOT NULL DEFAULT N'';
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261204090221_AgentPipeline'
+)
+BEGIN
+    ALTER TABLE [agents].[ChangeProposals] ADD [EditsJson] nvarchar(max) NOT NULL DEFAULT N'';
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261204090221_AgentPipeline'
+)
+BEGIN
+    ALTER TABLE [agents].[AgentRuns] ADD [BaseCommit] char(40) NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261204090221_AgentPipeline'
+)
+BEGIN
+    ALTER TABLE [agents].[AgentRuns] ADD [Branch] nvarchar(255) NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261204090221_AgentPipeline'
+)
+BEGIN
+    ALTER TABLE [agents].[AgentRuns] ADD [Limits_Profile] tinyint NOT NULL DEFAULT CAST(0 AS tinyint);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261204090221_AgentPipeline'
+)
+BEGIN
+    CREATE INDEX [IX_TaskSummaries_RunId] ON [tasks].[TaskSummaries] ([RunId]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261204090221_AgentPipeline'
+)
+BEGIN
+    EXEC(N'ALTER TABLE [agents].[StageExecutions] ADD CONSTRAINT [CK_StageExecutions_Outcome] CHECK ([Outcome] IN (0, 1, 2, 3))');
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261204090221_AgentPipeline'
+)
+BEGIN
+    EXEC(N'ALTER TABLE [tasks].[ActivityEntries] ADD CONSTRAINT [CK_ActivityEntries_Type] CHECK ([Type] IN (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18))');
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261204090221_AgentPipeline'
+)
+BEGIN
+    INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+    VALUES (N'20261204090221_AgentPipeline', N'10.0.13');
+END;
+
+COMMIT;
+GO
+

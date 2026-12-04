@@ -140,3 +140,7 @@ Status is `Accepted`, `Proposed` (awaiting confirmation by Pablo) or `Superseded
 | [0120](0120-agents-api-application-services.md) | Agents API: application services for runs and refinement | Accepted |
 | [0121](0121-analyst-refinement-ui.md) | Analyst refinement UI: run polling, availability, board chip | Accepted |
 | [0122](0122-deterministic-ollama-stub-for-analyst-e2e.md) | Deterministic Ollama stub for analyst E2E | Accepted |
+| [0123](0123-pipeline-profile-and-missing-context-outcome.md) | Pipeline profile and the MissingContext stage outcome | Accepted |
+| [0124](0124-stage-records-edits-and-proposal-shape.md) | Stage records, structured edits and the proposal shape | Accepted |
+| [0125](0125-task-memory-domain-and-summaries.md) | Task memory domain: run summaries and the summary event | Accepted |
+| [0126](0126-ports-for-the-pipeline-and-the-hand-over.md) | Ports for the pipeline and the hand-over | Accepted |
