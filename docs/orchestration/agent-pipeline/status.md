@@ -41,7 +41,7 @@ rules: `shared-rules.md` (section 0 + shared rules of the prompt, part of every 
 | 2 | Dispatch WS0; integrate; migrations; db/init; checks | done: WS0 merged 8097634; migration `AgentPipeline` + options binding 363b275 (M1) |
 | 3 | Dispatch WS1-WS4 + WS5a; integrate WS2, WS1, WS3, WS5a, WS4 | done: WS2 0a46b54, WS1 8346a9a, WS3, WS5a, WS4 merged; config + docs (M3, M4) |
 | 4 | Lead changes (ADR index, coverage, parity, overview, greps) | done (M5, M6) |
-| 5 | Dispatch WS5b against the e2e stack; integrate | pending |
+| 5 | Dispatch WS5b against the e2e stack; integrate | WS5b dispatched (stack healthy from ee09f95) |
 | 6 | Cross-review (max 2 cycles) | pending |
 | 7 | Verification + final summary | pending |
 
@@ -56,6 +56,7 @@ rules: `shared-rules.md` (section 0 + shared rules of the prompt, part of every 
 | 3 | Codex | task_6a0cfcc010a6 | ctx_1df8f72eb4b3 | `~/orca/workspaces/TaskPilot/feat-agent-pipeline-ws3` (from 992bc5f) |
 | 3 (send-back) | Codex | task_8241e6ba0495 | ctx_a735421421f3 | same worktree (follow-up of ctx_1df8f72eb4b3) |
 | 4 | Claude Code | task_fdf25dfaba67 | ctx_9680d22bd4a9 | `~/orca/workspaces/TaskPilot/feat-agent-pipeline-ws4` (from 992bc5f) |
+| 5b | Claude Code | task_7d65a62e7ded | ctx_c8bccee5574e | `~/orca/workspaces/TaskPilot/feat-agent-pipeline-ws5b` (from ee09f95; e2e stack running) |
 | 5a | Codex | task_2dd6069f6441 | ctx_ed50da170ee7 | `~/orca/workspaces/TaskPilot/feat-agent-pipeline-ws5a` (from 992bc5f) |
 
 ## DECISION lines (lead)
