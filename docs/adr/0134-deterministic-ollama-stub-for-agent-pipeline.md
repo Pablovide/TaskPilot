@@ -35,3 +35,6 @@ Pipeline API tests can assert strict output members and repeatable review-loop b
 projects linked to the public `octocat/Hello-World` repository; outbound-network tests skip with the observed reason when it cannot
 be reached. The tests verify proposal patches and memory hashes through this fixture. Worker restart tests use both E2E Compose
 files so recovery timings match the stack. The fixture remains limited to the request shapes and test controls needed by TaskPilot.
+Because the Worker validates every answer against the generated schema (exact enum members), the stub's answers must use the schema's
+wire casing (`modify`, `pass`, findings `design` / `pattern` / `other`); a spec whose scenario is blocked by a known defect keeps its
+assertions and is marked `test.fail` with the defect id, so a fix surfaces as an unexpected pass.

@@ -4,7 +4,7 @@ import { moveCardInBoard, replaceCardVersion } from "../src/lib/board/cache";
 import { MIN_GAP, fullIndexFromVisible, positionAt } from "../src/lib/board/position";
 import { GENERIC_SENTENCE, describeActivity, describeActivityChip, formatAbsoluteTime, formatEstimatedCost, formatBytes, formatDateUtc, formatRelativeTime, parseActivityData } from "../src/lib/activity";
 import { COLUMN_ORDER, REASON_BLOCKED, REASON_DONE, REASON_NOT_ALLOWED, canDrop, isForward } from "../src/lib/board/transitions";
-import { describePipelineStages, gitApplyCommand, patchFileName, parseUnifiedDiff, reviewLabel, stageChipLabel } from "../src/lib/api/pipeline";
+import { describePipelineStages, gitApplyCommand, handoverBlockers, missingContextQuestion, patchFileName, parseUnifiedDiff, reviewLabel, stageChipLabel } from "../src/lib/api/pipeline";
 
 // DECISION: the pure board modules (C6) are imported straight from src/ and run under the Playwright runner without a page
 // (F13). Playwright transpiles the TypeScript itself, so the Next tsconfig is not an obstacle (these modules import only
@@ -480,5 +480,36 @@ test.describe("activity.describeActivityChip and formatEstimatedCost", () => {
     expect(describeActivityChip({ tokenUsage: null, model: "qwen2.5:3b", estimatedCostUsd: 0 })).toBe("qwen2.5:3b \u00b7 local");
     expect(describeActivityChip({})).toBe("");
     expect(describeActivityChip({ tokenUsage: null, model: null, estimatedCostUsd: null })).toBe("");
+  });
+});
+
+test.describe("agent hand-over pure helpers (P3, C13, P10)", () => {
+  const ready = { projectArchived: false, providerMissing: false, repository: { syncStatus: "Succeeded", lastSyncedAt: "2026-12-04T10:00:00Z" }, taskStatus: "ToDo", blocked: false, hasActiveRun: false } as const;
+
+  test("hand-over blockers list every failing pre-check in the server's C13 order", () => {
+    expect(handoverBlockers({ ...ready })).toEqual([]);
+    expect(handoverBlockers({ ...ready, taskStatus: "Doing" })).toEqual([]);
+    const all = handoverBlockers({ projectArchived: true, providerMissing: true, repository: null, taskStatus: "Backlog", blocked: true, hasActiveRun: true });
+    expect(all.map((b) => b.code)).toEqual([
+      "Projects.Archived", "Agents.ProviderNotConfigured", "Projects.RepositoryNotSynced", "Tasks.AgentHandoverNotAllowed", "Tasks.Blocked", "Agents.RunAlreadyActive",
+    ]);
+    for (const blocker of all) expect(blocker.text.trim()).not.toBe("");
+    expect(handoverBlockers({ ...ready, repository: { syncStatus: "NeverSynced", lastSyncedAt: null } as never }).map((b) => b.code)).toEqual(["Projects.RepositoryNotSynced"]);
+  });
+
+  test("hand-over blockers never report an input that is not known yet", () => {
+    expect(handoverBlockers({ taskStatus: "ToDo", blocked: false, hasActiveRun: false })).toEqual([]);
+    expect(handoverBlockers({ ...ready, projectArchived: undefined, providerMissing: undefined, repository: undefined })).toEqual([]);
+  });
+
+  test("the missing-context question is the newest planner or implementer question, trimmed", () => {
+    const planner = (missingContext: string | null) => ({ planner: { plan: "p", steps: [], filesToRead: [], filesToChange: [], missingContext }, implementer: null, reviewer: null });
+    const implementer = (missingContext: string | null) => ({ planner: null, implementer: { notes: "", edits: [], missingContext }, reviewer: null });
+    const stage = (detail: unknown) => ({ stage: "Planner", cycle: 1, outcome: "MissingContext", findings: [], tokens: { input: 0, output: 0, total: 0 }, at: "2026-12-04T10:00:00Z", detail }) as never;
+    expect(missingContextQuestion([stage(planner("  Which file holds the greeting?  "))])).toBe("Which file holds the greeting?");
+    expect(missingContextQuestion([stage(planner("Old question here")), stage(implementer("Newer question here"))])).toBe("Newer question here");
+    expect(missingContextQuestion([stage(planner("Asked first")), stage(implementer("   "))])).toBe("Asked first");
+    expect(missingContextQuestion([stage(null)])).toBeUndefined();
+    expect(missingContextQuestion(null)).toBeUndefined();
   });
 });
