@@ -1,7 +1,10 @@
 using Microsoft.Extensions.DependencyInjection;
 using TaskPilot.Domain.Agents.Runs;
+using TaskPilot.Domain.Agents.Runtime.Abstractions;
 using TaskPilot.Domain.Common;
 using TaskPilot.Domain.Common.Primitives;
+using TaskPilot.Domain.Common.Results;
+using TaskPilot.Domain.Common.ValueObjects;
 
 namespace TaskPilot.Domain.Agents.Runtime;
 
@@ -12,10 +15,16 @@ namespace TaskPilot.Domain.Agents.Runtime;
 /// of them never race each other on the row version. The executor's own saves (Start before, the terminal transition after)
 /// always read the row again first, so no row version has to be carried over from these side writes.
 /// </summary>
+/// <remarks>
+/// 3.8 (C7, ADR 0131): the session is also the pipeline's <see cref="IAgentRunStageRecorder"/>. A stage or the base is applied to a
+/// fresh read of the row in a scope of its own, behind the same gate, and committed at once; the stage keeps its usage for reporting
+/// only (<c>countUsage: false</c>, C5: the helper already added every attempt's usage). The executor's unit of work is never saved
+/// by it, so a recorded stage survives whatever the executor discards later.
+/// </remarks>
 internal sealed class AgentRunSession(
     IServiceScopeFactory scopes,
     AgentRun run,
-    Func<DateTimeOffset> now) : IDisposable
+    Func<DateTimeOffset> now) : IDisposable, IAgentRunStageRecorder
 {
     /// <summary>How many times a usage commit re-reads the row after a conflict (a heartbeat of another process, a cancellation request).</summary>
     public const int UsageCommitAttempts = 3;
@@ -105,6 +114,75 @@ internal sealed class AgentRunSession(
             _gate.Release();
         }
     }
+
+    /// <summary>
+    /// <c>AgentRun.RecordStage(..., countUsage: false)</c> on a fresh read and commit (C7). A domain refusal answers
+    /// <c>Recorded = false</c> without saving; <see cref="AgentRunLostException"/> when the row is no longer this execution's.
+    /// </summary>
+    public Task<StageRecordResult> RecordAsync(StageRecord record, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+        return CommitStageAsync(
+            fresh => fresh.RecordStage(
+                record.Stage, record.OutputJson, record.Outcome, record.Findings, record.Usage, now(), record.PromptTemplate, countUsage: false),
+            cancellationToken);
+    }
+
+    /// <summary><c>AgentRun.RecordBase</c> on a fresh read and commit (C10); the same values again are a success.</summary>
+    public Task<StageRecordResult> RecordBaseAsync(string baseCommit, BranchName? branch, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(baseCommit);
+        return CommitStageAsync(fresh => fresh.RecordBase(baseCommit, branch), cancellationToken);
+    }
+
+    // Same gate, fresh read and lost-run rule as CommitUsageAsync; a conflict (a heartbeat of another process, a cancellation
+    // request) re-reads in a new scope and applies the change again, so no domain event is dispatched twice.
+    private async Task<StageRecordResult> CommitStageAsync(Func<AgentRun, Result> apply, CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            for (var attempt = 1; ; attempt++)
+            {
+                await using var scope = scopes.CreateAsyncScope();
+                var runs = scope.ServiceProvider.GetRequiredService<IAgentRunRepository>();
+                var sideUnitOfWork = scope.ServiceProvider.GetRequiredService<IOptimisticUnitOfWork>();
+                var fresh = await runs.GetByIdAsync(run.Id, cancellationToken);
+                if (fresh is null || fresh.Status != AgentRunStatus.Running || fresh.Attempt != _attempt)
+                {
+                    throw new AgentRunLostException();
+                }
+
+                if (apply(fresh).IsFailure)
+                {
+                    return Snapshot(fresh, recorded: false);
+                }
+
+                await runs.UpdateAsync(fresh, cancellationToken);
+                var saved = await sideUnitOfWork.SaveCheckedAsync(cancellationToken);
+                if (saved.IsSuccess)
+                {
+                    return Snapshot(fresh, recorded: true);
+                }
+
+                if (saved.Error.Code != ConcurrencyErrors.PreconditionFailed.Code || attempt == UsageCommitAttempts)
+                {
+                    throw new InvalidOperationException($"The pipeline stage could not be saved ({saved.Error.Code}).");
+                }
+            }
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private static StageRecordResult Snapshot(AgentRun fresh, bool recorded) => new(
+        recorded,
+        fresh.Status,
+        fresh.Status == AgentRunStatus.Running ? fresh.NextStage : null,
+        fresh.ReviewCycles,
+        fresh.Status == AgentRunStatus.Escalated ? fresh.EscalationKind : null);
 
     /// <summary>A fresh read of the row (separate scope), for the cancellation watcher.</summary>
     public async Task<AgentRunSnapshot?> ReadAsync(CancellationToken cancellationToken)
