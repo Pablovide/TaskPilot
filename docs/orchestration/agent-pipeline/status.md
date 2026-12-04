@@ -38,7 +38,7 @@ rules: `shared-rules.md` (section 0 + shared rules of the prompt, part of every 
 | # | Phase | State |
 |---|---|---|
 | 1 | Ground (baseline, branch, Codex probe, Ollama models, contract, status, briefs) | done |
-| 2 | Dispatch WS0; integrate; migrations; db/init; checks | pending |
+| 2 | Dispatch WS0; integrate; migrations; db/init; checks | WS0 dispatched |
 | 3 | Dispatch WS1-WS4 + WS5a; integrate WS2, WS1, WS3, WS5a, WS4 | pending |
 | 4 | Lead changes (ADR index, coverage, parity, overview, greps) | pending |
 | 5 | Dispatch WS5b against the e2e stack; integrate | pending |
@@ -50,6 +50,7 @@ rules: `shared-rules.md` (section 0 + shared rules of the prompt, part of every 
 | WS | Agent | Task | Dispatch | Worktree |
 |---|---|---|---|---|
 | codex-probe | Codex | task_ccb4293c8839 | ctx_853042cf6e85 | `~/orca/workspaces/TaskPilot/pipeline-codex-probe` (removed after the probe; run_abd04012c1e4) |
+| 0 | Claude Code | task_ddb65c731a6b | ctx_2a47758c36fc | `~/orca/workspaces/TaskPilot/feat-agent-pipeline-ws0` (from 146021b) |
 
 ## DECISION lines (lead)
 
