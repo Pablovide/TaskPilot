@@ -57,6 +57,7 @@ rules: `shared-rules.md` (section 0 + shared rules of the prompt, part of every 
 | 3 (send-back) | Codex | task_8241e6ba0495 | ctx_a735421421f3 | same worktree (follow-up of ctx_1df8f72eb4b3) |
 | 4 | Claude Code | task_fdf25dfaba67 | ctx_9680d22bd4a9 | `~/orca/workspaces/TaskPilot/feat-agent-pipeline-ws4` (from 992bc5f) |
 | 5b | Claude Code | task_7d65a62e7ded | ctx_c8bccee5574e | `~/orca/workspaces/TaskPilot/feat-agent-pipeline-ws5b` (from ee09f95; e2e stack running) |
+| 5b (retry) | Claude Code | task_7d65a62e7ded | ctx_5467eef87bce | same worktree (retry of ctx_c8bccee5574e, which hit the session limit after 46a247d and sat idle; stopped) |
 | 5a | Codex | task_2dd6069f6441 | ctx_ed50da170ee7 | `~/orca/workspaces/TaskPilot/feat-agent-pipeline-ws5a` (from 992bc5f) |
 
 ## DECISION lines (lead)
@@ -112,3 +113,4 @@ rules: `shared-rules.md` (section 0 + shared rules of the prompt, part of every 
   `git apply --check` when git exists (EditSetTests); no Git write API (Commands.Checkout/Commit/Stage/Push/Fetch,
   Network.Push, Index, ObjectDatabase.Create) in src/; Information/Warning logs of the pipeline, choreography, hand-over and
   memory code carry event names, run ids, codes and counts only.
+- WS5b first attempt (ctx_c8bccee5574e) hit the Claude session limit after committing 46a247d; the resume `send` was not delivered to the errored chat (idle 3 h). Stopped with `worker-stop` and retried on the same task and worktree (ctx_5467eef87bce) with a resume note.
