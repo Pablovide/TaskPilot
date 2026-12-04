@@ -79,6 +79,7 @@ Domain command to operationId matrix. Public domain commands with no operation a
 | agents | `GetAgentRun` | GET | `/agent-runs/{runId}` | must | `query` | ProjectAccess |
 | agents | `CancelAgentRun` | POST | `/agent-runs/{runId}/cancellation` | must | `AgentRun.Cancel` | ProjectAccess |
 | agents | `GetAgentRunProposal` | GET | `/agent-runs/{runId}/proposal` | must | `query` | ProjectAccess |
+| agents | `DownloadAgentRunProposalPatch` | GET | `/agent-runs/{runId}/proposal/patch` | must | `query` | ProjectAccess |
 | agents | `ApproveAgentRunProposal` | POST | `/agent-runs/{runId}/proposal/approval` | could | `AgentRun.ApproveProposal (requested)` | ProjectAccess |
 | agents | `ListTaskCheckpoints` | GET | `/tasks/{taskId}/checkpoints` | should | `query` | ProjectAccess |
 | agents | `AddTaskCheckpoint` | POST | `/tasks/{taskId}/checkpoints` | should | `TaskItem.AddCheckpoint` | ProjectAccess |
@@ -91,7 +92,7 @@ Requirements source: no document with MoSCoW priorities exists in the repository
 ## Implementation status (runtime, after task 3.6)
 
 Derived from the controllers: an operation is implemented when its action no longer returns `NotImplementedYet()` (501
-`Common.NotImplemented`). 60 of 66 operations are implemented (38 after 3.2, + 5 in 3.4, + 3 in 3.5a phase 1, + 6 in 3.5b, + 8 in 3.6). The prompt of 3.6
+`Common.NotImplemented`). 67 operations since 3.7/3.8 WS0 added `DownloadAgentRunProposalPatch` (501 until WS3). 60 of 67 operations are implemented (38 after 3.2, + 5 in 3.4, + 3 in 3.5a phase 1, + 6 in 3.5b, + 8 in 3.6). The prompt of 3.6
 expected 57; the real count is 60 because the eight 3.6 operations came on top of 52, not 49.
 
 | Status | Operations |
@@ -102,7 +103,7 @@ expected 57; the real count is 60 because the eight 3.6 operations came on top o
 | Partly 501 | `AssignTask` with an agent assignee or an agent current assignee: 501 "Agent hand-over arrives with task 3.7" |
 | Implemented in 3.4 (attachments, links, activity) | `UploadAttachment` (streamed multipart, 10 MiB, 413 before buffering, ADR 0090), `ListAttachments`, `DownloadAttachment` (always `attachment`, `nosniff`), `AddLink` (same-project target, `Tasks.LinkTargetInvalid`, ADR 0091), `RemoveLink` (If-Match). `ListTaskActivity` (since 2.7) now returns entries written by the in-process handlers (ADRs 0086, 0089) |
 | Implemented in 3.6 (analyst agent + shared runtime; ADRs 0113-0122) | `QueueAnalystRun` (202, pre-checks of C11, budget from the provider config), `ListRefinementRounds` (with `analyst` availability), `GetRefinementRound`, `AnswerRefinementQuestion` (`RefinementAnswerResult`, re-evaluation after the last answer), `ConfirmRefinementScore`, `ListTaskAgentRuns`, `GetAgentRun` (`Retry-After` while active), `CancelAgentRun` (cooperative, `Agents.RunNotActive`). `GetBoard` cards carry `activeRun` |
-| Still 501, tasks 3.7 / 3.8 | `ListTaskCheckpoints`, `AddTaskCheckpoint`, `ListTaskSummaries`, `AddTaskSummary` (3.7); `GetAgentRunProposal`, `ApproveAgentRunProposal` (3.8) |
+| Still 501, tasks 3.7 / 3.8 | `ListTaskCheckpoints`, `AddTaskCheckpoint`, `ListTaskSummaries`, `AddTaskSummary` (3.7); `GetAgentRunProposal`, `DownloadAgentRunProposalPatch`, `ApproveAgentRunProposal` (3.8). Contract settled by 3.7/3.8 WS0; WS1/WS3 implement all but `ApproveAgentRunProposal` and the checkpoints (expected 65 of 67) |
 | Implemented in 3.2 (users, RBAC) | `ChangeMyPassword`, `CreateUser`, `ListUsers`, `GetUser` (with teams, ADR 0075), `ChangeUserRole`, `DeactivateUser`, `ReactivateUser`, `CreateProject`, `GetProject`, `ArchiveProject`, `UnarchiveProject`, `ListProjectAccess`, `GrantProjectAccess`, `RevokeProjectAccess`, `ListProjectMembers`, `ListTeams`, `CreateTeam`, `GetTeam`, `AddTeamMember`, `RemoveTeamMember`. Every action's authorization level is pinned to `x-authz` by `AuthorizationParityTests` (ADR 0072) |
 | Implemented in 3.5a phase 1 (AI provider, Ollama) | `GetAiProvider` (404 `Agents.ProviderNotConfigured` until configured), `ConfigureAiProvider` (upsert 201/200, write-only AES-GCM-protected `apiKey`, 409 after lost save races), `TestAiProvider` (real structured completion through `ILlmClient`, fixed sanitized messages, 5 per minute per administrator). Commercial is stored but answers "not supported yet" until phase 2 (Anthropic API) |
 | Implemented in 3.5b (Git repository access; ADRs 0103-0111) | `GetProjectRepository`, `LinkProjectRepository`, `UpdateProjectRepository`, `UnlinkProjectRepository`, `SyncProjectRepository`, `ListProjectRepositoryBranches` |

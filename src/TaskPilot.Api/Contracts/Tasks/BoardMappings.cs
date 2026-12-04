@@ -32,5 +32,7 @@ public static class BoardMappings
         task.ActiveRun is null ? null : new BoardActiveRun(
             task.ActiveRun.Id,
             Enum.Parse<TaskPilot.Domain.Agents.Runs.AgentRunKind>(task.ActiveRun.Kind),
-            Enum.Parse<TaskPilot.Domain.Agents.Runs.AgentRunStatus>(task.ActiveRun.Status)));
+            Enum.Parse<TaskPilot.Domain.Agents.Runs.AgentRunStatus>(task.ActiveRun.Status),
+            task.ActiveRun.NextStage is { } next ? Enum.Parse<TaskPilot.Domain.Agents.Runs.PipelineStage>(next) : null,
+            task.ActiveRun.ReviewCycles));
 }
