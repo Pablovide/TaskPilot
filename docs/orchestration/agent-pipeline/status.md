@@ -39,7 +39,7 @@ rules: `shared-rules.md` (section 0 + shared rules of the prompt, part of every 
 |---|---|---|
 | 1 | Ground (baseline, branch, Codex probe, Ollama models, contract, status, briefs) | done |
 | 2 | Dispatch WS0; integrate; migrations; db/init; checks | done: WS0 merged 8097634; migration `AgentPipeline` + options binding 363b275 (M1) |
-| 3 | Dispatch WS1-WS4 + WS5a; integrate WS2, WS1, WS3, WS5a, WS4 | pending |
+| 3 | Dispatch WS1-WS4 + WS5a; integrate WS2, WS1, WS3, WS5a, WS4 | dispatched (5 workers in parallel) |
 | 4 | Lead changes (ADR index, coverage, parity, overview, greps) | pending |
 | 5 | Dispatch WS5b against the e2e stack; integrate | pending |
 | 6 | Cross-review (max 2 cycles) | pending |
@@ -51,6 +51,11 @@ rules: `shared-rules.md` (section 0 + shared rules of the prompt, part of every 
 |---|---|---|---|---|
 | codex-probe | Codex | task_ccb4293c8839 | ctx_853042cf6e85 | `~/orca/workspaces/TaskPilot/pipeline-codex-probe` (removed after the probe; run_abd04012c1e4) |
 | 0 | Claude Code | task_ddb65c731a6b | ctx_2a47758c36fc | `~/orca/workspaces/TaskPilot/feat-agent-pipeline-ws0` (from 146021b) |
+| 1 | Claude Code | task_43886ea9043d | ctx_bb1d0cf49b5b | `~/orca/workspaces/TaskPilot/feat-agent-pipeline-ws1` (from 992bc5f) |
+| 2 | Claude Code | task_6a1008d12e76 | ctx_0146f7891c1d | `~/orca/workspaces/TaskPilot/feat-agent-pipeline-ws2` (from 992bc5f) |
+| 3 | Codex | task_6a0cfcc010a6 | ctx_1df8f72eb4b3 | `~/orca/workspaces/TaskPilot/feat-agent-pipeline-ws3` (from 992bc5f) |
+| 4 | Claude Code | task_fdf25dfaba67 | ctx_9680d22bd4a9 | `~/orca/workspaces/TaskPilot/feat-agent-pipeline-ws4` (from 992bc5f) |
+| 5a | Codex | task_2dd6069f6441 | ctx_ed50da170ee7 | `~/orca/workspaces/TaskPilot/feat-agent-pipeline-ws5a` (from 992bc5f) |
 
 ## DECISION lines (lead)
 
