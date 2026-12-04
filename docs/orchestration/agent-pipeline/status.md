@@ -42,7 +42,7 @@ rules: `shared-rules.md` (section 0 + shared rules of the prompt, part of every 
 | 3 | Dispatch WS1-WS4 + WS5a; integrate WS2, WS1, WS3, WS5a, WS4 | done: WS2 0a46b54, WS1 8346a9a, WS3, WS5a, WS4 merged; config + docs (M3, M4) |
 | 4 | Lead changes (ADR index, coverage, parity, overview, greps) | done (M5, M6) |
 | 5 | Dispatch WS5b against the e2e stack; integrate | DONE: WS5b merged (be755e6), defects D1-D4 fixed (8bca7d6); whole suite 264 passed / 23 skipped / 0 failed; Domain 2211 + Api 794 (14 skipped) |
-| 6 | Cross-review (max 2 cycles) | pending |
+| 6 | Cross-review (max 2 cycles) | review 1 dispatched (ctx_bf17ae3d94e2, worktree feat-agent-pipeline-review1) |
 | 7 | Verification + final summary | pending |
 
 ## Dispatch
