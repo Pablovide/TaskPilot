@@ -42,7 +42,7 @@ rules: `shared-rules.md` (section 0 + shared rules of the prompt, part of every 
 | 3 | Dispatch WS1-WS4 + WS5a; integrate WS2, WS1, WS3, WS5a, WS4 | done: WS2 0a46b54, WS1 8346a9a, WS3, WS5a, WS4 merged; config + docs (M3, M4) |
 | 4 | Lead changes (ADR index, coverage, parity, overview, greps) | done (M5, M6) |
 | 5 | Dispatch WS5b against the e2e stack; integrate | DONE: WS5b merged (be755e6), defects D1-D4 fixed (8bca7d6); whole suite 264 passed / 23 skipped / 0 failed; Domain 2211 + Api 794 (14 skipped) |
-| 6 | Cross-review (max 2 cycles) | review 1 dispatched (ctx_bf17ae3d94e2, worktree feat-agent-pipeline-review1) |
+| 6 | Cross-review (max 2 cycles) | review 1: 2 high, 7 low (review1.md, ee7ab47); fixed R1-01/02/03/06/07 (61c9d1a), accepted R1-04/05/08/09; whole suite 264/23/0; review 2 dispatched |
 | 7 | Verification + final summary | pending |
 
 ## Dispatch
@@ -119,3 +119,13 @@ rules: `shared-rules.md` (section 0 + shared rules of the prompt, part of every 
 - DECISION D3 (WS5b): CancelAgentRun (no If-Match) answered 412 when it raced the Worker's Start/heartbeat write. CancelAsync now re-reads and re-applies up to 3 times on PreconditionFailed (unit tests CancelRetriesAfterAConcurrentWorkerWrite, CancelGivesUpAfterThreeConflicts). Rejected: a raw SQL update bypassing the aggregate.
 - DECISION D4 (lead, found once D1 was fixed): GetAgentRun listed stages in storage order (Reviewer first). The repository includes `Stages.OrderBy(At)`. Rejected: sorting in the API mapper only (the handler's resume reads `Stages[^1]` too).
 - The UI spec expected the Reviewer chip to read "done"; the WS4 helper shows "passed · Review n/3" by design, so the spec was corrected.
+- Review 1 triage (lead):
+  - FIXED R1-01 (high): the three templates say section entities stand for raw characters; `EditSet` retries an escaped `search` decoded (replacement decoded too) only when the raw search is absent, so a file that really contains `&lt;` keeps its literal match. Tests ModifyRawSearchWithGenericsAndAndAndReplaced, ModifyEscapedSearchCopiedFromThePromptIsDecoded, ModifyLiteralEntityInFileIsNotDecoded. Rejected: unescaped files section (it is the delimiter defence).
+  - FIXED R1-02 (high): `TaskItemRepository` includes Reassignments/Summaries/Comments ordered by time, and the hand-back, run summary and memory provider order by `At` themselves. Tests HandBackGoesToTheLatestDelegatorWhateverTheLoadOrder, MemoryLatestHandoverByTimeNotListPosition (they reverse the list as a fresh load may).
+  - FIXED R1-03 (low): docs name 400 `Validation.Failed` with `errors.body` / `errors.outcome` (request validation answers before the domain codes); Api tests assert the code.
+  - ACCEPTED R1-04 (low): entries with equal `OccurredAt` already tie-break on Id, so paging is stable; the visual order of two same-instant entries is not a contract.
+  - ACCEPTED R1-05 (low): "Teammate" appears only for a non-member (the admin in the screenshot); members resolve to names. Display names in the reassignment read model are a follow-up.
+  - FIXED R1-06 (low): the card row wraps, the chip moves below the full assignee name.
+  - FIXED R1-07 (low): the run panel shows "Review n/3" only once the Reviewer ran or is next.
+  - ACCEPTED R1-08 (low): the budget holds (escalates TokenBudget, never overruns); a files budget in the planner prompt is 9b work.
+  - ACCEPTED R1-09 (low): repository-file injection stays covered by the named unit tests; the fixture repository cannot be made hostile.
