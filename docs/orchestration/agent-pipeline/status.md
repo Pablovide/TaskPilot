@@ -42,8 +42,8 @@ rules: `shared-rules.md` (section 0 + shared rules of the prompt, part of every 
 | 3 | Dispatch WS1-WS4 + WS5a; integrate WS2, WS1, WS3, WS5a, WS4 | done: WS2 0a46b54, WS1 8346a9a, WS3, WS5a, WS4 merged; config + docs (M3, M4) |
 | 4 | Lead changes (ADR index, coverage, parity, overview, greps) | done (M5, M6) |
 | 5 | Dispatch WS5b against the e2e stack; integrate | DONE: WS5b merged (be755e6), defects D1-D4 fixed (8bca7d6); whole suite 264 passed / 23 skipped / 0 failed; Domain 2211 + Api 794 (14 skipped) |
-| 6 | Cross-review (max 2 cycles) | review 1: 2 high, 7 low (review1.md, ee7ab47); fixed R1-01/02/03/06/07 (61c9d1a), accepted R1-04/05/08/09; whole suite 264/23/0. Review 2 (review2.md, c6391e2): all fixes confirmed, R1-02 live 6/6, 3 new low |
-| 7 | Verification + final summary | pending |
+| 6 | Cross-review (max 2 cycles, both used) | review 1: 2 high, 7 low (review1.md, ee7ab47); fixed R1-01/02/03/06/07 (61c9d1a), accepted R1-04/05/08/09; whole suite 264/23/0. Review 2 (review2.md, c6391e2): all fixes confirmed, R1-02 live 6/6, 3 new low |
+| 7 | Verification + final summary | done (see Final summary) |
 
 ## Dispatch
 
@@ -134,3 +134,45 @@ rules: `shared-rules.md` (section 0 + shared rules of the prompt, part of every 
   - ACCEPTED R2-02 (low): an escaped `replace`/`content` with a raw-matching search is written literally. The templates now forbid escaped output and the reviewer template points at `&amp;lt;` in a diff; guessing intent would corrupt files that really contain entities.
   - ACCEPTED R2-03 (low): the ordered includes are covered by the reversed-list unit tests and the live R1-02 rerun (6/6); a SQL-backed repository test is follow-up work.
   - Review 2 created a stray task TP-70 in the seeded project; phase 7 starts from `docker compose down -v`, which removes it.
+
+## Final summary (tasks 3.7 + 3.8)
+
+Branch `feat/agent-pipeline` (50 commits over `main` @ ed43b47, never pushed). Requirement 8a (task memory, human<->agent
+reassignment) and 9a (minimal pipeline) are delivered as one flow: a member hands a ToDo/Doing task to the AI Agent with an
+instruction, a working branch and a context note (202 + run); the Worker runs Planner -> Implementer -> Reviewer (review loop
+N = 3) over the task, its memory and the repository at a recorded base commit; the task moves ToDo -> Doing -> Review on its own;
+the result is a validated change proposal (plan, structured edits, unified diff, `.patch` download) and a per-run summary in the
+task memory. Missing context sends the task back to Backlog and its delegator; other escalations flag it blocked with the agent
+kept. Agent -> human is refused (409 `Tasks.AgentRunActive`) while a run is active. Nothing writes to Git (ADR 0009).
+
+| Check | Result |
+| --- | --- |
+| Build (Release) | 0 warnings, 0 errors |
+| Domain tests | 2216 passed (baseline 2006) |
+| Api tests | 794 passed, 14 skipped (baseline 760) |
+| `dotnet format --verify-no-changes` | clean |
+| redocly lint / bundle | valid; bundle and JSON fixture re-bundled after the AddTaskSummary error docs, then stable |
+| Implemented operations | 64 of 67 (still 501: ApproveAgentRunProposal, ListTaskCheckpoints, AddTaskCheckpoint) |
+| Web lint / typecheck / `next build` | clean |
+| LLM stub `node --test` | 24 passed |
+| Playwright, e2e override, fresh DB | 263 passed, 23 skipped, 1 failed then passed on rerun (flaky focus check in `project-settings.spec.ts:212`, 3.5b, unrelated); baseline 238/23 |
+| Playwright, e2e override + `--profile ai`, fresh DB | 264 passed, 24 skipped (the opt-in live spec), 0 failed |
+| Cross-review | 2 cycles: review 1 2 high + 7 low (5 fixed, 4 accepted), review 2 confirmed every fix, 3 new low (1 fixed, 2 accepted) |
+
+**Live smoke** (`--profile ai`, Ollama `qwen2.5:3b` on CPU, one run, `E2E_PIPELINE_LIVE=1`, `web/e2e/pipeline-live.spec.ts`;
+G6 data, not a gate): sample task "Change the README greeting" on octocat/Hello-World -> Succeeded, stages Planner:Pass,
+Implementer:Pass, Reviewer:Pass, 0 review loops, 6681 tokens, 1 attempt, 63.8 s end to end; the edits passed the validator and the
+7-line patch touches only README; task moved to Review with the agent assigned, not blocked.
+
+Defects found and fixed by the lead during integration: D1 stub enum casing, D2 hand-over dialog stayed open, D3 cancellation
+412 on a race with the Worker, D4 stage order (and R1-02, the same class for reassignments, summaries and comments).
+
+Not done / follow-ups: Figma MCP comparison of `8:292` (components) NOT RUN in review 1; `Agents.ProviderNotConfigured` and
+repository-file injection not probed live (unit-tested); a SQL-backed load-order test (R2-03); display names in the reassignment
+read model (R1-05); a files budget hint for the planner (R1-08). Out of scope by decision: Approve (M14), checkpoints (8b),
+architect/tester (9b), test execution (M13).
+
+Housekeeping: worker branches `Pablovide/feat-agent-pipeline-ws*` and `-review1/2` kept; their worktrees are left for Orca.
+Stack torn down. DECISION (lead, phase 7): the teardown used `--profile ai down -v`, which also removed the Ollama model volume
+(the prompt asked for a plain `down -v`, which keeps it). `qwen2.5:3b` and `qwen2.5:0.5b` were pulled again and the `ollama`
+container removed, so the machine ends with the models present and no containers running.
