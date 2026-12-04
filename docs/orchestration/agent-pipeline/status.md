@@ -1,0 +1,66 @@
+# Agent pipeline orchestration status (tasks 3.7 + 3.8)
+
+Lead: Claude Code on `feat/agent-pipeline`. Resume with `/orchestration <phase>`. Pablo is not available: no question is asked,
+every open point is a DECISION line below. Contract: `contract.md` (P1-P12 verbatim + lead amendments C1-C30). Shared worker
+rules: `shared-rules.md` (section 0 + shared rules of the prompt, part of every brief).
+
+## Environment
+
+| Item | State |
+|---|---|
+| Base | `feat/agent-pipeline` from `main` @ 63281a0 (3.6 merged ed43b47 + `ci(e2e)` commit) (C1) |
+| Baseline backend | `dotnet build TaskPilot.slnx -c Release` 0 warnings 0 errors; `dotnet format --verify-no-changes` clean; `dotnet test` 2006 Domain + 760 Api passed, 14 skipped (live/opt-in) |
+| Baseline web | `lint`, `typecheck`, `build` pass |
+| Baseline Playwright | not rerun in phase 1 (P2): 3.6 phase 7 on the same code: e2e override 238 passed / 23 skipped / 0 failed; `--profile ai` 256 / 5 / 0 |
+| Operations | 60 of 66 implemented (coverage.md); 3.7/3.8 add `DownloadAgentRunProposalPatch` (67) |
+| Orca CLI | 1.4.261 |
+| Docker | 20.10.22 (Docker Desktop started by the lead in phase 1) |
+| Ollama | image `ollama/ollama:0.40.18`; volume `taskpilot_taskpilot-ollama-data` holds `qwen2.5:0.5b` and `qwen2.5:3b` |
+| Toolchain | .NET SDK 10.0.301, codex-cli 0.161.0 |
+| Codex | probe OK: codex-cli 0.161.0, approval `never`, sandbox `danger-full-access`, .NET 10.0.301, Release build 0/0, commit aa74266 on its scratch branch with the configured identity, no attribution (P3) |
+| Figma MCP | checked by WS4 |
+
+## Agents
+
+| Worker | Agent | Why |
+|---|---|---|
+| WS0 Foundation | Claude Code | Claude-only in the prompt; critical path |
+| WS1 Memory + hand-over | Claude Code | Claude-only |
+| WS2 Pipeline | Claude Code | Claude-only |
+| WS3 Infrastructure + API | Codex | "Claude Code or Codex", probe passed; tests and ADR listed by name (C28) |
+| WS4 Web | Claude Code | Claude-only (Figma MCP) |
+| WS5a LLM stub | Codex | "Claude Code or Codex" for the stub; tests listed by name (C28) |
+| WS5b E2E specs | Claude Code | Claude-only |
+| review | Claude Code | prompt: Claude Code reviewer with Figma MCP |
+
+## Phases
+
+| # | Phase | State |
+|---|---|---|
+| 1 | Ground (baseline, branch, Codex probe, Ollama models, contract, status, briefs) | done |
+| 2 | Dispatch WS0; integrate; migrations; db/init; checks | pending |
+| 3 | Dispatch WS1-WS4 + WS5a; integrate WS2, WS1, WS3, WS5a, WS4 | pending |
+| 4 | Lead changes (ADR index, coverage, parity, overview, greps) | pending |
+| 5 | Dispatch WS5b against the e2e stack; integrate | pending |
+| 6 | Cross-review (max 2 cycles) | pending |
+| 7 | Verification + final summary | pending |
+
+## Dispatch
+
+| WS | Agent | Task | Dispatch | Worktree |
+|---|---|---|---|---|
+| codex-probe | Codex | task_ccb4293c8839 | ctx_853042cf6e85 | `~/orca/workspaces/TaskPilot/pipeline-codex-probe` (removed after the probe; run_abd04012c1e4) |
+
+## DECISION lines (lead)
+
+- DECISION P1 (base): `main` holds 3.6 (ed43b47) plus one CI commit (63281a0); the branch starts there (C1).
+- DECISION P2 (Playwright baseline): not rerun in phase 1. `main` equals the 3.6 phase-7 code plus a CI-only commit; the full
+  suite runs in phases 5 and 7 anyway. Rejected: a double full run now (time, host memory).
+- DECISION P3 (Codex probe): passed (Environment). Its worktree is removed with `orca worktree rm`; its branch (one probe commit,
+  not merged) is kept: deleting it needs `-D` and section 0 forbids forcing.
+- DECISION P4 (agents): WS3 and WS5a to Codex (C28); the rest Claude Code as the prompt fixes.
+- Contract amendments C1-C30: see contract.md (review loop count, profile shape, missing context as a stage outcome, no double
+  usage, stage fields and event, RecordStageAsync, resume, stage records, base commit, file reader port, cross-module hand-over
+  port, pre-check order, activity, summary writer as an in-process handler, P5 handler details, memory provider, options, fixed
+  reasons, contract shapes, patch name, stage budgets, start checks, fixture repository, stub echo, board chip, web data, agents,
+  out of scope, errors).
