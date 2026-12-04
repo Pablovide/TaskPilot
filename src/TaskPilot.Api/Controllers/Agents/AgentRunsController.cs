@@ -10,7 +10,7 @@ using TaskPilot.Domain.Tasks;
 using TaskPilot.Api.Http;
 using TaskPilot.Domain.Agents.Llm;
 using System.Text.Json;
-using System.Text.Json.Serialization;
+using TaskPilot.Domain.Agents.Llm.Schemas;
 
 namespace TaskPilot.Api.Controllers.Agents;
 
@@ -152,13 +152,7 @@ public sealed class AgentRunsController(AgentRunCommands commands, AgentRunQueri
         return NotImplementedYet();
     }
 
-    private static readonly JsonSerializerOptions JsonOptions = CreateJsonOptions();
-    private static JsonSerializerOptions CreateJsonOptions()
-    {
-        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
-        options.Converters.Add(new JsonStringEnumConverter());
-        return options;
-    }
+    private static JsonSerializerOptions JsonOptions => LlmJson.Options;
 
     private static Dictionary<string, (int Added, int Removed)> DiffCounts(string patch)
     {

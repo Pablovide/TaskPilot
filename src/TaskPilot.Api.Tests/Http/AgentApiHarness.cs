@@ -129,7 +129,7 @@ internal sealed class AgentApiStore : IProjectRepository, ITaskItemRepository, I
         }
         if (proposal)
         {
-            run.RecordStage(PipelineStage.Reviewer, """{"outcome":"pass","findings":0,"rationale":"Looks good","comments":[]}""", StageOutcome.Pass, ReviewFindingKinds.None, TokenUsage.Zero, now);
+            run.RecordStage(PipelineStage.Reviewer, """{"outcome":"pass","findings":[],"rationale":"Looks good","comments":[]}""", StageOutcome.Pass, ReviewFindingKinds.None, TokenUsage.Zero, now);
             var change = ChangeProposal.Create("Plan", "", "--- a/README\n+++ b/README\n@@ -1 +1 @@\n-old\n+new\n", ChangeProposal.TestsNotExecuted,
                 "[{\"path\":\"README\",\"kind\":\"modify\",\"search\":\"old\",\"replace\":\"new\",\"content\":null}]", new string('a', 40), BranchName.Create("work").Value, now).Value;
             run.Succeed(change, now);

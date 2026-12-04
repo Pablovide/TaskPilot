@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Security.Cryptography;
 using LibGit2Sharp;
 using TaskPilot.Domain.Agents.Llm;
 using TaskPilot.Domain.Common.Ids;
@@ -117,7 +118,11 @@ public sealed class RepositoryFileReaderTests : IDisposable
         string[] Before()
         {
             using var repo = new Repository(_fixture.Path);
-            return repo.Refs.Select(r => $"{r.CanonicalName}:{r.TargetIdentifier}").Order(StringComparer.Ordinal).ToArray();
+            var headPath = Path.Combine(repo.Info.Path, "HEAD");
+            var indexPath = Path.Combine(repo.Info.Path, "index");
+            var head = File.ReadAllText(headPath);
+            var index = File.Exists(indexPath) ? Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(indexPath))) : "absent";
+            return [$"HEAD:{head}", $"INDEX:{index}", .. repo.Refs.Select(r => $"{r.CanonicalName}:{r.TargetIdentifier}").Order(StringComparer.Ordinal)];
         }
         var before = Before();
         await _reader.ResolveBaseAsync(_project.Id, null, default);
