@@ -54,6 +54,7 @@ rules: `shared-rules.md` (section 0 + shared rules of the prompt, part of every 
 | 1 | Claude Code | task_43886ea9043d | ctx_bb1d0cf49b5b | `~/orca/workspaces/TaskPilot/feat-agent-pipeline-ws1` (from 992bc5f) |
 | 2 | Claude Code | task_6a1008d12e76 | ctx_0146f7891c1d | `~/orca/workspaces/TaskPilot/feat-agent-pipeline-ws2` (from 992bc5f) |
 | 3 | Codex | task_6a0cfcc010a6 | ctx_1df8f72eb4b3 | `~/orca/workspaces/TaskPilot/feat-agent-pipeline-ws3` (from 992bc5f) |
+| 3 (send-back) | Codex | task_8241e6ba0495 | ctx_a735421421f3 | same worktree (follow-up of ctx_1df8f72eb4b3) |
 | 4 | Claude Code | task_fdf25dfaba67 | ctx_9680d22bd4a9 | `~/orca/workspaces/TaskPilot/feat-agent-pipeline-ws4` (from 992bc5f) |
 | 5a | Codex | task_2dd6069f6441 | ctx_ed50da170ee7 | `~/orca/workspaces/TaskPilot/feat-agent-pipeline-ws5a` (from 992bc5f) |
 
@@ -78,3 +79,6 @@ rules: `shared-rules.md` (section 0 + shared rules of the prompt, part of every 
   nvarchar(max) -> nvarchar(4000), matching the domain cap; file-scoped namespace applied by `dotnet format`), db/init regenerated
   idempotent (BOM/CRLF stripped), `PipelineOptions` bound from `Agents:Pipeline` and validated at Api and Worker startup (Full
   refused with the C18 text), ADR index rows 0123-0126. Build 0 warnings, format clean, tests green.
+- Finding W1 (WS3, Codex, first pass a7092ec): only the file reader and ADR 0132; proposal, patch download, summaries, run fields,
+  board fields and all named tests missing; the worker itself reported `failed`. Same Codex pattern as 3.5b and 3.6. Sent back
+  (follow-up ctx_a735421421f3) with an ordered checklist and "finish the rest even if one item cannot be done".
