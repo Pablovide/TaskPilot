@@ -35,7 +35,7 @@ public sealed class LlmContractTests
     {
         public Task<LlmResult<T>> CompleteAsync<T>(LlmRequest request, CancellationToken cancellationToken)
         {
-            var value = (T)(object)new PlannerOutput("plan");
+            var value = (T)(object)new PlannerOutput("plan", ["step"], [], ["README"], null);
             var usage = TokenUsage.Create(2, 3).Value;
             return Task.FromResult(LlmResult.Success(new LlmCompletion<T>(value, "{\"plan\":\"plan\"}", usage, "fake")));
         }

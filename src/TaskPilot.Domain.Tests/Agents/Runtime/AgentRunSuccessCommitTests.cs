@@ -192,9 +192,7 @@ public class AgentRunSuccessCommitTests
         var proposal = RunTestData.Proposal();
         var effects = new TestEffects((context, _) =>
         {
-            RunTestData.Pass(
-                context.Run, PipelineStage.Planner, PipelineStage.Architect, PipelineStage.Implementer, PipelineStage.Reviewer,
-                PipelineStage.Tester);
+            RunTestData.Pass(context.Run, PipelineStage.Planner, PipelineStage.Implementer, PipelineStage.Reviewer);
             return AgentRunOutcome.Succeeded();
         });
         _h.Handle((_, _) => Task.FromResult(AgentRunOutcome.Succeeded(proposal, effects)), AgentRunKind.Pipeline);
@@ -204,7 +202,7 @@ public class AgentRunSuccessCommitTests
 
         Assert.Equal(AgentRunStatus.Succeeded, run.Status);
         Assert.Same(proposal, run.Proposal);
-        Assert.Equal(5, run.Stages.Count);
+        Assert.Equal(3, run.Stages.Count);
     }
 
     [Fact]

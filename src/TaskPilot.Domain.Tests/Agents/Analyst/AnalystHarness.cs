@@ -3,6 +3,7 @@ using TaskPilot.Domain.Agents.Llm;
 using TaskPilot.Domain.Agents.Providers;
 using TaskPilot.Domain.Agents.Refinement;
 using TaskPilot.Domain.Agents.Runs;
+using TaskPilot.Domain.Agents.Runtime;
 using TaskPilot.Domain.Agents.Runtime.Abstractions;
 using TaskPilot.Domain.Common.Ids;
 using TaskPilot.Domain.Common.Results;
@@ -95,7 +96,7 @@ internal sealed class AnalystHarness
     public async Task<AgentRunOutcome> RunAsync(CancellationToken cancellationToken = default)
     {
         var outcome = await Handler().ExecuteAsync(
-            new AgentRunContext(Run, Task, Project.Id, Provider, Calls, Prompts, Clock), cancellationToken);
+            new AgentRunContext(Run, Task, Project.Id, Provider, Calls, Prompts, Clock, NotSupportedStageRecorder.Instance), cancellationToken);
         return await ApplyAsync(outcome);
     }
 

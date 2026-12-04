@@ -194,7 +194,13 @@ port = repository / unit-of-work interface, errors = static error catalog, infra
 | AgentRunStatus | enum | Agents | spec |
 | StageExecution | entity | Agents | spec |
 | PipelineStage (Planner, Architect, Implementer, Reviewer, Tester) | enum | Agents | spec |
-| StageOutcome (Pass, Bounce, Blocked) | enum | Agents | spec |
+| StageOutcome (Pass, Bounce, Blocked, MissingContext) | enum | Agents | spec; MissingContext 3.8 (C4, ADR 0123) |
+| PipelineProfile (Minimal, Full) | enum | Agents | 3.8 (C3, ADR 0123): on `RunLimits.Profile`, default Minimal |
+| AgentStageRecorded | event | Agents | 3.8 (C6, ADR 0124): raised by `RecordStage` for every stored stage |
+| PlannerOutput, ImplementerOutput (ProposedEdit, EditKind), ReviewerOutput (ReviewComment) | stage records | Agents.Llm | 3.8 (C9, ADR 0124) |
+| IRepositoryFileReader (RepositoryBase, RepositoryFileState, FileStatus) | port | Agents.Llm | 3.8 (C11, ADR 0126): read-only blobs at a commit |
+| PipelineOptions | options record | Agents | 3.8 (C18): `Agents__Pipeline__*`, Full rejected by `Validate()` |
+| TaskSummaryAdded | event | Tasks | 3.7 (C14, ADR 0125): raised by `TaskItem.AddSummary` |
 | ReviewFindingKinds | enum (flags) | Agents | proposed (A-9) |
 | ChangeProposal | entity | Agents | spec |
 | RunLimits | VO | Agents | proposed (A-9) |
@@ -666,7 +672,7 @@ classDiagram
         +RemoveLink(TaskLinkId) Result
         +AddAttachment(fileName, contentType, sizeBytes, maxSizeBytes, storageKey, UserId, now) Result~Attachment~
         +AddCheckpoint(CheckpointKind, note, Actor, now) Result
-        +AddSummary(Actor, body, SummaryOutcome, now) Result
+        +AddSummary(Actor, body, SummaryOutcome, now, AgentRunId? runId) Result~TaskSummary~
     }
     class TaskStatus {
         <<enum>>
@@ -744,6 +750,7 @@ classDiagram
         +string Body
         +SummaryOutcome Outcome
         +DateTimeOffset At
+        +AgentRunId? RunId
     }
     class SummaryOutcome {
         <<enum>>
@@ -955,12 +962,15 @@ classDiagram
         +int TestCycles
         +int TotalStageExecutions
         +PipelineStage? NextStage
+        +string? BaseCommit
+        +BranchName? Branch
         +IReadOnlyList~StageExecution~ Stages
         +ChangeProposal? Proposal
         +Queue(TaskItemId, AgentRunKind, int tokenBudget, RunLimits, now) Result~AgentRun~$
         +Start(now) Result
         +AddUsage(TokenUsage) Result
-        +RecordStage(PipelineStage, output, StageOutcome, ReviewFindingKinds, TokenUsage, now) Result
+        +RecordStage(PipelineStage, output, StageOutcome, ReviewFindingKinds, TokenUsage, now, promptTemplate?, countUsage = true) Result
+        +RecordBase(baseCommit, BranchName?) Result
         +Succeed(ChangeProposal?, now) Result
         +Fail(reason, now) Result
         +Cancel(Actor by, now) Result
@@ -990,6 +1000,7 @@ classDiagram
         +ReviewFindingKinds Findings
         +TokenUsage TokenUsage
         +DateTimeOffset At
+        +string? PromptTemplate
     }
     class PipelineStage {
         <<enum>>
@@ -1004,6 +1015,7 @@ classDiagram
         Pass
         Bounce
         Blocked
+        MissingContext
     }
     class ReviewFindingKinds {
         <<flags enum>>
@@ -1019,6 +1031,9 @@ classDiagram
         +string DesignNotes
         +string Patch
         +string TestSummary
+        +string EditsJson
+        +string BaseCommit
+        +BranchName Branch
         +DateTimeOffset CreatedAt
     }
     class RunLimits {
@@ -1026,6 +1041,13 @@ classDiagram
         +int MaxReviewCycles
         +int MaxTestCycles
         +int MaxStageExecutions
+        +int MaxAttempts
+        +PipelineProfile Profile
+    }
+    class PipelineProfile {
+        <<enum>>
+        Minimal
+        Full
     }
     class IAiProviderConfigRepository {
         <<port>>

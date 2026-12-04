@@ -14,6 +14,9 @@ public sealed record AgentRuntimeOptions
     /// <summary>The backoff before each provider retry (R3): 2 s, then 8 s; the count is the number of retries.</summary>
     public static readonly IReadOnlyList<TimeSpan> DefaultProviderRetryDelays = [TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(8)];
 
+    /// <summary>Default share of a call budget given to the task memory section (P4, C17): 15%.</summary>
+    public const double DefaultMemoryShare = 0.15;
+
     public static AgentRuntimeOptions Default { get; } = new();
 
     /// <summary>Hard limit of one run, linked into the handler's cancellation token (R2).</summary>
@@ -26,6 +29,12 @@ public sealed record AgentRuntimeOptions
     public TimeSpan CancellationPoll { get; init; } = DefaultCancellationPoll;
 
     public IReadOnlyList<TimeSpan> ProviderRetryDelays { get; init; } = DefaultProviderRetryDelays;
+
+    /// <summary>
+    /// Share of each call budget given to the reserved <c>memory</c> prompt section (<c>Agents__Memory__Share</c>, C17), strictly
+    /// between 0 and 1.
+    /// </summary>
+    public double MemoryShare { get; init; } = DefaultMemoryShare;
 
     /// <summary>Every problem of the configuration (empty when valid): every interval positive, the heartbeat shorter than the timeout.</summary>
     public IReadOnlyList<string> Validate()
@@ -41,6 +50,11 @@ public sealed record AgentRuntimeOptions
         else if (ProviderRetryDelays.Any(d => d < TimeSpan.Zero))
         {
             problems.Add($"{nameof(ProviderRetryDelays)} cannot contain a negative delay.");
+        }
+
+        if (double.IsNaN(MemoryShare) || MemoryShare <= 0 || MemoryShare >= 1)
+        {
+            problems.Add($"{nameof(MemoryShare)} must be greater than 0 and less than 1.");
         }
 
         // DECISION: a heartbeat at or above the run timeout would make every long run look stale; refused.

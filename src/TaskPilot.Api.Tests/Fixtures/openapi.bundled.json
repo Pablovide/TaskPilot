@@ -2799,7 +2799,7 @@
           "tasks"
         ],
         "summary": "Assign or reassign a task",
-        "description": "Sets the assignee (R6, ADR 0040). The API chooses the domain command from the current state:\ntask without assignee -> `TaskItem.Assign` (T-12: records no Reassignment, raises no event); task with an assignee ->\n`TaskItem.Reassign` (T-13..T-16: records a `Reassignment`, raises `TaskReassigned`). Refused in Done.\n\nOutcomes: human->agent returns `202 Accepted` with `Location: /api/v1/agent-runs/{runId}` and the queued run (R7). The run is\nqueued by the in-process handler `QueueRunOnReassignedToAgent` in the same unit of work as the reassignment; the 202 carrying\nthe run id depends on the after-commit hook of task 2.7 (`AgentRunQueued` event), and until it exists the worker may only pick\nthe run up at the next Queued-run sweep (ADR 0040, ADR 0042). Human->human and agent->human return 200 with the task. A FIRST assignment (no previous assignee) always returns 200, even when the assignee is the agent, and queues no run\n(# DECISION: `Assign` raises no event, so there is nothing to start work from; hand the task to the agent by reassigning).\n\n`instruction` is required when a human hands the task to the agent (400 with `errors.instruction`, `Tasks.InstructionRequired`;\n422 is not used). `contextNote` is required by `Reassign` (`Tasks.ContextNoteRequired`) and ignored on a first assignment.\nKnown gaps of the task state machine, surfaced here: (G7) a human->agent hand-over of a task that is not in ToDo (Backlog,\nReview) still queues a run whose `StartDoing` is then refused with `Tasks.InvalidTransition`, so the run fails and the board\ndoes not change: hand the task to the agent while it is in ToDo. (G4) a FIRST assignment never starts a run, even to the agent.\n\nRETRY: after a pipeline run ends Failed, Cancelled or Escalated the assignee stays the agent, so assigning the agent again\nreturns 409 `Tasks.SameAssignee`. The supported retry is the two-step hand-over: assign the task to a human, then assign it\nback to the agent (each step needs a `contextNote` and records a `Reassignment`). A retry command, or allowing `SameAssignee`\nwhen the last run is terminal, is a requested domain change; there is no extra endpoint.\n# DECISION: R6's body lists no context note, but the domain refuses a reassignment without one, so it is part of the request.\n`workingBranch` is required unless the task already has one (`Tasks.WorkingBranchRequired`, `Common.BranchNameInvalid` for a bad\ngit ref). A human assignee must be a user with access to the project (400 `errors.assignee`).\n\nErrors: 400, 401, 404, 409 (`Tasks.SameAssignee`, `Tasks.TaskClosed`; plus `Agents.*` conflicts when the run cannot be queued),\n412, 428, 429.\n",
+        "description": "Sets the assignee (R6, ADR 0040, tasks 3.7/3.8). The API chooses the path from the current state and the requested assignee:\n\n- Human -> human, or a first assignment to a human: `TaskItem.Assign` (no assignee yet; T-12, records no Reassignment) or\n  `TaskItem.Reassign` (T-13..T-16, records a `Reassignment`). `200` with the task.\n- Human -> agent (hand-over, P3): `TaskItem.Reassign(Agent, ...)` plus `AgentRun.Queue(Pipeline, ...)` in ONE unit of work;\n  the run is published after commit. `202 Accepted` with the queued run and `Location: /api/v1/agent-runs/{runId}` (R7).\n- First assignment to the agent (no assignee yet): `TaskItem.Assign(caller)` then `TaskItem.Reassign(Agent, ...)` and the\n  queue, in the same unit of work and with the same pre-checks; `contextNote` defaults to `First assignment` when empty;\n  the timeline shows both entries (`Assigned`, then `AgentHandover`). `202` with the run.\n- Agent -> human: `TaskItem.Reassign` (context note and branch as for humans), refused with 409 `Tasks.AgentRunActive` while\n  the task has a Queued or Running run of any kind (\"Cancel the agent run first\"); no run is cancelled implicitly. `200`.\n\n`instruction` (1-4000) is required when the task goes to the agent (400 with `errors.instruction`,\n`Tasks.InstructionRequired`); it is what the agent must do and is untrusted data in its prompt. `contextNote` is required by\n`Reassign` (`Tasks.ContextNoteRequired`) and ignored on a first assignment to a human. `workingBranch` is required unless the\ntask already has one (`Tasks.WorkingBranchRequired`, `Common.BranchNameInvalid` for a bad git ref); for the agent it is\nmetadata for the human who applies the proposal: nothing is ever written to Git (ADR 0009). A human assignee must be a user\nwith access to the project (400 `errors.assignee`).\n\nPrecedence (C13): 404 (no access) -> 428/412 (`If-Match`) -> 400 (request validation) -> 409 pre-checks of a hand-over to\nthe agent, in this order: `Projects.Archived`, `Agents.ProviderNotConfigured`, `Projects.RepositoryNotSynced` (the project's\nrepository link has a successful sync), `Tasks.AgentHandoverNotAllowed` (the task must be in ToDo or Doing: refine and\npromote a Backlog task first, move a Review task back to Doing for rework, Done is closed), `Tasks.Blocked`,\n`Agents.RunAlreadyActive` (also the answer to a queue-time race) -> domain (`Tasks.SameAssignee`, `Tasks.TaskClosed`,\n`Tasks.WorkingBranchRequired`, ...). Agent -> human: `Tasks.AgentRunActive` after the 400s.\n\nRETRY: after a pipeline run ends Failed, Cancelled or Escalated with the agent still assigned, assigning the agent again is\n409 `Tasks.SameAssignee`; hand the task to a human, then back to the agent. A run that needs more context hands the task\nback to the delegating human itself (task-status.md row 4).\n",
         "x-moscow": "must",
         "x-domain-command": "TaskItem.Assign | TaskItem.Reassign",
         "x-authz": "ProjectAccess",
@@ -2828,7 +2828,7 @@
         },
         "responses": {
           "200": {
-            "description": "Assignee set; the body is the updated task (first assignment, human->human, agent->human).",
+            "description": "Assignee set; the body is the updated task (human assignee: first assignment, human->human, agent->human).",
             "headers": {
               "ETag": {
                 "$ref": "#/components/headers/ETag"
@@ -2860,7 +2860,22 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "$ref": "#/components/responses/Conflict"
+            "description": "Conflict. Hand-over pre-checks in order: `Projects.Archived`, `Agents.ProviderNotConfigured`,\n`Projects.RepositoryNotSynced`, `Tasks.AgentHandoverNotAllowed`, `Tasks.Blocked`, `Agents.RunAlreadyActive`; agent ->\nhuman: `Tasks.AgentRunActive`; domain: `Tasks.SameAssignee`, `Tasks.TaskClosed`.\n",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "Conflict",
+                  "status": 409,
+                  "detail": "Only a task in ToDo or Doing can be handed over to the agent.",
+                  "code": "Tasks.AgentHandoverNotAllowed",
+                  "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+                }
+              }
+            }
           },
           "412": {
             "$ref": "#/components/responses/PreconditionFailed"
@@ -3644,9 +3659,13 @@
                       "maxStageExecutions": 20,
                       "maxAttempts": 3
                     },
+                    "profile": null,
                     "reviewCycles": 0,
                     "testCycles": 0,
                     "totalStageExecutions": 0,
+                    "nextStage": null,
+                    "baseCommit": null,
+                    "branch": null,
                     "stages": [],
                     "hasProposal": false,
                     "model": null,
@@ -3846,9 +3865,13 @@
                         "maxStageExecutions": 20,
                         "maxAttempts": 3
                       },
+                      "profile": null,
                       "reviewCycles": 0,
                       "testCycles": 0,
                       "totalStageExecutions": 0,
+                      "nextStage": null,
+                      "baseCommit": null,
+                      "branch": null,
                       "stages": [],
                       "hasProposal": false,
                       "model": "llama3.1:8b",
@@ -3881,7 +3904,7 @@
       "get": {
         "operationId": "GetAgentRun",
         "summary": "Get an agent run (polling target).",
-        "description": "Query. Poll this resource after a `202` (R7) until `status` is terminal (Succeeded, Failed, Escalated,\nCancelled). Escalation is visible through `status = Escalated`, `escalationKind` and `reason`\n(ADR 0010); the task is then blocked or back in Backlog (state-machines/agent-run.md, D5). A Failed, Cancelled or Escalated pipeline run is retried through `AssignTask`\n(hand the task to a human, then back to the agent; assigning the agent again is 409 `Tasks.SameAssignee`).\n",
+        "description": "Query. Poll this resource after a `202` (R7) until `status` is terminal (Succeeded, Failed, Escalated,\nCancelled). Escalation is visible through `status = Escalated`, `escalationKind` and `reason`\n(ADR 0010); the task is then blocked or back in Backlog (state-machines/agent-run.md, D5). A Failed, Cancelled or Escalated pipeline run is retried through `AssignTask`\n(hand the task to a human, then back to the agent; assigning the agent again is 409 `Tasks.SameAssignee`).\nA pipeline run exposes its profile, review cycles, next stage, base commit and branch, and every recorded stage; here\n(not in lists) each stage also carries its `detail` (tasks 3.7/3.8, C20): the planner's plan, the implementer's notes and\nedited paths (never the search, replace or content texts), the reviewer's verdict. Stage details are model output: data.\n",
         "tags": [
           "agents"
         ],
@@ -3913,18 +3936,18 @@
                   "id": "0e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3a4b",
                   "taskId": "3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10",
                   "kind": "Pipeline",
-                  "status": "Escalated",
+                  "status": "Running",
                   "queuedAt": "2026-10-22T10:00:00Z",
                   "startedAt": "2026-10-22T10:00:04Z",
-                  "finishedAt": "2026-10-22T10:09:30Z",
-                  "reason": "The reviewer bounced more than 3 times.",
-                  "escalationKind": "ReviewLoopLimit",
+                  "finishedAt": null,
+                  "reason": null,
+                  "escalationKind": null,
                   "attempt": 1,
                   "tokenBudget": 100000,
                   "tokenUsage": {
-                    "input": 61000,
-                    "output": 12000,
-                    "total": 73000
+                    "input": 9100,
+                    "output": 2300,
+                    "total": 11400
                   },
                   "limits": {
                     "maxReviewCycles": 3,
@@ -3932,30 +3955,78 @@
                     "maxStageExecutions": 20,
                     "maxAttempts": 3
                   },
-                  "reviewCycles": 4,
+                  "profile": "Minimal",
+                  "reviewCycles": 0,
                   "testCycles": 0,
-                  "totalStageExecutions": 14,
-                  "nextStage": "Implementer",
+                  "totalStageExecutions": 2,
+                  "nextStage": "Reviewer",
+                  "baseCommit": "7fd1a60b01f91b314f59955a4e4d4e80d8edf11d",
+                  "branch": "feature/tp-12-retry",
                   "stages": [
                     {
                       "stage": "Planner",
                       "cycle": 1,
-                      "output": "Plan the change in three steps.",
                       "outcome": "Pass",
                       "findings": [],
-                      "tokenUsage": {
+                      "tokens": {
                         "input": 3000,
                         "output": 600,
                         "total": 3600
                       },
-                      "at": "2026-10-22T10:00:40Z"
+                      "at": "2026-10-22T10:00:40Z",
+                      "promptTemplate": "planner.v1",
+                      "detail": {
+                        "planner": {
+                          "plan": "Wrap the payment call in a retry with exponential backoff.",
+                          "steps": [
+                            "Add the retry helper",
+                            "Use it in PaymentClient.Charge"
+                          ],
+                          "filesToRead": [
+                            "src/Payments/HttpPolicies.cs"
+                          ],
+                          "filesToChange": [
+                            "src/Payments/PaymentClient.cs"
+                          ],
+                          "missingContext": null
+                        },
+                        "implementer": null,
+                        "reviewer": null
+                      }
+                    },
+                    {
+                      "stage": "Implementer",
+                      "cycle": 1,
+                      "outcome": "Pass",
+                      "findings": [],
+                      "tokens": {
+                        "input": 6100,
+                        "output": 1700,
+                        "total": 7800
+                      },
+                      "at": "2026-10-22T10:02:10Z",
+                      "promptTemplate": "implementer.v1",
+                      "detail": {
+                        "planner": null,
+                        "implementer": {
+                          "notes": "Retry only on transient HTTP errors.",
+                          "edits": [
+                            {
+                              "path": "src/Payments/PaymentClient.cs",
+                              "kind": "Modify"
+                            }
+                          ],
+                          "missingContext": null
+                        },
+                        "reviewer": null
+                      }
                     }
                   ],
                   "hasProposal": false,
                   "model": "llama3.1:8b",
                   "promptTemplate": null,
                   "cancellationRequestedAt": null,
-                  "lastHeartbeatAt": "2026-10-22T10:09:20Z"
+                  "lastHeartbeatAt": "2026-10-22T10:02:20Z"
                 }
               }
             }
@@ -4011,7 +4082,7 @@
       "get": {
         "operationId": "GetAgentRunProposal",
         "summary": "Get the change proposal of a pipeline run.",
-        "description": "Query. Read-only typed pipeline output (R11): plan, design notes, unified-diff patch, test summary and the\nreviewer findings derived from the Reviewer stage executions. Only a Succeeded Pipeline run has a proposal\n(rule A-26); otherwise 404 `Agents.ProposalNotFound` (request for a new DomainError).\n",
+        "description": "Query (tasks 3.7/3.8, P8, C20). The reviewable result of a Succeeded pipeline run: the plan and its steps, the files the\nedits touch with their kind and added / removed line counts, the unified diff (`git apply` compatible, 3 lines of context,\n`a/` `b/` prefixes), the base commit the edits were validated against, the working branch and the test summary (tests are\nnot executed yet: \"Tests not executed (container test execution is a later feature)\"). It is a proposal only: nothing is\nwritten to the repository (ADR 0009); applying the patch is done by a human. 404 `Agents.ProposalNotFound` when the run has\nno proposal (any run that did not succeed, every Analyst run).\n",
         "tags": [
           "agents"
         ],
@@ -4033,21 +4104,85 @@
                 },
                 "example": {
                   "runId": "0e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3a4b",
-                  "plan": "Add a retry policy to the payment client.",
-                  "designNotes": "Use Polly with exponential backoff.",
-                  "patch": "--- a/PaymentClient.cs\n+++ b/PaymentClient.cs\n@@ -1 +1,2 @@\n+// retry\n",
-                  "testSummary": "12 tests passed.",
-                  "reviewerFindings": [
+                  "plan": "Wrap the payment call in a retry with exponential backoff.",
+                  "steps": [
+                    "Add the retry helper",
+                    "Use it in PaymentClient.Charge"
+                  ],
+                  "files": [
                     {
-                      "cycle": 1,
-                      "outcome": "Pass",
-                      "kinds": [],
-                      "rationale": "No issues found."
+                      "path": "src/Payments/PaymentClient.cs",
+                      "kind": "Modify",
+                      "added": 2,
+                      "removed": 1
                     }
                   ],
-                  "createdAt": "2026-10-22T10:20:00Z",
-                  "approval": null
+                  "diff": "--- a/src/Payments/PaymentClient.cs\n+++ b/src/Payments/PaymentClient.cs\n@@ -10,3 +10,4 @@\n",
+                  "baseCommit": "7fd1a60b01f91b314f59955a4e4d4e80d8edf11d",
+                  "branch": "feature/tp-12-retry",
+                  "testSummary": "Tests not executed (container test execution is a later feature)",
+                  "createdAt": "2026-10-22T10:20:00Z"
                 }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      }
+    },
+    "/agent-runs/{runId}/proposal/patch": {
+      "get": {
+        "operationId": "DownloadAgentRunProposalPatch",
+        "summary": "Download the proposal of a pipeline run as a patch file.",
+        "description": "Query (tasks 3.7/3.8, P8, C21). The stored unified diff of the run's proposal exactly (UTF-8, no BOM) as\n`text/x-diff; charset=utf-8` with `Content-Disposition: attachment; filename=\"TP-<n>-run-<short id>.diff\"` (`TP-<n>` is the\ntask key as the board shows it, the short id the first 8 hex characters of the run id, e.g. `TP-12-run-1a2b3c4d.diff`) and\n`X-Content-Type-Options: nosniff`, same helpers as the attachment download. Apply it locally with\n`git apply TP-12-run-1a2b3c4d.diff`; TaskPilot never applies it. 404 `Agents.ProposalNotFound` when the run has no proposal.\n",
+        "tags": [
+          "agents"
+        ],
+        "x-moscow": "must",
+        "x-domain-command": "query",
+        "x-authz": "ProjectAccess",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RunId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The patch file.",
+            "headers": {
+              "Content-Disposition": {
+                "description": "`attachment; filename=\"TP-<n>-run-<short id>.diff\"`.",
+                "schema": {
+                  "type": "string",
+                  "examples": [
+                    "attachment; filename=\"TP-12-run-0e1f2a3b.diff\""
+                  ]
+                }
+              },
+              "X-Content-Type-Options": {
+                "description": "Always `nosniff`.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "nosniff"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "text/x-diff": {
+                "schema": {
+                  "type": "string"
+                },
+                "example": "--- a/README\n+++ b/README\n@@ -1 +1 @@\n-Hello World!\n+Hello TaskPilot!\n"
               }
             }
           },
@@ -4232,7 +4367,7 @@
       "get": {
         "operationId": "ListTaskSummaries",
         "summary": "List the summaries of a task.",
-        "description": "Query. `TaskSummary` entries are append-only task memory (rules T-26, T-32), returned in insertion order.\nNot paginated, same as checkpoints.\n",
+        "description": "Query (tasks 3.7/3.8, P4, P8). `TaskSummary` entries are append-only task memory (rules T-26, T-32), newest first,\ncursor-paginated (R9). One summary per finished pipeline run (author Agent, `runId` set, outcome Completed / Partial /\nFailed) and the notes humans added through `AddTaskSummary`.\n",
         "tags": [
           "agents"
         ],
@@ -4242,15 +4377,21 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/TaskId"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
           }
         ],
         "responses": {
           "200": {
-            "description": "The summaries.",
+            "description": "A page of summaries, newest first.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TaskSummaryList"
+                  "$ref": "#/components/schemas/TaskSummaryPage"
                 },
                 "example": {
                   "items": [
@@ -4259,14 +4400,19 @@
                       "author": {
                         "kind": "Agent"
                       },
-                      "body": "Added retry to the payment client; tests pass.",
+                      "body": "Instruction: Add a retry to the payment client.\nOutcome: Completed",
                       "outcome": "Completed",
-                      "at": "2026-10-22T10:30:00Z"
+                      "at": "2026-10-22T10:30:00Z",
+                      "runId": "0e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3a4b"
                     }
-                  ]
+                  ],
+                  "nextCursor": null
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
@@ -4282,7 +4428,7 @@
       "post": {
         "operationId": "AddTaskSummary",
         "summary": "Add a summary to the task memory.",
-        "description": "Domain command `TaskItem.AddSummary(author, body, outcome, now)` with the caller as author (rules T-26, T-32).\nErrors: `Tasks.SummaryBodyRequired` (400). Append-only, no `If-Match` (same treatment as comments). Entries written here\nare human-authored: they are distinguishable by `author.kind = Human` and are included in agent prompts as\nhuman-authored notes, never as the agent's own memory.\n",
+        "description": "Domain command `TaskItem.AddSummary(author, body, outcome, now)` with the caller as author (rules T-26, T-32, tasks 3.7/3.8),\ne.g. a hand-off note when taking the task back from the agent. Errors: `Tasks.SummaryBodyRequired`,\n`Tasks.SummaryBodyTooLong` (more than 4000 characters), `Tasks.SummaryOutcomeRequired` (400). Append-only, no `If-Match`\n(same treatment as comments); raises `TaskSummaryAdded` (activity `SummaryAdded`). Entries written here\nare human-authored: they are distinguishable by `author.kind = Human` and are included in agent prompts as\nhuman-authored notes, never as the agent's own memory.\n",
         "tags": [
           "agents"
         ],
@@ -4324,7 +4470,8 @@
                   },
                   "body": "Delivered partially; refunds still missing.",
                   "outcome": "Partial",
-                  "at": "2026-10-22T10:30:00Z"
+                  "at": "2026-10-22T10:30:00Z",
+                  "runId": null
                 }
               }
             }
@@ -5743,13 +5890,25 @@
           "Cancelled"
         ]
       },
+      "PipelineStage": {
+        "type": "string",
+        "enum": [
+          "Planner",
+          "Architect",
+          "Implementer",
+          "Reviewer",
+          "Tester"
+        ]
+      },
       "BoardActiveRun": {
         "type": "object",
         "additionalProperties": false,
         "required": [
           "id",
           "kind",
-          "status"
+          "status",
+          "nextStage",
+          "reviewCycles"
         ],
         "properties": {
           "id": {
@@ -5760,13 +5919,31 @@
           },
           "status": {
             "$ref": "#/components/schemas/AgentRunStatus"
+          },
+          "nextStage": {
+            "description": "The pipeline stage that runs next (tasks 3.7/3.8, C20); null for Analyst runs.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PipelineStage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reviewCycles": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Reviewer bounces so far (0 for Analyst runs)."
           }
         },
         "examples": [
           {
             "id": "0e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3a4b",
-            "kind": "Analyst",
-            "status": "Running"
+            "kind": "Pipeline",
+            "status": "Running",
+            "nextStage": "Reviewer",
+            "reviewCycles": 1
           }
         ]
       },
@@ -5874,7 +6051,7 @@
             "description": "Number of incoming `Blocks` links whose source task is not Done (tasks that still block this one)."
           },
           "activeRun": {
-            "description": "The Queued or Running agent run of the task (task 3.6 R11; at most one per task, ADR 0044), for the board chip\n(\"Analysing\" / \"Queued\"). Null when the task has no active run. Poll `GetAgentRun` for the details.\n",
+            "description": "The Queued or Running agent run of the task (task 3.6 R11; at most one per task, ADR 0044), for the board chip\n(\"Analysing\", \"Queued\", and for a pipeline \"Planning\" / \"Implementing\" / \"Reviewing n/3\" from `nextStage` and\n`reviewCycles`, C26). Null when the task has no active run. Poll `GetAgentRun` for the details.\n",
             "oneOf": [
               {
                 "$ref": "#/components/schemas/BoardActiveRun"
@@ -6336,7 +6513,7 @@
           "instruction": {
             "type": "string",
             "maxLength": 4000,
-            "description": "Required when a human hands the task to the agent."
+            "description": "Required (1-4000) when the task goes to the agent (hand-over or first assignment): what the agent must do. Ignored for a human assignee."
           }
         }
       },
@@ -6425,22 +6602,22 @@
           }
         ]
       },
-      "PipelineStage": {
+      "PipelineProfile": {
         "type": "string",
+        "description": "Stage sequence of a pipeline run (C3): Minimal = Planner, Implementer, Reviewer; Full = the five stages (task 9b, not configurable yet).",
         "enum": [
-          "Planner",
-          "Architect",
-          "Implementer",
-          "Reviewer",
-          "Tester"
+          "Minimal",
+          "Full"
         ]
       },
       "StageOutcome": {
         "type": "string",
+        "description": "MissingContext (tasks 3.7/3.8, C4) is recorded only by the Planner or the Implementer and escalates the run.",
         "enum": [
           "Pass",
           "Bounce",
-          "Blocked"
+          "Blocked",
+          "MissingContext"
         ]
       },
       "ReviewFindingKind": {
@@ -6452,17 +6629,202 @@
           "Other"
         ]
       },
-      "StageExecution": {
+      "PlannerStageDetail": {
         "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "plan",
+          "steps",
+          "filesToRead",
+          "filesToChange",
+          "missingContext"
+        ],
+        "properties": {
+          "plan": {
+            "type": "string"
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "filesToRead": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "filesToChange": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "missingContext": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The question for a human when the planner asked for more context."
+          }
+        }
+      },
+      "EditKind": {
+        "type": "string",
+        "enum": [
+          "Modify",
+          "Create",
+          "Delete"
+        ]
+      },
+      "StageEditSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "kind"
+        ],
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/EditKind"
+          }
+        }
+      },
+      "ImplementerStageDetail": {
+        "type": "object",
+        "description": "The implementer's notes and the paths and kinds of its edits; never the search, replace or content texts.",
+        "additionalProperties": false,
+        "required": [
+          "notes",
+          "edits",
+          "missingContext"
+        ],
+        "properties": {
+          "notes": {
+            "type": "string"
+          },
+          "edits": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StageEditSummary"
+            }
+          },
+          "missingContext": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ReviewCommentDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "note"
+        ],
+        "properties": {
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "note": {
+            "type": "string"
+          }
+        }
+      },
+      "ReviewerStageDetail": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "outcome",
+          "findings",
+          "rationale",
+          "comments"
+        ],
+        "properties": {
+          "outcome": {
+            "$ref": "#/components/schemas/StageOutcome"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReviewFindingKind"
+            }
+          },
+          "rationale": {
+            "type": "string"
+          },
+          "comments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReviewCommentDto"
+            }
+          }
+        }
+      },
+      "AgentRunStageDetail": {
+        "type": "object",
+        "description": "Exactly one member is set, the one of the stage. Model output, shown as data.",
+        "additionalProperties": false,
+        "required": [
+          "planner",
+          "implementer",
+          "reviewer"
+        ],
+        "properties": {
+          "planner": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PlannerStageDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "implementer": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ImplementerStageDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reviewer": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ReviewerStageDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "AgentRunStage": {
+        "type": "object",
+        "description": "One recorded pipeline stage (tasks 3.7/3.8, C20).",
         "additionalProperties": false,
         "required": [
           "stage",
           "cycle",
-          "output",
           "outcome",
           "findings",
-          "tokenUsage",
-          "at"
+          "tokens",
+          "at",
+          "promptTemplate",
+          "detail"
         ],
         "properties": {
           "stage": {
@@ -6473,9 +6835,6 @@
             "minimum": 1,
             "description": "1-based iteration number of this stage kind."
           },
-          "output": {
-            "type": "string"
-          },
           "outcome": {
             "$ref": "#/components/schemas/StageOutcome"
           },
@@ -6485,28 +6844,48 @@
               "$ref": "#/components/schemas/ReviewFindingKind"
             }
           },
-          "tokenUsage": {
+          "tokens": {
             "$ref": "#/components/schemas/TokenUsage"
           },
           "at": {
             "$ref": "#/components/schemas/Timestamp"
+          },
+          "promptTemplate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 100,
+            "description": "Versioned prompt template of the stage call, for example `planner.v1`."
+          },
+          "detail": {
+            "description": "The stage output; returned by `GetAgentRun` only, null in lists and run envelopes.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AgentRunStageDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "examples": [
           {
             "stage": "Reviewer",
             "cycle": 1,
-            "output": "Design needs a retry abstraction.",
             "outcome": "Bounce",
             "findings": [
-              "Design"
+              "Other"
             ],
-            "tokenUsage": {
+            "tokens": {
               "input": 5000,
               "output": 400,
               "total": 5400
             },
-            "at": "2026-10-22T10:06:00Z"
+            "at": "2026-10-22T10:06:00Z",
+            "promptTemplate": "reviewer.v1",
+            "detail": null
           }
         ]
       },
@@ -6524,9 +6903,13 @@
           "tokenBudget",
           "tokenUsage",
           "limits",
+          "profile",
           "reviewCycles",
           "testCycles",
           "totalStageExecutions",
+          "nextStage",
+          "baseCommit",
+          "branch",
           "stages",
           "hasProposal",
           "model",
@@ -6603,6 +6986,17 @@
           "limits": {
             "$ref": "#/components/schemas/RunLimits"
           },
+          "profile": {
+            "description": "The stage sequence of a pipeline run (C3); null for Analyst runs.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PipelineProfile"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "reviewCycles": {
             "type": "integer",
             "minimum": 0
@@ -6626,11 +7020,27 @@
             ],
             "description": "Null for Analyst runs and once every stage passed."
           },
+          "baseCommit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[0-9a-f]{40}$",
+            "description": "The commit the pipeline read the repository at (C10); null until recorded and for Analyst runs."
+          },
+          "branch": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 255,
+            "description": "The task's working branch when the base was recorded (metadata; nothing is written to Git)."
+          },
           "stages": {
             "type": "array",
-            "description": "Stage executions in order; empty for Analyst runs.",
+            "description": "Recorded stages in order; empty for Analyst runs.",
             "items": {
-              "$ref": "#/components/schemas/StageExecution"
+              "$ref": "#/components/schemas/AgentRunStage"
             }
           },
           "hasProposal": {
@@ -6696,9 +7106,13 @@
               "maxStageExecutions": 20,
               "maxAttempts": 3
             },
+            "profile": null,
             "reviewCycles": 0,
             "testCycles": 0,
             "totalStageExecutions": 0,
+            "nextStage": null,
+            "baseCommit": null,
+            "branch": null,
             "stages": [],
             "hasProposal": false,
             "model": null,
@@ -6908,7 +7322,7 @@
       },
       "ActivityType": {
         "type": "string",
-        "description": "Kind of activity entry; values are appended, never renumbered. The `data` JSON per type is in docs/domain/activity.md.\nAgent run entries (task 3.6, C16; all `\"v\": 1`):\n- `AgentRunQueued` (actor = the human who queued): `{kind, tokenBudget}`.\n- `AgentRunStarted` (actor = agent): `{kind, attempt}`.\n- `AgentRunFinished` (actor = agent, or the human who cancelled): `{kind, status, escalationKind?, reason?,\n  tokens: {input, output, total}, durationMs, promptTemplate?}`, with the entry's `model` and `estimatedCostUsd`\n  columns set (cost 0 for Ollama).\n- `RefinementEvaluated` (actor = agent): `{roundNumber, outcome, proposedScore, confirmedScore?, questions}`.\n",
+        "description": "Kind of activity entry; values are appended, never renumbered. The `data` JSON per type is in docs/domain/activity.md.\nAgent run entries (task 3.6, C16; all `\"v\": 1`):\n- `AgentRunQueued` (actor = the human who queued): `{kind, tokenBudget}`.\n- `AgentRunStarted` (actor = agent): `{kind, attempt}`.\n- `AgentRunFinished` (actor = agent, or the human who cancelled): `{kind, status, escalationKind?, reason?,\n  tokens: {input, output, total}, durationMs, promptTemplate?}`, with the entry's `model` and `estimatedCostUsd`\n  columns set (cost 0 for Ollama).\n- `RefinementEvaluated` (actor = agent): `{roundNumber, outcome, proposedScore, confirmedScore?, questions}`.\nPipeline and memory entries (tasks 3.7/3.8, C14, C16; all `\"v\": 1`):\n- `AgentRunFinished` of a Pipeline run also carries `profile`, `reviewCycles`, and `followUp` (`not-applied:<error code>`)\n  when a choreography step after the run could not be applied.\n- `AgentStageCompleted` (actor = agent; entry `model` and `tokenUsage` set): `{runId, stage, cycle, outcome, findings[],\n  tokens: {input, output, total}, promptTemplate?}`.\n- `AgentHandover` (actor = the human who handed over; replaces `Reassigned` for human -> agent): `{runId, from: ActorRef,\n  to: ActorRef, instruction (<= 140 chars, ellipsis), branch}`.\n- `SummaryAdded` (actor = the summary author): `{summaryId, outcome, authorKind, runId?}`.\n",
         "enum": [
           "TaskCreated",
           "StatusChanged",
@@ -6925,7 +7339,10 @@
           "AttachmentAdded",
           "LinkAdded",
           "LinkRemoved",
-          "AgentRunQueued"
+          "AgentRunQueued",
+          "AgentStageCompleted",
+          "AgentHandover",
+          "SummaryAdded"
         ]
       },
       "ActivityEntry": {
@@ -7423,40 +7840,108 @@
           }
         ]
       },
-      "ReviewerFinding": {
+      "ProposalFile": {
         "type": "object",
-        "description": "Reviewer output of one cycle (ReviewerOutput).",
         "additionalProperties": false,
         "required": [
-          "cycle",
-          "outcome",
-          "kinds",
-          "rationale"
+          "path",
+          "kind",
+          "added",
+          "removed"
         ],
         "properties": {
-          "cycle": {
+          "path": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/EditKind"
+          },
+          "added": {
             "type": "integer",
-            "minimum": 1
+            "minimum": 0,
+            "description": "Lines added in this file by the diff."
           },
-          "outcome": {
-            "$ref": "#/components/schemas/StageOutcome"
+          "removed": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Lines removed from this file by the diff."
+          }
+        }
+      },
+      "ChangeProposal": {
+        "type": "object",
+        "description": "The reviewable result of a Succeeded pipeline run (tasks 3.7/3.8, C20). Read-only; never applied by TaskPilot.",
+        "additionalProperties": false,
+        "required": [
+          "runId",
+          "plan",
+          "steps",
+          "files",
+          "diff",
+          "baseCommit",
+          "branch",
+          "testSummary",
+          "createdAt"
+        ],
+        "properties": {
+          "runId": {
+            "$ref": "#/components/schemas/Id"
           },
-          "kinds": {
+          "plan": {
+            "type": "string"
+          },
+          "steps": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/ReviewFindingKind"
+              "type": "string"
             }
           },
-          "rationale": {
+          "files": {
+            "type": "array",
+            "description": "One entry per edited path, in edit order.",
+            "items": {
+              "$ref": "#/components/schemas/ProposalFile"
+            }
+          },
+          "diff": {
+            "type": "string",
+            "description": "Unified diff text, `git apply` compatible; the body of `DownloadAgentRunProposalPatch`."
+          },
+          "baseCommit": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{40}$"
+          },
+          "branch": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "testSummary": {
             "type": "string"
+          },
+          "createdAt": {
+            "$ref": "#/components/schemas/Timestamp"
           }
         },
         "examples": [
           {
-            "cycle": 1,
-            "outcome": "Pass",
-            "kinds": [],
-            "rationale": "No issues found."
+            "runId": "0e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3a4b",
+            "plan": "Rename the greeting.",
+            "steps": [
+              "Edit README"
+            ],
+            "files": [
+              {
+                "path": "README",
+                "kind": "Modify",
+                "added": 1,
+                "removed": 1
+              }
+            ],
+            "diff": "--- a/README\n+++ b/README\n@@ -1 +1 @@\n-Hello World!\n+Hello TaskPilot!\n",
+            "baseCommit": "7fd1a60b01f91b314f59955a4e4d4e80d8edf11d",
+            "branch": "tp-12-greeting",
+            "testSummary": "Tests not executed (container test execution is a later feature)",
+            "createdAt": "2026-10-22T10:20:00Z"
           }
         ]
       },
@@ -7482,68 +7967,6 @@
               "userId": "3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10"
             },
             "approvedAt": "2026-10-22T11:00:00Z"
-          }
-        ]
-      },
-      "ChangeProposal": {
-        "type": "object",
-        "description": "Read-only pipeline proposal (R11), from ChangeProposal plus the Reviewer stage executions.",
-        "additionalProperties": false,
-        "required": [
-          "runId",
-          "plan",
-          "designNotes",
-          "patch",
-          "testSummary",
-          "reviewerFindings",
-          "createdAt"
-        ],
-        "properties": {
-          "runId": {
-            "$ref": "#/components/schemas/Id"
-          },
-          "plan": {
-            "type": "string"
-          },
-          "designNotes": {
-            "type": "string"
-          },
-          "patch": {
-            "type": "string",
-            "description": "Unified diff text."
-          },
-          "testSummary": {
-            "type": "string"
-          },
-          "reviewerFindings": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ReviewerFinding"
-            }
-          },
-          "createdAt": {
-            "$ref": "#/components/schemas/Timestamp"
-          },
-          "approval": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/ProposalApproval"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "examples": [
-          {
-            "runId": "0e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3a4b",
-            "plan": "Add a retry policy.",
-            "designNotes": "",
-            "patch": "--- a/x\n+++ b/x\n",
-            "testSummary": "12 tests passed.",
-            "reviewerFindings": [],
-            "createdAt": "2026-10-22T10:20:00Z"
           }
         ]
       },
@@ -7655,7 +8078,8 @@
           "author",
           "body",
           "outcome",
-          "at"
+          "at",
+          "runId"
         ],
         "properties": {
           "id": {
@@ -7665,13 +8089,26 @@
             "$ref": "#/components/schemas/Actor"
           },
           "body": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 4000,
+            "description": "Plain text with fixed labels for a run summary; a human note otherwise."
           },
           "outcome": {
             "$ref": "#/components/schemas/SummaryOutcome"
           },
           "at": {
             "$ref": "#/components/schemas/Timestamp"
+          },
+          "runId": {
+            "description": "The pipeline run the summary closes; null for a human note.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "examples": [
@@ -7680,29 +8117,38 @@
             "author": {
               "kind": "Agent"
             },
-            "body": "Added retry to the payment client; tests pass.",
+            "body": "Instruction: Add a retry to the payment client.\nOutcome: Completed",
             "outcome": "Completed",
-            "at": "2026-10-22T10:30:00Z"
+            "at": "2026-10-22T10:30:00Z",
+            "runId": "0e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3a4b"
           }
         ]
       },
-      "TaskSummaryList": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "items"
-        ],
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/TaskSummary"
+      "TaskSummaryPage": {
+        "description": "Cursor page of summaries, newest first (R9).",
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CursorPage"
+          },
+          {
+            "type": "object",
+            "required": [
+              "items"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/TaskSummary"
+                }
+              }
             }
           }
-        },
+        ],
         "examples": [
           {
-            "items": []
+            "items": [],
+            "nextCursor": null
           }
         ]
       },
@@ -7716,7 +8162,8 @@
         "properties": {
           "body": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "maxLength": 4000
           },
           "outcome": {
             "$ref": "#/components/schemas/SummaryOutcome"
@@ -8534,9 +8981,13 @@
                 "maxStageExecutions": 20,
                 "maxAttempts": 3
               },
+              "profile": null,
               "reviewCycles": 0,
               "testCycles": 0,
               "totalStageExecutions": 0,
+              "nextStage": null,
+              "baseCommit": null,
+              "branch": null,
               "stages": [],
               "hasProposal": false,
               "model": null,

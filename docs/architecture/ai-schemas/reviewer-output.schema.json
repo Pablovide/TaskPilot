@@ -23,12 +23,35 @@
     },
     "rationale": {
       "type": "string"
+    },
+    "comments": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "note"
+        ],
+        "additionalProperties": false
+      }
     }
   },
   "required": [
     "outcome",
     "findings",
-    "rationale"
+    "rationale",
+    "comments"
   ],
   "additionalProperties": false
 }

@@ -21,6 +21,10 @@ public sealed class AgentRunReasonsTests
     [InlineData(AgentRunReasons.PipelineNotAvailable, "Pipeline arrives with task 3.8.")]
     [InlineData(AgentRunReasons.WorkerInterrupted, "Worker interrupted too many times.")]
     [InlineData(AgentRunReasons.Unexpected, "The run failed unexpectedly.")]
+    [InlineData(AgentRunReasons.MissingContext, "The agent needs more context from a human.")]
+    [InlineData(AgentRunReasons.RepositoryNotSynced, "The repository is not synced.")]
+    [InlineData(AgentRunReasons.TaskNotWorkable, "Task is not in ToDo or Doing.")]
+    [InlineData(AgentRunReasons.TaskNotAssignedToAgent, "Task is no longer assigned to the agent.")]
     public void EveryReasonHasTheContractText(string actual, string expected)
     {
         Assert.Equal(expected, actual);
@@ -33,7 +37,7 @@ public sealed class AgentRunReasonsTests
             .Select(f => (string)f.GetRawConstantValue()!)
             .ToList();
 
-        Assert.Equal(15, reasons.Count);
+        Assert.Equal(19, reasons.Count);
         Assert.Equal(reasons.Count, reasons.Distinct(StringComparer.Ordinal).Count());
         Assert.All(reasons, r => Assert.InRange(r.Length, 1, 2000));
     }

@@ -2,6 +2,7 @@ using TaskPilot.Domain.Agents.Analyst;
 using TaskPilot.Domain.Agents.Llm;
 using TaskPilot.Domain.Agents.Refinement;
 using TaskPilot.Domain.Agents.Runs;
+using TaskPilot.Domain.Agents.Runtime;
 using TaskPilot.Domain.Agents.Runtime.Abstractions;
 using TaskPilot.Domain.Common.Ids;
 using TaskPilot.Domain.Common.Results;
@@ -375,7 +376,7 @@ public sealed class AnalystRunHandlerTests
         var spy = new SpyCalls(h.Calls, () => staged = h.Task.Comments.Count + h.Rounds.Items.Count + h.Activity.Entries.Count);
 
         var outcome = await h.Handler().ExecuteAsync(
-            new AgentRunContext(h.Run, h.Task, h.Project.Id, h.Provider, spy, h.Prompts, h.Clock), CancellationToken.None);
+            new AgentRunContext(h.Run, h.Task, h.Project.Id, h.Provider, spy, h.Prompts, h.Clock, NotSupportedStageRecorder.Instance), CancellationToken.None);
 
         // Review 1 R1-01: the handler stages nothing at all; its effects are applied by the executor on fresh state.
         Assert.True(outcome.IsSuccess);

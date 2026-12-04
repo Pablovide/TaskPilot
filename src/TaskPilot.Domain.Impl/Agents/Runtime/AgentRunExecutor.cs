@@ -242,7 +242,7 @@ public sealed class AgentRunExecutor(
             options,
             clock,
             new StructuredCallHooks(now, session.CommitUsageAsync, watcher.CheckAsync, (delay, token) => Task.Delay(delay, clock, token)));
-        var context = new AgentRunContext(run, task, task.ProjectId, provider, helper, prompts, clock);
+        var context = new AgentRunContext(run, task, task.ProjectId, provider, helper, prompts, clock, NotSupportedStageRecorder.Instance);
 
         var heartbeat = HeartbeatLoopAsync(session, loops.Token);
         var polling = watcher.PollAsync(loops.Token);

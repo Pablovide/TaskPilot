@@ -38,12 +38,16 @@ public sealed class TaskMemoryController : ApiControllerBase
     /// <summary>List the summaries of a task.</summary>
     /// <remarks>moscow: should; command: query; authz: ProjectAccess</remarks>
     [HttpGet("tasks/{taskId:guid}/summaries", Name = "ListTaskSummaries")]
-    [ProducesResponseType<TaskSummaryList>(StatusCodes.Status200OK)]
+    [ProducesResponseType<CursorPage<TaskSummaryDto>>(StatusCodes.Status200OK)]
+    [ValidationProblemResponse]
     [ProblemResponse(StatusCodes.Status401Unauthorized)]
     [ProblemResponse(StatusCodes.Status404NotFound)]
     [ProblemResponse(StatusCodes.Status429TooManyRequests)]
     [ProblemResponse(StatusCodes.Status501NotImplemented)]
-    public ActionResult<TaskSummaryList> ListTaskSummaries(Guid taskId)
+    public ActionResult<CursorPage<TaskSummaryDto>> ListTaskSummaries(
+        Guid taskId,
+        [FromQuery, System.ComponentModel.DataAnnotations.Range(1, 200)] int limit = 50,
+        [FromQuery] string? cursor = null)
     {
         return NotImplementedYet();
     }

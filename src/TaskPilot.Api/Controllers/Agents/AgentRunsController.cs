@@ -104,6 +104,24 @@ public sealed class AgentRunsController(AgentRunCommands commands, AgentRunQueri
         return NotImplementedYet();
     }
 
+    /// <summary>Download the proposal of a pipeline run as a patch file.</summary>
+    /// <remarks>
+    /// moscow: must; command: query; authz: ProjectAccess.
+    /// Response headers: Content-Disposition (attachment; filename="TP-&lt;n&gt;-run-&lt;short id&gt;.diff"), X-Content-Type-Options.
+    /// </remarks>
+    // DECISION (WS0): a 501 placeholder so the contract and the runtime list the same 67 operations; WS3 implements it.
+    [HttpGet("agent-runs/{runId:guid}/proposal/patch", Name = "DownloadAgentRunProposalPatch")]
+    [Produces("text/x-diff")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProblemResponse(StatusCodes.Status401Unauthorized)]
+    [ProblemResponse(StatusCodes.Status404NotFound)]
+    [ProblemResponse(StatusCodes.Status429TooManyRequests)]
+    [ProblemResponse(StatusCodes.Status501NotImplemented)]
+    public IActionResult DownloadAgentRunProposalPatch(Guid runId)
+    {
+        return NotImplementedYet();
+    }
+
     /// <summary>Explicitly approve the change proposal of a run.</summary>
     /// <remarks>moscow: could; command: AgentRun.ApproveProposal (requested); authz: ProjectAccess</remarks>
     [HttpPost("agent-runs/{runId:guid}/proposal/approval", Name = "ApproveAgentRunProposal")]

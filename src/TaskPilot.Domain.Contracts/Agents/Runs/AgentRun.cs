@@ -13,6 +13,9 @@ public sealed class AgentRun : AggregateRoot<AgentRunId>
     /// <summary>Maximum length of <see cref="PromptTemplate"/> (for example <c>analyst.v1</c>).</summary>
     public const int PromptTemplateMaxLength = 100;
 
+    /// <summary>Length of <see cref="BaseCommit"/>: a full SHA-1 object id in lowercase hex (C10).</summary>
+    public const int BaseCommitLength = 40;
+
     private const ReviewFindingKinds AllFindingKinds =
         ReviewFindingKinds.Design | ReviewFindingKinds.Pattern | ReviewFindingKinds.Other;
 
@@ -82,6 +85,12 @@ public sealed class AgentRun : AggregateRoot<AgentRunId>
     public IReadOnlyList<StageExecution> Stages => _stages.AsReadOnly();
 
     public ChangeProposal? Proposal { get; private set; }
+
+    /// <summary>The commit the pipeline read the repository at (C10); set once by <see cref="RecordBase"/>, null until then.</summary>
+    public string? BaseCommit { get; private set; }
+
+    /// <summary>The task's working branch when the base was recorded (C10): metadata for the human, never written to.</summary>
+    public BranchName? Branch { get; private set; }
 
     public bool IsTerminal => Status is AgentRunStatus.Succeeded or AgentRunStatus.Failed
         or AgentRunStatus.Escalated or AgentRunStatus.Cancelled;
@@ -281,15 +290,63 @@ public sealed class AgentRun : AggregateRoot<AgentRunId>
         return Result.Success();
     }
 
+    /// <summary>
+    /// Records the base commit and the working branch of a pipeline run (C10), once, while Running. The same values again are an
+    /// idempotent success (a resumed attempt); different ones answer <see cref="AgentErrors.BaseAlreadyRecorded"/>.
+    /// </summary>
+    public Result RecordBase(string baseCommit, BranchName? branch)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(baseCommit);
+        var commit = baseCommit.Trim().ToLowerInvariant();
+        if (commit.Length != BaseCommitLength || !commit.All(char.IsAsciiHexDigitLower))
+        {
+            throw new ArgumentException("The base commit must be a 40-character hexadecimal object id.", nameof(baseCommit));
+        }
+
+        if (Kind != AgentRunKind.Pipeline)
+        {
+            return Result.Failure(AgentErrors.NotPipelineRun);
+        }
+
+        if (Status != AgentRunStatus.Running)
+        {
+            return Result.Failure(AgentErrors.NotRunning);
+        }
+
+        if (BaseCommit is not null)
+        {
+            return BaseCommit == commit && Branch == branch
+                ? Result.Success()
+                : Result.Failure(AgentErrors.BaseAlreadyRecorded);
+        }
+
+        BaseCommit = commit;
+        Branch = branch;
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// Stores one stage execution and applies its outcome to the run (profile transitions, loop and global caps, escalations).
+    /// <paramref name="promptTemplate"/> is the versioned template of the call (C6). With <paramref name="countUsage"/> false (the
+    /// runtime, C5: every attempt's usage was already added by the call helper) the stage keeps <paramref name="usage"/> for reporting
+    /// but neither the run total nor the budget check changes. Raises <see cref="AgentStageRecorded"/> for a stored stage.
+    /// </summary>
     public Result RecordStage(
         PipelineStage stage,
         string? output,
         StageOutcome outcome,
         ReviewFindingKinds findings,
         TokenUsage usage,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        string? promptTemplate = null,
+        bool countUsage = true)
     {
         ArgumentNullException.ThrowIfNull(usage);
+        var template = string.IsNullOrWhiteSpace(promptTemplate) ? null : promptTemplate.Trim();
+        if (template is not null)
+        {
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(template.Length, PromptTemplateMaxLength, nameof(promptTemplate));
+        }
 
         if (!Enum.IsDefined(outcome))
         {
@@ -309,7 +366,7 @@ public sealed class AgentRun : AggregateRoot<AgentRunId>
 
         // DECISION (C3): an overrunning stage adds its usage (truthful accounting) but is not recorded, so its outcome is
         // never applied; the run escalates with TokenBudget.
-        if (WouldExceedBudget(usage))
+        if (countUsage && WouldExceedBudget(usage))
         {
             TokenUsage = TokenUsage.Add(usage);
             EscalateRun(Runs.EscalationKind.TokenBudget, TokenBudgetReason, now);
@@ -317,9 +374,13 @@ public sealed class AgentRun : AggregateRoot<AgentRunId>
         }
 
         var cycle = _stages.Count(s => s.Stage == stage) + 1;
-        _stages.Add(StageExecution.Create(stage, cycle, output!, outcome, findings, usage, now));
-        TokenUsage = TokenUsage.Add(usage);
+        _stages.Add(StageExecution.Create(stage, cycle, output!, outcome, findings, usage, now, template));
+        if (countUsage)
+        {
+            TokenUsage = TokenUsage.Add(usage);
+        }
 
+        Raise(new AgentStageRecorded(Id, TaskItemId, stage, cycle, outcome, findings, usage, template, Model, now));
         ApplyOutcome(stage, outcome, findings, now);
         return Result.Success();
     }
@@ -450,6 +511,11 @@ public sealed class AgentRun : AggregateRoot<AgentRunId>
             return Result.Failure(AgentErrors.StageCannotBounce);
         }
 
+        if (outcome == StageOutcome.MissingContext && stage is not (PipelineStage.Planner or PipelineStage.Implementer))
+        {
+            return Result.Failure(AgentErrors.StageCannotAskForContext);
+        }
+
         if (findings != ReviewFindingKinds.None && !(stage == PipelineStage.Reviewer && outcome == StageOutcome.Bounce))
         {
             return Result.Failure(AgentErrors.FindingsNotAllowed);
@@ -465,8 +531,11 @@ public sealed class AgentRun : AggregateRoot<AgentRunId>
             case StageOutcome.Blocked:
                 EscalateRun(Runs.EscalationKind.Blocked, $"The {stage} stage was blocked.", now);
                 return;
+            case StageOutcome.MissingContext:
+                EscalateRun(Runs.EscalationKind.MissingContext, AgentRunReasons.MissingContext, now);
+                return;
             case StageOutcome.Pass:
-                NextStage = stage == PipelineStage.Tester ? null : stage + 1;
+                NextStage = NextAfterPass(stage);
                 break;
             case StageOutcome.Bounce when stage == PipelineStage.Reviewer:
                 if (ReviewCycles >= Limits.MaxReviewCycles)
@@ -476,7 +545,11 @@ public sealed class AgentRun : AggregateRoot<AgentRunId>
                 }
 
                 ReviewCycles++;
-                NextStage = (findings & (ReviewFindingKinds.Design | ReviewFindingKinds.Pattern)) != ReviewFindingKinds.None
+
+                // C3: the Minimal profile has no architect, so a bounce goes back to the Implementer whatever the findings
+                // (they are still stored on the stage).
+                NextStage = Limits.Profile == PipelineProfile.Full
+                    && (findings & (ReviewFindingKinds.Design | ReviewFindingKinds.Pattern)) != ReviewFindingKinds.None
                     ? PipelineStage.Architect
                     : PipelineStage.Implementer;
                 break;
@@ -499,6 +572,18 @@ public sealed class AgentRun : AggregateRoot<AgentRunId>
             EscalateRun(Runs.EscalationKind.StageLimit, $"The pipeline used all {Limits.MaxStageExecutions} allowed stage executions.", now);
         }
     }
+
+    // C3: Minimal walks Planner -> Implementer -> Reviewer -> done; Full walks the five stages in enum order.
+    private PipelineStage? NextAfterPass(PipelineStage stage) => Limits.Profile switch
+    {
+        PipelineProfile.Minimal => stage switch
+        {
+            PipelineStage.Planner => PipelineStage.Implementer,
+            PipelineStage.Implementer => PipelineStage.Reviewer,
+            _ => null,
+        },
+        _ => stage == PipelineStage.Tester ? null : stage + 1,
+    };
 
     // DECISION: a bounce that would push a loop counter over its maximum is recorded as a stage but does not
     // increment the counter, so ReviewCycles/TestCycles never exceed the limit. Blocked stages escalate (A-9).

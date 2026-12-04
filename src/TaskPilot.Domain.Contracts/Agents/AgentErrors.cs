@@ -65,13 +65,13 @@ public static class AgentErrors
         "Agents.ProposalRequired", "A pipeline run needs a change proposal to succeed.");
 
     public static readonly DomainError ProposalInvalid = DomainError.Validation(
-        "Agents.ProposalInvalid", "A change proposal needs a plan and a patch.");
+        "Agents.ProposalInvalid", "A change proposal needs a plan, a patch, its edits, a base commit and a branch.");
 
     public static readonly DomainError PipelineCompleted = DomainError.Conflict(
         "Agents.PipelineCompleted", "Every pipeline stage already passed.");
 
     public static readonly DomainError PipelineNotCompleted = DomainError.Conflict(
-        "Agents.PipelineNotCompleted", "A pipeline run can only succeed after the tester passed.");
+        "Agents.PipelineNotCompleted", "A pipeline run can only succeed after the last stage of its profile passed.");
 
     public static readonly DomainError WrongStage = DomainError.Conflict(
         "Agents.WrongStage", "The recorded stage is not the next stage of the pipeline.");
@@ -87,6 +87,18 @@ public static class AgentErrors
 
     public static readonly DomainError FailureReasonRequired = DomainError.Validation(
         "Agents.FailureReasonRequired", "A failure reason is required.");
+
+    /// <summary>C4: only the Planner and the Implementer may answer <see cref="Runs.StageOutcome.MissingContext"/> (domain only, no HTTP mapping).</summary>
+    public static readonly DomainError StageCannotAskForContext = DomainError.Validation(
+        "Agents.StageCannotAskForContext", "Only the planner and the implementer can ask for more context.");
+
+    /// <summary>C10: the base commit and branch of a run are set once; a different value is refused (domain only).</summary>
+    public static readonly DomainError BaseAlreadyRecorded = DomainError.Conflict(
+        "Agents.BaseAlreadyRecorded", "The run already recorded a different base commit or branch.");
+
+    /// <summary>C30, P8: GetAgentRunProposal and DownloadAgentRunProposalPatch on a run without a proposal (404).</summary>
+    public static readonly DomainError ProposalNotFound = DomainError.NotFound(
+        "Agents.ProposalNotFound", "The agent run has no change proposal.");
 
     // DECISION (C12): the Conflict copy is a property, not a field, so the catalogue keeps one entry per code (codes stay unique
     // across catalogues) while QueueAnalystRun and the re-evaluation answer 409 with the same code and text.

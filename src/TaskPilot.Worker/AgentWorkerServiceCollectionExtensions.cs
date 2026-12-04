@@ -52,6 +52,7 @@ public static class AgentWorkerServiceCollectionExtensions
         Heartbeat = Seconds(section, "HeartbeatSeconds") ?? AgentRuntimeOptions.DefaultHeartbeat,
         CancellationPoll = Seconds(section, "CancellationPollSeconds") ?? AgentRuntimeOptions.DefaultCancellationPoll,
         ProviderRetryDelays = SecondsList(section, "ProviderRetryDelaysSeconds") ?? AgentRuntimeOptions.DefaultProviderRetryDelays,
+        MemoryShare = section.GetSection("Memory").GetValue<double?>("Share") ?? AgentRuntimeOptions.DefaultMemoryShare,
     };
 
     internal static AgentRunSweepOptions BindSweep(IConfigurationSection section) => new(

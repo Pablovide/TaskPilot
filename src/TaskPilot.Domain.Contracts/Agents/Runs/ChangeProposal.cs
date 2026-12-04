@@ -1,26 +1,48 @@
 using TaskPilot.Domain.Common.Ids;
 using TaskPilot.Domain.Common.Primitives;
 using TaskPilot.Domain.Common.Results;
+using TaskPilot.Domain.Common.ValueObjects;
 
 namespace TaskPilot.Domain.Agents.Runs;
 
+/// <summary>
+/// The reviewable result of a pipeline run (ADR 0009, 0124): plan, unified diff and the structured edits it was rendered from,
+/// against <see cref="BaseCommit"/>. It is a proposal only: nothing in TaskPilot applies it to a repository.
+/// </summary>
 public sealed class ChangeProposal : Entity<ChangeProposalId>
 {
+    /// <summary>The <see cref="TestSummary"/> of a Minimal pipeline proposal (P7): tests are not executed yet (M13).</summary>
+    public const string TestsNotExecuted = "Tests not executed (container test execution is a later feature)";
+
     private ChangeProposal()
     {
         Plan = string.Empty;
         DesignNotes = string.Empty;
         Patch = string.Empty;
         TestSummary = string.Empty;
+        EditsJson = string.Empty;
+        BaseCommit = string.Empty;
+        Branch = null!;
     }
 
-    private ChangeProposal(string plan, string designNotes, string patch, string testSummary, DateTimeOffset createdAt)
+    private ChangeProposal(
+        string plan,
+        string designNotes,
+        string patch,
+        string testSummary,
+        string editsJson,
+        string baseCommit,
+        BranchName branch,
+        DateTimeOffset createdAt)
         : base(ChangeProposalId.New())
     {
         Plan = plan;
         DesignNotes = designNotes;
         Patch = patch;
         TestSummary = testSummary;
+        EditsJson = editsJson;
+        BaseCommit = baseCommit;
+        Branch = branch;
         CreatedAt = createdAt;
     }
 
@@ -28,21 +50,44 @@ public sealed class ChangeProposal : Entity<ChangeProposalId>
 
     public string DesignNotes { get; private set; }
 
-    /// <summary>Unified diff text.</summary>
+    /// <summary>Unified diff text (<c>git apply</c> compatible); the body of the patch download, byte for byte.</summary>
     public string Patch { get; private set; }
 
     public string TestSummary { get; private set; }
 
+    /// <summary>The validated implementer edits the patch was rendered from, as camelCase JSON of <c>ProposedEdit[]</c> (C10).</summary>
+    public string EditsJson { get; private set; }
+
+    /// <summary>The commit the edits were validated against (40 lowercase hex, C10).</summary>
+    public string BaseCommit { get; private set; }
+
+    /// <summary>The task's working branch the human applies the patch to (metadata only).</summary>
+    public BranchName Branch { get; private set; }
+
     public DateTimeOffset CreatedAt { get; private set; }
 
-    // DECISION: only Plan and Patch are mandatory; DesignNotes and TestSummary may be empty (spec silent).
+    // DECISION: Plan, Patch, EditsJson, BaseCommit and Branch are mandatory (C10: every proposal is a pipeline proposal);
+    // DesignNotes (empty in the Minimal profile) and TestSummary may be empty.
     public static Result<ChangeProposal> Create(
         string? plan,
         string? designNotes,
         string? patch,
         string? testSummary,
-        DateTimeOffset now) =>
-        string.IsNullOrWhiteSpace(plan) || string.IsNullOrWhiteSpace(patch)
-            ? Result.Failure<ChangeProposal>(AgentErrors.ProposalInvalid)
-            : Result.Success(new ChangeProposal(plan, designNotes ?? string.Empty, patch, testSummary ?? string.Empty, now));
+        string? editsJson,
+        string? baseCommit,
+        BranchName? branch,
+        DateTimeOffset now)
+    {
+        if (string.IsNullOrWhiteSpace(plan) || string.IsNullOrWhiteSpace(patch) || string.IsNullOrWhiteSpace(editsJson)
+            || branch is null || !IsCommit(baseCommit))
+        {
+            return Result.Failure<ChangeProposal>(AgentErrors.ProposalInvalid);
+        }
+
+        return Result.Success(new ChangeProposal(
+            plan, designNotes ?? string.Empty, patch, testSummary ?? string.Empty, editsJson, baseCommit!.Trim().ToLowerInvariant(), branch, now));
+    }
+
+    private static bool IsCommit(string? value) =>
+        value?.Trim() is { Length: AgentRun.BaseCommitLength } trimmed && trimmed.All(char.IsAsciiHexDigit);
 }

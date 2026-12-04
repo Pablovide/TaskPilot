@@ -11,10 +11,10 @@ public sealed class LlmJsonTests
     private static readonly Dictionary<string, (Type Type, string Json)> Valid = new()
     {
         ["analyst-output"] = (typeof(AnalystOutput), """{"questions":["Which db?","Which tenant?"],"proposedScore":5,"isReady":false,"rationale":"needs scope"}"""),
-        ["planner-output"] = (typeof(PlannerOutput), """{"plan":"1. do it"}"""),
+        ["planner-output"] = (typeof(PlannerOutput), """{"plan":"1. do it","steps":["edit README"],"filesToRead":["docs/a.md"],"filesToChange":["README"],"missingContext":null}"""),
         ["architect-output"] = (typeof(ArchitectOutput), """{"designNotes":"use a port"}"""),
-        ["implementer-output"] = (typeof(ImplementerOutput), """{"patch":"--- a\n+++ b"}"""),
-        ["reviewer-output"] = (typeof(ReviewerOutput), """{"outcome":"bounce","findings":["design","pattern"],"rationale":"coupling"}"""),
+        ["implementer-output"] = (typeof(ImplementerOutput), """{"edits":[{"path":"README","kind":"modify","search":"Hello","replace":"Hi","content":null},{"path":"docs/new.md","kind":"create","search":null,"replace":null,"content":"x"}],"notes":"","missingContext":null}"""),
+        ["reviewer-output"] = (typeof(ReviewerOutput), """{"outcome":"bounce","findings":["design","pattern"],"rationale":"coupling","comments":[{"path":"README","note":"rename"},{"path":null,"note":"general"}]}"""),
         ["tester-output"] = (typeof(TesterOutput), """{"outcome":"pass","testSummary":"12 passed"}"""),
         ["connection-probe-output"] = (typeof(ConnectionProbeOutput), """{"ok":true}"""),
     };
@@ -91,8 +91,8 @@ public sealed class LlmJsonTests
     {
         Assert.Equal(
             ReviewFindingKinds.Design | ReviewFindingKinds.Other,
-            Parse<ReviewerOutput>("""{"outcome":"bounce","findings":["design","other"],"rationale":"r"}""").Value.Findings);
-        Assert.Equal(ReviewFindingKinds.None, Parse<ReviewerOutput>("""{"outcome":"pass","findings":[],"rationale":"r"}""").Value.Findings);
+            Parse<ReviewerOutput>("""{"outcome":"bounce","findings":["design","other"],"rationale":"r","comments":[]}""").Value.Findings);
+        Assert.Equal(ReviewFindingKinds.None, Parse<ReviewerOutput>("""{"outcome":"pass","findings":[],"rationale":"r","comments":[]}""").Value.Findings);
         Assert.Equal("[\"design\",\"pattern\"]", JsonSerializer.Serialize(ReviewFindingKinds.Design | ReviewFindingKinds.Pattern, LlmJson.Options));
         Assert.Equal("[]", JsonSerializer.Serialize(ReviewFindingKinds.None, LlmJson.Options));
     }
@@ -106,7 +106,7 @@ public sealed class LlmJsonTests
     [InlineData("[1]")]
     public void FlagsInAnyOtherShapeAreRefused(string findings)
     {
-        var result = Parse<ReviewerOutput>($$"""{"outcome":"bounce","findings":{{findings}},"rationale":"r"}""");
+        var result = Parse<ReviewerOutput>($$"""{"outcome":"bounce","findings":{{findings}},"rationale":"r","comments":[]}""");
 
         Assert.False(result.IsSuccess);
     }
@@ -114,7 +114,7 @@ public sealed class LlmJsonTests
     [Fact]
     public void UnmappedMembersAreRefused()
     {
-        var result = Parse<PlannerOutput>("""{"plan":"p","extra":1}""");
+        var result = Parse<ArchitectOutput>("""{"designNotes":"p","extra":1}""");
 
         Assert.False(result.IsSuccess);
         Assert.Equal("$", result.Violation!.Path);
@@ -124,24 +124,24 @@ public sealed class LlmJsonTests
     [Fact]
     public void BindingAloneRefusesUnmappedMissingNullAndWrongCaseMembers()
     {
-        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<PlannerOutput>("""{"plan":"p","extra":1}""", LlmJson.Options));
-        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<PlannerOutput>("{}", LlmJson.Options));
-        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<PlannerOutput>("""{"plan":null}""", LlmJson.Options));
-        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<PlannerOutput>("""{"Plan":"p"}""", LlmJson.Options));
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<ArchitectOutput>("""{"designNotes":"p","extra":1}""", LlmJson.Options));
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<ArchitectOutput>("{}", LlmJson.Options));
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<ArchitectOutput>("""{"designNotes":null}""", LlmJson.Options));
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<ArchitectOutput>("""{"DesignNotes":"p"}""", LlmJson.Options));
     }
 
     [Theory]
-    [InlineData("""{"plan":"p",}""")]
-    [InlineData("""{"plan":"p" /* c */}""")]
-    [InlineData("""{"plan":"p","plan":"q"}""")]
-    [InlineData("""{"plan":"p"} trailing""")]
-    [InlineData("""```json {"plan":"p"}```""")]
+    [InlineData("""{"designNotes":"p",}""")]
+    [InlineData("""{"designNotes":"p" /* c */}""")]
+    [InlineData("""{"designNotes":"p","designNotes":"q"}""")]
+    [InlineData("""{"designNotes":"p"} trailing""")]
+    [InlineData("""```json {"designNotes":"p"}```""")]
     [InlineData("")]
     [InlineData("   ")]
     [InlineData("null")]
     public void MalformedTextIsRefused(string text)
     {
-        var result = Parse<PlannerOutput>(text);
+        var result = Parse<ArchitectOutput>(text);
 
         Assert.False(result.IsSuccess);
         Assert.Equal("$", result.Violation!.Path);
@@ -150,19 +150,19 @@ public sealed class LlmJsonTests
     [Fact]
     public void ViolationNeverEchoesTheModelText()
     {
-        var extra = Parse<PlannerOutput>("""{"plan":"SECRET-ECHO","extra":"SECRET-ECHO"}""");
-        var broken = Parse<PlannerOutput>("SECRET-ECHO {");
+        var extra = Parse<ArchitectOutput>("""{"designNotes":"SECRET-ECHO","extra":"SECRET-ECHO"}""");
+        var broken = Parse<ArchitectOutput>("SECRET-ECHO {");
 
         Assert.DoesNotContain("SECRET", extra.Violation!.ToString(), StringComparison.Ordinal);
         Assert.DoesNotContain("SECRET", broken.Violation!.ToString(), StringComparison.Ordinal);
     }
 
     [Theory]
-    [InlineData("""{"plan":"p","sk-live-SECRET0123":1}""")]
-    [InlineData("""{"plan":"p","a.sk-live-SECRET0123[0]":{"x":1}}""")]
+    [InlineData("""{"designNotes":"p","sk-live-SECRET0123":1}""")]
+    [InlineData("""{"designNotes":"p","a.sk-live-SECRET0123[0]":{"x":1}}""")]
     public void AnUndeclaredPropertyNameNeverReachesTheViolation(string text)
     {
-        var result = Parse<PlannerOutput>(text);
+        var result = Parse<ArchitectOutput>(text);
 
         Assert.Equal("$: an undeclared property is not allowed.", result.Violation!.ToString());
     }
@@ -172,9 +172,9 @@ public sealed class LlmJsonTests
     public void TheBinderFallbackPathDropsAPropertyNameSentByTheModel()
     {
         var open = LlmOutputSchema.Create(
-            """{"type":"object","properties":{"plan":{"type":"string"}}}""", typeof(PlannerOutput)).Value;
+            """{"type":"object","properties":{"designNotes":{"type":"string"}}}""", typeof(ArchitectOutput)).Value;
 
-        var result = LlmOutputParser.Parse<PlannerOutput>("""{"plan":"p","sk-live-SECRET0123":1}""", open);
+        var result = LlmOutputParser.Parse<ArchitectOutput>("""{"designNotes":"p","sk-live-SECRET0123":1}""", open);
 
         Assert.False(result.IsSuccess);
         Assert.Equal("$", result.Violation!.Path);
@@ -184,9 +184,9 @@ public sealed class LlmJsonTests
     [Fact]
     public void ParserRejectsASchemaOfAnotherTypeAndAFailedValueIsInaccessible()
     {
-        Assert.Throws<ArgumentException>(() => LlmOutputParser.Parse<PlannerOutput>("{}", LlmOutputSchemas.For<TesterOutput>()));
-        Assert.Throws<InvalidOperationException>(() => Parse<PlannerOutput>("{}").Value);
-        Assert.Throws<ArgumentNullException>(() => LlmParseResult.Fail<PlannerOutput>(null!));
+        Assert.Throws<ArgumentException>(() => LlmOutputParser.Parse<ArchitectOutput>("{}", LlmOutputSchemas.For<TesterOutput>()));
+        Assert.Throws<InvalidOperationException>(() => Parse<ArchitectOutput>("{}").Value);
+        Assert.Throws<ArgumentNullException>(() => LlmParseResult.Fail<ArchitectOutput>(null!));
     }
 
     [Fact]
