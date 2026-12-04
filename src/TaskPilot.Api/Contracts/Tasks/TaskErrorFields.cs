@@ -14,6 +14,7 @@ internal static class TaskErrorFields
         "Tasks.AssigneeNotAccessible" => "assignee",
         "Common.BranchNameInvalid" or "Tasks.WorkingBranchRequired" => "workingBranch",
         "Tasks.ContextNoteRequired" => "contextNote",
+        "Tasks.InstructionRequired" => "instruction",
         "Tasks.BlockReasonRequired" => "reason",
         "Tasks.RoundMismatch" => "refinementRoundId",
         // An empty merge patch is about the whole body (the same key ValidationProblemFactory uses), so the 400 still has errors.
