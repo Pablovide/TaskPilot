@@ -42,7 +42,7 @@ rules: `shared-rules.md` (section 0 + shared rules of the prompt, part of every 
 | 3 | Dispatch WS1-WS4 + WS5a; integrate WS2, WS1, WS3, WS5a, WS4 | done: WS2 0a46b54, WS1 8346a9a, WS3, WS5a, WS4 merged; config + docs (M3, M4) |
 | 4 | Lead changes (ADR index, coverage, parity, overview, greps) | done (M5, M6) |
 | 5 | Dispatch WS5b against the e2e stack; integrate | DONE: WS5b merged (be755e6), defects D1-D4 fixed (8bca7d6); whole suite 264 passed / 23 skipped / 0 failed; Domain 2211 + Api 794 (14 skipped) |
-| 6 | Cross-review (max 2 cycles) | review 1: 2 high, 7 low (review1.md, ee7ab47); fixed R1-01/02/03/06/07 (61c9d1a), accepted R1-04/05/08/09; whole suite 264/23/0; review 2 dispatched |
+| 6 | Cross-review (max 2 cycles) | review 1: 2 high, 7 low (review1.md, ee7ab47); fixed R1-01/02/03/06/07 (61c9d1a), accepted R1-04/05/08/09; whole suite 264/23/0. Review 2 (review2.md, c6391e2): all fixes confirmed, R1-02 live 6/6, 3 new low |
 | 7 | Verification + final summary | pending |
 
 ## Dispatch
@@ -129,3 +129,8 @@ rules: `shared-rules.md` (section 0 + shared rules of the prompt, part of every 
   - FIXED R1-07 (low): the run panel shows "Review n/3" only once the Reviewer ran or is next.
   - ACCEPTED R1-08 (low): the budget holds (escalates TokenBudget, never overruns); a files budget in the planner prompt is 9b work.
   - ACCEPTED R1-09 (low): repository-file injection stays covered by the named unit tests; the fixture repository cannot be made hostile.
+- Review 2 triage (lead), last cycle:
+  - FIXED R2-01 (low): the docs say a missing `outcome` fails JSON binding under `errors.body` (the message names `outcome`), as the API answers.
+  - ACCEPTED R2-02 (low): an escaped `replace`/`content` with a raw-matching search is written literally. The templates now forbid escaped output and the reviewer template points at `&amp;lt;` in a diff; guessing intent would corrupt files that really contain entities.
+  - ACCEPTED R2-03 (low): the ordered includes are covered by the reversed-list unit tests and the live R1-02 rerun (6/6); a SQL-backed repository test is follow-up work.
+  - Review 2 created a stray task TP-70 in the seeded project; phase 7 starts from `docker compose down -v`, which removes it.
