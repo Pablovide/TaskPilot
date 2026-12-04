@@ -137,8 +137,36 @@ per stage and returns `AgentRunOutcome.Succeeded(proposal, effects)`; the execut
 R1-05). Stages are committed one by one through a run-row side-scope commit that 3.8 adds next to the usage commit
 (`RecordStageAsync` on `AgentRunContext`), so interrupt-and-resume, stage-driven escalations and per-stage usage survive; the
 success effects do not replay stages (ADR 0115 amendment, review 2 R2-01). That side-scope stage commit is the one runtime
-addition 3.8 still needs. 3.7 fills the `memory`
+addition of 3.8 (see "RecordStageAsync" below). 3.7 fills the `memory`
 section in the handlers' section list; the builder, helper and executor do not change (ADR 0115).
 
 The retry rule above ("final failure -> StageOutcome.Blocked") applies to pipeline stages; an Analyst run has no stages, so the
 same final failure escalates the run with `EscalationKind.Blocked` directly.
+
+### Pipeline handler (task 3.8, ADR 0129)
+
+`PipelineRunHandler` (`Domain.Impl/Agents/Pipeline`, `Kind = Pipeline`, `AddPipelineAgent()`) runs the Minimal profile:
+start checks (archived project, task ToDo/Doing, not blocked, assigned to the agent: Failed with a fixed reason, nothing
+recorded), the base commit (`IRepositoryFileReader.ResolveBaseAsync`: working branch head when the clone has it, else the default
+head; recorded once through the stage recorder), then Planner -> Implementer -> Reviewer with the review loop (fourth bounce
+escalates `ReviewLoopLimit`). Each stage builds untrusted sections (task, instruction, conversation, memory, repository context;
+plus plan, full files to change and review feedback for the implementer; plan, unified diff, notes and changed content for the
+reviewer), calls the same `StructuredCallHelper` with its template (`planner.v1`, `implementer.v1`, `reviewer.v1`) and the P6
+bounds (`PipelineOutputValidator`; the implementer's `EditSet` rules are part of the validation, so a broken edit is retried
+with `edit <n> (<path>): <rule>`), and records the stage. Call budget per stage (C22): `remaining * weight / remaining weights`
+(30 / 50 / 20). Reviewer Pass -> `Succeeded(ChangeProposal(plan, "", diff, "Tests not executed ...", editsJson, base, branch))`
+with no effects; the task moves are choreography (3.7). A resumed attempt continues at `NextStage` from the recorded outputs and
+re-validates the last edits against the recorded base. Details, failure table and prompt examples:
+[agents/pipeline.md](agents/pipeline.md); edits and diff: ADR 0130.
+
+### RecordStageAsync (task 3.8, ADR 0131)
+
+`AgentRunContext.RecordStageAsync(stage, output, outcome, findings, usage, template)` serializes the validated output
+(`LlmJson.Options`, camelCase) and calls `IAgentRunStageRecorder.RecordAsync`; `RecordBaseAsync(commit, branch)` records the run
+base. The executor passes its `AgentRunSession` as the recorder: behind the same gate as the usage commit and the heartbeat, each
+call opens a scope of its own, reads the run fresh, applies the lost-run rule (`AgentRunLostException` -> Ignored), applies
+`AgentRun.RecordStage(..., countUsage: false)` (the helper already counted every attempt's usage, C5) or `RecordBase`, and saves
+the row only (a `PreconditionFailed` re-reads and re-applies up to 3 times). It answers `StageRecordResult(Recorded, Status,
+NextStage, ReviewCycles, Escalation)` from the fresh row; a domain refusal is `Recorded = false` without a save. The stage's
+domain events (`AgentStageRecorded`, an escalation's `AgentRunStatusChanged`) are dispatched by that side commit, so stages,
+cycles and escalations survive whatever the executor later discards and the UI sees progress at once.
