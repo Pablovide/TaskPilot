@@ -14,8 +14,14 @@ public sealed class AgentRunQueuedActivityHandler(IActivityEntryRepository activ
     {
         ArgumentNullException.ThrowIfNull(domainEvent);
 
+        // C8: a retry is its own entry type (for both kinds) instead of AgentRunQueued / AgentHandover.
+        var retry = domainEvent.Trigger == AgentRunTrigger.Retry;
         return ActivityEntryWriter.AddAsync(
-            activity, domainEvent.TaskItemId, domainEvent.Actor, ActivityType.AgentRunQueued,
-            AgentRunActivityData.Queued(domainEvent.Kind, domainEvent.TokenBudget), domainEvent.OccurredAt, cancellationToken);
+            activity, domainEvent.TaskItemId, domainEvent.Actor,
+            retry ? ActivityType.AgentRunRetried : ActivityType.AgentRunQueued,
+            retry
+                ? AgentRunActivityData.Retried(domainEvent.RunId, domainEvent.Kind, domainEvent.RetryOf)
+                : AgentRunActivityData.Queued(domainEvent.Kind, domainEvent.TokenBudget),
+            domainEvent.OccurredAt, cancellationToken);
     }
 }

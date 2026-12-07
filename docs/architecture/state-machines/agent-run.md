@@ -44,6 +44,18 @@ EscalationKind?)`. `EscalationKind` is set only when `To` is Escalated. Any call
 Illegal (all return `InvalidTransition`, no event): any method from a terminal state; `Start` from Running;
 `Succeed`/`Fail`/`Escalate`/`Interrupt` from Queued.
 
+## Trigger, retry and terminal reasons (post-3.8, ADRs 0138, 0140, 0141)
+
+`Trigger` is `Normal` or `Retry`. `RetryOf` names the retried run: always set on a pipeline retry, never on a normal run,
+optional on an analyst retry. A retry is a new run starting from its first stage; terminal states stay final.
+
+A Failed or Escalated run has a fixed `FailureReason`. A Cancelled run may carry one when an agent flow ended it (for example
+"Task left Backlog."). `FailureDetail` (sanitized, at most 500 characters) adds what the run panel shows: for invalid output,
+the first line of the last violation (`Edit #i (path): rule`) or "The output did not match the schema".
+
+A model call that passes its timeout is not retried: "The AI provider did not answer in time." (`ProviderTimeout`). A pipeline
+run is Escalated `Blocked`; an analyst run is Failed.
+
 ## Escalation kinds
 
 | Cause | Kind | Raised by |

@@ -132,6 +132,9 @@ public class DependencyConventionTests
             // DECISION (ADR 0127, tasks 3.7/3.8 WS1): the hand-over service implements the Tasks port IAgentAssignment (C12): it
             // loads the task through the project access guard, applies Assign/Reassign and answers the task read model.
             ["TaskPilot.Domain.Agents.Handover"] = ["Tasks", "Projects"],
+            // DECISION (ADR 0141): the retry service loads the task through the project access guard, clears the agent's block, adds
+            // the instruction note and queues the run, like the hand-over.
+            ["TaskPilot.Domain.Agents.Retry"] = ["Tasks", "Projects"],
             // DECISION (ADR 0128, 0132): task memory is built from the task; the summary services (WS3) also read projects, runs and users.
             ["TaskPilot.Domain.Agents.Memory"] = ["Agents", "Projects", "Tasks", "Identity"],
             // DECISION (ADR 0128, C16): the choreography handlers move, block, reassign and summarise the run's task.

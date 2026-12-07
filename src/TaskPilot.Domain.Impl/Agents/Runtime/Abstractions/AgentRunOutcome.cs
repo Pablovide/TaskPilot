@@ -40,7 +40,13 @@ public sealed record AgentRunOutcome
     /// </summary>
     public IAgentRunEffects? Effects { get; }
 
+    /// <summary>The sanitized detail stored with the terminal reason (C15); never prompt or model output beyond it.</summary>
+    public string? Detail { get; private init; }
+
     public bool IsSuccess => Kind == AgentRunOutcomeKind.Succeeded;
+
+    /// <summary>The same outcome with <see cref="Detail"/>.</summary>
+    public AgentRunOutcome WithDetail(string? detail) => this with { Detail = detail };
 
     /// <summary>The run succeeds; see <see cref="Proposal"/> and <see cref="Effects"/>.</summary>
     public static AgentRunOutcome Succeeded(ChangeProposal? proposal = null, IAgentRunEffects? effects = null) =>

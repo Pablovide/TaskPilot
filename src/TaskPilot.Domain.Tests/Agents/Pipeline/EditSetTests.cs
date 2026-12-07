@@ -31,7 +31,7 @@ public class EditSetTests
     {
         Assert.False(result.IsValid);
         Assert.Empty(result.Changes);
-        return result.Error!;
+        return result.Summary!;
     }
 
     [Fact]
@@ -80,14 +80,14 @@ public class EditSetTests
     {
         var error = Error(EditSet.Apply([Modify("README", "Goodbye", "x")], [Present("README", "Hello World!\n")], Cap));
 
-        Assert.Equal("edit 1 (README): the search text was not found", error);
+        Assert.Equal("Edit #1 (README): SearchNotFound", error);
     }
 
     [Fact]
     public void ModifySearchAmbiguousRejected()
     {
         var error = Error(EditSet.Apply([Modify("a.txt", "x = 1", "x = 2")], [Present("a.txt", "x = 1\ny = 2\nx = 1\n")], Cap));
-        Assert.StartsWith("edit 1 (a.txt): the search text appears more than once", error, StringComparison.Ordinal);
+        Assert.StartsWith("Edit #1 (a.txt): SearchAmbiguous", error, StringComparison.Ordinal);
 
         // Overlapping occurrences are ambiguous too.
         Assert.False(EditSet.Apply([Modify("a.txt", "aa", "b")], [Present("a.txt", "aaa")], Cap).IsValid);
@@ -101,17 +101,17 @@ public class EditSetTests
 
         // A null replace is not an empty one.
         var error = Error(EditSet.Apply([Modify("a.txt", "keep\n", null)], [Present("a.txt", "keep\n")], Cap));
-        Assert.StartsWith("edit 1 (a.txt): replace is required", error, StringComparison.Ordinal);
+        Assert.StartsWith("Edit #1 (a.txt): replace is required", error, StringComparison.Ordinal);
     }
 
     [Fact]
     public void CreateExistingPathRejected()
     {
         var error = Error(EditSet.Apply([Create("README", "new\n")], [Present("README", "old\n")], Cap));
-        Assert.Equal("edit 1 (README): the file already exists (use modify)", error);
+        Assert.Equal("Edit #1 (README): the file already exists (use modify)", error);
 
         Assert.Equal(
-            "edit 1 (new.txt): content is required for create",
+            "Edit #1 (new.txt): content is required for create",
             Error(EditSet.Apply([Create("new.txt", string.Empty)], [Missing("new.txt")], Cap)));
     }
 
@@ -137,7 +137,7 @@ public class EditSetTests
     public void DeleteMissingPathRejected()
     {
         Assert.Equal(
-            "edit 1 (gone.txt): the file does not exist",
+            "Edit #1 (gone.txt): the file does not exist",
             Error(EditSet.Apply([Delete("gone.txt")], [Missing("gone.txt")], Cap)));
     }
 
@@ -173,21 +173,21 @@ public class EditSetTests
         var error = Error(EditSet.Apply([Create(path, "x")], [Missing(path)], Cap));
 
         Assert.EndsWith(": " + rule, error, StringComparison.Ordinal);
-        Assert.StartsWith("edit 1 (", error, StringComparison.Ordinal);
+        Assert.StartsWith("Edit #1 (", error, StringComparison.Ordinal);
     }
 
     [Fact]
     public void PathExcludedRejected()
     {
         var error = Error(EditSet.Apply([Modify(".env", "A=1", "A=2")], [new(".env", FileStatus.Excluded, null)], Cap));
-        Assert.StartsWith("edit 1 (.env): the path is excluded", error, StringComparison.Ordinal);
+        Assert.StartsWith("Edit #1 (.env): the path is excluded", error, StringComparison.Ordinal);
 
         // A path the plan did not list as a file to change has no state and is refused.
         Assert.Equal(
-            "edit 1 (other.txt): the path is not one of the plan's files to change",
+            "Edit #1 (other.txt): the path is not one of the plan's files to change",
             Error(EditSet.Apply([Create("other.txt", "x")], [Missing("new.txt")], Cap)));
         Assert.Equal(
-            "edit 1 (weird): the path is invalid",
+            "Edit #1 (weird): the path is invalid",
             Error(EditSet.Apply([Create("weird", "x")], [new("weird", FileStatus.Invalid, null)], Cap)));
     }
 
@@ -195,10 +195,10 @@ public class EditSetTests
     public void PathTooLargeOrBinaryRejected()
     {
         Assert.Equal(
-            "edit 1 (big.json): the file is too large to edit",
+            "Edit #1 (big.json): the file is too large to edit",
             Error(EditSet.Apply([Delete("big.json")], [new("big.json", FileStatus.TooLarge, null)], Cap)));
         Assert.Equal(
-            "edit 2 (logo.png): the file is binary",
+            "Edit #2 (logo.png): the file is binary",
             Error(EditSet.Apply(
                 [Create("a.txt", "a"), Delete("logo.png")],
                 [Missing("a.txt"), new("logo.png", FileStatus.Binary, null)],
@@ -214,7 +214,7 @@ public class EditSetTests
         Assert.True(EditSet.Apply([Create("a.txt", content), Create("b.txt", new string('y', 40))], [Missing("a.txt"), Missing("b.txt")], 100).IsValid);
         var error = Error(EditSet.Apply(
             [Create("a.txt", content), Create("b.txt", new string('y', 39) + "é")], [Missing("a.txt"), Missing("b.txt")], 100));
-        Assert.Equal("edit 2 (b.txt): the total edited content exceeds 100 bytes", error);
+        Assert.Equal("Edit #2 (b.txt): the total edited content exceeds 100 bytes", error);
     }
 
     [Fact]
@@ -230,7 +230,7 @@ public class EditSetTests
 
         // The second edit sees the first one's result: the original text is gone.
         Assert.Equal(
-            "edit 2 (a.txt): the search text was not found",
+            "Edit #2 (a.txt): SearchNotFound",
             Error(EditSet.Apply([Modify("a.txt", "one", "uno"), Modify("a.txt", "one", "eins")], [Present("a.txt", "one\n")], Cap)));
 
         // Create then modify the created file; create then delete it changes nothing.

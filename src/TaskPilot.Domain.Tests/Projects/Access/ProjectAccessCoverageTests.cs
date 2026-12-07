@@ -15,7 +15,7 @@ public class ProjectAccessCoverageTests
             "GetProject", "ListProjectAccess", "ListProjectMembers",
             "GetProjectRepository", "LinkProjectRepository", "UpdateProjectRepository", "UnlinkProjectRepository",
             "SyncProjectRepository", "ListProjectRepositoryBranches",
-            "QueueAnalystRun", "ListTaskAgentRuns", "GetAgentRun", "CancelAgentRun", "ListRefinementRounds",
+            "QueueAnalystRun", "ListTaskAgentRuns", "GetAgentRun", "CancelAgentRun", "RetryAgentRun", "ListRefinementRounds",
             "GetRefinementRound", "AnswerRefinementQuestion", "ConfirmRefinementScore",
             "GetAgentRunProposal", "DownloadAgentRunProposalPatch", "ListTaskSummaries", "AddTaskSummary",
         ];

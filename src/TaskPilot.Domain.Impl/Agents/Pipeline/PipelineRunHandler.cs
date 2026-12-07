@@ -226,7 +226,7 @@ public sealed class PipelineRunHandler(
             new(PromptSectionNames.Task, PipelinePromptInput.TaskText(task, execution.TaskKey), prompt, null, IsUntrusted: true),
             new(PipelinePromptInput.InstructionSection, PipelinePromptInput.InstructionText(task), prompt, null, IsUntrusted: true),
             new(PipelinePromptInput.PlanSection, PipelinePromptInput.PlanText(plannerOutput), prompt, null, IsUntrusted: true),
-            new(PipelinePromptInput.FilesSection, PipelinePromptInput.FilesText(files), PipelinePromptInput.Unbounded, null, IsUntrusted: true),
+            new(PipelinePromptInput.FilesSection, PipelinePromptInput.FilesText(files, options.WholeFileMaxBytes), PipelinePromptInput.Unbounded, null, IsUntrusted: true),
             new(PromptSectionNames.RepositoryContext, repository, Math.Max(1, repositoryBudget), PipelinePromptInput.RepositoryShrinkOrder, IsUntrusted: true),
         };
         if (execution.Feedback is { } feedback)
@@ -239,7 +239,10 @@ public sealed class PipelineRunHandler(
         var plan = context.Prompts.CreatePlan(
             PipelinePromptInput.ImplementerTemplate, sections, LlmOutputSchemas.For<ImplementerOutput>(), options.ImplementerMaxOutputTokens, options.Temperature);
 
-        // P6: the EditSet rules are part of the structured-call validation, so a violation is retried with "edit <n> (<path>): <rule>"
+        // C16: the implementer writes the most output, so it has its own timeout.
+        plan = plan with { Timeout = TimeSpan.FromSeconds(options.ImplementerTimeoutSeconds) };
+
+        // P6: the EditSet rules are part of the structured-call validation, so a violation is retried with the C14 feedback
         // and the third invalid answer escalates Blocked through the helper (no stage recorded).
         var call = await CallAsync<ImplementerOutput>(
             execution,
@@ -247,7 +250,7 @@ public sealed class PipelineRunHandler(
             plan,
             output => PipelineOutputValidator.Implementer(output)
                 ?? (PipelineOutputValidator.Question(output.MissingContext) is null
-                    ? EditSet.Apply(output.Edits, files, options.MaxEditBytes).Error
+                    ? Apply(output.Edits, files).Error
                     : null),
             cancellationToken);
         if (call.Outcome is { } ended)
@@ -260,7 +263,7 @@ public sealed class PipelineRunHandler(
         var recorded = await RecordAsync(
             execution, PipelineStage.Implementer, output, asks ? StageOutcome.MissingContext : StageOutcome.Pass, ReviewFindingKinds.None, call, cancellationToken);
         execution.Implementation = output;
-        execution.Changes = asks ? null : EditSet.Apply(output.Edits, files, options.MaxEditBytes).Changes;
+        execution.Changes = asks ? null : Apply(output.Edits, files).Changes;
         execution.Feedback = null;
         return recorded;
     }
@@ -367,7 +370,7 @@ public sealed class PipelineRunHandler(
             return failed;
         }
 
-        var applied = EditSet.Apply(execution.Implementation.Edits, read.Files!, options.MaxEditBytes);
+        var applied = Apply(execution.Implementation.Edits, read.Files!);
         if (!applied.IsValid)
         {
             return AgentRunOutcome.Failed(AgentRunReasons.Unexpected);
@@ -376,6 +379,9 @@ public sealed class PipelineRunHandler(
         execution.Changes = applied.Changes;
         return null;
     }
+
+    private EditSetResult Apply(IReadOnlyList<ProposedEdit?> edits, IReadOnlyList<RepositoryFileState> files) =>
+        EditSet.Apply(edits, files, options.MaxEditBytes, options.WholeFileMaxBytes);
 
     private async Task<(IReadOnlyList<RepositoryFileState>? Files, AgentRunOutcome? Failure)> ReadFilesAsync(
         Execution execution, CancellationToken cancellationToken)

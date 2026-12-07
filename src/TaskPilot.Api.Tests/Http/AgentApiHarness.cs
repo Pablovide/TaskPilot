@@ -56,7 +56,8 @@ internal sealed class AgentApiHarness : IAsyncDisposable
         builder.Services.AddSingleton<IAgentRunRepository>(store); builder.Services.AddSingleton<IAiProviderConfigRepository>(store);
         builder.Services.AddSingleton<IOptimisticUnitOfWork>(store); builder.Services.AddSingleton<IAgentRunDispatcher>(store);
         builder.Services.AddSingleton<IAgentRunLog>(store); builder.Services.AddSingleton(TimeProvider.System);
-        builder.Services.AddSingleton(AnalystOptions.Default);
+        builder.Services.AddSingleton(AnalystOptions.Default); builder.Services.AddSingleton(PipelineOptions.Default);
+        builder.Services.AddScoped<TaskPilot.Domain.Agents.Retry.RetryAgentRunService>();
         builder.Services.AddScoped<ProjectAccessGuard>(); builder.Services.AddScoped<AnalystRunQueuer>();
         builder.Services.AddScoped<AgentRunCommands>(); builder.Services.AddScoped<AgentRunQueries>();
         builder.Services.AddScoped<RefinementCommands>(); builder.Services.AddScoped<RefinementQueries>();

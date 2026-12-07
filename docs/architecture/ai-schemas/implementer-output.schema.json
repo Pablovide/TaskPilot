@@ -14,7 +14,8 @@
             "enum": [
               "modify",
               "create",
-              "delete"
+              "delete",
+              "replaceFile"
             ]
           },
           "search": {

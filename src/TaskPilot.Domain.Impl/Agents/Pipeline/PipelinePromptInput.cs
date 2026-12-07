@@ -16,7 +16,7 @@ public static class PipelinePromptInput
 {
     public static PromptTemplateId PlannerTemplate { get; } = PromptTemplateId.Create("planner", 1);
 
-    public static PromptTemplateId ImplementerTemplate { get; } = PromptTemplateId.Create("implementer", 1);
+    public static PromptTemplateId ImplementerTemplate { get; } = PromptTemplateId.Create("implementer", 2);
 
     public static PromptTemplateId ReviewerTemplate { get; } = PromptTemplateId.Create("reviewer", 1);
 
@@ -99,8 +99,11 @@ public static class PipelinePromptInput
         return Lf(text);
     }
 
-    /// <summary>The full content of every file to change at the base commit, or why it cannot be edited.</summary>
-    public static string FilesText(IReadOnlyList<RepositoryFileState> files)
+    /// <summary>
+    /// The full content of every file to change at the base commit, each line numbered <c>n| line</c> (C14), or why it cannot be
+    /// edited. A file of at most <paramref name="wholeFileMaxBytes"/> also offers <c>replaceFile</c> (C12).
+    /// </summary>
+    public static string FilesText(IReadOnlyList<RepositoryFileState> files, int wholeFileMaxBytes)
     {
         ArgumentNullException.ThrowIfNull(files);
         var text = new StringBuilder();
@@ -115,9 +118,13 @@ public static class PipelinePromptInput
             switch (file.Status)
             {
                 case FileStatus.Present:
-                    text.Append("Status: present (modify or delete it)\n----- begin ").Append(file.Path).Append(" -----\n")
-                        .Append(file.Content).Append(file.Content is { Length: > 0 } c && !c.EndsWith('\n') ? "\n" : string.Empty)
-                        .Append("----- end ").Append(file.Path).Append(" -----\n");
+                    var content = file.Content ?? string.Empty;
+                    text.Append(Encoding.UTF8.GetByteCount(content) <= wholeFileMaxBytes
+                            ? "Status: present (modify, replaceFile or delete it)\n"
+                            : "Status: present (modify or delete it; too large for replaceFile)\n")
+                        .Append("----- begin ").Append(file.Path).Append(" -----\n");
+                    AppendNumbered(text, content);
+                    text.Append("----- end ").Append(file.Path).Append(" -----\n");
                     break;
                 case FileStatus.Missing:
                     text.Append("Status: does not exist (create it)\n");
@@ -128,8 +135,17 @@ public static class PipelinePromptInput
             }
         }
 
-        // DECISION: file text keeps its own line ends (CRLF included): the model must copy search text exactly.
         return text.ToString().TrimEnd('\n');
+    }
+
+    private static void AppendNumbered(StringBuilder text, string content)
+    {
+        var lines = content.Split('\n');
+        var count = content.Length == 0 || content.EndsWith('\n') ? lines.Length - 1 : lines.Length;
+        for (var i = 0; i < count; i++)
+        {
+            text.Append(CultureInfo.InvariantCulture, $"{i + 1}| ").Append(lines[i].TrimEnd('\r')).Append('\n');
+        }
     }
 
     public static string FeedbackText(ReviewerOutput review)
