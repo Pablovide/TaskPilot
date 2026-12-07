@@ -15,6 +15,11 @@ internal static class TaskTestData
 
     public static readonly Actor Agent = Actor.Agent();
 
+    /// <summary>R1-02: reverses the task's reassignments in place, as a fresh EF load without an ordered include may return them.</summary>
+    public static void ShuffleReassignments(TaskItem task) =>
+        ((List<Reassignment>)typeof(TaskItem).GetField("_reassignments", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+            .GetValue(task)!).Reverse();
+
     public static Actor Human() => Actor.Human(UserId.New());
 
     public static BranchName Branch(string name = "feature/tp-1") => BranchName.Create(name).Value;

@@ -15,9 +15,19 @@ internal static class RunTestData
 
     public static readonly UserId Human = UserId.New();
 
+    /// <summary>A 40-hex base commit for proposals and RecordBase (C10).</summary>
+    public const string Commit = "0123456789abcdef0123456789abcdef01234567";
+
+    public static readonly BranchName Branch = BranchName.Create("feature/tp-1").Value;
+
+    /// <summary>
+    /// The default caps with the five-stage profile (C3): the pre-3.8 pipeline tests run on Full explicitly, the only change to them.
+    /// </summary>
+    public static RunLimits FullLimits { get; } = RunLimits.Create(profile: PipelineProfile.Full).Value;
+
     public static AgentRun Queued(AgentRunKind kind = AgentRunKind.Pipeline, int budget = 1_000_000, RunLimits? limits = null)
     {
-        var run = AgentRun.Queue(TaskItemId.New(), kind, budget, limits ?? RunLimits.Default, Actor.Human(Human), Now).Value;
+        var run = AgentRun.Queue(TaskItemId.New(), kind, budget, limits ?? FullLimits, Actor.Human(Human), Now).Value;
         run.ClearDomainEvents();
         return run;
     }
@@ -45,11 +55,11 @@ internal static class RunTestData
         }
     }
 
-    public static RunLimits Limits(int review = 3, int test = 3, int stages = 20) =>
-        RunLimits.Create(review, test, stages).Value;
+    public static RunLimits Limits(int review = 3, int test = 3, int stages = 20, PipelineProfile profile = PipelineProfile.Full) =>
+        RunLimits.Create(review, test, stages, profile: profile).Value;
 
     public static ChangeProposal Proposal() =>
-        ChangeProposal.Create("plan", "notes", "diff --git a b", "all green", Now).Value;
+        ChangeProposal.Create("plan", "notes", "diff --git a b", "all green", "[]", Commit, Branch, Now).Value;
 
     public static AgentRun CompletedPipeline()
     {

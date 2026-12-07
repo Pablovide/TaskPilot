@@ -2,6 +2,10 @@ using System.Net;
 using System.Text.Json;
 using TaskPilot.Domain.Agents.Refinement;
 using TaskPilot.Domain.Agents.Runs;
+using TaskPilot.Domain.Tasks.TaskItems;
+using TaskPilot.Domain.Tasks.Queries;
+using TaskPilot.Api.Contracts.Tasks;
+using TaskPilot.Domain.Common.ValueObjects;
 
 namespace TaskPilot.Api.Tests.Http;
 
@@ -55,6 +59,138 @@ public sealed class AgentApiHttpTests : IAsyncLifetime
     public async Task ListTaskAgentRunsPaginates()
     {
         _h.Store.AddRun(); _h.Store.AddRun(); using var r1 = await Send(HttpMethod.Get, $"{TaskPath}/agent-runs?limit=1"); using var j1 = await Body(r1); Assert.Equal(1, j1.RootElement.GetProperty("items").GetArrayLength()); var cursor = j1.RootElement.GetProperty("nextCursor").GetString(); Assert.NotNull(cursor); using var r2 = await Send(HttpMethod.Get, $"{TaskPath}/agent-runs?limit=1&cursor={Uri.EscapeDataString(cursor!)}"); using var j2 = await Body(r2); Assert.Equal(1, j2.RootElement.GetProperty("items").GetArrayLength());
+    }
+
+    [Fact]
+    public async Task GetAgentRunExposesStagesProfileCyclesNextStageBaseCommit()
+    {
+        var run = _h.Store.AddPipelineRun(proposal: true);
+        using var r = await Send(HttpMethod.Get, RunPath(run.Id.Value)); using var j = await Body(r);
+        var root = j.RootElement;
+        Assert.Equal("Minimal", root.GetProperty("profile").GetString()); Assert.Equal(0, root.GetProperty("reviewCycles").GetInt32());
+        Assert.Equal(JsonValueKind.Null, root.GetProperty("nextStage").ValueKind); Assert.Equal(new string('a', 40), root.GetProperty("baseCommit").GetString());
+        Assert.Equal("work", root.GetProperty("branch").GetString()); Assert.Equal(3, root.GetProperty("stages").GetArrayLength());
+        Assert.NotEqual(JsonValueKind.Null, root.GetProperty("stages")[0].GetProperty("detail").GetProperty("planner").ValueKind);
+    }
+
+    [Fact]
+    public async Task GetAgentRunImplementerDetailOmitsSearchReplaceContent()
+    {
+        var run = _h.Store.AddPipelineRun(includeImplementer: true);
+        using var r = await Send(HttpMethod.Get, RunPath(run.Id.Value)); using var j = await Body(r);
+        var detail = j.RootElement.GetProperty("stages")[1].GetProperty("detail").GetProperty("implementer");
+        var edit = detail.GetProperty("edits")[0]; Assert.Equal("README", edit.GetProperty("path").GetString());
+        Assert.False(edit.TryGetProperty("search", out _)); Assert.False(edit.TryGetProperty("replace", out _)); Assert.False(edit.TryGetProperty("content", out _));
+    }
+
+    [Fact]
+    public async Task ListTaskAgentRunsStagesWithoutDetail()
+    {
+        _h.Store.AddPipelineRun(proposal: true); using var r = await Send(HttpMethod.Get, $"{TaskPath}/agent-runs"); using var j = await Body(r);
+        Assert.Equal(JsonValueKind.Null, j.RootElement.GetProperty("items")[0].GetProperty("stages")[0].GetProperty("detail").ValueKind);
+    }
+
+    [Fact]
+    public async Task GetAgentRunProposalReturns200WithFilesAndDiff()
+    {
+        var run = _h.Store.AddPipelineRun(proposal: true); using var r = await Send(HttpMethod.Get, $"{RunPath(run.Id.Value)}/proposal"); using var j = await Body(r);
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode); Assert.Equal("Plan", j.RootElement.GetProperty("plan").GetString());
+        Assert.Equal(1, j.RootElement.GetProperty("steps").GetArrayLength()); Assert.Equal("README", j.RootElement.GetProperty("files")[0].GetProperty("path").GetString());
+        Assert.Contains("+++ b/README", j.RootElement.GetProperty("diff").GetString());
+    }
+
+    [Fact]
+    public async Task GetAgentRunProposalNoProposal404ProposalNotFound()
+    {
+        var run = _h.Store.AddRun(); using var r = await Send(HttpMethod.Get, $"{RunPath(run.Id.Value)}/proposal"); using var j = await Body(r);
+        Assert.Equal(HttpStatusCode.NotFound, r.StatusCode); Assert.Equal("Agents.ProposalNotFound", j.RootElement.GetProperty("code").GetString());
+    }
+
+    [Fact]
+    public async Task DownloadPatchHeadersContentTypeDispositionNosniff()
+    {
+        var run = _h.Store.AddPipelineRun(proposal: true); using var r = await Send(HttpMethod.Get, $"{RunPath(run.Id.Value)}/proposal/patch");
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode); Assert.Equal("nosniff", r.Headers.GetValues("X-Content-Type-Options").Single());
+        Assert.Contains("text/x-diff", r.Content.Headers.ContentType!.ToString());
+        Assert.Contains("filename=\"ALP-1-run-", r.Content.Headers.ContentDisposition!.ToString());
+    }
+
+    [Fact]
+    public async Task DownloadPatchBodyIsStoredPatchUtf8NoBom()
+    {
+        var run = _h.Store.AddPipelineRun(proposal: true); using var r = await Send(HttpMethod.Get, $"{RunPath(run.Id.Value)}/proposal/patch");
+        var bytes = await r.Content.ReadAsByteArrayAsync(); Assert.False(bytes.AsSpan().StartsWith(System.Text.Encoding.UTF8.Preamble));
+        Assert.Equal("--- a/README\n+++ b/README\n@@ -1 +1 @@\n-old\n+new\n", System.Text.Encoding.UTF8.GetString(bytes));
+    }
+
+    [Fact]
+    public async Task DownloadPatchNoProposal404()
+    {
+        var run = _h.Store.AddRun(); using var r = await Send(HttpMethod.Get, $"{RunPath(run.Id.Value)}/proposal/patch");
+        Assert.Equal(HttpStatusCode.NotFound, r.StatusCode);
+    }
+
+    [Fact]
+    public async Task DownloadPatchNoAccess404()
+    {
+        var run = _h.Store.AddPipelineRun(proposal: true); _h.Store.CanAccess = false; using var r = await Send(HttpMethod.Get, $"{RunPath(run.Id.Value)}/proposal/patch");
+        Assert.Equal(HttpStatusCode.NotFound, r.StatusCode);
+    }
+
+    [Fact]
+    public async Task ListTaskSummariesNewestFirstPaged()
+    {
+        _h.Store.Task.AddSummary(Actor.Human(_h.Store.User), "older", SummaryOutcome.Completed, DateTimeOffset.UtcNow.AddMinutes(-1));
+        _h.Store.Task.AddSummary(Actor.Human(_h.Store.User), "newest", SummaryOutcome.Partial, DateTimeOffset.UtcNow);
+        using var r1 = await Send(HttpMethod.Get, $"{TaskPath}/summaries?limit=1"); using var j1 = await Body(r1);
+        Assert.Equal("newest", j1.RootElement.GetProperty("items")[0].GetProperty("body").GetString());
+        var cursor = j1.RootElement.GetProperty("nextCursor").GetString(); Assert.NotNull(cursor);
+        using var r2 = await Send(HttpMethod.Get, $"{TaskPath}/summaries?limit=1&cursor={Uri.EscapeDataString(cursor!)}"); using var j2 = await Body(r2);
+        Assert.Equal("older", j2.RootElement.GetProperty("items")[0].GetProperty("body").GetString());
+    }
+
+    [Fact]
+    public async Task AddTaskSummaryHuman201()
+    {
+        using var r = await Send(HttpMethod.Post, $"{TaskPath}/summaries", """{"body":"handoff note","outcome":"Completed"}"""); using var j = await Body(r);
+        Assert.Equal(HttpStatusCode.Created, r.StatusCode); Assert.Equal("Human", j.RootElement.GetProperty("author").GetProperty("kind").GetString());
+        Assert.Equal("Completed", j.RootElement.GetProperty("outcome").GetString()); Assert.Equal("handoff note", j.RootElement.GetProperty("body").GetString());
+        Assert.False(r.Headers.Contains("ETag"));
+    }
+
+    [Fact]
+    public async Task AddTaskSummaryEmptyOrTooLong400()
+    {
+        using var empty = await Send(HttpMethod.Post, $"{TaskPath}/summaries", """{"body":"","outcome":"Completed"}""");
+        using var longBody = await Send(HttpMethod.Post, $"{TaskPath}/summaries", JsonSerializer.Serialize(new { body = new string('x', 4001), outcome = "Completed" }));
+        Assert.Equal(HttpStatusCode.BadRequest, empty.StatusCode); Assert.Equal(HttpStatusCode.BadRequest, longBody.StatusCode);
+        // R1-03: request validation answers first, with the field named in errors.
+        foreach (var r in new[] { empty, longBody }) { var json = JsonElement.Parse(await r.Content.ReadAsStringAsync()); Assert.Equal("Validation.Failed", json.GetProperty("code").GetString()); Assert.Contains(json.GetProperty("errors").EnumerateObject(), e => e.Name.Equals("body", StringComparison.OrdinalIgnoreCase)); }
+    }
+
+    [Fact]
+    public async Task AddTaskSummaryOutcomeRequired400()
+    {
+        using var r = await Send(HttpMethod.Post, $"{TaskPath}/summaries", """{"body":"note"}"""); Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
+        Assert.Equal("Validation.Failed", JsonElement.Parse(await r.Content.ReadAsStringAsync()).GetProperty("code").GetString());
+    }
+
+    [Fact]
+    public async Task AddTaskSummaryNoAccess404()
+    {
+        _h.Store.CanAccess = false; using var r = await Send(HttpMethod.Post, $"{TaskPath}/summaries", """{"body":"note","outcome":"Completed"}""");
+        Assert.Equal(HttpStatusCode.NotFound, r.StatusCode);
+    }
+
+    [Fact]
+    public void BoardActiveRunNextStageAndReviewCycles()
+    {
+        var active = new BoardActiveRunReadModel(Guid.NewGuid(), "Pipeline", "Running", "Reviewer", 2);
+        var task = new TaskCardReadModel(Guid.NewGuid(), "ALP-1", 1, "Task", null, ActorKind.Human, _h.Store.User.Value,
+            "User", ActorKind.Human, _h.Store.User.Value, TaskPilot.Domain.Tasks.TaskItems.TaskStatus.Doing, false, null, null, DateTimeOffset.UtcNow, 1m, 1, 0, 0, 0, 0, active);
+        var board = new BoardReadModel(Guid.NewGuid(), "Alpha", "ALP", [new BoardColumnReadModel(TaskPilot.Domain.Tasks.TaskItems.TaskStatus.Doing, [task])]).ToBoard();
+        Assert.Equal(PipelineStage.Reviewer, board.Columns.Single().Tasks.Single().ActiveRun!.NextStage);
+        Assert.Equal(2, board.Columns.Single().Tasks.Single().ActiveRun!.ReviewCycles);
     }
     [Fact]
     public async Task EveryAgentOperationIsNotFoundWithoutAccess()

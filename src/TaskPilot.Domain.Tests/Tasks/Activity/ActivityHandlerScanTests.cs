@@ -24,9 +24,22 @@ public class ActivityHandlerScanTests
         ("AgentRunQueuedActivityHandler", typeof(TaskPilot.Domain.Agents.Runs.AgentRunQueued)),
         ("AgentRunStartedActivityHandler", typeof(TaskPilot.Domain.Agents.Runs.AgentRunStatusChanged)),
         ("AgentRunFinishedActivityHandler", typeof(TaskPilot.Domain.Agents.Runs.AgentRunStatusChanged)),
+        // Tasks 3.7/3.8 (C14): the hand-over entry (from the Pipeline run's queued event) and one entry per recorded stage.
+        ("AgentHandoverActivityHandler", typeof(TaskPilot.Domain.Agents.Runs.AgentRunQueued)),
+        ("AgentStageCompletedActivityHandler", typeof(TaskPilot.Domain.Agents.Runs.AgentStageRecorded)),
     ];
 
+    // Tasks 3.7/3.8 (C14): task events added after the twelve, with their handler names.
+    private static readonly (string Handler, Type Event)[] MemoryHandlers =
+    [
+        ("SummaryAddedActivityHandler", typeof(TaskSummaryAdded)),
+    ];
+
+    // Only the activity namespace: the agent choreography handlers (C16) also listen to task events (TaskBlocked).
     private static List<(Type Handler, Type Event)> Handlers() =>
+        [.. AllHandlers().Where(h => h.Handler.Namespace == typeof(TaskCreatedActivityHandler).Namespace)];
+
+    private static List<(Type Handler, Type Event)> AllHandlers() =>
         [.. typeof(TaskCreatedActivityHandler).Assembly.GetTypes()
             .Where(t => t is { IsClass: true, IsAbstract: false, IsGenericTypeDefinition: false })
             .SelectMany(t => t.GetInterfaces()
@@ -53,7 +66,7 @@ public class ActivityHandlerScanTests
             && !h.Event.Namespace!.StartsWith("TaskPilot.Domain.Agents", StringComparison.Ordinal));
 
         Assert.Equal(
-            ActivityEvents.Select(e => e.FullName).Order(StringComparer.Ordinal),
+            ActivityEvents.Concat(MemoryHandlers.Select(h => h.Event)).Select(e => e.FullName).Order(StringComparer.Ordinal),
             inActivityNamespace.Select(h => h.Event.FullName).Order(StringComparer.Ordinal));
     }
 
@@ -67,6 +80,16 @@ public class ActivityHandlerScanTests
             .OrderBy(h => h.Name, StringComparer.Ordinal);
 
         Assert.Equal(AgentRunHandlers.OrderBy(h => h.Handler, StringComparer.Ordinal), agentHandlers);
+    }
+
+    [Fact]
+    public void TaskSummaryAddedHasItsActivityHandler()
+    {
+        foreach (var (name, eventType) in MemoryHandlers)
+        {
+            var found = Assert.Single(Handlers(), h => h.Event == eventType);
+            Assert.Equal(name, found.Handler.Name);
+        }
     }
 
     [Fact]

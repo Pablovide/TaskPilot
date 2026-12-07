@@ -10,6 +10,7 @@ Design of the TaskPilot backend (task 2.4). Decisions are recorded as [ADRs](../
 | [state-machines/refinement-round.md](state-machines/refinement-round.md) | `RefinementRound` lifecycle and the Analyst sequence |
 | [ai-layer.md](ai-layer.md) | `ILlmClient` port, output contracts, adapter, invalid-JSON retry, agent runtime (executor, prompt builder, structured call helper, sweeper; 3.6) |
 | [agents/analyst.md](agents/analyst.md) | Analyst agent: inputs, prompt, output rules, effects, limits, failure table ([prompt example](agents/analyst.prompt-example.md)) |
+| [agents/pipeline.md](agents/pipeline.md) | Minimal agent pipeline (3.7/3.8): stages, inputs, outputs, edit rules, limits, failure table, resume, prompt examples |
 | [auth.md](auth.md) | Login, refresh rotation and reuse revocation, authorization policies, token and cookie table |
 | [messaging.md](messaging.md) | RabbitMQ topology, dispatch after commit, idempotent consumer, sweep, event dispatch |
 | [git.md](git.md) | Repository link, `repository-sync` flow, clone store, network safety, bounded repository context (task 3.5b) |

@@ -1,0 +1,252 @@
+# Pipeline agent (tasks 3.7 + 3.8)
+
+Contract facts from `docs/orchestration/agent-pipeline/contract.md` (P1-P12, C1-C30), skeleton by 3.7/3.8 WS0, completed by WS2
+with the handler, the prompts and one prompt example per stage. ADRs: 0123 (profile, MissingContext), 0124 (stage records, edits,
+proposal), 0125 (task memory), 0126 (ports), 0129 (handler, stage flow, resume), 0130 (edit model, validation, diff), 0131
+(per-stage side-scope commit). The analyst (`analyst.md`) is the pattern it copies.
+
+## Purpose
+
+A member hands a ready task (ToDo or Doing) to the AI Agent with an instruction, a working branch and a context note
+(`AssignTask`, ADR 0040). The Worker runs a bounded three-stage pipeline over the task, its memory and a bounded repository
+context and produces a reviewable change proposal: the plan, structured edits validated against the clone, and a unified diff to
+download. The task moves ToDo -> Doing -> Review on its own. Nothing is ever written to Git (ADR 0009): the proposal is applied
+by a human (`git apply`).
+
+## Profile
+
+`PipelineProfile` on `RunLimits.Profile`, copied into the run at queue time from `Agents__Pipeline__Profile` (C3, C18).
+
+| Profile | Sequence | Reviewer bounce | Status |
+|---|---|---|---|
+| Minimal (0, default) | Planner -> Implementer -> Reviewer; Reviewer Pass -> `NextStage` null | always back to the Implementer (findings stored) | built in 3.8 |
+| Full (1) | Planner -> Architect -> Implementer -> Reviewer -> Tester | Design / Pattern -> Architect, else Implementer | domain only; `PipelineOptions.Validate()` rejects it until task 9b |
+
+Recording Architect or Tester on a Minimal run answers `Agents.WrongStage`. Loop rule (C2): a bounce while `ReviewCycles <
+MaxReviewCycles` (3) increments the counter and goes back to the Implementer; the fourth bounce escalates `ReviewLoopLimit` with
+`ReviewCycles == 3` after 9 stage executions (P, I, R x4 with I between). Global cap `MaxStageExecutions` (20) unchanged.
+
+## Stages
+
+| Stage | Template | Output record (catalogue name, golden file) | Wire schema name | Outcomes |
+|---|---|---|---|---|
+| Planner | `planner.v1` | `PlannerOutput` (`planner-output`) | `PlannerOutput` | Pass, Blocked, MissingContext |
+| Implementer | `implementer.v1` | `ImplementerOutput` (`implementer-output`) | `ImplementerOutput` | Pass, Blocked, MissingContext |
+| Reviewer | `reviewer.v1` | `ReviewerOutput` (`reviewer-output`) | `ReviewerOutput` | Pass, Bounce, Blocked |
+
+Golden schemas: `docs/architecture/ai-schemas/<catalogue name>.schema.json`. The adapter passes the record's type name as the JSON
+schema name; Ollama's `/api/chat` receives only the schema body in `format`, so a stub tells the stages apart by its properties
+(`steps` = planner, `edits` = implementer, `comments` = reviewer). Every property is required; nullable ones (`missingContext`,
+`search`, `replace`, `content`, a comment's `path`) must be sent as `null`. The outcome enum the model sees is `pass | bounce |
+blocked`: a stage asks for context through its `missingContext` text, which the handler records as outcome MissingContext.
+
+## Handler
+
+`PipelineRunHandler` (`Domain.Impl/Agents/Pipeline`, `Kind = Pipeline`), registered by `AddPipelineAgent()` with its embedded
+templates (`Prompts/planner.v1.md`, `implementer.v1.md`, `reviewer.v1.md`). Per execution:
+
+1. Start checks (C23), nothing recorded on failure: project archived, task not ToDo/Doing, blocked, assignee not the agent.
+2. Base (C10, C11): unless the run already has one (resume), `IRepositoryFileReader.ResolveBaseAsync(project, task working
+   branch)` -> the working branch head when the clone has it, else the default branch head; recorded with the task's working
+   branch through the stage recorder (side scope) before the planner call. No synced clone -> Failed `RepositoryNotSynced`.
+3. Stages from the run's `NextStage` (Planner for a new run), each: sections -> plan -> structured call (P6 bounds and, for the
+   implementer, the `EditSet` rules in the validation callback) -> `RecordStageAsync` (side scope, ADR 0131) -> next stage from
+   the recorder's answer. Escalations (MissingContext, Blocked, ReviewLoopLimit, StageLimit) are written by the domain at
+   record time; the handler returns the matching outcome.
+4. Reviewer Pass -> `Succeeded(ChangeProposal(plan, "", diff, TestsNotExecuted, editsJson, base, branch))`, no effects: the task
+   moves to Review through choreography (P5 row 2).
+
+Cancellation, timeout and host stop arrive through the token (3.6); the handler also checks it between stages. Logs: one
+Information line per stage (`Pipeline.StageCompleted`: run id, attempt, stage, cycle, model, tokens in/out, latency, outcome
+class) and `Pipeline.StageEnded` when a stage call ends the run; prompts, outputs and the diff only through `IAgentRunLog.Detail`.
+
+## Inputs per stage
+
+All sections are untrusted data, delimited and escaped (`IsUntrusted: true`); prompts and outputs are logged at Debug only. The
+builder renders the R3 sections first (task, conversation, repository context, memory), then the others in plan order.
+
+| Section | Planner | Implementer | Reviewer | Budget / shrink |
+|---|---|---|---|---|
+| `task` (key, title, status, description) | yes | yes | yes | prompt budget, never shrunk |
+| `instruction` (latest hand-over to the agent) | yes | yes | yes | prompt budget, never shrunk |
+| `conversation` (comments, author kind only) | yes | - | - | prompt budget, shrink 2 (oldest first) |
+| `memory` (`ITaskMemoryProvider`, C17) | yes | yes | yes | `MemoryShare` (0.15) of the prompt budget, shrink 3 |
+| `repository-context` (`IRepositoryContextProvider`) | query = title + description + instruction | + path hints = files to read + files to change | same as implementer | `RepositoryContextShare` (0.4) of the prompt budget, shrink 1 |
+| `plan` (plan, numbered steps, files to read / change) | - | yes | yes | prompt budget |
+| `files` (FULL content of `FilesToChange` at the base, 64 KiB per file, or its status) | - | yes | - | never cut (a cut file breaks the edits) |
+| `review-feedback` (last reviewer outcome, rationale, comments) | - | after a bounce | - | prompt budget |
+| `diff` (rendered unified diff) | - | - | yes | never cut |
+| `implementer-notes` | - | - | yes | prompt budget |
+| `changed-files` (new content, 20 lines around each change, numbered) | - | - | yes | prompt budget, shrink 2 |
+
+Call budget (C22): `remaining * weight / sum(weights of the stages still expected in this loop)`, weights planner 30,
+implementer 50, reviewer 20 (a loop restarts at the implementer: 50 / 70, then 20 / 20); the prompt budget is `call budget -
+MaxOutputTokens` (at least 1). The helper's 3.6 guard still renders within the real remainder, shrinking repository context,
+conversation, memory, and escalates `TokenBudget` when even that does not fit.
+
+## Outputs per stage
+
+- `PlannerOutput(Plan 1-6000, Steps 1-12, FilesToRead 0-20, FilesToChange 1-20, MissingContext null | 10-500)`.
+- `ImplementerOutput(Edits 1-30 of ProposedEdit(Path, Kind, Search?, Replace?, Content?), Notes 0-2000, MissingContext)`.
+- `ReviewerOutput(Outcome, Findings, Rationale 1-3000, Comments 0-20 of ReviewComment(Path?, Note))`.
+
+With MissingContext set, Steps / FilesToChange / Edits may be empty. Bounds are checked by the handler (WS2), not the records. The
+validated output is stored on the stage as camelCase JSON (`StageExecution.Output`) with its template id.
+
+## Edit rules
+
+Validated against the clone at the run's base commit (`EditSet`, pure, ADR 0130), on the states `IRepositoryFileReader` returned
+for the plan's `FilesToChange` (an edit of any other path is refused): Modify needs `Search` exactly once in the current content
+(overlapping matches count) and a non-null `Replace` (may be empty); Create needs a missing path and non-empty `Content`; Delete
+needs an existing path. Path rules: not empty, at most 400 characters, no control characters, `/` separators, relative, no
+empty / `.` / `..` segment, no `.git` segment; reader statuses Excluded / TooLarge / Binary / Invalid refused. The running total
+of `Search + Replace + Content` (UTF-8 bytes) is at most `MaxEditBytes` (200 KiB). Edits of one path apply in order on the
+evolving content; a set whose net effect is empty is refused. An LF `Search` not found in a CRLF file is matched once more with
+CRLF line ends (the replacement converted too). A violation is the structured-call validation message `edit <n> (<path>): <rule>`.
+
+Diff (`UnifiedDiffRenderer`): Git format (`diff --git a/p b/p`, `new file mode 100644` / `deleted file mode 100644`, `--- /dev/null`
+for created and `+++ /dev/null` for deleted files), 3 lines of context, `\ No newline at end of file`, line ends kept as they are
+(CRLF preserved), `git apply` compatible (checked by a test with a real `git apply` when a git binary exists).
+
+## Limits
+
+`MaxReviewCycles` 3, `MaxStageExecutions` 20, `MaxAttempts` 3, token budget from `AiProviderConfig.MaxTokensPerRun`; options
+(C18): temperature 0.2, output tokens planner 1500 / implementer 4096 / reviewer 1024, `MaxFileBytes` 65536, `MaxEditBytes`
+204800, `RepositoryContextShare` 0.4; memory share 0.15 (`Agents__Memory__Share`).
+
+## Failure table
+
+Start (before any call):
+
+| Situation | Run | Reason | Task (P5) |
+|---|---|---|---|
+| Project archived / task not ToDo or Doing / blocked / not assigned to the agent | Failed, nothing recorded | `The project is archived.` / `Task is not in ToDo or Doing.` / `Task is blocked.` / `Task is no longer assigned to the agent.` | unchanged |
+| No successfully synced clone (`ResolveBaseAsync` or a later `ReadAsync` answers RepositoryNotSynced) | Failed | `The repository is not synced.` | unchanged |
+
+Per stage (any stage unless noted):
+
+| Stage | Situation | Stage recorded | Run | Reason | Task (P5) |
+|---|---|---|---|---|---|
+| Planner | Valid plan | Pass | Running -> Implementer | - | Doing (row 1 at start) |
+| Planner | `missingContext` set (10-500 chars) | MissingContext | Escalated MissingContext | `The agent needs more context from a human.` | back to Backlog, reassigned to the delegating human |
+| Implementer | Valid edits | Pass | Running -> Reviewer | - | - |
+| Implementer | `missingContext` set | MissingContext | Escalated MissingContext | as above | as above |
+| Implementer | Edits break a rule 3 times (`edit <n> (<path>): <rule>` sent back each time) | none | Escalated Blocked | `The model output was invalid after 3 attempts.` | flagged blocked, assignee kept |
+| Reviewer | Pass | Pass | Succeeded with the proposal | - | Doing -> Review |
+| Reviewer | Bounce, cycles < 3 | Bounce (findings) | Running -> Implementer, `ReviewCycles + 1` | - | - |
+| Reviewer | Fourth bounce | Bounce | Escalated ReviewLoopLimit, `ReviewCycles == 3`, 9 stages | `The reviewer bounced more than 3 times.` | flagged blocked |
+| Reviewer | Blocked | Blocked | Escalated Blocked | `The Reviewer stage was blocked.` | flagged blocked |
+| any | Output breaks the P6 bounds or the schema 3 times | none | Escalated Blocked | `The model output was invalid after 3 attempts.` | flagged blocked |
+| any | The call does not fit the remaining budget after shrinking, or the usage overruns it | none | Escalated TokenBudget | `The run would exceed its token budget.` | flagged blocked |
+| any | Stage cap (20 executions) used up | the last one | Escalated StageLimit | `The pipeline used all 20 allowed stage executions.` | flagged blocked |
+| any | Provider unavailable / rate limited after 2 retries, model missing, context too large | none | Failed | 3.6 reasons | unchanged |
+| any | Human cancels, run timeout | none | Cancelled / Failed `The run timed out.` | - | unchanged |
+| any | Worker stops | the stages already recorded stay | Running, resumed at `NextStage` (Attempt + 1) | - | unchanged |
+
+Every terminal Pipeline run adds one `TaskSummary` (P4, C15).
+
+## Prompt examples
+
+Generated from the real builder and templates for task TP-12 ("Update the README greeting", instruction "Change the README
+greeting to Hello TaskPilot!", README = `Hello World!`; status Doing because row 1 moved the task at run start). The system prompt is the stage template plus the fixed data sentence;
+below is the user message.
+
+Planner:
+
+```text
+<section name="task">
+Key: TP-12
+Title: Update the README greeting
+Status: Doing
+Description:
+The README should greet TaskPilot users.
+</section>
+
+<section name="conversation">
+No comments yet.
+</section>
+
+<section name="repository-context">
+Commit: 1111111111111111111111111111111111111111
+Branch: main
+
+--- file: README ---
+Hello World!
+--- end ---
+</section>
+
+<section name="memory">
+Latest hand-over (2026-12-03 09:00 UTC): human -&gt; agent on tp-12-readme. Instruction: Change the README greeting to Hello TaskPilot!
+</section>
+
+<section name="instruction">
+Change the README greeting to Hello TaskPilot!
+</section>
+```
+
+Answer: `{"plan":"Replace the greeting in the README.","steps":["Change the greeting line of README."],"filesToRead":[],"filesToChange":["README"],"missingContext":null}`
+
+Implementer (second attempt, after a bounce; task, repository context, memory and instruction as above):
+
+```text
+<section name="plan">
+Plan:
+Replace the greeting in the README.
+
+Steps:
+1. Change the greeting line of README.
+
+Files to read: (none)
+Files to change: README
+</section>
+
+<section name="files">
+File: README
+Status: present (modify or delete it)
+----- begin README -----
+Hello World!
+----- end README -----
+</section>
+
+<section name="review-feedback">
+Reviewer outcome: bounce
+Rationale: One detail is missing.
+Comments:
+- README: Keep the exclamation mark.
+</section>
+```
+
+Answer: `{"edits":[{"path":"README","kind":"modify","search":"Hello World!","replace":"Hello TaskPilot!","content":null}],"notes":"Changed the greeting.","missingContext":null}`
+
+Reviewer (task, repository context, memory, instruction and plan as above):
+
+```text
+<section name="diff">
+diff --git a/README b/README
+--- a/README
++++ b/README
+@@ -1 +1 @@
+-Hello World!
++Hello TaskPilot!
+
+</section>
+
+<section name="implementer-notes">
+Changed the greeting.
+</section>
+
+<section name="changed-files">
+File: README (modified)
+    1| Hello TaskPilot!
+</section>
+```
+
+Answer: `{"outcome":"pass","findings":[],"rationale":"The diff does what the task asks.","comments":[]}`
+
+## Resume
+
+Each stage and the base are committed in a side scope as they happen (`IAgentRunStageRecorder`, implemented by `AgentRunSession`,
+ADR 0131). On `Attempt > 1` the handler continues at `NextStage` from the recorded outputs (C8): the plan is the last Planner
+output; before the Reviewer (or the proposal after a recorded Pass) the last edits are re-read, re-validated and re-rendered
+against the run's `BaseCommit` (never resolved again); before the Implementer after a bounce the last Reviewer output is the
+feedback. Nothing recorded runs again; edits that no longer validate fail the run with `The run failed unexpectedly.`

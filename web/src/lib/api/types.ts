@@ -81,6 +81,10 @@ export interface BoardActiveRun {
   id: string;
   kind: AgentRunKind;
   status: AgentRunStatus;
+  /** Tasks 3.7/3.8 (C20): the pipeline stage that runs next; null for Analyst runs. Optional so older payloads still parse. */
+  nextStage?: PipelineStageName | null;
+  /** Reviewer bounces so far (0 for Analyst runs). */
+  reviewCycles?: number;
 }
 
 export interface BoardColumn {
@@ -212,7 +216,10 @@ export type ActivityType =
   | "AttachmentAdded"
   | "LinkAdded"
   | "LinkRemoved"
-  | "AgentRunQueued";
+  | "AgentRunQueued"
+  | "AgentStageCompleted"
+  | "AgentHandover"
+  | "SummaryAdded";
 
 /** common.yaml TokenUsage. */
 export interface TokenUsage {
@@ -344,11 +351,18 @@ export interface HumanActor {
   userId: string;
 }
 
+/** The contract's Actor of the agent: `{ kind: "Agent" }`. */
+export interface AgentActor {
+  kind: "Agent";
+}
+
 export interface AssignTaskRequest {
-  assignee: HumanActor;
+  assignee: HumanActor | AgentActor;
+  /** Required (1-4000) when the task goes to the agent; ignored for a human assignee (tasks 3.7/3.8, P3). */
+  instruction?: string;
   /** Required unless the task already has one. */
   workingBranch?: string;
-  /** Required when the task already has an assignee (reassignment). */
+  /** Required when the task already has an assignee (reassignment); a first assignment to the agent defaults it server-side. */
   contextNote?: string;
 }
 
@@ -473,8 +487,12 @@ export interface AgentRun {
   reviewCycles: number;
   testCycles: number;
   totalStageExecutions: number;
-  nextStage?: string | null;
-  stages: unknown[];
+  /** Tasks 3.7/3.8 (C20): null for Analyst runs. Optional fields below tolerate pre-3.8 payloads. */
+  profile?: PipelineProfile | null;
+  nextStage?: PipelineStageName | null;
+  baseCommit?: string | null;
+  branch?: string | null;
+  stages: AgentRunStage[];
   hasProposal: boolean;
   model: string | null;
   promptTemplate: string | null;
@@ -546,4 +564,100 @@ export interface RefinementAnswerResult {
 
 export interface PromoteTaskRequest {
   refinementRoundId: string;
+}
+
+// Agent pipeline and task memory (docs/api/modules/agents.yaml, tasks 3.7/3.8, C20, C21).
+export type PipelineStageName = "Planner" | "Architect" | "Implementer" | "Reviewer" | "Tester";
+export type StageOutcome = "Pass" | "Bounce" | "Blocked" | "MissingContext";
+export type PipelineProfile = "Minimal" | "Full";
+export type EditKind = "Modify" | "Create" | "Delete";
+export type ReviewFindingKind = "Design" | "Pattern" | "Other";
+
+export interface PlannerStageDetail {
+  plan: string;
+  steps: string[];
+  filesToRead: string[];
+  filesToChange: string[];
+  missingContext: string | null;
+}
+
+export interface StageEditSummary {
+  path: string;
+  kind: EditKind;
+}
+
+export interface ImplementerStageDetail {
+  notes: string;
+  edits: StageEditSummary[];
+  missingContext: string | null;
+}
+
+export interface ReviewComment {
+  path: string | null;
+  note: string;
+}
+
+export interface ReviewerStageDetail {
+  outcome: StageOutcome;
+  findings: ReviewFindingKind[];
+  rationale: string;
+  comments: ReviewComment[];
+}
+
+/** Exactly one member is set, the one of the stage. Model output: rendered as text, never as markup. */
+export interface AgentRunStageDetail {
+  planner: PlannerStageDetail | null;
+  implementer: ImplementerStageDetail | null;
+  reviewer: ReviewerStageDetail | null;
+}
+
+export interface AgentRunStage {
+  stage: PipelineStageName;
+  cycle: number;
+  outcome: StageOutcome;
+  findings: ReviewFindingKind[];
+  tokens: TokenUsage;
+  at: string;
+  promptTemplate: string | null;
+  /** GetAgentRun only; null in lists. */
+  detail: AgentRunStageDetail | null;
+}
+
+export interface ProposalFile {
+  path: string;
+  kind: EditKind;
+  added: number;
+  removed: number;
+}
+
+/** GetAgentRunProposal: the reviewable result of a Succeeded pipeline run. Never applied by TaskPilot (ADR 0009). */
+export interface ChangeProposal {
+  runId: string;
+  plan: string;
+  steps: string[];
+  files: ProposalFile[];
+  diff: string;
+  baseCommit: string;
+  branch: string;
+  testSummary: string;
+  createdAt: string;
+}
+
+export type SummaryOutcome = "Completed" | "Partial" | "Failed";
+
+export interface TaskSummary {
+  id: string;
+  author: Actor;
+  body: string;
+  outcome: SummaryOutcome;
+  at: string;
+  /** The pipeline run the summary closes; null for a human note. */
+  runId: string | null;
+}
+
+export type TaskSummaryPage = CursorPage<TaskSummary>;
+
+export interface AddTaskSummaryRequest {
+  body: string;
+  outcome: SummaryOutcome;
 }

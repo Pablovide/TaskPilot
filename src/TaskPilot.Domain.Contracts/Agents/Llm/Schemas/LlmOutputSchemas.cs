@@ -2,14 +2,15 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Schema;
+using TaskPilot.Domain.Agents.Runs;
 using TaskPilot.Domain.Common.ValueObjects;
 
 namespace TaskPilot.Domain.Agents.Llm.Schemas;
 
 /// <summary>
 /// Static catalogue of the output schemas (ADR 0095). Each schema is generated once from the C# record with
-/// <see cref="JsonSchemaExporter"/> over <see cref="LlmJson.Options"/>, then adjusted by a transform: every non-nullable property is
-/// required, every object is closed (<c>additionalProperties: false</c>), <c>Score</c> is the integer enum of its allowed values and a
+/// <see cref="JsonSchemaExporter"/> over <see cref="LlmJson.Options"/>, then adjusted by a transform: every property is required (a nullable one
+/// through a "null" type union), every object is closed (<c>additionalProperties: false</c>), <c>Score</c> is the integer enum of its allowed values and a
 /// flags enum is a unique array of its camelCase names, matching the converters. The text is stable (2-space indent, LF), so the
 /// golden files in docs/architecture/ai-schemas show every change of an output record in review.
 /// </summary>
@@ -82,17 +83,23 @@ public static class LlmOutputSchemas
 
         if (type.IsEnum)
         {
+            // DECISION (C4, 0124): no stage output carries StageOutcome.MissingContext; a stage asks for context through its own
+            // MissingContext text, so the outcome enum the model sees stays pass / bounce / blocked.
+            var names = Enum.GetNames(type)
+                .Where(name => type != typeof(StageOutcome) || name != nameof(StageOutcome.MissingContext));
             return new JsonObject
             {
                 ["type"] = "string",
-                ["enum"] = new JsonArray(Enum.GetNames(type).Select(name => JsonValue.Create(JsonNamingPolicy.CamelCase.ConvertName(name))).ToArray<JsonNode?>()),
+                ["enum"] = new JsonArray(names.Select(name => JsonValue.Create(JsonNamingPolicy.CamelCase.ConvertName(name))).ToArray<JsonNode?>()),
             };
         }
 
+        // DECISION (0124): every property is required, a nullable one through a type union with "null" (the strict
+        // structured-output convention), so a model always states a nullable member such as missingContext explicitly and the
+        // schema matches LlmJson's required constructor parameters.
         if (schema is JsonObject obj && obj["properties"] is JsonObject properties)
         {
             obj["required"] = new JsonArray(properties
-                .Where(property => !AllowsNull(property.Value))
                 .Select(property => JsonValue.Create(property.Key))
                 .ToArray<JsonNode?>());
             obj["additionalProperties"] = false;
@@ -100,11 +107,4 @@ public static class LlmOutputSchemas
 
         return schema;
     }
-
-    private static bool AllowsNull(JsonNode? schema) => schema?["type"] switch
-    {
-        JsonArray kinds => kinds.Any(kind => kind?.GetValue<string>() == "null"),
-        JsonValue kind => kind.GetValue<string>() == "null",
-        _ => false,
-    };
 }

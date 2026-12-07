@@ -451,32 +451,35 @@ paths:
       tags: [tasks]
       summary: Assign or reassign a task
       description: |
-        Sets the assignee (R6, ADR 0040). The API chooses the domain command from the current state:
-        task without assignee -> `TaskItem.Assign` (T-12: records no Reassignment, raises no event); task with an assignee ->
-        `TaskItem.Reassign` (T-13..T-16: records a `Reassignment`, raises `TaskReassigned`). Refused in Done.
+        Sets the assignee (R6, ADR 0040, tasks 3.7/3.8). The API chooses the path from the current state and the requested assignee:
 
-        Outcomes: human->agent returns `202 Accepted` with `Location: /api/v1/agent-runs/{runId}` and the queued run (R7). The run is
-        queued by the in-process handler `QueueRunOnReassignedToAgent` in the same unit of work as the reassignment; the 202 carrying
-        the run id depends on the after-commit hook of task 2.7 (`AgentRunQueued` event), and until it exists the worker may only pick
-        the run up at the next Queued-run sweep (ADR 0040, ADR 0042). Human->human and agent->human return 200 with the task. A FIRST assignment (no previous assignee) always returns 200, even when the assignee is the agent, and queues no run
-        (# DECISION: `Assign` raises no event, so there is nothing to start work from; hand the task to the agent by reassigning).
+        - Human -> human, or a first assignment to a human: `TaskItem.Assign` (no assignee yet; T-12, records no Reassignment) or
+          `TaskItem.Reassign` (T-13..T-16, records a `Reassignment`). `200` with the task.
+        - Human -> agent (hand-over, P3): `TaskItem.Reassign(Agent, ...)` plus `AgentRun.Queue(Pipeline, ...)` in ONE unit of work;
+          the run is published after commit. `202 Accepted` with the queued run and `Location: /api/v1/agent-runs/{runId}` (R7).
+        - First assignment to the agent (no assignee yet): `TaskItem.Assign(caller)` then `TaskItem.Reassign(Agent, ...)` and the
+          queue, in the same unit of work and with the same pre-checks; `contextNote` defaults to `First assignment` when empty;
+          the timeline shows both entries (`Assigned`, then `AgentHandover`). `202` with the run.
+        - Agent -> human: `TaskItem.Reassign` (context note and branch as for humans), refused with 409 `Tasks.AgentRunActive` while
+          the task has a Queued or Running run of any kind ("Cancel the agent run first"); no run is cancelled implicitly. `200`.
 
-        `instruction` is required when a human hands the task to the agent (400 with `errors.instruction`, `Tasks.InstructionRequired`;
-        422 is not used). `contextNote` is required by `Reassign` (`Tasks.ContextNoteRequired`) and ignored on a first assignment.
-        Known gaps of the task state machine, surfaced here: (G7) a human->agent hand-over of a task that is not in ToDo (Backlog,
-        Review) still queues a run whose `StartDoing` is then refused with `Tasks.InvalidTransition`, so the run fails and the board
-        does not change: hand the task to the agent while it is in ToDo. (G4) a FIRST assignment never starts a run, even to the agent.
+        `instruction` (1-4000) is required when the task goes to the agent (400 with `errors.instruction`,
+        `Tasks.InstructionRequired`); it is what the agent must do and is untrusted data in its prompt. `contextNote` is required by
+        `Reassign` (`Tasks.ContextNoteRequired`) and ignored on a first assignment to a human. `workingBranch` is required unless the
+        task already has one (`Tasks.WorkingBranchRequired`, `Common.BranchNameInvalid` for a bad git ref); for the agent it is
+        metadata for the human who applies the proposal: nothing is ever written to Git (ADR 0009). A human assignee must be a user
+        with access to the project (400 `errors.assignee`).
 
-        RETRY: after a pipeline run ends Failed, Cancelled or Escalated the assignee stays the agent, so assigning the agent again
-        returns 409 `Tasks.SameAssignee`. The supported retry is the two-step hand-over: assign the task to a human, then assign it
-        back to the agent (each step needs a `contextNote` and records a `Reassignment`). A retry command, or allowing `SameAssignee`
-        when the last run is terminal, is a requested domain change; there is no extra endpoint.
-        # DECISION: R6's body lists no context note, but the domain refuses a reassignment without one, so it is part of the request.
-        `workingBranch` is required unless the task already has one (`Tasks.WorkingBranchRequired`, `Common.BranchNameInvalid` for a bad
-        git ref). A human assignee must be a user with access to the project (400 `errors.assignee`).
+        Precedence (C13): 404 (no access) -> 428/412 (`If-Match`) -> 400 (request validation) -> 409 pre-checks of a hand-over to
+        the agent, in this order: `Projects.Archived`, `Agents.ProviderNotConfigured`, `Projects.RepositoryNotSynced` (the project's
+        repository link has a successful sync), `Tasks.AgentHandoverNotAllowed` (the task must be in ToDo or Doing: refine and
+        promote a Backlog task first, move a Review task back to Doing for rework, Done is closed), `Tasks.Blocked`,
+        `Agents.RunAlreadyActive` (also the answer to a queue-time race) -> domain (`Tasks.SameAssignee`, `Tasks.TaskClosed`,
+        `Tasks.WorkingBranchRequired`, ...). Agent -> human: `Tasks.AgentRunActive` after the 400s.
 
-        Errors: 400, 401, 404, 409 (`Tasks.SameAssignee`, `Tasks.TaskClosed`; plus `Agents.*` conflicts when the run cannot be queued),
-        412, 428, 429.
+        RETRY: after a pipeline run ends Failed, Cancelled or Escalated with the agent still assigned, assigning the agent again is
+        409 `Tasks.SameAssignee`; hand the task to a human, then back to the agent. A run that needs more context hands the task
+        back to the delegating human itself (task-status.md row 4).
       x-moscow: must
       x-domain-command: TaskItem.Assign | TaskItem.Reassign
       x-authz: ProjectAccess
@@ -494,7 +497,7 @@ paths:
                 $ref: '#/components/examples/AssignTaskRequest'
       responses:
         '200':
-          description: Assignee set; the body is the updated task (first assignment, human->human, agent->human).
+          description: 'Assignee set; the body is the updated task (human assignee: first assignment, human->human, agent->human).'
           headers:
             ETag:
               $ref: '../components/common.yaml#/components/headers/ETag'
@@ -514,7 +517,21 @@ paths:
         '404':
           $ref: '../components/common.yaml#/components/responses/NotFound'
         '409':
-          $ref: '../components/common.yaml#/components/responses/Conflict'
+          description: |
+            Conflict. Hand-over pre-checks in order: `Projects.Archived`, `Agents.ProviderNotConfigured`,
+            `Projects.RepositoryNotSynced`, `Tasks.AgentHandoverNotAllowed`, `Tasks.Blocked`, `Agents.RunAlreadyActive`; agent ->
+            human: `Tasks.AgentRunActive`; domain: `Tasks.SameAssignee`, `Tasks.TaskClosed`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../components/common.yaml#/components/schemas/Problem'
+              example:
+                type: about:blank
+                title: Conflict
+                status: 409
+                detail: Only a task in ToDo or Doing can be handed over to the agent.
+                code: Tasks.AgentHandoverNotAllowed
+                traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
         '412':
           $ref: '../components/common.yaml#/components/responses/PreconditionFailed'
         '428':
@@ -1010,6 +1027,14 @@ components:
           tokens: {input, output, total}, durationMs, promptTemplate?}`, with the entry's `model` and `estimatedCostUsd`
           columns set (cost 0 for Ollama).
         - `RefinementEvaluated` (actor = agent): `{roundNumber, outcome, proposedScore, confirmedScore?, questions}`.
+        Pipeline and memory entries (tasks 3.7/3.8, C14, C16; all `"v": 1`):
+        - `AgentRunFinished` of a Pipeline run also carries `profile`, `reviewCycles`, and `followUp` (`not-applied:<error code>`)
+          when a choreography step after the run could not be applied.
+        - `AgentStageCompleted` (actor = agent; entry `model` and `tokenUsage` set): `{runId, stage, cycle, outcome, findings[],
+          tokens: {input, output, total}, promptTemplate?}`.
+        - `AgentHandover` (actor = the human who handed over; replaces `Reassigned` for human -> agent): `{runId, from: ActorRef,
+          to: ActorRef, instruction (<= 140 chars, ellipsis), branch}`.
+        - `SummaryAdded` (actor = the summary author): `{summaryId, outcome, authorKind, runId?}`.
       enum:
         - TaskCreated
         - StatusChanged
@@ -1027,6 +1052,9 @@ components:
         - LinkAdded
         - LinkRemoved
         - AgentRunQueued
+        - AgentStageCompleted
+        - AgentHandover
+        - SummaryAdded
     TaskCard:
       type: object
       description: Summary projection of a task for the board (R9).
@@ -1089,14 +1117,15 @@ components:
         activeRun:
           description: |
             The Queued or Running agent run of the task (task 3.6 R11; at most one per task, ADR 0044), for the board chip
-            ("Analysing" / "Queued"). Null when the task has no active run. Poll `GetAgentRun` for the details.
+            ("Analysing", "Queued", and for a pipeline "Planning" / "Implementing" / "Reviewing n/3" from `nextStage` and
+            `reviewCycles`, C26). Null when the task has no active run. Poll `GetAgentRun` for the details.
           oneOf:
             - $ref: '#/components/schemas/BoardActiveRun'
             - type: 'null'
     BoardActiveRun:
       type: object
       additionalProperties: false
-      required: [id, kind, status]
+      required: [id, kind, status, nextStage, reviewCycles]
       properties:
         id:
           $ref: '../components/common.yaml#/components/schemas/Id'
@@ -1104,10 +1133,21 @@ components:
           $ref: './agents.yaml#/components/schemas/AgentRunKind'
         status:
           $ref: './agents.yaml#/components/schemas/AgentRunStatus'
+        nextStage:
+          description: The pipeline stage that runs next (tasks 3.7/3.8, C20); null for Analyst runs.
+          oneOf:
+            - $ref: './agents.yaml#/components/schemas/PipelineStage'
+            - type: 'null'
+        reviewCycles:
+          type: integer
+          minimum: 0
+          description: Reviewer bounces so far (0 for Analyst runs).
       examples:
         - id: 0e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3a4b
-          kind: Analyst
+          kind: Pipeline
           status: Running
+          nextStage: Reviewer
+          reviewCycles: 1
     BoardColumn:
       type: object
       additionalProperties: false
@@ -1384,7 +1424,9 @@ components:
         instruction:
           type: string
           maxLength: 4000
-          description: Required when a human hands the task to the agent.
+          description: >-
+            Required (1-4000) when the task goes to the agent (hand-over or first assignment): what the agent must do. Ignored for a
+            human assignee.
     AddCommentRequest:
       type: object
       additionalProperties: false

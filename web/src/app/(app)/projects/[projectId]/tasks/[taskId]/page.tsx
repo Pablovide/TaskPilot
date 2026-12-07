@@ -5,30 +5,24 @@ import { useParams } from "next/navigation";
 import type { ReactNode } from "react";
 import { Avatar, Badge, Button } from "@/components/ui";
 import { ActivityTimeline } from "@/components/task/ActivityTimeline";
+import { AgentRunPanel } from "@/components/task/AgentRunPanel";
 import { AssigneeControl } from "@/components/task/AssigneeControl";
 import { AttachmentsSection } from "@/components/task/AttachmentsSection";
 import { BlockControl } from "@/components/task/BlockControl";
 import { CommentsSection } from "@/components/task/CommentsSection";
 import { LinksSection } from "@/components/task/LinksSection";
 import { RefinementSection } from "@/components/task/RefinementSection";
+import { TaskMemorySection } from "@/components/task/TaskMemorySection";
 import { STATUS_TONE } from "@/components/task/shared";
 import { DescriptionEditor, TaskTitleField, useTaskEdit, type TaskEdit } from "@/components/task/TaskEditor";
 import { LaterNote, PageHeader } from "@/components/shell/PageHeader";
 import { ApiError } from "@/lib/api/client";
 import { useTask } from "@/lib/api/tasks";
-import type { Actor, Task, TaskWithEtag } from "@/lib/api/types";
+import type { Actor, TaskWithEtag } from "@/lib/api/types";
 import { initialsOf } from "@/lib/auth/AuthProvider";
 
 // DECISION: dates are shown in UTC so the page reads the same for everyone and in tests.
 const DATE = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
-const DATE_TIME = new Intl.DateTimeFormat("en-GB", {
-  day: "numeric",
-  month: "short",
-  year: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-  timeZone: "UTC",
-});
 const formatDate = (iso: string | null) => (iso ? DATE.format(new Date(iso)) : "—");
 
 // DECISION: the API names only the task's reporter and assignee, so history entries show "AI Agent" or a generic "Teammate".
@@ -118,29 +112,6 @@ function MetaPanel({ task }: { task: TaskWithEtag }) {
   );
 }
 
-function ReassignmentHistory({ task }: { task: Task }) {
-  if (task.reassignments.length === 0) return null;
-  return (
-    <Section id="reassignments-heading" title="Reassignment history">
-      <ol className="flex flex-col gap-2">
-        {task.reassignments.map((r) => (
-          <li key={r.id} className="rounded-lg border border-border-default bg-bg-surface p-3 text-body-md">
-            <p className="text-text-primary">
-              {actorLabel(r.from)} → {actorLabel(r.to)}{" "}
-              <span className="text-caption text-text-muted">
-                on {DATE_TIME.format(new Date(r.at))} · branch{" "}
-                <span className="font-mono text-mono-sm">{r.branch}</span>
-              </span>
-            </p>
-            {r.contextNote ? <p className="mt-1 text-text-secondary">{r.contextNote}</p> : null}
-            {r.instruction ? <p className="mt-1 text-text-secondary">Instruction: {r.instruction}</p> : null}
-          </li>
-        ))}
-      </ol>
-    </Section>
-  );
-}
-
 function TaskDetail({ task, back }: { task: TaskWithEtag; back: ReactNode }) {
   const edit: TaskEdit = useTaskEdit(task);
   return (
@@ -172,7 +143,9 @@ function TaskDetail({ task, back }: { task: TaskWithEtag; back: ReactNode }) {
             <DescriptionEditor edit={edit} task={task} />
           </Section>
           <RefinementSection task={task} />
-          <ReassignmentHistory task={task} />
+          {/* Tasks 3.7/3.8 (P10): the pipeline run panel (with its proposal) and the task memory, which now holds the hand-over history. */}
+          <AgentRunPanel task={task} />
+          <TaskMemorySection task={task} />
           <CommentsSection task={task} />
           <ActivityTimeline taskId={task.id} />
         </div>

@@ -1,12 +1,65 @@
 {
   "type": "object",
   "properties": {
-    "patch": {
+    "edits": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "modify",
+              "create",
+              "delete"
+            ]
+          },
+          "search": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "replace": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "content": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "path",
+          "kind",
+          "search",
+          "replace",
+          "content"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "notes": {
       "type": "string"
+    },
+    "missingContext": {
+      "type": [
+        "string",
+        "null"
+      ]
     }
   },
   "required": [
-    "patch"
+    "edits",
+    "notes",
+    "missingContext"
   ],
   "additionalProperties": false
 }

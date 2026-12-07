@@ -96,10 +96,11 @@ internal sealed class FakeAgentApiUnitOfWork : IOptimisticUnitOfWork
 {
     public int Saves { get; private set; }
     public DomainError? NextError { get; set; }
+    public DomainError? AlwaysError { get; set; }
     public long GetLoadedVersion<TId>(AggregateRoot<TId> aggregate) where TId : notnull => 1;
     public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) => Task.FromResult(1);
     public Task<Result> SaveChangesAsync<TId>(AggregateRoot<TId> aggregate, long expectedVersion, CancellationToken cancellationToken = default) where TId : notnull => SaveCheckedAsync(cancellationToken);
-    public Task<Result> SaveCheckedAsync(CancellationToken cancellationToken = default) { Saves++; var error = NextError; NextError = null; return Task.FromResult(error is null ? Result.Success() : Result.Failure(error)); }
+    public Task<Result> SaveCheckedAsync(CancellationToken cancellationToken = default) { Saves++; var error = NextError ?? AlwaysError; NextError = null; return Task.FromResult(error is null ? Result.Success() : Result.Failure(error)); }
     public void DiscardChanges() { }
 }
 

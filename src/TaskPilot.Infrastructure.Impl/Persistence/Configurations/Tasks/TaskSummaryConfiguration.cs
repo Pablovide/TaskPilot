@@ -16,7 +16,11 @@ internal sealed class TaskSummaryConfiguration : IEntityTypeConfiguration<TaskSu
             .HasForeignKey("TaskItemId").IsRequired().OnDelete(DeleteBehavior.Cascade);
 
         builder.HasActor(s => s.Author, "Author");
-        builder.Property(s => s.Body);
+        builder.Property(s => s.Body).HasMaxLength(TaskSummary.BodyMaxLength);
+
+        // C15: the run a summary closes; no FK (Tasks never references the Agents tables), an index for the idempotency check.
+        builder.Property(s => s.RunId);
+        builder.HasIndex(s => s.RunId);
         builder.HasEnumCheck<TaskSummary, SummaryOutcome>("Outcome");
     }
 }

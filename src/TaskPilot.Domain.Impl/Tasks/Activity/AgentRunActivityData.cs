@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Text;
 using System.Text.Json;
 using TaskPilot.Domain.Agents.Runs;
+using TaskPilot.Domain.Common.Ids;
 using TaskPilot.Domain.Common.ValueObjects;
 
 namespace TaskPilot.Domain.Tasks.Activity;
@@ -34,7 +35,10 @@ internal static class AgentRunActivityData
         string? reason,
         TokenUsage tokens,
         long durationMs,
-        string? promptTemplate) => Build(w =>
+        string? promptTemplate,
+        PipelineProfile? profile = null,
+        int? reviewCycles = null,
+        string? followUp = null) => Build(w =>
     {
         w.WriteString("kind", kind.ToString());
         w.WriteString("status", status.ToString());
@@ -54,6 +58,60 @@ internal static class AgentRunActivityData
         w.WriteNumber("total", tokens.Total);
         w.WriteEndObject();
         w.WriteNumber("durationMs", durationMs);
+        if (!string.IsNullOrWhiteSpace(promptTemplate))
+        {
+            w.WriteString("promptTemplate", promptTemplate);
+        }
+
+        // C14, C16: Pipeline runs only (the caller passes null for an Analyst run).
+        if (profile is { } pipelineProfile)
+        {
+            w.WriteString("profile", pipelineProfile.ToString());
+        }
+
+        if (reviewCycles is { } cycles)
+        {
+            w.WriteNumber("reviewCycles", cycles);
+        }
+
+        if (!string.IsNullOrWhiteSpace(followUp))
+        {
+            w.WriteString("followUp", followUp);
+        }
+    });
+
+    /// <summary>
+    /// AgentStageCompleted (C14): <c>{runId, stage, cycle, outcome, findings[], tokens:{input,output,total}, promptTemplate?}</c>.
+    /// The stage output (model text) is never part of the entry.
+    /// </summary>
+    public static string StageCompleted(
+        AgentRunId runId,
+        PipelineStage stage,
+        int cycle,
+        StageOutcome outcome,
+        ReviewFindingKinds findings,
+        TokenUsage tokens,
+        string? promptTemplate) => Build(w =>
+    {
+        w.WriteString("runId", runId.Value.ToString("D"));
+        w.WriteString("stage", stage.ToString());
+        w.WriteNumber("cycle", cycle);
+        w.WriteString("outcome", outcome.ToString());
+        w.WriteStartArray("findings");
+        foreach (var kind in new[] { ReviewFindingKinds.Design, ReviewFindingKinds.Pattern, ReviewFindingKinds.Other })
+        {
+            if ((findings & kind) != ReviewFindingKinds.None)
+            {
+                w.WriteStringValue(kind.ToString());
+            }
+        }
+
+        w.WriteEndArray();
+        w.WriteStartObject("tokens");
+        w.WriteNumber("input", tokens.Input);
+        w.WriteNumber("output", tokens.Output);
+        w.WriteNumber("total", tokens.Total);
+        w.WriteEndObject();
         if (!string.IsNullOrWhiteSpace(promptTemplate))
         {
             w.WriteString("promptTemplate", promptTemplate);

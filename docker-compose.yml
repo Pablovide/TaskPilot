@@ -87,6 +87,7 @@ services:
       Git__AllowedHosts: ${Git__AllowedHosts:-github.com,gitlab.com,bitbucket.org}
       Git__ClonesRoot: ${Git__ClonesRoot:-/var/lib/taskpilot/repos}
       Agents__Analyst__MaxRounds: ${Agents__Analyst__MaxRounds:-3}
+      Agents__Pipeline__Profile: ${Agents__Pipeline__Profile:-Minimal}
       Git__SyncTimeoutSeconds: ${Git__SyncTimeoutSeconds:-300}
       Git__MaxRepositorySizeMB: ${Git__MaxRepositorySizeMB:-500}
       Messaging__RabbitMq__Host: rabbitmq
@@ -142,6 +143,15 @@ services:
       Agents__Analyst__MaxQuestionsPerRound: ${Agents__Analyst__MaxQuestionsPerRound:-5}
       Agents__Analyst__MaxRounds: ${Agents__Analyst__MaxRounds:-3}
       Agents__Analyst__RepositoryContextShare: ${Agents__Analyst__RepositoryContextShare:-0.4}
+      Agents__Memory__Share: ${Agents__Memory__Share:-0.15}
+      Agents__Pipeline__Profile: ${Agents__Pipeline__Profile:-Minimal}
+      Agents__Pipeline__Temperature: ${Agents__Pipeline__Temperature:-0.2}
+      Agents__Pipeline__PlannerMaxOutputTokens: ${Agents__Pipeline__PlannerMaxOutputTokens:-1500}
+      Agents__Pipeline__ImplementerMaxOutputTokens: ${Agents__Pipeline__ImplementerMaxOutputTokens:-4096}
+      Agents__Pipeline__ReviewerMaxOutputTokens: ${Agents__Pipeline__ReviewerMaxOutputTokens:-1024}
+      Agents__Pipeline__MaxFileBytes: ${Agents__Pipeline__MaxFileBytes:-65536}
+      Agents__Pipeline__MaxEditBytes: ${Agents__Pipeline__MaxEditBytes:-204800}
+      Agents__Pipeline__RepositoryContextShare: ${Agents__Pipeline__RepositoryContextShare:-0.4}
       Git__SyncTimeoutSeconds: ${Git__SyncTimeoutSeconds:-300}
       Git__MaxRepositorySizeMB: ${Git__MaxRepositorySizeMB:-500}
     volumes:

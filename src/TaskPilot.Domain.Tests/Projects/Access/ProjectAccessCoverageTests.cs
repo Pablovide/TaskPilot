@@ -17,6 +17,7 @@ public class ProjectAccessCoverageTests
             "SyncProjectRepository", "ListProjectRepositoryBranches",
             "QueueAnalystRun", "ListTaskAgentRuns", "GetAgentRun", "CancelAgentRun", "ListRefinementRounds",
             "GetRefinementRound", "AnswerRefinementQuestion", "ConfirmRefinementScore",
+            "GetAgentRunProposal", "DownloadAgentRunProposalPatch", "ListTaskSummaries", "AddTaskSummary",
         ];
 
         Assert.Equal(expected.Order(), ProjectAccessCoverage.Operations.Keys.Order());

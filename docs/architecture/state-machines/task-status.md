@@ -78,17 +78,22 @@ a transition (`InvalidTransition`, A7); reordering there is `Move` (position onl
 Domain events are dispatched in-process, in the same unit of work, by `IDomainEventDispatcher` (design in `messaging.md`; the
 dispatcher is real since task 3.4). Handlers write an `ActivityEntry` and invoke follow-up commands; only long-running work
 (agent runs) crosses RabbitMQ. The actor of a follow-up command is `Actor.Agent()` unless noted. The activity handlers (rows 8 and 11)
-are built (ADR 0089); the follow-up-command handlers (rows 1 to 7) and the agent-run activity (rows 9 and 10) are planned, not built.
+are built (ADR 0089); the follow-up-command handlers of rows 1, 2, 4, 5 and 6 are built in 3.7/3.8 (`Domain.Impl/Agents/Choreography`,
+ADR 0127/0128); row 7 is not a handler but the hand-over service (ADR 0127). The choreography handlers ignore Analyst runs (G5), are
+idempotent (a task already moved is a silent no-op), and never roll back the run: a business failure (for example the task was
+flagged Blocked meanwhile) is a Warning in the agent-run log plus a `followUp` (`not-applied:<code>`) on the run's
+`AgentRunFinished` entry (P5). On the same run, `AddRunSummaryOnPipelineRunFinished` writes the run summary once per terminal
+Pipeline run (C15, ADR 0128).
 
-| # | Event (aggregate) | Planned in-process handler | Follow-up command | Notes / gaps |
+| # | Event (aggregate) | In-process handler | Follow-up command | Notes / gaps |
 |---|---|---|---|---|
-| 1 | `AgentRunStatusChanged` To=Running, Kind=Pipeline (AgentRun) | `StartTaskOnRunStarted` | `TaskItem.StartDoing(Agent)` | Needs ToDo and an Assignee. After `Interrupt` (Queued) then Start again the task is already Doing: `InvalidTransition` is treated as a no-op. |
-| 2 | `AgentRunStatusChanged` To=Succeeded, Kind=Pipeline | `SendTaskToReviewOnRunSucceeded` | `TaskItem.SendToReview(Agent)` | Fails with `Blocked` if flagged meanwhile; handler logs, run stays Succeeded. |
+| 1 | `AgentRunStatusChanged` To=Running, Kind=Pipeline (AgentRun) | `StartTaskOnRunStarted` | `TaskItem.StartDoing(Agent)` | Built. Only when the task is in ToDo and assigned to the agent. After `Interrupt` (Queued) then Start again the task is already Doing: `InvalidTransition` is a silent no-op; any other failure is logged with a `followUp`. |
+| 2 | `AgentRunStatusChanged` To=Succeeded, Kind=Pipeline | `SendTaskToReviewOnRunSucceeded` | `TaskItem.SendToReview(Agent)` | Built. Fails with `Tasks.Blocked` if flagged meanwhile: Warning `Choreography.SendToReviewNotApplied`, `followUp` `not-applied:Tasks.Blocked`, the run stays Succeeded with its proposal. `InvalidTransition` (already moved) is a no-op. |
 | 3 | Analyst run ends Succeeded (built in 3.6) | not an event handler: `AnalystRunHandler` stages the effects and the executor commits them with `Succeed` in one unit of work (ADR 0119) | `RefinementRound.Evaluate(verdict, score, rationale, run)` or `Create`; if Ready: `ToReadyRefinement()` then `TaskItem.PromoteToToDo(ready, Agent)` | See `refinement-round.md`. The verdict comes from `AnalystOutput.isReady`. A failed promotion keeps the round Ready and writes an activity entry; the run still succeeds. |
-| 4 | `AgentRunStatusChanged` To=Escalated, `EscalationKind.MissingContext` (D3, WS2) | `HandBackTaskOnMissingContext` (pipeline runs, 3.7/3.8) | `TaskItem.EscalateForMissingContext(Agent)` | Not built in 3.6: the analyst never escalates with MissingContext (it asks questions instead); its escalations are `Blocked` (invalid output after 3 attempts) and `TokenBudget`, and the task simply stays in Backlog. The activity entry comes from `AgentRunFinishedActivityHandler`. |
-| 5 | `AgentRunStatusChanged` To=Escalated, any other `EscalationKind` | `FlagTaskBlockedOnRunEscalated` | `TaskItem.FlagBlocked(reason, Agent)` | Assignee unchanged. `AlreadyBlocked` is a no-op. Reason comes from the run's failure reason. |
-| 6 | `TaskBlocked` (TaskItem) | `CancelRunOnTaskBlocked` | `AgentRun.Cancel(BlockedBy)` on the active (Queued/Running) run | Cooperative while Running (D3d). After row 5 the run is already terminal: nothing to cancel, no-op. |
-| 7 | `TaskReassigned` From=Human, To=Agent (TaskItem) | `QueueRunOnReassignedToAgent` | `AgentRun.Queue(taskId, Pipeline, budget, limits, now)`, then publish `RunAgentRun` after commit | Instruction and branch are already validated by `Reassign`. |
+| 4 | `AgentRunStatusChanged` To=Escalated, `EscalationKind.MissingContext` (D3, WS2) | `HandBackTaskOnMissingContext` (pipeline runs, 3.7/3.8) | `TaskItem.EscalateForMissingContext(Agent)`, then `TaskItem.Reassign(delegator, Agent, note)` | Built, Pipeline runs only (the analyst asks questions instead and never escalates with MissingContext). The task goes back to Backlog and to the human who last handed it to the agent (the delegator); the note is the run headline plus the planner's question (at most 4000 characters), the branch is kept, no instruction. Without a delegator the task stays with the agent and the `followUp` records it. |
+| 5 | `AgentRunStatusChanged` To=Escalated, any other `EscalationKind` | `FlagTaskBlockedOnRunEscalated` | `TaskItem.FlagBlocked(reason, Agent)` | Built. Assignee unchanged. Already blocked is a no-op (the human reason is kept). Reason is the run's failure reason. |
+| 6 | `TaskBlocked` (TaskItem) | `CancelRunOnTaskBlocked` | `AgentRun.RequestCancellation(BlockedBy)` on each active (Queued/Running) Pipeline run | Built. Only for a block by a human; an agent block (row 5) is a no-op because the run is already terminal. Queued: cancelled at once; Running: cooperative through the 3.6 cancellation watcher (D3d). |
+| 7 | AssignTask to the agent (not an event) | not a handler: `AgentHandoverService` (`IAgentAssignment`, ADR 0127) | `TaskItem.Assign(caller)` for a first assignment, `TaskItem.Reassign(Agent, caller, note, instruction, branch)` and `AgentRun.Queue(taskId, Pipeline, provider budget, limits with the configured profile, caller)` in ONE unit of work, then publish `RunAgentRun` after commit | Built. Answers 202 with the run. The P3 pre-checks (409 in order: archived, provider, repository synced, ToDo/Doing, not blocked, no active run) run before the domain; the filtered-index race maps to `Agents.RunAlreadyActive`. |
 | 8 | `TaskCreated`, `TaskStatusChanged`, `TaskAssigned`, `TaskReassigned`, `TaskBlocked`, `TaskUnblocked`, `CommentAdded` | `TaskCreatedActivityHandler`, `TaskStatusChangedActivityHandler`, `TaskAssignedActivityHandler`, `TaskReassignedActivityHandler`, `TaskBlockedActivityHandler`, `TaskUnblockedActivityHandler`, `CommentAddedActivityHandler` (built, 3.4) | `ActivityEntry.Create(...)` | Types `TaskCreated`, `StatusChanged` (with `score` when the move set it), `Assigned`, `Reassigned`, `Blocked`, `Unblocked`, `CommentAdded`. Data per [activity.md](../../domain/activity.md). |
 | 9 | `RefinementRoundEvaluated` | `RecordActivity` | `ActivityEntry` (`RefinementEvaluated`) | Raised only by `Evaluate`. |
 | 10 | `AgentRunStatusChanged` (every change) | `RecordActivity` | `ActivityEntry` (`AgentRunStarted` on Running, `AgentRunFinished` on a terminal status) with the run `TokenUsage` | Queued and Interrupt have no `ActivityType`. |
@@ -98,13 +103,14 @@ Gaps found against the code (DECISION / request; none change a domain rule):
 
 - **G1** `AgentRun.Queue` raises no event, so nothing says "run created". Row 7 queues directly. If an activity "run queued" is wanted,
   WS2 must raise an event.
-- **G2** `TaskReassigned` Agent -> Human has no row in D5: an active run would keep going. DECISION proposed: same handler as row 6
-  (`AgentRun.Cancel(By)` when To is human). Request to lead / WS5.
-- **G7** Row 1 uses `StartDoing`, which is valid only from ToDo. A Human -> Agent reassignment of a task in Review (rework) or Backlog queues a run whose handler gets `InvalidTransition`; the run still works and the board stays in its column. DECISION: accepted for now, revisit with task 2.7 handlers (rework would need a Review -> Doing command).
+- **G2** RESOLVED (P3, ADR 0127): Agent -> Human never cancels a run implicitly. While a Queued or Running run exists the
+  reassignment is refused with 409 `Tasks.AgentRunActive`; the human cancels the run first.
+- **G7** RESOLVED (P3, ADR 0127): the hand-over is allowed only from ToDo or Doing (409 `Tasks.AgentHandoverNotAllowed` from
+  Backlog, Review or Done), so row 1 always finds ToDo (moved to Doing) or Doing (no-op).
 - **G3** `TaskUnblocked` has no follow-up: a cancelled run is not re-queued. DECISION: no auto-resume; a human reassigns.
-- **G4** (activity side CLOSED in 3.4; agent-run side still OPEN for 3.7) `Assign` (first assignment) now raises `TaskAssigned`, and
-  `TaskAssignedActivityHandler` writes the `Assigned` entry. No handler queues an agent run for it: a task first assigned to the Agent
-  still starts no run; only Human -> Agent `Reassign` does (row 7). Task 3.7 decides: a `QueueRunOnAssignedToAgent` handler on
-  `TaskAssigned`, or the API doing `Assign` then `Reassign`.
+- **G4** RESOLVED (P3, ADR 0127): a first assignment to the agent is the API doing `Assign(caller)` then `Reassign(Agent)` in
+  the hand-over's unit of work (context note defaults to "First assignment"), so the timeline shows `Assigned` then
+  `AgentHandover` and it runs the same pre-checks and queues the same run as any hand-over. No handler on `TaskAssigned`.
 - **G5** Rows 1 and 2 apply to `Kind=Pipeline` only; Analyst runs touch task status only through rows 3 and 4.
-- **G6** `ActivityType` lacks values for run queued / interrupted (see G1 and the WS2 `Interrupt`).
+- **G6** `ActivityType` lacks values for run queued / interrupted (see G1 and the WS2 `Interrupt`). Per stage, the timeline now has
+  `AgentStageCompleted` (C14, [activity.md](../../domain/activity.md)).

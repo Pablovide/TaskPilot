@@ -12,6 +12,7 @@ public class DependencyConventionTests
     private const string AgentRuntimeAbstractionsNamespace = "TaskPilot.Domain.Agents.Runtime.Abstractions";
     private const string AgentRuntimeNamespace = "TaskPilot.Domain.Agents.Runtime";
     private const string AnalystNamespace = "TaskPilot.Domain.Agents.Analyst";
+    private const string PipelineNamespace = "TaskPilot.Domain.Agents.Pipeline";
     private const string AgentRunsServicesNamespace = "TaskPilot.Domain.Agents.Runs";
     private const string AgentRefinementServicesNamespace = "TaskPilot.Domain.Agents.Refinement";
 
@@ -122,9 +123,19 @@ public class DependencyConventionTests
             // DECISION (ADR 0119, task 3.6): the analyst handler stages comments and the promotion on the task, reads the
             // project's repository link and adds the promotion-failure activity entry.
             [AnalystNamespace] = ["Tasks", "Projects"],
+            // DECISION (ADR 0129, task 3.8 WS2): the pipeline handler reads the run's task (sections, start checks) and the project
+            // (archived, repository link, task key); it writes neither.
+            [PipelineNamespace] = ["Tasks", "Projects"],
             // DECISION (3.6 WS3): agent API application services join run/refinement, provider, project and task ports for one use case.
             [AgentRunsServicesNamespace] = ["Agents", "Providers", "Projects", "Tasks"],
             [AgentRefinementServicesNamespace] = ["Agents", "Providers", "Projects", "Tasks"],
+            // DECISION (ADR 0127, tasks 3.7/3.8 WS1): the hand-over service implements the Tasks port IAgentAssignment (C12): it
+            // loads the task through the project access guard, applies Assign/Reassign and answers the task read model.
+            ["TaskPilot.Domain.Agents.Handover"] = ["Tasks", "Projects"],
+            // DECISION (ADR 0128, 0132): task memory is built from the task; the summary services (WS3) also read projects, runs and users.
+            ["TaskPilot.Domain.Agents.Memory"] = ["Agents", "Projects", "Tasks", "Identity"],
+            // DECISION (ADR 0128, C16): the choreography handlers move, block, reassign and summarise the run's task.
+            ["TaskPilot.Domain.Agents.Choreography"] = ["Tasks"],
         };
 
         foreach (var type in DomainAssembly.AllTypes)
@@ -168,8 +179,10 @@ public class DependencyConventionTests
     {
         // DECISION (ADR 0119, task 3.6): a run handler reads its time from the run clock it is handed (AgentRunContext.Clock, an
         // injected TimeProvider faked in tests, C8), so TimeProvider.GetUtcNow is allowed in the analyst namespace only.
+        // DECISION (ADR 0129, task 3.8 WS2): the pipeline handler reads the same run clock for the proposal's creation time.
         var reads = DomainAssembly.AllTypes
             .Where(type => !(type.Namespace == AnalystNamespace && type.FullName!.StartsWith(AnalystNamespace + ".AnalystRunHandler", StringComparison.Ordinal)))
+            .Where(type => !(type.Namespace == PipelineNamespace && type.FullName!.StartsWith(PipelineNamespace + ".PipelineRunHandler", StringComparison.Ordinal)))
             .SelectMany(ClockReads.AllMethods)
             .SelectMany(method => ClockReads.In(method).Select(call => $"{method.DeclaringType!.FullName}.{method.Name} calls {call}"));
 

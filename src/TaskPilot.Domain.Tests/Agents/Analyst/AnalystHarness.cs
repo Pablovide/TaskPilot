@@ -3,6 +3,7 @@ using TaskPilot.Domain.Agents.Llm;
 using TaskPilot.Domain.Agents.Providers;
 using TaskPilot.Domain.Agents.Refinement;
 using TaskPilot.Domain.Agents.Runs;
+using TaskPilot.Domain.Agents.Runtime;
 using TaskPilot.Domain.Agents.Runtime.Abstractions;
 using TaskPilot.Domain.Common.Ids;
 using TaskPilot.Domain.Common.Results;
@@ -68,6 +69,10 @@ internal sealed class AnalystHarness
 
     public FakePromptBuilder Prompts { get; } = new();
 
+    /// <summary>The real task memory provider (task 3.7, C17) with the default share.</summary>
+    public TaskPilot.Domain.Agents.Memory.ITaskMemoryProvider Memory { get; set; } =
+        new TaskPilot.Domain.Agents.Memory.TaskMemoryProvider(new CharacterTokenEstimator(), AgentRuntimeOptions.DefaultMemoryShare);
+
     public FixedClock Clock { get; } = new(Now);
 
     public PromptPlan Plan => Assert.Single(Calls.Plans);
@@ -83,7 +88,7 @@ internal sealed class AnalystHarness
     public static AnalystOutput NotReady(params string[] questions) => new(questions, ScoreOf(5), false, Rationale);
 
     public AnalystRunHandler Handler() =>
-        new(Rounds, Tasks, Projects, Repository, Options, Log);
+        new(Rounds, Tasks, Projects, Repository, Options, Log, Memory);
 
     /// <summary>The handler's own outcome (its effects not applied yet), as the executor receives it.</summary>
     public AgentRunOutcome? HandlerOutcome { get; private set; }
@@ -95,7 +100,7 @@ internal sealed class AnalystHarness
     public async Task<AgentRunOutcome> RunAsync(CancellationToken cancellationToken = default)
     {
         var outcome = await Handler().ExecuteAsync(
-            new AgentRunContext(Run, Task, Project.Id, Provider, Calls, Prompts, Clock), cancellationToken);
+            new AgentRunContext(Run, Task, Project.Id, Provider, Calls, Prompts, Clock, NotSupportedStageRecorder.Instance), cancellationToken);
         return await ApplyAsync(outcome);
     }
 

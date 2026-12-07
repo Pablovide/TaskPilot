@@ -185,6 +185,12 @@ namespace TaskPilot.Infrastructure.Persistence.Migrations
                     b.Property<int>("Attempt")
                         .HasColumnType("int");
 
+                    b.Property<string>("BaseCommit")
+                        .HasMaxLength(40)
+                        .IsUnicode(false)
+                        .HasColumnType("char(40)")
+                        .IsFixedLength();
+
                     b.Property<DateTimeOffset?>("CancellationRequestedAt")
                         .HasColumnType("datetimeoffset(3)");
 
@@ -244,6 +250,15 @@ namespace TaskPilot.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAddOrUpdate()
                         .HasColumnType("rowversion");
 
+                    b.ComplexProperty(typeof(Dictionary<string, object>), "Branch", "TaskPilot.Domain.Agents.Runs.AgentRun.Branch#BranchName", b1 =>
+                        {
+                            b1.Property<string>("Value")
+                                .IsRequired()
+                                .HasMaxLength(255)
+                                .HasColumnType("nvarchar(255)")
+                                .HasColumnName("Branch");
+                        });
+
                     b.ComplexProperty(typeof(Dictionary<string, object>), "Limits", "TaskPilot.Domain.Agents.Runs.AgentRun.Limits#RunLimits", b1 =>
                         {
                             b1.IsRequired();
@@ -263,6 +278,10 @@ namespace TaskPilot.Infrastructure.Persistence.Migrations
                             b1.Property<int>("MaxTestCycles")
                                 .HasColumnType("int")
                                 .HasColumnName("LimitsMaxTestCycles");
+
+                            b1.Property<byte>("Profile")
+                                .HasColumnType("tinyint")
+                                .HasColumnName("Limits_Profile");
                         });
 
                     b.ComplexProperty(typeof(Dictionary<string, object>), "TokenUsage", "TaskPilot.Domain.Agents.Runs.AgentRun.TokenUsage#TokenUsage", b1 =>
@@ -313,10 +332,21 @@ namespace TaskPilot.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("AgentRunId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("BaseCommit")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .IsUnicode(false)
+                        .HasColumnType("char(40)")
+                        .IsFixedLength();
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("datetimeoffset(3)");
 
                     b.Property<string>("DesignNotes")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("EditsJson")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
@@ -331,6 +361,17 @@ namespace TaskPilot.Infrastructure.Persistence.Migrations
                     b.Property<string>("TestSummary")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
+
+                    b.ComplexProperty(typeof(Dictionary<string, object>), "Branch", "TaskPilot.Domain.Agents.Runs.ChangeProposal.Branch#BranchName", b1 =>
+                        {
+                            b1.IsRequired();
+
+                            b1.Property<string>("Value")
+                                .IsRequired()
+                                .HasMaxLength(255)
+                                .HasColumnType("nvarchar(255)")
+                                .HasColumnName("Branch");
+                        });
 
                     b.HasKey("Id");
 
@@ -364,6 +405,10 @@ namespace TaskPilot.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<string>("PromptTemplate")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
                     b.Property<byte>("Stage")
                         .HasColumnType("tinyint");
 
@@ -388,7 +433,7 @@ namespace TaskPilot.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("CK_StageExecutions_Findings", "[Findings] BETWEEN 0 AND 7");
 
-                            t.HasCheckConstraint("CK_StageExecutions_Outcome", "[Outcome] IN (0, 1, 2)");
+                            t.HasCheckConstraint("CK_StageExecutions_Outcome", "[Outcome] IN (0, 1, 2, 3)");
 
                             t.HasCheckConstraint("CK_StageExecutions_Stage", "[Stage] IN (0, 1, 2, 3, 4)");
                         });
@@ -792,7 +837,7 @@ namespace TaskPilot.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_ActivityEntries_Tokens", "([TokensIn] IS NULL AND [TokensOut] IS NULL) OR ([TokensIn] IS NOT NULL AND [TokensOut] IS NOT NULL)");
 
-                            t.HasCheckConstraint("CK_ActivityEntries_Type", "[Type] IN (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15)");
+                            t.HasCheckConstraint("CK_ActivityEntries_Type", "[Type] IN (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18)");
                         });
                 });
 
@@ -1216,10 +1261,14 @@ namespace TaskPilot.Infrastructure.Persistence.Migrations
 
                     b.Property<string>("Body")
                         .IsRequired()
-                        .HasColumnType("nvarchar(max)");
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
 
                     b.Property<byte>("Outcome")
                         .HasColumnType("tinyint");
+
+                    b.Property<Guid?>("RunId")
+                        .HasColumnType("uniqueidentifier");
 
                     b.Property<Guid>("TaskItemId")
                         .HasColumnType("uniqueidentifier");
@@ -1241,6 +1290,8 @@ namespace TaskPilot.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("AuthorUserIdFk");
+
+                    b.HasIndex("RunId");
 
                     b.HasIndex("TaskItemId");
 

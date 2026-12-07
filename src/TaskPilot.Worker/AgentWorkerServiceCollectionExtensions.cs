@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using TaskPilot.Domain.Agents.Runs;
 using TaskPilot.Domain.Agents.Runtime;
 using TaskPilot.Domain.Common.Messaging;
+using TaskPilot.Infrastructure.Git.Files;
 
 namespace TaskPilot.Worker;
 
@@ -10,7 +11,7 @@ namespace TaskPilot.Worker;
 /// The Worker's agent runtime wiring (C9, ADR 0116): binds and validates the <c>Agents:*</c> configuration
 /// (<c>Agents__RunTimeoutSeconds</c>, <c>Agents__HeartbeatSeconds</c>, <c>Agents__CancellationPollSeconds</c>,
 /// <c>Agents__ProviderRetryDelaysSeconds</c> (comma separated, e.g. <c>2,8</c>), <c>Agents__Sweep__IntervalSeconds</c>,
-/// <c>Agents__Sweep__QueuedOlderThanSeconds</c>, <c>Agents__Sweep__HeartbeatTimeoutSeconds</c>, <c>Agents__Analyst__*</c>),
+/// <c>Agents__Sweep__QueuedOlderThanSeconds</c>, <c>Agents__Sweep__HeartbeatTimeoutSeconds</c>, <c>Agents__Analyst__*</c>, <c>Agents__Pipeline__*</c>, <c>Agents__Memory__Share</c>),
 /// registers the runtime and the sweeper (the <c>IAgentRunLog</c> adapter comes from AddInfrastructure). An invalid value stops the Worker at start-up with every problem listed.
 /// </summary>
 public static class AgentWorkerServiceCollectionExtensions
@@ -26,9 +27,11 @@ public static class AgentWorkerServiceCollectionExtensions
         var runtime = BindRuntime(section);
         var sweep = BindSweep(section.GetSection("Sweep"));
         var analyst = BindAnalyst(section.GetSection("Analyst"));
+        var pipeline = section.GetSection("Pipeline").Get<PipelineOptions>() ?? PipelineOptions.Default;
         var problems = runtime.Validate().Select(p => $"Agents: {p}")
             .Concat(sweep.Validate().Select(p => $"Agents:Sweep: {p}"))
             .Concat(analyst.Validate().Select(p => $"Agents:Analyst: {p}"))
+            .Concat(pipeline.Validate().Select(p => $"Agents:Pipeline: {p}"))
             .Concat(runtime.ValidateAgainst(sweep).Select(p => $"Agents: {p}"))
             .ToList();
         if (problems.Count > 0)
@@ -41,7 +44,9 @@ public static class AgentWorkerServiceCollectionExtensions
         services.AddSingleton(sweep);
         // DECISION: TryAdd, so a registration by the analyst module (WS2) or the Api (WS3, MaxRounds) wins without a duplicate.
         services.TryAddSingleton(analyst);
+        services.TryAddSingleton(pipeline);
         services.AddAgentRuntime();
+        services.AddRepositoryFileReader();
         services.AddHostedService<AgentRunSweeper>();
         return services;
     }
@@ -52,6 +57,7 @@ public static class AgentWorkerServiceCollectionExtensions
         Heartbeat = Seconds(section, "HeartbeatSeconds") ?? AgentRuntimeOptions.DefaultHeartbeat,
         CancellationPoll = Seconds(section, "CancellationPollSeconds") ?? AgentRuntimeOptions.DefaultCancellationPoll,
         ProviderRetryDelays = SecondsList(section, "ProviderRetryDelaysSeconds") ?? AgentRuntimeOptions.DefaultProviderRetryDelays,
+        MemoryShare = section.GetSection("Memory").GetValue<double?>("Share") ?? AgentRuntimeOptions.DefaultMemoryShare,
     };
 
     internal static AgentRunSweepOptions BindSweep(IConfigurationSection section) => new(

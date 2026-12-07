@@ -1,4 +1,5 @@
 import type { TaskCard as TaskCardDto, TaskStatus } from "@/lib/api/types";
+import { stageChipLabel } from "@/lib/api/pipeline";
 import { COLUMN_ORDER } from "@/lib/board/transitions";
 
 /** Visible (filtered) card ids per column: the local layout used while a drag is in progress. */
@@ -86,13 +87,11 @@ export function cardView(task: TaskCardDto) {
 }
 
 /**
- * Task 3.6 R11: the PipelineStage chip of a card whose task has an active agent run: "Analysing…" for the analyst, "Queued" while
- * it waits (Figma 15:293 TP-22 / TP-16). DECISION: the source is the requested board-card field `activeRun` (ws4-report.md); without it no chip is drawn and
- * nothing is fetched per card. The chip rides on TaskCard's status tag (agent tone), which Figma 15:293 uses for agent state.
+ * Task 3.6 R11 / tasks 3.7-3.8 C26: the PipelineStage chip of a card whose task has an active agent run: "Analysing…" for the
+ * analyst, "Planning" / "Implementing" / "Reviewing n/3" for a pipeline (from `nextStage` and `reviewCycles`), "Queued" while it
+ * waits (Figma 15:293). DECISION: the source is the board-card field `activeRun`; nothing is fetched per card. The chip rides on
+ * TaskCard's status tag (agent tone), which Figma 15:293 uses for agent state. Cards move columns on the next board refetch.
  */
 export function activeRunChip(task: Pick<TaskCardDto, "activeRun">): string | undefined {
-  const run = task.activeRun;
-  if (!run || (run.status !== "Queued" && run.status !== "Running")) return undefined;
-  if (run.status === "Queued") return "Queued";
-  return run.kind === "Analyst" ? "Analysing…" : "Running…";
+  return stageChipLabel(task.activeRun);
 }

@@ -25,7 +25,8 @@ public sealed class TaskCommands(
     IRefinementRoundRepository rounds,
     IProjectAccessService access,
     IOptimisticUnitOfWork unitOfWork,
-    ITaskReadStore readStore)
+    ITaskReadStore readStore,
+    IAgentAssignment agentAssignment)
 {
     public async Task<Result<TaskDetailReadModel>> CreateAsync(
         ProjectId projectId, string? title, string? description, CommandUser user, DateTimeOffset now, CancellationToken ct = default)
@@ -190,18 +191,34 @@ public sealed class TaskCommands(
         TaskItemId taskId, long expectedVersion, CommandUser user, DateTimeOffset now, CancellationToken ct = default) =>
         RunAsync(taskId, expectedVersion, user, g => g.Task.ClearBlock(user.Actor, now), ct);
 
-    public Task<Result<TaskDetailReadModel>> AssignAsync(
-        TaskItemId taskId, long expectedVersion, AssignTaskInput input, CommandUser user, DateTimeOffset now, CancellationToken ct = default) =>
+    /// <summary>
+    /// AssignTask (K7, P3). Every path that involves the agent (the new assignee is the agent, or the current assignee is) is
+    /// delegated to <see cref="IAgentAssignment"/> (C12); the human-only paths stay here. A result with a run means 202.
+    /// </summary>
+    public async Task<Result<AssignTaskResult>> AssignAsync(
+        TaskItemId taskId, long expectedVersion, AssignTaskInput input, CommandUser user, DateTimeOffset now, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+
+        // DECISION (C12): the current assignee is read before the guard only to choose the path; both paths run the full guard
+        // (404, 412) themselves, so a missing or inaccessible task answers the same whichever path is taken.
+        var current = input.Assignee.IsAgent ? null : await tasks.GetByIdAsync(taskId, ct);
+        if (input.Assignee.IsAgent || current?.Assignee is { IsAgent: true })
+        {
+            return await agentAssignment.AssignAsync(taskId, expectedVersion, input, user, now, ct);
+        }
+
+        var assigned = await AssignHumanAsync(taskId, expectedVersion, input, user, now, ct);
+        return assigned.IsFailure
+            ? Result.Failure<AssignTaskResult>(assigned.Error)
+            : Result.Success(new AssignTaskResult(assigned.Value, null));
+    }
+
+    private Task<Result<TaskDetailReadModel>> AssignHumanAsync(
+        TaskItemId taskId, long expectedVersion, AssignTaskInput input, CommandUser user, DateTimeOffset now, CancellationToken ct) =>
         RunAsync(taskId, expectedVersion, user, async g =>
         {
             var task = g.Task;
-
-            // DECISION (K7): the service answers the 501 for both an agent assignee and an agent current assignee, after the
-            // guard (so 404 / 409 / 412 keep their precedence); the controller does not look at the request kind.
-            if (input.Assignee.IsAgent || task.Assignee is { IsAgent: true })
-            {
-                return Result.Failure(TaskCommandErrors.AgentHandOverNotImplemented);
-            }
 
             // A6: unknown, inactive and project-less users are indistinguishable.
             if (input.Assignee.UserId is not { } assigneeId || !await access.CanUserAccessAsync(task.ProjectId, assigneeId, ct))

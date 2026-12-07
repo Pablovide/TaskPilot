@@ -57,6 +57,47 @@ Illegal (all return `InvalidTransition`, no event): any method from a terminal s
 
 Downstream (D5): `MissingContext` -> `TaskItem.EscalateForMissingContext`; every other kind -> `TaskItem.FlagBlocked`.
 
+## Minimal pipeline profile (task 3.8, ADRs 0123, 0129)
+
+`RunLimits.Profile` Minimal (default; Full stays domain-only until task 9b). The run stays Running while stages are recorded; the
+stage recorder commits each one in a side scope (ADR 0131), so the transitions below are visible as they happen.
+
+```mermaid
+stateDiagram-v2
+    state Running {
+        [*] --> Planner: Start (base recorded first)
+        Planner --> Implementer: Pass
+        Implementer --> Reviewer: Pass
+        Reviewer --> Implementer: Bounce (ReviewCycles < 3, ReviewCycles++)
+        Reviewer --> Done: Pass (NextStage null)
+    }
+    Running --> Succeeded: Succeed(proposal) after Done
+    Running --> Escalated: Planner/Implementer MissingContext
+    Running --> Escalated: any stage Blocked
+    Running --> Escalated: 4th Reviewer Bounce (ReviewLoopLimit)
+    Running --> Escalated: stage cap / token budget
+    Running --> Failed: start check, provider, timeout
+    Running --> Cancelled: cancellation request
+    Running --> Queued: Interrupt (resume at NextStage)
+```
+
+| Stage recorded | Outcome | `NextStage` after | Run | Escalation kind / reason |
+|---|---|---|---|---|
+| Planner | Pass | Implementer | Running | - |
+| Planner | MissingContext | - | Escalated | `MissingContext` / "The agent needs more context from a human." |
+| Implementer | Pass | Reviewer | Running | - |
+| Implementer | MissingContext | - | Escalated | `MissingContext` / same fixed reason |
+| Reviewer | Pass | null | Running, then `Succeed(proposal)` | - |
+| Reviewer | Bounce, `ReviewCycles < 3` | Implementer (whatever the findings) | Running, `ReviewCycles + 1` | - |
+| Reviewer | Bounce, `ReviewCycles == 3` | - | Escalated (9 stages: P, I, R x4) | `ReviewLoopLimit` / "The reviewer bounced more than 3 times." |
+| any | Blocked | - | Escalated | `Blocked` / "The {stage} stage was blocked." |
+| any | Pass/Bounce with `MaxStageExecutions` (20) used | - | Escalated | `StageLimit` |
+| Reviewer | MissingContext | refused (`Agents.StageCannotAskForContext`) | unchanged | - |
+| Architect / Tester | any | refused (`Agents.WrongStage`) | unchanged | - |
+
+Recording a stage never counts its usage again (`countUsage: false`, C5); an invalid-output, budget or provider ending of a stage
+call records no stage (the helper escalates or fails the run directly).
+
 ## Interrupt and resume
 
 ```mermaid

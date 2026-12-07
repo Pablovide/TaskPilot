@@ -51,6 +51,8 @@ services:
 
 If Ollama is stopped or unreachable, the API and worker continue running. `TestAiProvider` reports the connection failure; application startup does not depend on Ollama.
 
+The agent pipeline (tasks 3.7/3.8: hand a ToDo or Doing task to the AI Agent) needs a configured provider and a project repository that has synced successfully; it produces a downloadable patch and never writes to Git. Its settings are `Agents__Pipeline__*` and `Agents__Memory__Share` (commented in `.env.example` with their defaults; compose passes them to the Worker, and `Agents__Pipeline__Profile` to the API too). `Agents__Pipeline__Profile` must stay `Minimal`: `Full` stops the API and the Worker at startup until the architect and tester stages exist.
+
 | Service | URL |
 | --- | --- |
 | Web app | http://localhost:3000 |
@@ -153,4 +155,5 @@ E2E_MEMBER_PASSWORD="<Seed__DemoPassword from .env>" npx playwright test
 - A Playwright global setup (`web/e2e/global-setup.ts`) logs in once per seeded user and shares the access tokens with the API specs through `web/e2e/.auth/` (git-ignored). The suite also works without the override: logins wait on `429` (`Retry-After`) and retry, it is only slower (about 2 minutes extra with the default limit).
 - Screenshots of the admin screens are written to `docs/orchestration/users-rbac/screens/` (`SCREENSHOT_DIR` overrides).
 - The specs create their own users, teams and projects with unique names and never change the seeded accounts. There is no delete operation, so test data accumulates until `docker compose down -v`.
+- Live pipeline smoke (opt-in, tasks 3.7/3.8): with the stack started with `--profile ai`, run `E2E_PIPELINE_LIVE=1 OLLAMA_MODEL=qwen2.5:3b npx playwright test e2e/pipeline-live.spec.ts`. It hands one small README task (octocat/Hello-World, needs outbound HTTPS) to the agent with the real model and writes its observations to `web/test-results/pipeline-live.json`; only infrastructure failures fail it. `E2E_ANALYST_LIVE=1` does the same for the analyst (`analyst-live.spec.ts`).
 - The repository specs (`api-repository.spec.ts`, `project-settings.spec.ts`) link https://github.com/octocat/Hello-World and need outbound HTTPS to github.com from the worker. The address-filter cases are opt-in: `docker compose -f docker-compose.yml -f docker-compose.e2e-git.yml up -d --wait api worker`, run with `E2E_GIT_FILTER=1`, then restore the default allow-list with `docker compose -f docker-compose.yml up -d --wait api worker`. Their screenshots go to `docs/orchestration/git-repositories/screens/`.

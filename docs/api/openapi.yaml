@@ -124,6 +124,8 @@ paths:
     $ref: './modules/agents.yaml#/paths/~1agent-runs~1{runId}~1cancellation'
   /agent-runs/{runId}/proposal:
     $ref: './modules/agents.yaml#/paths/~1agent-runs~1{runId}~1proposal'
+  /agent-runs/{runId}/proposal/patch:
+    $ref: './modules/agents.yaml#/paths/~1agent-runs~1{runId}~1proposal~1patch'
   /agent-runs/{runId}/proposal/approval:
     $ref: './modules/agents.yaml#/paths/~1agent-runs~1{runId}~1proposal~1approval'
   /tasks/{taskId}/checkpoints:

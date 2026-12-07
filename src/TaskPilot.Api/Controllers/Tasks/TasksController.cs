@@ -25,15 +25,6 @@ public sealed class TasksController(TaskQueries queries, TaskCommands commands, 
             return onSuccess?.Invoke(result.Value) ?? Ok(result.Value.ToTaskDto());
         }
 
-        // K7: the agent hand-over stays a 501 problem (ErrorType has no NotImplemented value).
-        if (result.Error == TaskCommandErrors.AgentHandOverNotImplemented)
-        {
-            var problem = ProblemResponses.Create(
-                HttpContext, StatusCodes.Status501NotImplemented, "Common.NotImplemented", "Not implemented");
-            problem.Detail = TaskCommandErrors.AgentHandOverDetail;
-            return new ProblemObjectResult(problem);
-        }
-
         return result.Error.ToProblem(HttpContext, TaskErrorFields.For(result.Error));
     }
 
@@ -257,7 +248,6 @@ public sealed class TasksController(TaskQueries queries, TaskCommands commands, 
     [ProblemResponse(StatusCodes.Status412PreconditionFailed)]
     [ProblemResponse(StatusCodes.Status428PreconditionRequired)]
     [ProblemResponse(StatusCodes.Status429TooManyRequests)]
-    [ProblemResponse(StatusCodes.Status501NotImplemented)]
     public async Task<IActionResult> AssignTask(
         [FromRoute] Guid taskId,
         [FromHeader(Name = IfMatchHeader.Name)] string? ifMatch,
@@ -275,7 +265,23 @@ public sealed class TasksController(TaskQueries queries, TaskCommands commands, 
             return assignee.Error.ToProblem(HttpContext, "assignee");
         }
 
-        var input = new AssignTaskInput(assignee.Value, request.ContextNote, request.WorkingBranch);
-        return Respond(await commands.AssignAsync(new TaskItemId(taskId), expectedVersion, input, Me, clock.GetUtcNow(), cancellationToken));
+        var input = new AssignTaskInput(assignee.Value, request.ContextNote, request.WorkingBranch, request.Instruction);
+        var result = await commands.AssignAsync(new TaskItemId(taskId), expectedVersion, input, Me, clock.GetUtcNow(), cancellationToken);
+        if (result.IsFailure)
+        {
+            return Respond(Result.Failure<TaskDetailReadModel>(result.Error));
+        }
+
+        // P3, C20, ADR 0040: a path that queued a pipeline run (hand-over, first assignment to the agent) answers 202 with the run
+        // and its Location, like QueueAnalystRun; every other path answers 200 with the task and its ETag.
+        if (result.Value.Run is { } run)
+        {
+            var location = $"/{ApiRoutes.Prefix}/agent-runs/{run.Id.Value}";
+            Response.Headers.Location = location;
+            Response.Headers.RetryAfter = "2";
+            return Accepted(location, run.ToResponse());
+        }
+
+        return Respond(Result.Success(result.Value.Task));
     }
 }

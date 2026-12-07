@@ -71,6 +71,22 @@ internal sealed class AssigneeAccessGate(FakeProjectAccessService current) : IPr
         Task.FromResult(Allowed is null || Allowed.Contains((projectId, userId)));
 }
 
+/// <summary>Records the agent paths TaskCommands delegates (C12) and answers a fixed failure.</summary>
+internal sealed class RecordingAgentAssignment : IAgentAssignment
+{
+    public Result<AssignTaskResult> Answer { get; } = Result.Failure<AssignTaskResult>(TaskErrors.AgentRunActive);
+
+    public List<(TaskItemId TaskId, long Version, AssignTaskInput Input)> Calls { get; } = [];
+
+    public Task<Result<AssignTaskResult>> AssignAsync(
+        TaskItemId taskId, long expectedVersion, AssignTaskInput input, CommandUser user, DateTimeOffset now,
+        CancellationToken cancellationToken = default)
+    {
+        Calls.Add((taskId, expectedVersion, input));
+        return Task.FromResult(Answer);
+    }
+}
+
 public class TaskCommandsTests
 {
     private readonly FakeTaskItemRepository _tasks = new();
@@ -84,6 +100,7 @@ public class TaskCommandsTests
     private readonly CommandUser _user = new(UserId.New(), false);
     private readonly RepositoryBackedReadStore _readStore;
     private readonly AssigneeAccessGate _assigneeAccess;
+    private readonly RecordingAgentAssignment _agentAssignment = new();
     private readonly TaskCommands _commands;
     private int _nextNumber = 1;
 
@@ -93,7 +110,7 @@ public class TaskCommandsTests
         _readStore = new RepositoryBackedReadStore(_tasks, _unitOfWork);
         _assigneeAccess = new AssigneeAccessGate(_access);
         var guard = new TaskWriteGuard(new ProjectAccessGuard(_projects, _tasks, _assigneeAccess), _unitOfWork);
-        _commands = new TaskCommands(guard, _tasks, _projects, _rounds, _assigneeAccess, _unitOfWork, _readStore);
+        _commands = new TaskCommands(guard, _tasks, _projects, _rounds, _assigneeAccess, _unitOfWork, _readStore, _agentAssignment);
     }
 
     private TaskItem AddTask(TaskStatus status = TaskStatus.Backlog, Actor? assignee = null, decimal position = 1m)
@@ -148,9 +165,15 @@ public class TaskCommandsTests
         "promote" => _commands.PromoteAsync(id, version, RefinementRoundId.New(), _user, Now),
         "block" => _commands.BlockAsync(id, version, "waiting", _user, Now),
         "unblock" => _commands.UnblockAsync(id, version, _user, Now),
-        "assign" => _commands.AssignAsync(id, version, new AssignTaskInput(Actor.Human(UserId.New()), null, null), _user, Now),
+        "assign" => AssignTaskAsync(id, version, new AssignTaskInput(Actor.Human(UserId.New()), null, null)),
         _ => throw new ArgumentOutOfRangeException(nameof(operation)),
     };
+
+    private async Task<Result<TaskDetailReadModel>> AssignTaskAsync(TaskItemId id, long version, AssignTaskInput input)
+    {
+        var result = await _commands.AssignAsync(id, version, input, _user, Now);
+        return result.IsFailure ? Result.Failure<TaskDetailReadModel>(result.Error) : Result.Success(result.Value.Task);
+    }
 
     [Theory]
     [MemberData(nameof(Operations))]
@@ -723,7 +746,8 @@ public class TaskCommandsTests
 
         Assert.True(result.IsSuccess);
         Assert.Equal(ada, task.Assignee);
-        Assert.Equal(ada.UserId!.Value.Value, result.Value.AssigneeId);
+        Assert.Equal(ada.UserId!.Value.Value, result.Value.Task.AssigneeId);
+        Assert.Null(result.Value.Run);
         Assert.Empty(task.Reassignments);
     }
 
@@ -778,7 +802,7 @@ public class TaskCommandsTests
         Assert.Equal("handing over", reassignment.ContextNote);
         Assert.Null(reassignment.Instruction);
         Assert.Equal(_user.Actor, reassignment.By);
-        Assert.Equal("feature/tp-1", result.Value.WorkingBranch);
+        Assert.Equal("feature/tp-1", result.Value.Task.WorkingBranch);
     }
 
     [Fact]
@@ -823,27 +847,40 @@ public class TaskCommandsTests
     }
 
     [Fact]
-    public async Task AgentAssigneeIsNotImplemented()
+    public async Task AgentAssigneeIsDelegatedToTheAgentAssignmentPort()
     {
         var task = AddTask();
+        var input = new AssignTaskInput(Actor.Agent(), "note", "feature/x", "Do it");
 
-        var result = await _commands.AssignAsync(task.Id, 1, new AssignTaskInput(Actor.Agent(), "note", "feature/x"), _user, Now);
+        var result = await _commands.AssignAsync(task.Id, 1, input, _user, Now);
 
-        AssertFailed(TaskCommandErrors.AgentHandOverNotImplemented, result);
-        Assert.Equal("Common.NotImplemented", result.Error.Code);
-        Assert.Equal("Agent hand-over arrives with task 3.7", result.Error.Description);
+        Assert.Same(_agentAssignment.Answer, result);
+        var call = Assert.Single(_agentAssignment.Calls);
+        Assert.Equal((task.Id, 1L, input), (call.TaskId, call.Version, call.Input));
         Assert.Null(task.Assignee);
         AssertNothingSaved();
     }
 
     [Fact]
-    public async Task HandingOverFromTheAgentIsNotImplemented()
+    public async Task HandingBackFromTheAgentIsDelegatedToTheAgentAssignmentPort()
     {
         var task = AddTask(TaskStatus.ToDo);
         TaskTestData.AssertSuccess(task.Assign(Actor.Agent(), Actor.Agent(), TaskTestData.Now));
 
-        AssertFailed(
-            TaskCommandErrors.AgentHandOverNotImplemented,
-            await _commands.AssignAsync(task.Id, 1, new AssignTaskInput(Actor.Human(UserId.New()), "n", "feature/x"), _user, Now));
+        await _commands.AssignAsync(task.Id, 1, new AssignTaskInput(Actor.Human(UserId.New()), "n", "feature/x"), _user, Now);
+
+        Assert.Single(_agentAssignment.Calls);
+        AssertNothingSaved();
+    }
+
+    [Fact]
+    public async Task HumanPathsNeverCallTheAgentAssignmentPort()
+    {
+        var task = AddTask();
+
+        var result = await _commands.AssignAsync(task.Id, 1, new AssignTaskInput(Actor.Human(UserId.New()), null, null), _user, Now);
+
+        Assert.True(result.IsSuccess);
+        Assert.Empty(_agentAssignment.Calls);
     }
 }

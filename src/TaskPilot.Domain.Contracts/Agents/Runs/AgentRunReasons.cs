@@ -53,4 +53,19 @@ public static class AgentRunReasons
 
     /// <summary>Dead-letter path or an unexpected exception: <c>Fail</c>.</summary>
     public const string Unexpected = "The run failed unexpectedly.";
+
+    /// <summary>
+    /// A Planner or Implementer stage recorded <see cref="StageOutcome.MissingContext"/> (C4): <c>Escalate(MissingContext, ...)</c>.
+    /// The model's question is never part of the reason.
+    /// </summary>
+    public const string MissingContext = "The agent needs more context from a human.";
+
+    /// <summary>The pipeline start check found no successful clone of the project's repository (C19, C23): <c>Fail</c>.</summary>
+    public const string RepositoryNotSynced = "The repository is not synced.";
+
+    /// <summary>The pipeline start check found the task outside ToDo and Doing (C19, C23): <c>Fail</c>, nothing recorded.</summary>
+    public const string TaskNotWorkable = "Task is not in ToDo or Doing.";
+
+    /// <summary>The pipeline start check found the task assigned to someone else than the agent (C19, C23): <c>Fail</c>.</summary>
+    public const string TaskNotAssignedToAgent = "Task is no longer assigned to the agent.";
 }

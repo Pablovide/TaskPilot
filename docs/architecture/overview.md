@@ -39,7 +39,7 @@ flowchart LR
   Worker --> Git[Git remote]
 ```
 
-The RabbitMQ adapter (dispatcher, topology, Worker consumer) exists since task 2.7. Since task 3.5a phase 1 the LLM layer is real (ADRs 0094-0100): `ILlmClient` is implemented over Microsoft.Extensions.AI `IChatClient` in Infrastructure.Impl, the factory picks the provider from the singleton `AiProviderConfig`, Ollama is served by OllamaSharp, and secrets are protected with AES-GCM; the Api calls it today only for `TestAiProvider`, the Worker's agent stages call it from 3.6/3.7. The commercial provider (Anthropic API) arrives in phase 2 of 3.5a. Since task 3.5b the Git adapter is real (ADRs 0103-0111, [git.md](git.md)): the Api links a repository and publishes `SyncRepository` / `DeleteRepositoryClone` on the `repository-sync` queue after commit; the Worker's `RepositorySyncConsumer` runs `RepositorySyncHandler` (Domain.Impl), which drives the LibGit2Sharp clone store (shallow bare clone over a pinned HTTPS subtransport with the address filter) and persists the sync state and branch snapshot; `IRepositoryContextProvider` (Worker only) builds the bounded context for the agents from the clone. Since task 3.6 the Worker executes agent runs (ADRs 0113-0122, [agents/analyst.md](agents/analyst.md)): `AgentRunConsumer` delegates each `RunAgentRun` to the generic `AgentRunExecutor` (Domain.Impl: attempt check, Start committed before any call, heartbeat, cancellation watcher, run timeout, outcome mapping), which resolves an `IAgentRunHandler` by run kind (the `AnalystRunHandler` today; 3.8 adds the pipeline handler) and gives it the `PromptBuilder` (delimited sections with budgets, a reserved `memory` section for 3.7) and the `StructuredCallHelper` (retries, backoff, per-attempt usage); the hosted `AgentRunSweeper` re-publishes stale Queued runs and interrupts Running runs whose heartbeat is stale. The runtime logs through the `IAgentRunLog` port (Infrastructure, ILogger). Microsoft.Extensions.AI, OllamaSharp and LibGit2Sharp types stay outside Domain (a convention test checks it).
+The RabbitMQ adapter (dispatcher, topology, Worker consumer) exists since task 2.7. Since task 3.5a phase 1 the LLM layer is real (ADRs 0094-0100): `ILlmClient` is implemented over Microsoft.Extensions.AI `IChatClient` in Infrastructure.Impl, the factory picks the provider from the singleton `AiProviderConfig`, Ollama is served by OllamaSharp, and secrets are protected with AES-GCM; the Api calls it today only for `TestAiProvider`, the Worker's agent stages call it from 3.6/3.7. The commercial provider (Anthropic API) arrives in phase 2 of 3.5a. Since task 3.5b the Git adapter is real (ADRs 0103-0111, [git.md](git.md)): the Api links a repository and publishes `SyncRepository` / `DeleteRepositoryClone` on the `repository-sync` queue after commit; the Worker's `RepositorySyncConsumer` runs `RepositorySyncHandler` (Domain.Impl), which drives the LibGit2Sharp clone store (shallow bare clone over a pinned HTTPS subtransport with the address filter) and persists the sync state and branch snapshot; `IRepositoryContextProvider` (Worker only) builds the bounded context for the agents from the clone. Since task 3.6 the Worker executes agent runs (ADRs 0113-0122, [agents/analyst.md](agents/analyst.md)): `AgentRunConsumer` delegates each `RunAgentRun` to the generic `AgentRunExecutor` (Domain.Impl: attempt check, Start committed before any call, heartbeat, cancellation watcher, run timeout, outcome mapping), which resolves an `IAgentRunHandler` by run kind (the `AnalystRunHandler` today; 3.8 adds the pipeline handler) and gives it the `PromptBuilder` (delimited sections with budgets, a reserved `memory` section for 3.7) and the `StructuredCallHelper` (retries, backoff, per-attempt usage); the hosted `AgentRunSweeper` re-publishes stale Queued runs and interrupts Running runs whose heartbeat is stale. The runtime logs through the `IAgentRunLog` port (Infrastructure, ILogger). Microsoft.Extensions.AI, OllamaSharp and LibGit2Sharp types stay outside Domain (a convention test checks it). Since tasks 3.7/3.8 the Worker also runs the minimal agent pipeline (ADRs 0123-0134, [agents/pipeline.md](agents/pipeline.md)): `PipelineRunHandler` (planner -> implementer -> reviewer, review loop of 3) reads the task, its memory (`ITaskMemoryProvider`: hand-overs and run summaries) and the clone through the read-only `IRepositoryFileReader` (LibGit2Sharp, Worker only), validates structured edits in memory (`EditSet`) and stores a unified diff as the run's change proposal; each stage is committed in a side scope (`RecordStageAsync`). Nothing is written to Git: a human downloads the patch (`DownloadAgentRunProposalPatch`) and applies it.
 
 ## Deployment
 
@@ -213,35 +213,37 @@ sequenceDiagram
   end
 ```
 
-### Agent run (target flow)
+### Agent hand-over and pipeline run (tasks 3.6-3.8)
 
 ```mermaid
 sequenceDiagram
-  actor U as User
+  actor U as Member
   participant A as Api
-  participant D as Domain
   participant DB as SQL Server
-  participant W as Worker
   participant Q as RabbitMQ
-  participant L as Ollama or commercial LLM
-  participant G as Git remote
-  U->>A: Request agent run
-  A->>D: AgentRun.Queue(...)
-  A->>DB: Save queued run and commit (unit of work)
-  A-->>Q: IAgentRunDispatcher after commit
-  A-->>U: Accepted
+  participant W as Worker
+  participant L as Ollama (LLM)
+  participant C as Clone store (read-only)
+  U->>A: AssignTask {kind: Agent, instruction, branch, contextNote}
+  A->>A: guard, 400s, P3 pre-checks (archived, provider, sync, status, blocked, active run)
+  A->>DB: Reassign + AgentRun.Queue(Pipeline) in one unit of work
+  A-->>Q: RunAgentRun after commit
+  A-->>U: 202 + run (Location GetAgentRun)
   Q-->>W: RunAgentRun(AgentRunId, Attempt)
-  W->>DB: Load run; Start()
-  loop stages until complete or escalated
-    W->>L: Structured stage request
-    L-->>W: Stage output and token usage
-    W->>G: Read repository context / apply and inspect work
-    W->>DB: RecordStage(...) and commit
+  W->>DB: Start() committed (row 1: task ToDo -> Doing)
+  W->>C: Resolve base commit (working branch head or default head)
+  loop planner, implementer, reviewer (review loop <= 3)
+    W->>C: Repository context / files to change at the base commit
+    W->>L: Structured stage request (memory, task, plan, diff...)
+    L-->>W: Stage output and usage (usage committed per attempt)
+    W->>DB: RecordStageAsync in a side scope
   end
-  W->>DB: Persist terminal status and events
+  W->>DB: Succeed(ChangeProposal: plan, diff, edits) or Escalate / Fail
+  Note over DB: in-process handlers in the same unit of work: run summary (task memory), row 2 Doing -> Review,<br/>row 4 back to Backlog and to the delegator, row 5 flag blocked, activity entries
+  U->>A: GetAgentRunProposal / DownloadAgentRunProposalPatch (text/x-diff)
 ```
 
-The AgentRun row remains authoritative; message delivery is a trigger and must be idempotent. Cancellation while Running is cooperative between stages. See [messaging](messaging.md) and [agent run state machine](state-machines/agent-run.md).
+The AgentRun row remains authoritative; message delivery is a trigger and must be idempotent. Cancellation is cooperative (watcher during a call, checks between stages); a Worker crash is recovered by the sweeper and the run resumes at `NextStage` from the recorded stage outputs. The patch is applied by a human (approval in TaskPilot, M14, is not built). See [messaging](messaging.md), [agent run state machine](state-machines/agent-run.md) and [task status](state-machines/task-status.md).
 
 ## Module map
 
@@ -250,7 +252,7 @@ The AgentRun row remains authoritative; message delivery is a trigger and must b
 | Identity | User (RefreshToken), Team (TeamMember) | IUserRepository, ITeamRepository |
 | Projects | Project (ProjectAccess, RepositoryLink) | IProjectRepository |
 | Tasks | TaskItem (Comment, Attachment, TaskLink, Reassignment, Checkpoint, TaskSummary); ActivityEntry | ITaskItemRepository, IActivityEntryRepository |
-| Agents | AiProviderConfig; RefinementRound (RefinementQuestion); AgentRun (StageExecution, ChangeProposal) | IAiProviderConfigRepository, IRefinementRoundRepository, IAgentRunRepository |
+| Agents | AiProviderConfig; RefinementRound (RefinementQuestion); AgentRun (StageExecution, ChangeProposal) | IAiProviderConfigRepository, IRefinementRoundRepository, IAgentRunRepository, IRepositoryContextProvider, IRepositoryFileReader (Worker), IAgentRunLog |
 
 Ports return TaskPilot-owned aggregates, IDs, value objects, and standard .NET types. Infrastructure translates provider and persistence types. Aggregate namespaces are pluralised to avoid collision with aggregate type names; shared value objects including Role, Score, TaskNumber, BranchName, and ReadyRefinement live in Common. `TaskStatus` keeps its domain name; consumers needing it use a type alias.
 

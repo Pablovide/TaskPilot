@@ -21,4 +21,13 @@ public enum ActivityType
 
     /// <summary>A run was queued (3.6, R2/C16); the actor is the human who asked for it.</summary>
     AgentRunQueued = 15,
+
+    /// <summary>A pipeline stage was recorded (3.8, C14), from <c>AgentStageRecorded</c>; actor Agent, model and usage set.</summary>
+    AgentStageCompleted = 16,
+
+    /// <summary>A human handed the task over to the agent (3.7, C14); replaces <see cref="Reassigned"/> for that path.</summary>
+    AgentHandover = 17,
+
+    /// <summary>A summary was added to the task's memory (3.7, C14), from <c>TaskSummaryAdded</c>.</summary>
+    SummaryAdded = 18,
 }

@@ -1,0 +1,89 @@
+namespace TaskPilot.Domain.Agents.Runs;
+
+/// <summary>
+/// Settings of the pipeline run (C18), bound from <c>Agents__Pipeline__*</c> by the Api (the profile copied into a run at queue
+/// time) and the Worker (handler). <see cref="Validate"/> runs at startup of both hosts.
+/// </summary>
+public sealed record PipelineOptions
+{
+    public const float DefaultTemperature = 0.2f;
+    public const int DefaultPlannerMaxOutputTokens = 1500;
+    public const int DefaultImplementerMaxOutputTokens = 4096;
+    public const int DefaultReviewerMaxOutputTokens = 1024;
+
+    /// <summary>Cap of one file read through <c>IRepositoryFileReader</c> (C11): 64 KiB.</summary>
+    public const int DefaultMaxFileBytes = 65_536;
+
+    /// <summary>Cap of the total content one implementer attempt may edit (P6): 200 KiB.</summary>
+    public const int DefaultMaxEditBytes = 204_800;
+
+    public const double DefaultRepositoryContextShare = 0.4;
+
+    /// <summary>Upper bound of <see cref="Temperature"/>, the usual provider range (as <see cref="AnalystOptions"/>).</summary>
+    public const float MaxTemperature = 2f;
+
+    /// <summary>The startup message for <see cref="PipelineProfile.Full"/> (C18).</summary>
+    public const string FullProfileNotAvailable =
+        "Agents:Pipeline:Profile Full needs the architect and tester stages (task 9b); use Minimal.";
+
+    public static PipelineOptions Default { get; } = new();
+
+    public PipelineProfile Profile { get; init; } = PipelineProfile.Minimal;
+
+    public float Temperature { get; init; } = DefaultTemperature;
+
+    public int PlannerMaxOutputTokens { get; init; } = DefaultPlannerMaxOutputTokens;
+
+    public int ImplementerMaxOutputTokens { get; init; } = DefaultImplementerMaxOutputTokens;
+
+    public int ReviewerMaxOutputTokens { get; init; } = DefaultReviewerMaxOutputTokens;
+
+    public int MaxFileBytes { get; init; } = DefaultMaxFileBytes;
+
+    public int MaxEditBytes { get; init; } = DefaultMaxEditBytes;
+
+    /// <summary>Share of each call budget given to the repository-context section, strictly between 0 and 1.</summary>
+    public double RepositoryContextShare { get; init; } = DefaultRepositoryContextShare;
+
+    /// <summary>Every problem of the configuration (empty when valid). <see cref="PipelineProfile.Full"/> is refused until task 9b.</summary>
+    public IReadOnlyList<string> Validate()
+    {
+        var problems = new List<string>();
+
+        if (!Enum.IsDefined(Profile))
+        {
+            problems.Add($"{nameof(Profile)} must be {nameof(PipelineProfile.Minimal)}.");
+        }
+        else if (Profile == PipelineProfile.Full)
+        {
+            // DECISION (P2, C18): Full stays in the domain (its five-stage rules are tested) but cannot be configured before 9b.
+            problems.Add(FullProfileNotAvailable);
+        }
+
+        if (float.IsNaN(Temperature) || Temperature < 0 || Temperature > MaxTemperature)
+        {
+            problems.Add($"{nameof(Temperature)} must be between 0 and {MaxTemperature}.");
+        }
+
+        RequirePositive(problems, PlannerMaxOutputTokens, nameof(PlannerMaxOutputTokens));
+        RequirePositive(problems, ImplementerMaxOutputTokens, nameof(ImplementerMaxOutputTokens));
+        RequirePositive(problems, ReviewerMaxOutputTokens, nameof(ReviewerMaxOutputTokens));
+        RequirePositive(problems, MaxFileBytes, nameof(MaxFileBytes));
+        RequirePositive(problems, MaxEditBytes, nameof(MaxEditBytes));
+
+        if (double.IsNaN(RepositoryContextShare) || RepositoryContextShare <= 0 || RepositoryContextShare >= 1)
+        {
+            problems.Add($"{nameof(RepositoryContextShare)} must be greater than 0 and less than 1.");
+        }
+
+        return problems;
+    }
+
+    private static void RequirePositive(List<string> problems, int value, string name)
+    {
+        if (value <= 0)
+        {
+            problems.Add($"{name} must be greater than zero.");
+        }
+    }
+}
