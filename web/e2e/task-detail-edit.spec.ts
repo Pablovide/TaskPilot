@@ -15,6 +15,8 @@ import {
   signIn,
   type KanbanSessions,
   type ThrowawayProject,
+  expandSection,
+  sectionToggle,
 } from "./support";
 
 // UI E2E of the task detail writes (task 3.3, F13, ADR 0085). Like board.spec.ts it runs in a project of its own (created through
@@ -192,8 +194,6 @@ test.describe("task detail edit", () => {
     const dialog = page.getByRole("dialog", { name: `Assign ${t.key}` });
     await expect(dialog).toBeVisible();
     await dialog.getByRole("combobox", { name: "Assignee" }).click();
-    // The AI Agent is listed but disabled in this iteration.
-    await expect(dialog.getByRole("option", { name: /AI Agent/ })).toBeDisabled();
     await dialog.getByRole("option", { name: /Ada/ }).click();
     await dialog.getByRole("button", { name: "Assign", exact: true }).click();
 
@@ -229,15 +229,13 @@ test.describe("task detail edit", () => {
     await metaPanel(page).getByRole("button", { name: "Reassign" }).click();
     const dialog = page.getByRole("dialog", { name: `Reassign ${t.key}` });
     await expect(dialog).toBeVisible();
-    // The branch is prefilled (the task has none, so the suggested tp-<number>-<slug>); the note is mandatory.
+    // The branch is prefilled (the task has none, so the suggested tp-<number>-<slug>); there is no note field (F7).
     await expect(dialog.getByRole("textbox", { name: "Working branch" })).toHaveValue(/^tp-\d+-e2e-reassign-/);
     await dialog.getByRole("combobox", { name: "Assignee" }).click();
     await dialog.getByRole("option", { name: /Grace/ }).click();
     await dialog.getByRole("textbox", { name: "Working branch" }).fill("feat/e2e-grace");
     const submit = dialog.getByRole("button", { name: "Reassign", exact: true });
-    await dialog.getByRole("textbox", { name: "Context note" }).fill("");
-    await expect(submit).toBeDisabled();
-    await dialog.getByRole("textbox", { name: "Context note" }).fill("Ada is out; the parser spike is half done.");
+    await expect(dialog.getByRole("textbox", { name: "Context note" })).toHaveCount(0);
     await submit.click();
     await expect(dialog).toBeHidden();
 
@@ -246,7 +244,8 @@ test.describe("task detail edit", () => {
     const task = (await apiGetTask(request, s.admin, t.id)).task;
     expect(task.assignee).toMatchObject({ kind: "Human", userId: s.grace.userId });
     expect(task.workingBranch).toBe("feat/e2e-grace");
-    await expect(page.getByRole("region", { name: "Reassignment history" })).toContainText("Ada is out; the parser spike is half done.");
+    await expandSection(page, "Task memory");
+    await expect(page.getByRole("region", { name: "Reassignment history" })).toContainText("Grace");
   });
 
   test("block with a reason, then clear the block", async ({ page, request }) => {
@@ -278,5 +277,61 @@ test.describe("task detail edit", () => {
     await page.waitForTimeout(300);
     await expect(page.getByRole("dialog")).toHaveCount(0);
     expect((await apiGetTask(request, s.admin, t.id)).task.blocked).toBeNull();
+  });
+
+  test("assignee picker has no AI Agent option", async ({ page, request }) => {
+    const t = await seed(request, "picker");
+    await openTask(page, t.id, t.title);
+    await metaPanel(page).getByRole("button", { name: "Assign", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: `Assign ${t.key}` });
+    await dialog.getByRole("combobox", { name: "Assignee" }).click();
+    await expect(dialog.getByRole("option", { name: /Ada/ })).toBeVisible();
+    await expect(dialog.getByRole("option", { name: /AI Agent/ })).toHaveCount(0);
+    await expect(dialog.getByText(/later iteration/)).toHaveCount(0);
+  });
+
+  test("collapsible sections toggle with keyboard and aria-expanded", async ({ page, request }) => {
+    const t = await seed(request, "sections");
+    await openTask(page, t.id, t.title);
+    for (const name of ["Description", "Attachments", "Refinement", "Comments", "Activity", "Links", "Task memory"]) {
+      const toggle = sectionToggle(page, name);
+      await expect(toggle, name).toHaveAttribute("aria-expanded", "true");
+      const content = page.locator(`[id="${await toggle.getAttribute("aria-controls")}"]`);
+      await toggle.focus();
+      await page.keyboard.press("Enter");
+      await expect(toggle, name).toHaveAttribute("aria-expanded", "false");
+      await expect(content, name).toBeHidden();
+      await expect(content.locator("*"), `${name} content is not rendered`).toHaveCount(0);
+      await page.keyboard.press("Space");
+      await expect(toggle, name).toHaveAttribute("aria-expanded", "true");
+      await expect(content, name).toBeVisible();
+    }
+  });
+
+  test("collapsed state persists after reload", async ({ page, request }) => {
+    const t = await seed(request, "persist");
+    await openTask(page, t.id, t.title);
+    await sectionToggle(page, "Description").click();
+    await expect(sectionToggle(page, "Description")).toHaveAttribute("aria-expanded", "false");
+    await reloadApp(page);
+    await expect(sectionToggle(page, "Description")).toHaveAttribute("aria-expanded", "false");
+    await expect(sectionToggle(page, "Attachments")).toHaveAttribute("aria-expanded", "true");
+  });
+
+  test("comment deep link expands Comments", async ({ page, request }) => {
+    const t = await seed(request, "deeplink");
+    let commentId = "";
+    for (let n = 1; n <= 4; n++) {
+      const res = await request.post(`${API}/tasks/${t.id}/comments`, { headers: as(s.admin), data: { body: `Deep link comment ${n}` } });
+      expect(res.status(), await res.text()).toBe(201);
+      commentId ||= (await res.json()).id;
+    }
+    await openTask(page, t.id, t.title);
+    await expect(sectionToggle(page, "Comments")).toContainText("(4)");
+    await expect(sectionToggle(page, "Comments")).toHaveAttribute("aria-expanded", "false");
+    await expandSection(page, "Activity");
+    await page.locator(`a[href="#comment-${commentId}"]`).click();
+    await expect(sectionToggle(page, "Comments")).toHaveAttribute("aria-expanded", "true");
+    await expect(page.locator(`[id="comment-${commentId}"]`)).toBeInViewport();
   });
 });

@@ -156,8 +156,8 @@ test.describe("board", () => {
     expect(task.assignee).toMatchObject({ kind: "Human", userId: s.ada.userId });
     await reloadApp(page);
     await expect(column(page, "Done").getByRole("link", { name: t, exact: true })).toBeVisible();
-    // Done is final: the card is not draggable.
-    await expect(cardLink(page, t)).not.toHaveAttribute("aria-roledescription", "sortable task");
+    // Done can be reopened (F3): the card is draggable.
+    await expect(cardLink(page, t)).toHaveAttribute("aria-roledescription", "sortable task");
   });
 
   test("an invalid drop (Backlog to Done, Backlog to Doing) sends no request and the card stays", async ({ page, request }) => {
@@ -421,6 +421,23 @@ test.describe("board", () => {
     await expect(page.getByRole("heading", { level: 1, name: "Projects" })).toBeVisible();
     await expect(page.getByRole("heading", { level: 2, name: own.name })).toHaveCount(0);
     await archiveProject(request, s.admin, own.id);
+  });
+
+  test("drag Done card to ToDo", async ({ page, request }) => {
+    const card = await seedCard(request, "reopen", "Review");
+    await apiMove(request, s.admin, card.id, (await apiGetTask(request, s.admin, card.id)).etag, { to: "Done" });
+    await openProjectBoard(page, project.id);
+    await dragCard(page, card.title, { column: "ToDo" });
+    await expect(column(page, "ToDo").getByRole("link", { name: card.title, exact: true })).toBeVisible();
+    await expect.poll(async () => (await apiGetTask(request, s.admin, card.id)).task).toMatchObject({ status: "ToDo", resolvedAt: null, score: 3 });
+  });
+
+  test("drag Doing card to Backlog", async ({ page, request }) => {
+    const card = await seedCard(request, "back", "Doing");
+    await openProjectBoard(page, project.id);
+    await dragCard(page, card.title, { column: "Backlog" });
+    await expect(column(page, "Backlog").getByRole("link", { name: card.title, exact: true })).toBeVisible();
+    await expect.poll(async () => (await apiGetTask(request, s.admin, card.id)).task.status).toBe("Backlog");
   });
 });
 

@@ -1,7 +1,7 @@
 import { expect, test, type APIRequestContext, type APIResponse } from "@playwright/test";
 import {
   API, archiveProject, createThrowawayProject, apiActivity, apiBlock, apiGetTask, apiMove, apiRounds, as, dockerSkipReason, MEMBER_PASSWORD, restartWorker,
-  restoreProvider, sharedSession, STUB_CONTAINER, stubCalls, useStubProvider, waitAgentRun, WORKER_CONTAINER, type ApiSession, type Json,
+  restoreProvider, sharedSession, PUBLIC_REPO_URL, SYNC_TIMEOUT_MS, SQL_CONTAINER, forceTaskToToDoInDatabase, outboundSkipReason, repositoryPath, STUB_CONTAINER, stubCalls, useStubProvider, waitAgentRun, WORKER_CONTAINER, type ApiSession, type Json,
 } from "./support";
 
 // Analyst API against the deterministic Ollama stub (task 3.6 R12, ADR 0122). The stub picks its answer from a `[stub:<scenario>]`
@@ -306,5 +306,111 @@ test.describe("analyst API against the deterministic Ollama stub (R12)", () => {
     expect((await apiGetTask(request, admin, task.id)).task).toMatchObject({ status: "ToDo", score: 5 });
     const started = (await apiActivity(request, admin, task.id)).filter((i) => i.type === "AgentRunStarted").map((i) => JSON.parse(i.data).attempt);
     expect(started.sort()).toEqual([1, 2]);
+  });
+
+  const retry = (request: APIRequestContext, taskId: string) => request.post(`${API}/tasks/${taskId}/analyst-runs`, { headers: as(admin), data: { mode: "retry" } });
+  async function retried(request: APIRequestContext, taskId: string) {
+    const res = await retry(request, taskId);
+    expect(res.status(), await res.text()).toBe(202);
+    return (await res.json()) as Json;
+  }
+  async function succeeded(request: APIRequestContext, runId: string) {
+    expect((await waitAgentRun(request, admin, runId)).status).toBe("Succeeded");
+  }
+  async function moveTo(request: APIRequestContext, taskId: string, data: Json) {
+    await apiMove(request, admin, taskId, (await apiGetTask(request, admin, taskId)).etag, data);
+  }
+
+  test("F6 regression: late analyst run after task left Backlog creates no round", async ({ request }) => {
+    const dockerReason = dockerSkipReason(SQL_CONTAINER);
+    test.skip(dockerReason !== null, dockerReason ?? "");
+    const task = await makeTask(request, "[stub:analyst-late]");
+    const run = await queued(request, task.id);
+    await waitRunning(request, run.id);
+    // A human cannot move it any more while the run is active (C4) ...
+    const { etag } = await apiGetTask(request, admin, task.id);
+    await problem(await request.post(`${API}/tasks/${task.id}/moves`, { headers: as(admin, { "If-Match": etag }), data: { to: "ToDo", score: 3 } }), 409, "Tasks.AgentRunActive");
+    // ... so the guard of the effects (C11) is exercised by changing the status underneath the run.
+    forceTaskToToDoInDatabase(task.id);
+
+    expect(await waitAgentRun(request, admin, run.id)).toMatchObject({ status: "Cancelled", reason: "Task left Backlog." });
+    expect((await apiRounds(request, admin, task.id)).items).toHaveLength(0);
+    expect(await agentComments(request, task.id)).toHaveLength(0);
+    expect((await apiGetTask(request, admin, task.id)).task).toMatchObject({ status: "ToDo", score: null });
+  });
+
+  test("F6 regression: promoted task moved to Doing and handed over has exactly the analyst rounds it had", async ({ request }) => {
+    test.setTimeout(240_000);
+    const skip = await outboundSkipReason(request);
+    test.skip(skip !== null, skip ?? "");
+    const own = (await createThrowawayProject(request, admin, [])).id;
+    try {
+      const repo = repositoryPath(own);
+      const linked = await request.post(repo, { headers: as(admin), data: { url: PUBLIC_REPO_URL, defaultBranch: "master" } });
+      expect(linked.status(), await linked.text()).toBe(201);
+      await expect.poll(async () => (await (await request.get(repo, { headers: as(admin) })).json()).syncStatus,
+        { timeout: SYNC_TIMEOUT_MS, intervals: [500, 1000, 2000] }).toBe("Succeeded");
+      const task = await makeTask(request, "[stub:ask1] [stub:pipeline-pass]", own);
+      await succeeded(request, (await queued(request, task.id)).id);
+      const round = await lastRound(request, task.id);
+      const result = await answer(request, round.id, round.questions[0].id, "Mobile too.");
+      await succeeded(request, result.run.id);
+      const before = (await apiRounds(request, admin, task.id)).items.map((r) => [r.id, r.outcome]);
+
+      await moveTo(request, task.id, { to: "ToDo", score: 5 });
+      const assigned = await request.put(`${API}/tasks/${task.id}/assignee`, {
+        headers: as(admin, { "If-Match": (await apiGetTask(request, admin, task.id)).etag }),
+        data: { assignee: { kind: "Human", userId: admin.userId }, workingBranch: "e2e/f6" },
+      });
+      expect(assigned.status(), await assigned.text()).toBe(200);
+      await moveTo(request, task.id, { to: "Doing" });
+      const handover = await request.put(`${API}/tasks/${task.id}/assignee`, {
+        headers: as(admin, { "If-Match": (await apiGetTask(request, admin, task.id)).etag }),
+        data: { assignee: { kind: "Agent" }, workingBranch: "e2e/f6", instruction: "Implement the change." },
+      });
+      expect(handover.status(), await handover.text()).toBe(202);
+      await waitAgentRun(request, admin, (await handover.json()).id, 180_000);
+
+      expect((await apiRounds(request, admin, task.id)).items.map((r) => [r.id, r.outcome])).toEqual(before);
+      const runs = (await (await request.get(`${API}/tasks/${task.id}/agent-runs`, { headers: as(admin) })).json()).items as Json[];
+      expect(runs.filter((r) => r.kind === "Analyst")).toHaveLength(2);
+    } finally {
+      await archiveProject(request, admin, own);
+    }
+  });
+
+  test("analyst retry after Ready queues a retry run", async ({ request }) => {
+    const task = await makeTask(request, "[stub:ready]");
+    const first = await queued(request, task.id);
+    await succeeded(request, first.id);
+    await moveTo(request, task.id, { to: "Backlog" });
+    const run = await retried(request, task.id);
+    expect(run).toMatchObject({ kind: "Analyst", trigger: "Retry", retryOf: first.id });
+    await succeeded(request, run.id);
+    expect((await apiRounds(request, admin, task.id)).items).toHaveLength(2);
+    expect((await apiActivity(request, admin, task.id)).filter((i) => i.type === "AgentRunRetried")).toHaveLength(1);
+  });
+
+  test("analyst retry supersedes an open round", async ({ request }) => {
+    const task = await makeTask(request, "[stub:ask1]");
+    await succeeded(request, (await queued(request, task.id)).id);
+    const open = await lastRound(request, task.id);
+    expect(open).toMatchObject({ outcome: "Open" });
+    await succeeded(request, (await retried(request, task.id)).id);
+    const rounds = (await apiRounds(request, admin, task.id)).items;
+    expect(rounds.map((r) => r.outcome)).toEqual(["NeedsAnotherRound", "Open"]);
+    expect(rounds[0].id).toBe(open.id);
+    const stale = await request.post(`${API}/refinement-rounds/${open.id}/questions/${open.questions[0].id}/answer`, { headers: as(admin), data: { body: "Late." } });
+    await problem(stale, 409, "Refinement.NotOpen");
+  });
+
+  test("analyst retry beyond MaxManualRounds is 409", async ({ request }) => {
+    test.setTimeout(300_000);
+    const task = await makeTask(request, "[stub:ask1]");
+    await succeeded(request, (await queued(request, task.id)).id);
+    // Agents:Analyst:MaxManualRounds defaults to 10 rounds in total.
+    for (let n = 2; n <= 10; n++) await succeeded(request, (await retried(request, task.id)).id);
+    expect((await apiRounds(request, admin, task.id)).items).toHaveLength(10);
+    await problem(await retry(request, task.id), 409, "Refinement.MaxRoundsReached");
   });
 });

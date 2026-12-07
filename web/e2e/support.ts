@@ -570,3 +570,32 @@ export async function apiRounds(request: APIRequestContext, s: ApiSession, taskI
   expect(res.status(), await res.text()).toBe(200);
   return (await res.json()) as { items: Json[]; analyst: Json };
 }
+
+// ---- Post-3.8 helpers (collapsible sections F1, attachment removal F2) ----
+export const sectionToggle = (page: Page, title: string) =>
+  page.getByRole("region", { name: title, exact: true }).getByRole("heading", { level: 2 }).getByRole("button");
+
+/** Expands a task detail section if it is collapsed. List sections are waited for until their count is known (the default depends on it). */
+export async function expandSection(page: Page, title: string) {
+  const toggle = sectionToggle(page, title);
+  if (["Comments", "Activity", "Links", "Task memory"].includes(title)) await expect(toggle).toContainText(/\(\d+\)/);
+  if ((await toggle.getAttribute("aria-expanded")) === "false") await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+}
+
+export async function apiRemoveAttachment(request: APIRequestContext, s: ApiSession, taskId: string, attachmentId: string, etag?: string): Promise<APIResponse> {
+  return request.delete(`${API}/tasks/${taskId}/attachments/${attachmentId}`, { headers: as(s, etag ? { "If-Match": etag } : {}) });
+}
+
+export const SQL_CONTAINER = process.env.E2E_SQL_CONTAINER ?? "taskpilot-sqlserver-1";
+
+/**
+ * Test-only: writes ToDo straight into the database of the compose stack. The API refuses a Move while an agent run is active
+ * (C4), so this is the only way to make a task leave Backlog during an analyst call (F6). The password stays in the container.
+ */
+export function forceTaskToToDoInDatabase(taskId: string) {
+  if (!/^[0-9a-f-]{36}$/i.test(taskId)) throw new Error("not a task id");
+  const sql = `UPDATE tasks.TaskItems SET Status = 1 WHERE Id = '${taskId}'`;
+  docker(["exec", SQL_CONTAINER, "sh", "-c",
+    `/opt/mssql-tools18/bin/sqlcmd -C -b -I -S localhost -U sa -P "${"$"}{MSSQL_SA_PASSWORD:-$SA_PASSWORD}" -d TaskPilot -Q "${sql}"`]);
+}
