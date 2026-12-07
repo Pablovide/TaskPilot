@@ -392,7 +392,7 @@ public sealed class AgentRunExecutor(
         {
             AgentRunOutcomeKind.Failed => fresh.Fail(outcome.Reason, at),
             AgentRunOutcomeKind.Escalated => fresh.Escalate(outcome.EscalationKind!.Value, outcome.Reason, at),
-            AgentRunOutcomeKind.Cancelled => fresh.Cancel(CancelActor(requestedBy ?? fresh.CancellationRequestedBy), at),
+            AgentRunOutcomeKind.Cancelled => fresh.Cancel(CancelActor(requestedBy ?? fresh.CancellationRequestedBy), at, outcome.Reason),
             _ => throw new InvalidOperationException("A success is not finished through this path."),
         };
         if (applied.IsFailure)
@@ -410,8 +410,8 @@ public sealed class AgentRunExecutor(
         return AgentRunExecutionResult.Finished;
     }
 
-    // C5: the executor finishes a requested cancellation as the human who asked. DECISION: a handler that returns Cancelled
-    // without a request (none does today) cancels as the agent.
+    // C5: the executor finishes a requested cancellation as the human who asked. DECISION: a handler or effects that return
+    // Cancelled without a request (the analyst when the task left Backlog, ADR 0139) cancel as the agent.
     private static Actor CancelActor(UserId? requestedBy) => requestedBy is { } by ? Actor.Human(by) : Actor.Agent();
 
     private async Task HeartbeatLoopAsync(AgentRunSession session, CancellationToken stop)

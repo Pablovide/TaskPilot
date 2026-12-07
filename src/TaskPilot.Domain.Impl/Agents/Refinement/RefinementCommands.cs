@@ -38,7 +38,8 @@ public sealed class RefinementCommands(ProjectAccessGuard access, IRefinementRou
         await rounds.UpdateAsync(round, ct);
         var saved = await unitOfWork.SaveCheckedAsync(ct);
         if (saved.IsFailure) return Result.Failure<RefinementAnswerReadResult>(saved.Error);
-        if (round.Questions.Any(q => !q.IsAnswered))
+        // F6 (ADR 0139): nothing is queued for a round that is no longer open or a task that left Backlog, and that is no error.
+        if (round.Outcome != RefinementOutcome.Open || task.Status != TaskStatus.Backlog || round.Questions.Any(q => !q.IsAnswered))
             return Result.Success(new RefinementAnswerReadResult(round, false, null, null));
         var reevaluation = await queuer.QueueAsync(round.TaskItemId, userId, now, ct);
         return reevaluation.IsSuccess

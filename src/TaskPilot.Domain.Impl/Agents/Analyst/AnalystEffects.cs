@@ -6,6 +6,7 @@ using TaskPilot.Domain.Common.Results;
 using TaskPilot.Domain.Common.ValueObjects;
 using TaskPilot.Domain.Projects.Projects;
 using TaskPilot.Domain.Tasks.TaskItems;
+using TaskStatus = TaskPilot.Domain.Tasks.TaskItems.TaskStatus;
 
 namespace TaskPilot.Domain.Agents.Analyst;
 
@@ -18,7 +19,8 @@ namespace TaskPilot.Domain.Agents.Analyst;
 /// </summary>
 /// <remarks>
 /// Re-checks on the fresh state: project archived -> <c>Failed("The project is archived.")</c>, nothing written (R9, R1-03); the
-/// task blocked or no longer in Backlog -> the round is still stored and the promotion takes the R8 failure branch (R1-02); an
+/// task no longer in Backlog -> <c>Cancelled("Task left Backlog.")</c>, nothing written (F6, ADR 0139); the task blocked but still
+/// in Backlog -> the round is still stored and the promotion takes the R8 failure branch (R1-02); an
 /// Open round with an unanswered question or no round left (cannot happen while the run is active) -> the generic reason.
 /// </remarks>
 internal sealed class AnalystEffects(
@@ -39,15 +41,24 @@ internal sealed class AnalystEffects(
             return AgentRunOutcome.Failed(AgentRunReasons.ProjectArchived);
         }
 
+        // F6 (ADR 0139): rounds exist only for Backlog tasks. A move after this read conflicts at the commit (the task is
+        // written below), so the executor re-applies and lands here.
+        if (task.Status != TaskStatus.Backlog)
+        {
+            return AgentRunOutcome.Cancelled(AgentRunReasons.TaskNotInBacklog);
+        }
+
         // Tracked: the open round is the only one the effects change. The count includes it.
         var open = await rounds.GetLatestOpenByTaskAsync(task.Id, cancellationToken);
-        var existingRounds = await rounds.CountByTaskAsync(task.Id, cancellationToken);
+        var taskRounds = await rounds.GetByTaskAsync(task.Id, cancellationToken);
+        var existingRounds = taskRounds.Count;
+        var chainRounds = RefinementChain.Count(taskRounds, context.Run.Trigger);
         if (open is not null && open.Questions.Any(q => !q.IsAnswered))
         {
             return AgentRunOutcome.Failed(AgentRunReasons.Unexpected);
         }
 
-        var applied = await ApplyAsync(context.Run, task, open, existingRounds, context.Now, cancellationToken);
+        var applied = await ApplyAsync(context.Run, task, open, chainRounds, existingRounds, context.Now, cancellationToken);
         return applied.IsSuccess ? AgentRunOutcome.Succeeded() : AgentRunOutcome.Failed(AgentRunReasons.Unexpected);
     }
 
@@ -58,6 +69,7 @@ internal sealed class AnalystEffects(
     /// <param name="run">The Running run (its id is recorded on the rounds).</param>
     /// <param name="task">The task, freshly read: it may have been blocked or moved during the call.</param>
     /// <param name="open">The task's Open round, all questions answered, or null.</param>
+    /// <param name="chainRounds">How many rounds belong to the current automatic chain (ADR 0139).</param>
     /// <param name="existingRounds">How many rounds the task has (C10).</param>
     /// <param name="now">From the run clock.</param>
     /// <param name="cancellationToken">Passed to the repositories.</param>
@@ -65,6 +77,7 @@ internal sealed class AnalystEffects(
         AgentRun run,
         TaskItem task,
         RefinementRound? open,
+        int chainRounds,
         int existingRounds,
         DateTimeOffset now,
         CancellationToken cancellationToken)
@@ -89,7 +102,9 @@ internal sealed class AnalystEffects(
         else if (output.IsReady)
         {
             // No Open round and ready at once: round N with zero questions, evaluated Ready immediately (R8, A-5).
-            var created = RefinementRound.Create(task.Id, existingRounds, options.MaxRounds, existingRounds, options.MaxManualRounds, false, score, [], rationale, run.Id, now);
+            var created = RefinementRound.Create(
+                task.Id, chainRounds, options.MaxRounds, existingRounds, options.MaxManualRounds, StartedByRetry(run),
+                score, [], rationale, run.Id, now);
             if (created.IsFailure)
             {
                 return created;
@@ -106,7 +121,7 @@ internal sealed class AnalystEffects(
         }
         else
         {
-            var first = await OpenRoundAsync(run, task, existingRounds, score, rationale, questions, now, cancellationToken);
+            var first = await OpenRoundAsync(run, task, chainRounds, existingRounds, score, rationale, questions, now, cancellationToken);
             return first.IsFailure ? first : await TouchAsync(task, cancellationToken);
         }
 
@@ -115,9 +130,9 @@ internal sealed class AnalystEffects(
         {
             result = Promote(task, evaluated, score, rationale, now);
         }
-        else if (existingRounds < options.MaxRounds)
+        else if (RefinementChain.CanOpenRound(chainRounds, existingRounds, run.Trigger, options))
         {
-            result = await OpenRoundAsync(run, task, existingRounds, score, rationale, questions, now, cancellationToken);
+            result = await OpenRoundAsync(run, task, chainRounds, existingRounds, score, rationale, questions, now, cancellationToken);
         }
         else
         {
@@ -127,6 +142,8 @@ internal sealed class AnalystEffects(
 
         return result.IsFailure ? result : await TouchAsync(task, cancellationToken);
     }
+
+    private static bool StartedByRetry(AgentRun run) => run.Trigger == AgentRunTrigger.Retry;
 
     private static Result Promote(TaskItem task, RefinementRound round, Score score, string rationale, DateTimeOffset now)
     {
@@ -157,6 +174,7 @@ internal sealed class AnalystEffects(
     private async Task<Result> OpenRoundAsync(
         AgentRun run,
         TaskItem task,
+        int chainRounds,
         int existingRounds,
         Score score,
         string rationale,
@@ -182,7 +200,9 @@ internal sealed class AnalystEffects(
             drafts.Add(new QuestionDraft(questions[i], comment.Value.Id));
         }
 
-        var created = RefinementRound.Create(task.Id, existingRounds, options.MaxRounds, existingRounds, options.MaxManualRounds, false, score, drafts, rationale, run.Id, now);
+        var created = RefinementRound.Create(
+            task.Id, chainRounds, options.MaxRounds, existingRounds, options.MaxManualRounds, StartedByRetry(run),
+            score, drafts, rationale, run.Id, now);
         if (created.IsFailure)
         {
             return created;

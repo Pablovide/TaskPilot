@@ -38,7 +38,7 @@ public sealed class AnalystRunHandlerTests
     }
 
     [Fact]
-    public async Task TaskNotInBacklogAtStartFailsAndPostsNothing()
+    public async Task HandlerTaskLeftBacklogBeforeStartCancelsWithTaskNotInBacklogNoRound()
     {
         var h = new AnalystHarness();
         Ok(h.Task.PromoteManually(ScoreOf(3), Actor.Human(h.Reporter), Created));
@@ -47,7 +47,7 @@ public sealed class AnalystRunHandlerTests
 
         var outcome = await h.RunAsync();
 
-        Assert.Equal(AgentRunOutcomeKind.Failed, outcome.Kind);
+        Assert.Equal(AgentRunOutcomeKind.Cancelled, outcome.Kind);
         Assert.Equal(AgentRunReasons.TaskNotInBacklog, outcome.Reason);
         Assert.Equal(0, h.Calls.Calls);
         Assert.Empty(h.Task.Comments);

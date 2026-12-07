@@ -25,7 +25,7 @@ public sealed record AgentRunOutcome
 
     public AgentRunOutcomeKind Kind { get; }
 
-    /// <summary>Set for Failed and Escalated; null otherwise.</summary>
+    /// <summary>Set for Failed and Escalated, and for a Cancelled the agent decided itself; null otherwise.</summary>
     public string? Reason { get; }
 
     /// <summary>Set only for Escalated.</summary>
@@ -63,6 +63,9 @@ public sealed record AgentRunOutcome
         return new(AgentRunOutcomeKind.Escalated, reason, kind);
     }
 
-    /// <summary>The run ends Cancelled by the human who requested it; partial results are discarded (R5).</summary>
-    public static AgentRunOutcome Cancelled() => new(AgentRunOutcomeKind.Cancelled, null, null);
+    /// <summary>
+    /// The run ends Cancelled and partial results are discarded (R5): by the human who requested it (no reason), or by the agent
+    /// itself with a sanitized <paramref name="reason"/> (ADR 0139).
+    /// </summary>
+    public static AgentRunOutcome Cancelled(string? reason = null) => new(AgentRunOutcomeKind.Cancelled, reason, null);
 }

@@ -480,7 +480,9 @@ public sealed class AgentRun : AggregateRoot<AgentRunId>
         return Result.Success();
     }
 
-    public Result Cancel(Actor by, DateTimeOffset now)
+    // DECISION (ADR 0139): a run the agent gives up itself (the task left Backlog) keeps its sanitized reason in FailureReason;
+    // a human cancellation passes none. Rejected: a new column, and ending such a run Failed (C11 asks for Cancelled).
+    public Result Cancel(Actor by, DateTimeOffset now, string? reason = null)
     {
         ArgumentNullException.ThrowIfNull(by);
 
@@ -489,6 +491,7 @@ public sealed class AgentRun : AggregateRoot<AgentRunId>
             return Result.Failure(AgentErrors.InvalidTransition);
         }
 
+        FailureReason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
         Finish(AgentRunStatus.Cancelled, by, now);
         return Result.Success();
     }

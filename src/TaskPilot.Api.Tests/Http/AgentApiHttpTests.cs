@@ -31,6 +31,35 @@ public sealed class AgentApiHttpTests : IAsyncLifetime
         _h.Store.Provider = null; using var r = await Send(HttpMethod.Post, $"{TaskPath}/analyst-runs"); using var j = await Body(r); Assert.Equal(HttpStatusCode.Conflict, r.StatusCode); Assert.Equal("Agents.ProviderNotConfigured", j.RootElement.GetProperty("code").GetString());
     }
     [Fact]
+    public async Task QueueAnalystRunRetryModeReturns202WithRetryTrigger()
+    {
+        _h.Store.AddRound();
+        using var r = await Send(HttpMethod.Post, $"{TaskPath}/analyst-runs", """{"mode":"retry"}""");
+        using var j = await Body(r);
+        Assert.Equal(HttpStatusCode.Accepted, r.StatusCode);
+        Assert.Equal("Retry", j.RootElement.GetProperty("trigger").GetString());
+    }
+
+    [Fact]
+    public async Task QueueAnalystRunNoBodyIsNormalMode()
+    {
+        using var r = await Send(HttpMethod.Post, $"{TaskPath}/analyst-runs");
+        using var j = await Body(r);
+        Assert.Equal(HttpStatusCode.Accepted, r.StatusCode);
+        Assert.Equal("Normal", j.RootElement.GetProperty("trigger").GetString());
+    }
+
+    [Theory]
+    [InlineData("""{"mode":"again"}""")]
+    [InlineData("""{"mode":7}""")]
+    public async Task QueueAnalystRunInvalidModeReturns400(string body)
+    {
+        using var r = await Send(HttpMethod.Post, $"{TaskPath}/analyst-runs", body);
+        Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
+        Assert.Empty(_h.Store.Runs);
+    }
+
+    [Fact]
     public async Task AnswerRefinementQuestionReturnsAnswerResult()
     {
         var round = _h.Store.AddRound(); var q = round.Questions[0]; using var r = await Send(HttpMethod.Post, $"refinement-rounds/{round.Id.Value}/questions/{q.Id.Value}/answer", """{"body":"Use OAuth."}"""); using var j = await Body(r); Assert.Equal(HttpStatusCode.OK, r.StatusCode); Assert.True(j.RootElement.GetProperty("reevaluationQueued").GetBoolean()); Assert.NotNull(j.RootElement.GetProperty("run").GetProperty("id").GetString());
