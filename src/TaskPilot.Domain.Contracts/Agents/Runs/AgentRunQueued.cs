@@ -14,4 +14,6 @@ public sealed record AgentRunQueued(
     AgentRunKind Kind,
     Actor Actor,
     int TokenBudget,
-    DateTimeOffset OccurredAt) : IDomainEvent;
+    DateTimeOffset OccurredAt,
+    AgentRunTrigger Trigger = AgentRunTrigger.Normal,
+    AgentRunId? RetryOf = null) : IDomainEvent;

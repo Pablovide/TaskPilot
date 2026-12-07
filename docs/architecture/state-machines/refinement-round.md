@@ -5,7 +5,9 @@ Source: `TaskPilot.Domain.Contracts/Agents/Refinement/RefinementRound.cs`, `Refi
 ## States
 
 `RefinementOutcome`: `Open` (initial), `Ready`, `NeedsAnotherRound`. `Ready` and `NeedsAnotherRound` are final for the round; the next
-attempt is a new round (`RoundNumber` + 1, up to `DefaultMaxRounds = 3`).
+attempt is a new round (`RoundNumber` + 1). Two caps apply (ADR 0138): `Agents__Analyst__MaxRounds` (default 3) limits the
+current automatic chain (the rounds since, and including, the latest one opened by a manual retry; every round when there is none),
+and `Agents__Analyst__MaxManualRounds` (default 10) limits the task's rounds in total.
 
 ```mermaid
 stateDiagram-v2
@@ -13,6 +15,7 @@ stateDiagram-v2
     Open --> Open : AnswerQuestion
     Open --> Ready : Evaluate(Ready)
     Open --> NeedsAnotherRound : Evaluate(NeedsAnotherRound)
+    Open --> NeedsAnotherRound : Supersede (manual retry)
     Ready --> Ready : ConfirmScore
     Ready --> [*]
     NeedsAnotherRound --> [*]
@@ -22,7 +25,8 @@ stateDiagram-v2
 
 | Command | Valid in | Guards | Effect / event |
 |---|---|---|---|
-| `Create(taskId, existingRounds, maxRounds, proposed, questions, now)` | - | task id set; `existingRounds < maxRounds` (`MaxRoundsReached`); proposed score not 0 (`ScoreRequired`); each question has text and a comment id | Outcome `Open`, `RoundNumber = existingRounds + 1`; no event |
+| `Create(taskId, chainRounds, maxRounds, totalRounds, maxManualRounds, startedByRetry, proposed, questions, rationale, producedBy, now)` | - | task id set; `totalRounds < maxManualRounds`, and unless `startedByRetry`, `chainRounds < maxRounds` (`MaxRoundsReached`); proposed score not 0 (`ScoreRequired`); rationale; each question has text and a comment id | Outcome `Open`, `RoundNumber = totalRounds + 1`, `StartedByRetry`; no event |
+| `Supersede(now)` | Open (`NotOpen`) | - | `NeedsAnotherRound`, `SupersededAt = now`; answered or not; no event (the retry's `AgentRunRetried` entry records it) |
 | `AnswerQuestion(questionId, commentId, now)` | Open (`NotOpen`) | question exists, not yet answered, comment id set | marks the question answered; no event |
 | `Evaluate(verdict, now)` | Open | verdict is `Ready` or `NeedsAnotherRound` (`InvalidVerdict`); all questions answered (`QuestionsUnanswered`) | sets Outcome and `EvaluatedAt`; Ready: `ConfirmedScore = ProposedScore`; raises `RefinementRoundEvaluated(RoundId, TaskItemId, Outcome, Actor.Agent(), now)` |
 | `ConfirmScore(score, human)` | Ready (`NotReady`) | human id set (`HumanRequired`); score not 0 | `ConfirmedScore = score`; no event |

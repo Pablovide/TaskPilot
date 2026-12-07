@@ -8,6 +8,6 @@ public sealed record MoveTaskRequest
 
     public double? Position { get; init; }
 
-    /// <summary>Story points (1, 2, 3, 5, 8, 13). Required for Backlog to ToDo, rejected on every other move (K6).</summary>
+    /// <summary>Story points (1, 2, 3, 5, 8, 13). Only for Backlog to ToDo (required when the task has no score), rejected on every other move.</summary>
     public int? Score { get; init; }
 }

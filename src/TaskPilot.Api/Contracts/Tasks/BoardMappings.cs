@@ -21,7 +21,7 @@ public static class BoardMappings
         new ActorDto(task.ReporterKind, task.ReporterId),
         task.AssigneeKind is null ? null : new ActorDto(task.AssigneeKind.Value, task.AssigneeId),
         task.Score,
-        task.IsBlocked ? new BlockInfo(task.BlockedReason ?? string.Empty, task.BlockedAt ?? task.UpdatedAt) : null,
+        task.IsBlocked ? new BlockInfo(task.BlockedReason ?? string.Empty, task.BlockedAt ?? task.UpdatedAt, task.BlockedByAgent) : null,
         task.UpdatedAt,
         task.Version,
         task.CommentCount,

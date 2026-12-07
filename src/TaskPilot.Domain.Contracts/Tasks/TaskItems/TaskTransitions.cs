@@ -30,7 +30,9 @@ public static class TaskTransitions
             (TaskStatus.Doing, TaskStatus.Review) => Result.Success(BoardDragCommand.SendToReview),
             (TaskStatus.Review, TaskStatus.Doing) => Result.Success(BoardDragCommand.ReturnToDoing),
             (TaskStatus.Review, TaskStatus.Done) => Result.Success(BoardDragCommand.Complete),
-            (TaskStatus.ToDo or TaskStatus.Doing or TaskStatus.Review, TaskStatus.Backlog) =>
+            (TaskStatus.Doing or TaskStatus.Review or TaskStatus.Done, TaskStatus.ToDo) =>
+                Result.Success(BoardDragCommand.ReturnToToDo),
+            (TaskStatus.ToDo or TaskStatus.Doing or TaskStatus.Review or TaskStatus.Done, TaskStatus.Backlog) =>
                 Result.Success(BoardDragCommand.ReturnToBacklog),
             _ => Result.Failure<BoardDragCommand>(TaskErrors.InvalidTransition),
         };

@@ -182,7 +182,7 @@ public class AgentRunExecutorTests
         await _h.ExecuteAsync(run);
 
         Assert.Equal(AgentRunStatus.Failed, run.Status);
-        Assert.Equal("Task is no longer in Backlog.", run.FailureReason);
+        Assert.Equal("Task left Backlog.", run.FailureReason);
         Assert.Empty(_h.Store.CommittedEffects);
     }
 

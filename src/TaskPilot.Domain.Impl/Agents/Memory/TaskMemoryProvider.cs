@@ -107,7 +107,7 @@ public sealed class TaskMemoryProvider(ITokenEstimator tokens, double memoryShar
         $"Older summary ({Timestamp(summary.At)}, {Who(summary.Author)}, {summary.Outcome}): {OneLine(FirstLine(summary.Body))}";
 
     private static string ReassignmentLine(Reassignment reassignment) =>
-        $"Earlier reassignment ({Timestamp(reassignment.At)}, {Who(reassignment.From)} -> {Who(reassignment.To)}): {OneLine(reassignment.ContextNote)}";
+        $"Earlier reassignment ({Timestamp(reassignment.At)}, {Who(reassignment.From)} -> {Who(reassignment.To)}): {OneLine(reassignment.ContextNote ?? string.Empty)}";
 
     private static string Who(Actor actor) => actor.IsAgent ? "the agent" : "a human";
 

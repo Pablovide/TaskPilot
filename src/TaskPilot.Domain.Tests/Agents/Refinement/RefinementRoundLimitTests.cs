@@ -16,7 +16,7 @@ public sealed class RefinementRoundLimitTests
     [Fact]
     public void ThirdRoundIsAllowedUnderTheDefaultMaximum()
     {
-        var result = RefinementRound.Create(TaskItemId.New(), 2, RefinementRound.DefaultMaxRounds, ScoreOf(5), [], Rationale, AgentRunId.New(), Now);
+        var result = RefinementRound.Create(TaskItemId.New(), 2, RefinementRound.DefaultMaxRounds, 2, TaskPilot.Domain.Agents.Runs.AnalystOptions.DefaultMaxManualRounds, false, ScoreOf(5), [], Rationale, AgentRunId.New(), Now);
 
         Assert.True(result.IsSuccess);
         Assert.Equal(3, result.Value.RoundNumber);
@@ -25,7 +25,7 @@ public sealed class RefinementRoundLimitTests
     [Fact]
     public void FourthRoundFailsUnderTheDefaultMaximum()
     {
-        var result = RefinementRound.Create(TaskItemId.New(), 3, RefinementRound.DefaultMaxRounds, ScoreOf(5), [], Rationale, AgentRunId.New(), Now);
+        var result = RefinementRound.Create(TaskItemId.New(), 3, RefinementRound.DefaultMaxRounds, 3, TaskPilot.Domain.Agents.Runs.AnalystOptions.DefaultMaxManualRounds, false, ScoreOf(5), [], Rationale, AgentRunId.New(), Now);
 
         Assert.True(result.IsFailure);
         Assert.Equal(RefinementErrors.MaxRoundsReached, result.Error);

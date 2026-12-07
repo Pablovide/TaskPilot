@@ -25,6 +25,11 @@ public interface IAttachmentStorage
     /// <summary>Opens the stored content for reading, or returns null when nothing is stored under the key.</summary>
     Task<Stream?> OpenReadAsync(string storageKey, CancellationToken cancellationToken = default);
 
-    /// <summary>Removes the stored content. Compensation only (no attachment deletion in 3.4); idempotent.</summary>
+    /// <summary>Removes the stored content (upload compensation and attachment removal, ADR 0136); idempotent.</summary>
     Task DeleteAsync(string storageKey, CancellationToken cancellationToken = default);
+
+    // DECISION (ADR 0136): the write time travels with the key, because the startup cleanup must skip files younger than
+    // 10 minutes (C5a). Rejected: a separate per-key metadata call.
+    /// <summary>Every stored attachment key with the time its content was written; temporary files are not listed.</summary>
+    Task<IReadOnlyList<StoredAttachmentKey>> ListKeysAsync(CancellationToken cancellationToken = default);
 }

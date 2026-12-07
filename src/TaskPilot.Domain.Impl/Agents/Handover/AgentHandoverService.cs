@@ -89,11 +89,6 @@ public sealed class AgentHandoverService(
         }
 
         var note = string.IsNullOrWhiteSpace(input.ContextNote) && firstAssignment ? FirstAssignmentNote : input.ContextNote;
-        if (string.IsNullOrWhiteSpace(note))
-        {
-            return Result.Failure<AssignTaskResult>(TaskErrors.ContextNoteRequired);
-        }
-
         var branch = ParseBranch(input.WorkingBranch);
         if (branch.IsFailure)
         {
@@ -183,11 +178,6 @@ public sealed class AgentHandoverService(
         if (input.Assignee.UserId is not { } assigneeId || !await access.CanUserAccessAsync(task.ProjectId, assigneeId, ct))
         {
             return Result.Failure<AssignTaskResult>(TaskErrors.AssigneeNotAccessible);
-        }
-
-        if (string.IsNullOrWhiteSpace(input.ContextNote))
-        {
-            return Result.Failure<AssignTaskResult>(TaskErrors.ContextNoteRequired);
         }
 
         var branch = ParseBranch(input.WorkingBranch);

@@ -130,7 +130,7 @@ internal sealed class AnalystHarness
         var drafts = questions
             .Select(q => new QuestionDraft(q, Task.AddComment(Actor.Agent(), $"Question: {q}", null, Created).Value.Id))
             .ToList();
-        var round = RefinementRound.Create(Task.Id, Rounds.Items.Count, Options.MaxRounds, ScoreOf(3), drafts, "Earlier rationale.", AgentRunId.New(), Created).Value;
+        var round = RefinementRound.Create(Task.Id, Rounds.Items.Count, Options.MaxRounds, Rounds.Items.Count, AnalystOptions.DefaultMaxManualRounds, false, ScoreOf(3), drafts, "Earlier rationale.", AgentRunId.New(), Created).Value;
         round.ClearDomainEvents();
         Rounds.Items.Add(round);
         Task.ClearDomainEvents();

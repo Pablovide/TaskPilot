@@ -105,7 +105,7 @@ internal sealed class AgentApiStore : IProjectRepository, ITaskItemRepository, I
     public RefinementRound AddRound(int count = 1, bool answered = false, RefinementOutcome outcome = RefinementOutcome.Open)
     {
         var q = Enumerable.Range(0, count).Select(i => new QuestionDraft($"Question {i}", CommentId.New())).ToList();
-        var r = RefinementRound.Create(Task.Id, Rounds.Count, 3, Score.Create(5).Value, q, "Rationale.", AgentRunId.New(), DateTimeOffset.UtcNow).Value;
+        var r = RefinementRound.Create(Task.Id, Rounds.Count, 3, Rounds.Count, AnalystOptions.DefaultMaxManualRounds, false, Score.Create(5).Value, q, "Rationale.", AgentRunId.New(), DateTimeOffset.UtcNow).Value;
         Rounds.Add(r); if (answered) foreach (var question in r.Questions) r.AnswerQuestion(question.Id, CommentId.New(), DateTimeOffset.UtcNow);
         if (outcome != RefinementOutcome.Open) r.Evaluate(outcome, Score.Create(5).Value, "Ready.", AgentRunId.New(), DateTimeOffset.UtcNow);
         return r;

@@ -10,7 +10,6 @@ public sealed class Reassignment : Entity<ReassignmentId>
     {
         From = null!;
         To = null!;
-        ContextNote = null!;
         Branch = null!;
         By = null!;
     }
@@ -19,7 +18,7 @@ public sealed class Reassignment : Entity<ReassignmentId>
         ReassignmentId id,
         Actor from,
         Actor to,
-        string contextNote,
+        string? contextNote,
         string? instruction,
         BranchName branch,
         Actor by,
@@ -40,7 +39,7 @@ public sealed class Reassignment : Entity<ReassignmentId>
 
     public Actor To { get; private set; }
 
-    public string ContextNote { get; private set; }
+    public string? ContextNote { get; private set; }
 
     public string? Instruction { get; private set; }
 
@@ -53,7 +52,7 @@ public sealed class Reassignment : Entity<ReassignmentId>
     internal static Reassignment Create(
         Actor from,
         Actor to,
-        string contextNote,
+        string? contextNote,
         string? instruction,
         BranchName branch,
         Actor by,

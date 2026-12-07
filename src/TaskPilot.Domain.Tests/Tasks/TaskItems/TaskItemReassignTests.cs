@@ -94,13 +94,46 @@ public class TaskItemReassignTests
     [InlineData(null)]
     [InlineData("")]
     [InlineData("  ")]
-    public void ReassignWithoutContextNoteFails(string? note)
+    public void ReassignWithoutContextNoteSucceedsStoresNullNote(string? note)
     {
         var task = TaskTestData.AssignedToHuman(out var first);
 
         var result = task.Reassign(TaskTestData.Human(), first, note, "Instruction", TaskTestData.Branch(), TaskTestData.Now);
 
-        Assert.Equal(TaskErrors.ContextNoteRequired, result.Error);
+        TaskTestData.AssertSuccess(result);
+        Assert.Null(Assert.Single(task.Reassignments).ContextNote);
+    }
+
+    [Fact]
+    public void ReassignWithContextNoteStoresTrimmedNote()
+    {
+        var task = TaskTestData.AssignedToHuman(out var first);
+
+        TaskTestData.AssertSuccess(
+            task.Reassign(TaskTestData.Human(), first, "  Handing over  ", null, TaskTestData.Branch(), TaskTestData.Now));
+
+        Assert.Equal("Handing over", Assert.Single(task.Reassignments).ContextNote);
+    }
+
+    [Fact]
+    public void ReassignHumanToAgentWithoutInstructionStillFailsInstructionRequired()
+    {
+        var task = TaskTestData.AssignedToHuman(out var first);
+
+        var result = task.Reassign(TaskTestData.Agent, first, null, " ", TaskTestData.Branch(), TaskTestData.Now);
+
+        Assert.Equal(TaskErrors.InstructionRequired, result.Error);
+        AssertUnchanged(task, first);
+    }
+
+    [Fact]
+    public void ReassignWithoutBranchStillFailsWorkingBranchRequired()
+    {
+        var task = TaskTestData.AssignedToHuman(out var first);
+
+        var result = task.Reassign(TaskTestData.Human(), first, null, null, null, TaskTestData.Now);
+
+        Assert.Equal(TaskErrors.WorkingBranchRequired, result.Error);
         AssertUnchanged(task, first);
     }
 

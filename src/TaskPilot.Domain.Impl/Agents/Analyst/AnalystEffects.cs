@@ -89,7 +89,7 @@ internal sealed class AnalystEffects(
         else if (output.IsReady)
         {
             // No Open round and ready at once: round N with zero questions, evaluated Ready immediately (R8, A-5).
-            var created = RefinementRound.Create(task.Id, existingRounds, options.MaxRounds, score, [], rationale, run.Id, now);
+            var created = RefinementRound.Create(task.Id, existingRounds, options.MaxRounds, existingRounds, options.MaxManualRounds, false, score, [], rationale, run.Id, now);
             if (created.IsFailure)
             {
                 return created;
@@ -182,7 +182,7 @@ internal sealed class AnalystEffects(
             drafts.Add(new QuestionDraft(questions[i], comment.Value.Id));
         }
 
-        var created = RefinementRound.Create(task.Id, existingRounds, options.MaxRounds, score, drafts, rationale, run.Id, now);
+        var created = RefinementRound.Create(task.Id, existingRounds, options.MaxRounds, existingRounds, options.MaxManualRounds, false, score, drafts, rationale, run.Id, now);
         if (created.IsFailure)
         {
             return created;

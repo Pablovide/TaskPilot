@@ -1,6 +1,6 @@
 # Flow: board move
 
-Operations: `GetBoard`, `MoveTask`, `PromoteTask`, `UpdateTask` (tasks module). Rules: T-04..T-11, T-30, T-34; ADR 0015, 0016, 0017, 0038, 0039.
+Operations: `GetBoard`, `MoveTask`, `PromoteTask`, `UpdateTask` (tasks module). Rules: T-04..T-11, T-30, T-34; ADR 0017, 0038, 0039, 0069, 0135.
 
 ## Dragging a card between columns
 
@@ -36,10 +36,10 @@ sequenceDiagram
     participant Api
     participant Domain
     participant SQL as SQL Server
-    Web->>Api: MoveTask {to: ToDo} If-Match "7"
-    Api->>Domain: TaskTransitions.ForDrag(Backlog, ToDo)
+    Web->>Api: MoveTask {to: Doing} If-Match "7"
+    Api->>Domain: TaskTransitions.ForDrag(Backlog, Doing)
     Domain-->>Api: Failure Tasks.InvalidTransition
-    Api-->>Web: 409 problem+json Tasks.InvalidTransition (use PromoteTask, the manual path after the handler's auto-promotion failed)
+    Api-->>Web: 409 problem+json Tasks.InvalidTransition
     Web->>Api: MoveTask {to: Doing} If-Match "6" (stale)
     Api->>SQL: load TaskItem (Version 8)
     Api-->>Web: 412 problem+json (reload the task)
@@ -50,6 +50,9 @@ sequenceDiagram
     Domain-->>Api: Success (backward moves are allowed while blocked)
     Api-->>Web: 200 Task + ETag "9"
 ```
+
+Moves back to ToDo or Backlog are allowed from every status, Done included (reopen). A task with a Queued or Running agent run
+answers 409 `Tasks.AgentRunActive` (ADR 0135).
 
 A forward move of a blocked task fails with 409 `Tasks.Blocked`; `StartDoing` without an assignee fails with 400 `Tasks.AssigneeRequired`.
 
