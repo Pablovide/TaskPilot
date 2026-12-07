@@ -49,10 +49,11 @@ public sealed class AnalystRunHandler(
         var task = context.Task;
         var run = context.Run;
 
-        // R7 / C4: the task may have moved or been blocked between queueing and start; fail and post nothing.
+        // R7 / C4: the task may have moved or been blocked between queueing and start; post nothing. A task that left Backlog
+        // cancels the run (F6, ADR 0139); the effects check it again after the call.
         if (task.Status != TaskStatus.Backlog)
         {
-            return AgentRunOutcome.Failed(AgentRunReasons.TaskNotInBacklog);
+            return AgentRunOutcome.Cancelled(AgentRunReasons.TaskNotInBacklog);
         }
 
         if (task.Blocked is not null)
@@ -79,7 +80,8 @@ public sealed class AnalystRunHandler(
             return AgentRunOutcome.Failed(AgentRunReasons.Unexpected);
         }
 
-        if (open is null && taskRounds.Count >= options.MaxRounds)
+        var chainRounds = RefinementChain.Count(taskRounds, run.Trigger);
+        if (open is null && !RefinementChain.CanOpenRound(chainRounds, taskRounds.Count, run.Trigger, options))
         {
             return AgentRunOutcome.Failed(AgentRunReasons.Unexpected);
         }
@@ -89,8 +91,10 @@ public sealed class AnalystRunHandler(
         var repositoryText = await RepositoryTextAsync(context, project, repositoryBudget, cancellationToken);
 
         var roundNumber = open?.RoundNumber ?? taskRounds.Count + 1;
+        // The last round number the current chain may reach; equal to MaxRounds until a manual retry starts a new chain.
+        var lastRound = Math.Min(taskRounds.Count - chainRounds + options.MaxRounds, options.MaxManualRounds);
         var sections = AnalystPromptInput.BuildSections(
-            task, TaskKey(project, task), taskRounds, repositoryText, roundNumber, options.MaxRounds, options.MaxQuestionsPerRound,
+            task, TaskKey(project, task), taskRounds, repositoryText, roundNumber, Math.Max(lastRound, roundNumber), options.MaxQuestionsPerRound,
             callBudget, repositoryBudget);
 
         // P4, C17 (task 3.7): the task's memory (hand-overs and run summaries) as the reserved, untrusted memory section. A task
@@ -107,7 +111,12 @@ public sealed class AnalystRunHandler(
         // runtime is harmless (same value).
         run.RecordPromptTemplate(AnalystPromptInput.Template.ToString());
 
-        var asked = taskRounds.SelectMany(r => r.Questions).Select(q => q.Text).ToList();
+        // DECISION (ADR 0139): a question a retry superseded before anybody answered it may be asked again; it is still unknown.
+        // Rejected: counting it as asked, which would reject a correct new round three times and escalate the retry.
+        var asked = taskRounds
+            .SelectMany(r => r.Questions.Where(q => r.SupersededAt is null || q.IsAnswered))
+            .Select(q => q.Text)
+            .ToList();
         var call = await context.Calls.CallAsync<AnalystOutput>(
             run, plan, output => AnalystOutputValidator.Validate(output, options.MaxQuestionsPerRound, asked), cancellationToken);
         if (!call.IsSuccess)

@@ -1,7 +1,8 @@
 # Analyst agent
 
 Contract: `docs/orchestration/analyst-agent/contract.md` (R7-R9, C4, C10-C17). Runtime contract: [ADR 0115](../../adr/0115-agent-runtime-abstractions.md);
-handler decisions: [ADR 0119](../../adr/0119-analyst-handler.md). Code: `src/TaskPilot.Domain.Impl/Agents/Analyst/`
+handler decisions: [ADR 0119](../../adr/0119-analyst-handler.md); Backlog-only rounds and manual retry:
+[ADR 0139](../../adr/0139-refinement-rounds-backlog-only-and-analyst-retry.md). Code: `src/TaskPilot.Domain.Impl/Agents/Analyst/`
 (`AnalystRunHandler`, `AnalystOutputValidator`, `AnalystPromptInput`, `AnalystEffects`, `AnalystComments`, `Prompts/analyst.v1.md`,
 `AddAnalystAgent`).
 
@@ -9,21 +10,30 @@ handler decisions: [ADR 0119](../../adr/0119-analyst-handler.md). Code: `src/Tas
 
 Refine a Backlog task on explicit human request: ask only what a human must decide, propose a Fibonacci score (1, 2, 3, 5, 8, 13)
 with a rationale, or declare the task ready and promote it to ToDo. Runs only on `QueueAnalystRun` or on the automatic
-re-evaluation after the last open question of a round is answered (R1, R8); never on task creation.
+re-evaluation after the last open question of a round is answered (R1, R8); never on task creation. A round is created or
+evaluated only while the task is in Backlog (F6).
+
+**Manual retry** (`{"mode":"retry"}`, "Run analyst again"): allowed whatever the last outcome and past the automatic limit. It
+supersedes an Open round (answered or not) in the same unit of work, queues with `Trigger = Retry`, and the round that run opens
+starts a new automatic chain. A retry of a task without rounds is a normal queue.
+
+**Re-evaluation**: queued by the last answer only while the round is Open and the task is in Backlog; otherwise the answer is kept
+and nothing is queued, without an error code.
 
 ## Inputs
 
 Read when the run starts, in this order (R7):
 
 1. **Start checks** (nothing is posted and the model is not called when one fails):
-   - task not in Backlog -> Failed "Task is no longer in Backlog."; task blocked -> Failed "Task is blocked." (C4);
-   - an Open round with an unanswered question, or no Open round and `MaxRounds` rounds already used -> Failed "The run failed
+   - task not in Backlog -> Cancelled "Task left Backlog."; task blocked -> Failed "Task is blocked." (C4);
+   - an Open round with an unanswered question, or no Open round and no round allowed by the limits -> Failed "The run failed
      unexpectedly." (the queue pre-checks C10/C11 exclude both; this only covers a race with another writer).
 2. **The task**: key (`TP-7`), title, status, score, description.
 3. **The conversation**: every comment, oldest first (stable for equal timestamps), each line `[yyyy-MM-dd HH:mm UTC] human: ...`
    or `... agent: ...`. Authors are marked by kind only; no person's name or id reaches the provider.
 4. **Previous rounds**: every round of the task, by number, with outcome, proposed score, rationale, evaluation rationale, and each
-   question with its answer text (the body of the linked answer comment, ADR 0043) or `(not answered)`.
+   question with its answer text (the body of the linked answer comment, ADR 0043) or `(not answered)`. Superseded rounds are
+   included and marked `superseded by a manual retry`.
 5. **Repository context** (`IRepositoryContextProvider`, 3.5b) only when the project has a link with a successful sync
    (`RepositoryLink.HasSuccessfulSync`): query = title + newline + description, branch = the link's default branch, budget =
    `RepositoryContextShare` (default 0.4) of the call budget (see Limits). The section starts with `Commit:`, `Synced at:` and
@@ -79,7 +89,7 @@ message (appended for the retry, counted as `Llm.InvalidOutput`):
 | more than `MaxQuestionsPerRound` (5) | Ask at most 5 questions. |
 | a question under 10 or over 500 characters after trimming | Question n must be between 10 and 500 characters. |
 | two questions equal (case- and whitespace-insensitive) | Question n repeats another question of this answer. |
-| equal to a question asked in any earlier round of the task | Question n was already asked in a previous round. |
+| equal to a question asked in any earlier round of the task (unanswered questions of superseded rounds excepted) | Question n was already asked in a previous round. |
 | score outside 1, 2, 3, 5, 8, 13 | The proposed score must be one of 1, 2, 3, 5, 8, 13. |
 | rationale empty after trimming | The rationale is required. |
 | rationale over 2000 characters | The rationale must be at most 2000 characters. |
@@ -94,14 +104,14 @@ executor discards everything and applies the same output again on newer state, u
 failed unexpectedly."; the model is never called twice for one execution (review 1 R1-01). Any other outcome or a cancellation
 writes nothing but the terminal transition. `now` comes from the run clock.
 
-Re-checks on the fresh state: the project archived -> Failed "The project is archived.", nothing written (R9); the task blocked
-or no longer in Backlog -> the round is still stored (Ready, or the next round with its questions) and a Ready verdict takes the
+Re-checks on the fresh state: the project archived -> Failed "The project is archived.", nothing written (R9); the task no
+longer in Backlog -> Cancelled "Task left Backlog.", nothing written (F6); the task blocked but in Backlog -> the round is still stored (Ready, or the next round with its questions) and a Ready verdict takes the
 promotion-failure branch below.
 
 - **Open round** (all answered): `Evaluate(verdict, proposedScore, rationale, runId, now)`.
   - Ready -> preface `Analyst (round n): ready for ToDo with score s. {rationale}` -> `ToReadyRefinement` ->
     `TaskItem.PromoteToToDo(ready, Actor.Agent(), now)` with the new score.
-  - Not ready and rounds left (fewer than `MaxRounds` rounds) -> next round `Create`d with the questions (see below).
+  - Not ready and rounds left (chain under `MaxRounds`, total under `MaxManualRounds`) -> next round `Create`d with the questions (see below).
   - Not ready and no round left -> preface `Analyst (round n): proposed score s. {rationale}` and `Refinement needs a human decision:
     maximum rounds reached.`; no new round.
 - **No Open round**: ready -> round N (= rounds + 1) created with zero questions, evaluated Ready at once, ready preface,
@@ -109,7 +119,7 @@ promotion-failure branch below.
 - **New round with questions** (C17, ADR 0043): preface `Analyst (round n): proposed score s. {rationale}`, then one agent comment
   per question `Question i/m: {text}`, each created before the round so its id is linked in the `QuestionDraft`; the round stores
   the rationale and `ProducedByRunId`.
-- **Promotion failure** (task blocked or moved meanwhile): the round stays Ready (with its confirmed score), the task stays where
+- **Promotion failure** (task blocked meanwhile): the round stays Ready (with its confirmed score), the task stays where
   it is, the round's own `RefinementEvaluated` entry carries `"promotion":"Failed","error":"<code>"` (one entry, review 1 R1-15),
   and the run still succeeds; `PromoteTask` (3.1) can promote later.
 - **Activity**: `RefinementEvaluated {v, roundNumber, outcome, proposedScore, confirmedScore?, questions, promotion?, error?}` from the round's event
@@ -120,7 +130,8 @@ promotion-failure branch below.
 
 | Limit | Value |
 |---|---|
-| Rounds | `Agents__Analyst__MaxRounds` (default 3, 1..10). Rounds left = an Open round exists or fewer than MaxRounds rounds (C10). |
+| Automatic rounds | `Agents__Analyst__MaxRounds` (default 3, 1..10): rounds of the current chain (since the latest round opened by a retry). It stops opening a round; an answered Open round can still be evaluated. |
+| Total rounds | `Agents__Analyst__MaxManualRounds` (default 10, `MaxRounds`..50): every queue, retry included, answers `Refinement.MaxRoundsReached` at this total. |
 | Questions per round | `Agents__Analyst__MaxQuestionsPerRound` (default 5); 10-500 characters each. |
 | Output tokens | `Agents__Analyst__MaxOutputTokens` (default 1024). |
 | Call budget | run budget (copied from `MaxTokensPerRun` at queue time) - tokens used - output tokens; the helper refuses a call that does not fit (R4). |
@@ -132,13 +143,17 @@ promotion-failure branch below.
 Queue pre-checks in order (C11): `Projects.Archived`, `Agents.ProviderNotConfigured` (409), `Refinement.MaxRoundsReached`,
 `Refinement.QuestionsUnanswered`, `Tasks.InvalidTransition`, `Agents.RunAlreadyActive`.
 
+Retry pre-checks in order: `Projects.Archived`, `Agents.ProviderNotConfigured`, `Tasks.InvalidTransition` (not in Backlog, or
+blocked), `Agents.RunAlreadyActive`, `Refinement.MaxRoundsReached` (total).
+
 ## Failure table
 
 What the run ends with (`AgentRunReasons`, C4) and what the user sees on the task.
 
 | Situation | Run ends | Reason | What the user sees |
 |---|---|---|---|
-| Task left Backlog before start | Failed | Task is no longer in Backlog. | the reason on the run; no comment, no round |
+| Task left Backlog before start | Cancelled | Task left Backlog. | the reason on the run; no comment, no round; no model call |
+| Task left Backlog during the call | Cancelled | Task left Backlog. | the reason; no comment, round, score or promotion; usage kept |
 | Task blocked at start | Failed | Task is blocked. | the reason; nothing posted |
 | Project archived at start, or archived during the call | Failed | The project is archived. | the reason; nothing posted (R9); no model call when archived at start |
 | Open round still unanswered, or no round left, at start (race) | Failed | The run failed unexpectedly. | the reason; nothing posted |
@@ -156,7 +171,6 @@ What the run ends with (`AgentRunReasons`, C4) and what the user sees on the tas
 | Worker crash, attempts used up | Failed | Worker interrupted too many times. | the reason; nothing posted |
 | Repository provider error (not RepositoryNotSynced) | continues | (none) | normal result; the analyst saw "No repository linked" |
 | Promotion fails: task blocked during the call | Succeeded | (none) | ready comment, round Ready, task not promoted, one RefinementEvaluated entry "…, but it could not be moved to ToDo (the task is blocked)"; Promote button once unblocked |
-| Promotion not applied: a human moved the task out of Backlog during the call | Succeeded | (none) | round Ready with the analyst's confirmed score (informational: the human's move and score win), one RefinementEvaluated entry "…, not applied: the task had already left Backlog" (review 2 R2-02) |
 | A human writes to the task during the call (comment, edit, move) | as decided by the output | (none) | effects applied on the fresh task; attempt 1, one call's usage |
 | The success commit conflicts 4 times in a row | Failed | The run failed unexpectedly. | the reason; nothing posted; usage kept |
 | Max rounds reached, still not ready | Succeeded | (none) | proposed-score comment and "maximum rounds reached" comment |

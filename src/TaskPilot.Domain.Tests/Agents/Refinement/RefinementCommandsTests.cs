@@ -1,5 +1,6 @@
 using TaskPilot.Domain.Agents.Refinement;
 using TaskPilot.Domain.Agents;
+using TaskPilot.Domain.Agents.Runs;
 using TaskPilot.Domain.Common.Ids;
 using TaskPilot.Domain.Common.ValueObjects;
 using TaskPilot.Domain.Projects;
@@ -23,4 +24,46 @@ public sealed class RefinementCommandsTests
     [Fact] public async Task ConfirmRejectsAfterPromotion() { var f = new AgentApiServiceFixture(); var round = f.AddRound(1, 0, true, RefinementOutcome.Ready); f.Task.PromoteManually(Score.Create(5).Value, Actor.Human(f.User), AgentApiServiceFixture.Now); var r = await f.RefinementCommands.ConfirmScoreAsync(round.Id, 8, f.User, null, AgentApiServiceFixture.Now); Assert.Equal(RefinementErrors.AlreadyPromoted, r.Error); }
     [Fact] public async Task ConfirmRejectsRoundNotReady() { var f = new AgentApiServiceFixture(); var round = f.AddRound(1); var r = await f.RefinementCommands.ConfirmScoreAsync(round.Id, 8, f.User, null, AgentApiServiceFixture.Now); Assert.Equal(RefinementErrors.NotReady, r.Error); }
     [Fact] public async Task ConfirmSetsScoreOnReadyRoundOfBacklogTask() { var f = new AgentApiServiceFixture(); var round = f.AddRound(1, 0, true, RefinementOutcome.Ready); var r = await f.RefinementCommands.ConfirmScoreAsync(round.Id, 8, f.User, null, AgentApiServiceFixture.Now); Assert.True(r.IsSuccess); Assert.Equal(8, r.Value.ConfirmedScore!.Value.Value); }
+
+    // F6 (C11): the answer is kept, nothing is queued and no error code is reported.
+    [Fact]
+    public async Task AnswerLastAnswerTaskNotInBacklogDoesNotQueue()
+    {
+        var f = new AgentApiServiceFixture();
+        var round = f.AddRound(1);
+        Assert.True(f.Task.PromoteManually(Score.Create(5).Value, Actor.Human(f.User), AgentApiServiceFixture.Now).IsSuccess);
+
+        var result = await f.RefinementCommands.AnswerAsync(round.Id, round.Questions[0].Id, f.User, "OAuth.", AgentApiServiceFixture.Now);
+
+        Assert.False(result.Value.ReevaluationQueued);
+        Assert.Null(result.Value.ReevaluationNotQueuedReason);
+        Assert.Empty(f.Runs.Items);
+        Assert.Single(f.Task.Comments);
+    }
+
+    [Fact]
+    public async Task AnswerLastAnswerRoundStillOpenTaskInBacklogQueues()
+    {
+        var f = new AgentApiServiceFixture();
+        var round = f.AddRound(1);
+
+        var result = await f.RefinementCommands.AnswerAsync(round.Id, round.Questions[0].Id, f.User, "OAuth.", AgentApiServiceFixture.Now);
+
+        Assert.True(result.Value.ReevaluationQueued);
+        Assert.Equal(AgentRunTrigger.Normal, Assert.Single(f.Runs.Items).Trigger);
+    }
+
+    [Fact]
+    public async Task AnswerToClosedRoundFailsNotOpenDoesNotQueue()
+    {
+        var f = new AgentApiServiceFixture();
+        var round = f.AddRound(1);
+        Assert.True(round.Supersede(AgentApiServiceFixture.Now).IsSuccess);
+
+        var result = await f.RefinementCommands.AnswerAsync(round.Id, round.Questions[0].Id, f.User, "OAuth.", AgentApiServiceFixture.Now);
+
+        Assert.Equal(RefinementErrors.NotOpen, result.Error);
+        Assert.Empty(f.Runs.Items);
+        Assert.Empty(f.Task.Comments);
+    }
 }

@@ -183,11 +183,10 @@ public sealed class AnalystEffectsTests
     }
 
     [Fact]
-    public async Task TaskMovedDuringTheCallStillStoresTheRoundAndSucceeds()
+    public async Task EffectsTaskLeftBacklogBeforeCommitCancelsAndWritesNothing()
     {
-        // R1-02: the task left Backlog during the call (here: promoted by hand with an earlier round's score); the evaluation is
-        // stored, the promotion fails with InvalidTransition on the same entry, the run succeeds.
-        var h = new AnalystHarness();
+        var h = WithAnsweredOpenRound(out var open);
+        var comments = h.Task.Comments.Count;
         h.Calls.DuringCall = () =>
         {
             Ok(h.Task.PromoteManually(ScoreOf(3), Actor.Human(h.Reporter), Created.AddMinutes(1)));
@@ -197,11 +196,64 @@ public sealed class AnalystEffectsTests
 
         var outcome = await h.RunAsync();
 
-        Assert.True(outcome.IsSuccess);
+        Assert.Equal(AgentRunOutcomeKind.Cancelled, outcome.Kind);
+        Assert.Equal(AgentRunReasons.TaskNotInBacklog, outcome.Reason);
+        Assert.Same(open, Assert.Single(h.Rounds.Items));
+        Assert.Equal(RefinementOutcome.Open, open.Outcome);
+        Assert.Equal(comments, h.Task.Comments.Count);
+        Assert.Equal(ScoreOf(3), h.Task.Score);
+        Assert.Empty(h.Task.DomainEvents);
+        Assert.Empty(h.Tasks.Updated);
+    }
+
+    [Fact]
+    public async Task EffectsRetryRunCreatesRoundStartedByRetry()
+    {
+        var h = new AnalystHarness { Options = AnalystOptions.Default with { MaxRounds = 1 } };
+        h.AddClosedRound(Q1);
+        h.UseRetryRun();
+        h.Calls.Outputs.Add(NotReady(Q2));
+
+        Assert.True((await h.RunAsync()).IsSuccess);
+
+        var round = h.Rounds.Items[^1];
+        Assert.Equal(2, round.RoundNumber);
+        Assert.True(round.StartedByRetry);
+        Assert.Contains("opens round 2 of at most 2", h.SectionText(AnalystPromptInput.LimitsSection), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task PromptIncludesSupersededRoundQuestionsAsHistory()
+    {
+        var h = new AnalystHarness();
+        Ok(h.AddRound(Q1).Supersede(Created));
+        h.UseRetryRun();
+        // A question nobody answered before the retry may be asked again.
+        h.Calls.Outputs.Add(NotReady(Q1));
+
+        Assert.True((await h.RunAsync()).IsSuccess);
+
+        var history = h.SectionText(PromptSectionNames.PreviousRounds);
+        Assert.Contains("superseded by a manual retry", history, StringComparison.Ordinal);
+        Assert.Contains(Q1, history, StringComparison.Ordinal);
+        Assert.Contains("(not answered)", history, StringComparison.Ordinal);
+        Assert.Empty(h.Calls.Rejections);
+        Assert.Equal(2, h.Rounds.Items.Count);
+    }
+
+    [Fact]
+    public async Task EffectsTaskBlockedBeforeCommitKeepsR102BehaviourRoundStoredPromotionFails()
+    {
+        var h = new AnalystHarness();
+        h.Calls.DuringCall = () => Ok(h.Task.FlagBlocked("Waiting.", Actor.Human(h.Reporter), Created));
+        h.Calls.Outputs.Add(Ready(5));
+
+        Assert.True((await h.RunAsync()).IsSuccess);
+
         var round = Assert.Single(h.Rounds.Items);
         Assert.Equal(RefinementOutcome.Ready, round.Outcome);
-        Assert.Equal(TaskStatus.ToDo, h.Task.Status);
-        Assert.Equal("Tasks.InvalidTransition", Assert.Single(round.DomainEvents.OfType<RefinementRoundEvaluated>()).PromotionError);
+        Assert.Equal("Tasks.Blocked", Assert.Single(round.DomainEvents.OfType<RefinementRoundEvaluated>()).PromotionError);
+        Assert.Equal(TaskStatus.Backlog, h.Task.Status);
     }
 
     [Fact]

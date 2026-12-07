@@ -187,6 +187,19 @@ public class AgentRunExecutorTests
     }
 
     [Fact]
+    public async Task CancelledOutcomeWithReasonCancelsRunAsAgentAndKeepsReason()
+    {
+        _h.Handle((_, _) => Done(AgentRunOutcome.Cancelled(AgentRunReasons.TaskNotInBacklog)));
+        var run = _h.Queue();
+
+        await _h.ExecuteAsync(run);
+
+        Assert.Equal(AgentRunStatus.Cancelled, run.Status);
+        Assert.Equal("Task left Backlog.", run.FailureReason);
+        Assert.Empty(_h.Store.CommittedEffects);
+    }
+
+    [Fact]
     public async Task EscalatedOutcomeEscalatesRun()
     {
         _h.Handle((_, _) => Done(AgentRunOutcome.Escalated(EscalationKind.Blocked, AgentRunReasons.InvalidOutput)));

@@ -24,7 +24,8 @@ public sealed class RefinementQueries(ProjectAccessGuard access, IRefinementRoun
         var activeRuns = await runs.GetActiveByTaskAsync(taskId, ct);
         var active = activeRuns.Count == 0 ? null : activeRuns[0];
         var open = await rounds.GetLatestOpenByTaskAsync(taskId, ct);
-        var maxReached = used >= options.MaxRounds && open is null;
+        var maxReached = used >= options.MaxManualRounds || (open is null && !RefinementChain.CanOpenRound(
+            RefinementChain.Count(roundItems, AgentRunTrigger.Normal), used, AgentRunTrigger.Normal, options));
         var config = await QueueCheck(guarded.Value.Project.Archived, task.Status, task.Blocked is not null, maxReached, open, active, ct);
         return Result.Success(new RefinementRoundsReadModel(roundItems,
             new AnalystAvailabilityReadModel(config is null, config?.Code, active?.Id.Value, used, options.MaxRounds)));

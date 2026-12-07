@@ -26,13 +26,28 @@ public sealed class AgentRunsController(AgentRunCommands commands, AgentRunQueri
     /// </remarks>
     [HttpPost("tasks/{taskId:guid}/analyst-runs", Name = "QueueAnalystRun")]
     [ProducesResponseType<AgentRunResponse>(StatusCodes.Status202Accepted)]
+    [ValidationProblemResponse]
     [ProblemResponse(StatusCodes.Status401Unauthorized)]
     [ProblemResponse(StatusCodes.Status404NotFound)]
     [ProblemResponse(StatusCodes.Status409Conflict)]
     [ProblemResponse(StatusCodes.Status429TooManyRequests)]
-    public async Task<IActionResult> QueueAnalystRun(Guid taskId, CancellationToken cancellationToken)
+    public async Task<IActionResult> QueueAnalystRun(
+        Guid taskId,
+        [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] QueueAnalystRunRequest? request = null,
+        CancellationToken cancellationToken = default)
     {
-        var result = await commands.QueueAnalystAsync(TaskItemId.From(taskId), currentUser.UserId, clock.GetUtcNow(), cancellationToken);
+        // A number outside the enum binds, so it is refused here like an unknown name.
+        var mode = request?.Mode ?? AnalystRunMode.Normal;
+        if (!Enum.IsDefined(mode))
+        {
+            ModelState.AddModelError("mode", "Mode must be normal or retry.");
+            return ValidationProblemFactory.Create(ControllerContext);
+        }
+
+        var result = await commands.QueueAnalystAsync(
+            TaskItemId.From(taskId), currentUser.UserId,
+            mode == AnalystRunMode.Retry ? AgentRunTrigger.Retry : AgentRunTrigger.Normal,
+            clock.GetUtcNow(), cancellationToken);
         if (result.IsFailure) return result.Error.ToProblem(HttpContext);
         Response.Headers.Location = $"/api/v1/agent-runs/{result.Value.Id.Value}";
         Response.Headers.RetryAfter = "2";
