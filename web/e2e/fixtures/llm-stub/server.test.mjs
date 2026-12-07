@@ -176,6 +176,59 @@ test('pipeline bad-edit: implementer search text not in README', async () => {
   assert.notEqual((await pipelineOutput('implementer', '[stub:pipeline-bad-edit]')).edits[0].search, 'Hello World!');
 });
 
+test('pipeline-retry-pass: first run implementer returns a search not in README on every attempt', async () => {
+  await reset();
+  await pipelineChat('planner', '[stub:pipeline-retry-pass]', 'TP-902');
+  for (let attempt = 0; attempt < 3; attempt++) {
+    // A retry is still the same run: only the planner starts a new run.
+    const result = output((await pipelineChat('implementer', '[stub:pipeline-retry-pass]', 'TP-902')).body);
+    assert.notEqual(result.edits[0].search, 'Hello World!');
+  }
+});
+
+test('pipeline-retry-pass: second run (new planner call) returns the passing script', async () => {
+  await pipelineChat('planner', '[stub:pipeline-retry-pass]', 'TP-903');
+  await pipelineChat('implementer', '[stub:pipeline-retry-pass]', 'TP-903');
+  await pipelineChat('planner', '[stub:pipeline-retry-pass]', 'TP-903');
+  const result = output((await pipelineChat('implementer', '[stub:pipeline-retry-pass]', 'TP-903')).body);
+  assert.equal(result.edits[0].search, 'Hello World!');
+});
+
+test('pipeline-retry-pass: state is per task', async () => {
+  await reset();
+  await pipelineChat('planner', '[stub:pipeline-retry-pass]', 'TP-904');
+  await pipelineChat('implementer', '[stub:pipeline-retry-pass]', 'TP-904');
+  await pipelineChat('planner', '[stub:pipeline-retry-pass]', 'TP-905');
+  const result = output((await pipelineChat('implementer', '[stub:pipeline-retry-pass]', 'TP-905')).body);
+  assert.notEqual(result.edits[0].search, 'Hello World!');
+});
+
+test('analyst-late: response delayed by STUB_ANALYST_LATE_MS', async () => {
+  const prior = process.env.STUB_ANALYST_LATE_MS;
+  process.env.STUB_ANALYST_LATE_MS = '60';
+  try {
+    const start = Date.now();
+    const { response, body } = await chat('[stub:analyst-late]');
+    assert.equal(response.status, 200);
+    assert.ok(Date.now() - start >= 50);
+    assert.equal(output(body).isReady, true);
+  } finally {
+    if (prior === undefined) delete process.env.STUB_ANALYST_LATE_MS;
+    else process.env.STUB_ANALYST_LATE_MS = prior;
+  }
+});
+
+test('pipeline-whole-file: implementer returns one replaceFile edit with full README content', async () => {
+  const result = output((await pipelineChat('implementer', '[stub:pipeline-whole-file]', 'TP-WHOLE')).body);
+  assert.equal(result.edits.length, 1);
+  assert.deepEqual(result.edits[0], { path: 'README', kind: 'replaceFile', search: null, replace: null, content: '# TaskPilot\n\nHello TaskPilot!\n\nTaskPilot end-to-end fixture note.\n' });
+});
+
+test('existing scenarios unchanged', async () => {
+  assert.equal(output((await chat('[stub:ready]')).body).isReady, true);
+  assert.equal(output((await pipelineChat('reviewer', '[stub:pipeline-bounce1]', 'TP-EXISTING')).body).outcome, 'bounce');
+});
+
 test('pipeline slow: responses delayed', async () => {
   const start = Date.now();
   const { response } = await pipelineChat('planner', '[stub:pipeline-slow]', 'TP-SLOW');
