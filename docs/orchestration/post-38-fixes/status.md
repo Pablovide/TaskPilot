@@ -147,3 +147,10 @@ rules: `shared-rules.md` (section 0 + shared rules, part of every brief).
   note (commit its spec work, revert the old-batch screenshots, finish specs, full suite, report), then the live smoke
   (`E2E_PIPELINE_LIVE=1`, Spoon-Knife S/M/L), phases 6 (cross-review) and 7 (verification, final summary). Stack still running
   from d3a3034 (e2e override + --profile ai).
+- WS5b resumed after the session-limit stop (send delivered, unlike 3.8) and finished: f6f250b, 93f2f16; merged without conflict.
+  Every named spec and the five 1440x900 screenshots in `screens/` (lead viewed task-detail-expanded and agent-run-retry: the
+  escalated run shows Implementer "stopped", `Detail: Edit #1 (README): SearchNotFound` and Retry with the optional instruction:
+  F8a visible). Suite in foreground groups: 180+6+81+44 = 311 passed, 27 skipped, the 3.5b project-settings focus flake once
+  (passed on rerun); no product defect, no fixme. Old-batch screenshots reverted, not committed. Accepted DECISION: the F6
+  late-run E2E sets the task status via `sqlcmd` because C4 (no Move while any run is active) now closes the API path to the race
+  entirely: C4 is a second, independent guard for F6 on top of the commit-time check (C11).
