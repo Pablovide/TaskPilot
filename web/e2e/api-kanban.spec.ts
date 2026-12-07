@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type APIResponse } from "@playwright/test";
-import { findProjectId, sharedSession, type ApiSession } from "./support";
+import { findProjectId, restoreProvider, sharedSession, useStubProvider, waitAgentRun, type ApiSession } from "./support";
 
 // API-level E2E of the Kanban write API (task 3.1) against the running stack. Every test creates its own task
 // in a seeded project and depends on no other test's data or order. Credentials come from the environment
@@ -138,7 +138,7 @@ test.describe("Kanban write API", () => {
     }
   });
 
-  test("invalid transitions answer 409, a missing score 400, Done is terminal", async ({ request }) => {
+  test("invalid transitions answer 409, a missing score 400, Done does not go to Doing or Review", async ({ request }) => {
     const { task, etag } = await createTask(request);
     await expectProblem(await move(request, task.id, etag, { to: "Doing" }), 409, "Tasks.InvalidTransition");
     await expectProblem(await move(request, task.id, etag, { to: "ToDo" }), 400, "Tasks.ScoreRequired", true);
@@ -152,8 +152,8 @@ test.describe("Kanban write API", () => {
       expect(r.status(), await r.text()).toBe(200);
       e = etagOf(r);
     }
-    for (const to of ["Backlog", "ToDo", "Doing", "Review"]) {
-      await expectProblem(await move(request, task.id, e, { to, ...(to === "ToDo" ? { score: 3 } : {}) }), 409, "Tasks.InvalidTransition");
+    for (const to of ["Doing", "Review"]) {
+      await expectProblem(await move(request, task.id, e, { to }), 409, "Tasks.InvalidTransition");
     }
   });
 
@@ -294,5 +294,80 @@ test.describe("Kanban write API", () => {
     const { task: after, etag: afterEtag } = await getTask(request, id);
     expect(after.status).toBe("Backlog");
     expect(afterEtag).toBe(etag);
+  });
+
+  /** A scored task assigned to Ada, walked forward to `status`. */
+  async function taskIn(request: APIRequestContext, status: "ToDo" | "Doing" | "Review" | "Done") {
+    const created = await createTask(request);
+    const assigned = await assignAda(request, created.task.id, created.etag);
+    expect(assigned.status(), await assigned.text()).toBe(200);
+    let etag = etagOf(assigned);
+    for (const to of ["ToDo", "Doing", "Review", "Done"]) {
+      const res = await move(request, created.task.id, etag, { to, ...(to === "ToDo" ? { score: 3 } : {}) });
+      expect(res.status(), await res.text()).toBe(200);
+      etag = etagOf(res);
+      if (to === status) break;
+    }
+    return { id: created.task.id as string, etag };
+  }
+  async function moved(request: APIRequestContext, id: string, etag: string, data: Json) {
+    const res = await move(request, id, etag, data);
+    expect(res.status(), await res.text()).toBe(200);
+    return { task: (await res.json()) as Json, etag: etagOf(res) };
+  }
+
+  test("every new move pair succeeds", async ({ request }) => {
+    for (const [from, to] of [["Doing", "ToDo"], ["Review", "ToDo"], ["Done", "ToDo"], ["Done", "Backlog"]] as const) {
+      const t = await taskIn(request, from);
+      const result = await moved(request, t.id, t.etag, { to });
+      expect(result.task, `${from}>${to}`).toMatchObject({ status: to, score: 3, assignee: { kind: "Human", userId: ada.userId } });
+      await expectConsistent(request, t.id, result.etag, { status: to });
+    }
+  });
+
+  test("Done reopen clears resolvedAt", async ({ request }) => {
+    for (const to of ["ToDo", "Backlog"]) {
+      const t = await taskIn(request, "Done");
+      expect((await getTask(request, t.id)).task.resolvedAt).toEqual(expect.any(String));
+      expect((await moved(request, t.id, t.etag, { to })).task.resolvedAt).toBeNull();
+    }
+  });
+
+  test("Backlog to ToDo without score keeps existing score", async ({ request }) => {
+    const t = await taskIn(request, "ToDo");
+    const back = await moved(request, t.id, t.etag, { to: "Backlog" });
+    expect((await moved(request, t.id, back.etag, { to: "ToDo" })).task).toMatchObject({ status: "ToDo", score: 3 });
+  });
+
+  test("blocked task can move back to ToDo and Backlog", async ({ request }) => {
+    const t = await taskIn(request, "Review");
+    const block = await request.post(`${API}/tasks/${t.id}/block`, { headers: as(admin, { "If-Match": t.etag }), data: { reason: "waiting" } });
+    expect(block.status(), await block.text()).toBe(200);
+    const todo = await moved(request, t.id, etagOf(block), { to: "ToDo" });
+    expect(todo.task.blocked).toBeTruthy();
+    const backlog = await moved(request, t.id, todo.etag, { to: "Backlog" });
+    expect(backlog.task.blocked).toBeTruthy();
+    // The task lives in a seeded project: leave no blocked card behind (smoke.spec counts them).
+    const unblock = await request.post(`${API}/tasks/${t.id}/unblock`, { headers: as(admin, { "If-Match": backlog.etag }) });
+    expect(unblock.status(), await unblock.text()).toBe(200);
+  });
+
+  test("move refused with AgentRunActive while a run is active", async ({ request }) => {
+    const previous = await useStubProvider(request, admin);
+    try {
+      const { task } = await createTask(request, `${uniq("active-run")} [stub:slow]`);
+      const queued = await request.post(`${API}/tasks/${task.id}/analyst-runs`, { headers: as(admin) });
+      expect(queued.status(), await queued.text()).toBe(202);
+      const runId = (await queued.json()).id as string;
+      await waitAgentRun(request, admin, runId, 30_000, (run) => run.status === "Running");
+      const { etag } = await getTask(request, task.id);
+      await expectProblem(await move(request, task.id, etag, { to: "ToDo", score: 3 }), 409, "Tasks.AgentRunActive");
+      expect((await getTask(request, task.id)).task.status).toBe("Backlog");
+      await request.post(`${API}/agent-runs/${runId}/cancellation`, { headers: as(admin) });
+      await waitAgentRun(request, admin, runId, 60_000);
+      await moved(request, task.id, (await getTask(request, task.id)).etag, { to: "ToDo", score: 3 });
+    } finally {
+      await restoreProvider(request, admin, previous);
+    }
   });
 });

@@ -11,6 +11,7 @@ import {
   apiGetTask,
   apiMove,
   apiPatch,
+  apiRemoveAttachment,
   apiRemoveLink,
   apiUpload,
   archiveProject,
@@ -392,5 +393,46 @@ test.describe("activity", () => {
     await apiPatch(request, s.ada, t.id, etag, { title: label("both"), description: "And another one." });
     const items = (await apiActivity(request, s.ada, t.id)).filter((e) => e.type === "DetailsEdited").map((e) => JSON.parse(e.data).fields);
     expect(items).toEqual([["title", "description"], ["description"]]);
+  });
+});
+
+test.describe("attachment removal (F2, C5)", () => {
+  async function uploaded(request: APIRequestContext, taskId: string, name = "remove-me.pdf") {
+    const up = await apiUpload(request, s.ada, taskId, pdf(makeBuffer(64), name));
+    expect(up.status(), await up.text()).toBe(201);
+    return ((await up.json()) as Json).id as string;
+  }
+  const names = async (request: APIRequestContext, taskId: string) =>
+    (((await (await request.get(`${API}/tasks/${taskId}/attachments`, { headers: as(s.ada) })).json()) as { items: Json[] }).items).map((i) => i.fileName);
+
+  test("RemoveAttachment 204 then 404", async ({ request }) => {
+    const t = await newTask(request);
+    const id = await uploaded(request, t.id);
+    // Any member with access may remove it, not only the uploader.
+    const removed = await apiRemoveAttachment(request, s.grace, t.id, id, await currentEtag(request, s.grace, t.id));
+    expect(removed.status(), await removed.text()).toBe(204);
+    expect(await names(request, t.id)).toEqual([]);
+    await expectProblem(await apiRemoveAttachment(request, s.ada, t.id, id, await currentEtag(request, s.ada, t.id)), 404, "Tasks.AttachmentNotFound");
+    expect((await request.get(`${API}/tasks/${t.id}/attachments/${id}/content`, { headers: as(s.ada) })).status()).toBe(404);
+  });
+
+  test("RemoveAttachment needs If-Match (428) and fresh version (412)", async ({ request }) => {
+    const t = await newTask(request);
+    const id = await uploaded(request, t.id);
+    const stale = await currentEtag(request, s.ada, t.id);
+    await apiPatch(request, s.ada, t.id, stale, { title: label("renamed") });
+    await expectProblem(await apiRemoveAttachment(request, s.ada, t.id, id), 428, "Concurrency.PreconditionRequired");
+    await expectProblem(await apiRemoveAttachment(request, s.ada, t.id, id, stale), 412, "Concurrency.PreconditionFailed");
+    expect(await names(request, t.id)).toEqual(["remove-me.pdf"]);
+  });
+
+  test("RemoveAttachment records AttachmentRemoved activity", async ({ request }) => {
+    const t = await newTask(request);
+    const id = await uploaded(request, t.id, "evidence.pdf");
+    expect((await apiRemoveAttachment(request, s.ada, t.id, id, await currentEtag(request, s.ada, t.id))).status()).toBe(204);
+    const entries = (await apiActivity(request, s.ada, t.id)).filter((e) => e.type === "AttachmentRemoved");
+    expect(entries).toHaveLength(1);
+    expect(JSON.parse(entries[0].data)).toMatchObject({ attachmentId: id, fileName: "evidence.pdf" });
+    expect(entries[0].actor).toMatchObject({ kind: "Human", userId: s.ada.userId });
   });
 });

@@ -3,7 +3,9 @@ import type { Board, TaskCard, TaskStatus } from "../src/lib/api/types";
 import { moveCardInBoard, replaceCardVersion } from "../src/lib/board/cache";
 import { MIN_GAP, fullIndexFromVisible, positionAt } from "../src/lib/board/position";
 import { GENERIC_SENTENCE, describeActivity, describeActivityChip, formatAbsoluteTime, formatEstimatedCost, formatBytes, formatDateUtc, formatRelativeTime, parseActivityData } from "../src/lib/activity";
-import { COLUMN_ORDER, REASON_BLOCKED, REASON_DONE, REASON_NOT_ALLOWED, canDrop, isForward } from "../src/lib/board/transitions";
+import { COLUMN_ORDER, REASON_BLOCKED, REASON_DONE, REASON_NOT_ALLOWED, allowedTargets, canDrop, isForward } from "../src/lib/board/transitions";
+import { analystRetryDisabledReason, isRetryableRun, retryDisabledReason } from "../src/lib/api/retry";
+import { isCountSection, sectionDefaults, sectionStorageKey, type SectionId } from "../src/lib/sections";
 import { describePipelineStages, gitApplyCommand, handoverBlockers, missingContextQuestion, patchFileName, parseUnifiedDiff, reviewLabel, stageChipLabel } from "../src/lib/api/pipeline";
 
 // DECISION: the pure board modules (C6) are imported straight from src/ and run under the Playwright runner without a page
@@ -21,6 +23,11 @@ const FOR_DRAG_VALID = new Set([
   "ToDo>Backlog",
   "Doing>Backlog",
   "Review>Backlog",
+  // C2 (post-3.8): back to ToDo from Doing and Review, and both reopen moves out of Done.
+  "Doing>ToDo",
+  "Review>ToDo",
+  "Done>Backlog",
+  "Done>ToDo",
 ]);
 
 const human = { kind: "Human" as const, userId: "u1" };
@@ -53,10 +60,8 @@ test.describe("transitions.canDrop mirrors TaskTransitions.ForDrag", () => {
     for (const to of COLUMN_ORDER) {
       test(`${from} -> ${to}`, () => {
         const result = canDrop(card(from), to);
-        if (from === "Done") {
-          expect(result).toEqual({ ok: false, reason: REASON_DONE });
-        } else if (from === to) {
-          expect(result).toEqual({ ok: true });
+        if (from === to) {
+          expect(result).toEqual(from === "Done" ? { ok: false, reason: REASON_DONE } : { ok: true });
         } else if (FOR_DRAG_VALID.has(`${from}>${to}`)) {
           expect(result.ok).toBe(true);
         } else {
@@ -66,11 +71,28 @@ test.describe("transitions.canDrop mirrors TaskTransitions.ForDrag", () => {
     }
   }
 
-  test("exactly the 8 ForDrag pairs are valid across columns", () => {
+  test("transitions mirror C2 table", () => {
     const valid: string[] = [];
-    for (const from of COLUMN_ORDER) for (const to of COLUMN_ORDER) if (from !== to && from !== "Done" && canDrop(card(from), to).ok) valid.push(`${from}>${to}`);
-    expect(new Set(valid)).toEqual(FOR_DRAG_VALID);
-    expect(valid).toHaveLength(8);
+    for (const from of COLUMN_ORDER) {
+      for (const to of COLUMN_ORDER) {
+        if (from === to) continue;
+        const ok = canDrop(card(from), to).ok;
+        expect(ok, `${from}>${to}`).toBe(FOR_DRAG_VALID.has(`${from}>${to}`));
+        expect(allowedTargets(from).includes(to), `allowedTargets ${from}>${to}`).toBe(ok);
+        if (ok) valid.push(`${from}>${to}`);
+      }
+    }
+    expect(valid).toHaveLength(12);
+  });
+
+  test("Done drags to ToDo and Backlog only", () => {
+    expect([...allowedTargets("Done")].sort()).toEqual(["Backlog", "ToDo"]);
+    expect(canDrop(card("Done"), "ToDo")).toEqual({ ok: true });
+    expect(canDrop(card("Done"), "Backlog")).toEqual({ ok: true });
+    for (const to of ["Doing", "Review"] as const) expect(canDrop(card("Done"), to)).toEqual({ ok: false, reason: REASON_NOT_ALLOWED });
+    expect(canDrop(card("Done"), "Done")).toEqual({ ok: false, reason: REASON_DONE });
+    // A block does not stop a backward move.
+    expect(canDrop(card("Done", { blocked: blockedInfo }), "ToDo")).toEqual({ ok: true });
   });
 
   test("requirements: Backlog->ToDo needs a score, ToDo->Doing needs an assignee only when there is none", () => {
@@ -90,6 +112,7 @@ test.describe("transitions.canDrop mirrors TaskTransitions.ForDrag", () => {
     // backwards
     expect(canDrop(card("Review", blocked), "Doing")).toEqual({ ok: true });
     for (const from of ["ToDo", "Doing", "Review"] as const) expect(canDrop(card(from, blocked), "Backlog")).toEqual({ ok: true });
+    for (const from of ["Doing", "Review"] as const) expect(canDrop(card(from, blocked), "ToDo")).toEqual({ ok: true });
     // same column
     expect(canDrop(card("Doing", blocked), "Doing")).toEqual({ ok: true });
     // an invalid pair is "not allowed", not "blocked"
@@ -253,6 +276,9 @@ test.describe("activity.describeActivity: one sentence per ActivityType", () => 
     ["AgentRunFinished", "reserved type", { v: 1 }, "finished an agent run"],
     ["AgentStageCompleted", "review bounce", { v: 1, stage: "Reviewer", cycle: 2, outcome: "Bounce" }, "completed the reviewer stage, cycle 2 (bounced the change back)"],
     ["AgentHandover", "agent handover", { v: 1, branch: "tp-1", instruction: "Add retry", to: { kind: "Agent" } }, `handed this to AI Agent on branch tp-1: ${String.fromCharCode(0x201c)}Add retry${String.fromCharCode(0x201d)}`],
+    ["AttachmentRemoved", "removed upload", { v: 1, attachmentId: "a1", fileName: "design.pdf" }, "removed the attachment design.pdf"],
+    ["AgentRunRetried", "pipeline retry", { v: 1, runId: "r2", kind: "Pipeline", previousRunId: "r1" }, "retried the pipeline"],
+    ["AgentRunRetried", "analyst retry", { v: 1, runId: "r2", kind: "Analyst" }, "retried the analyst"],
     ["SummaryAdded", "agent summary", { v: 1, authorKind: "Agent", runId: "r1", outcome: "Completed" }, "added a run summary (completed)"],
   ];
   for (const [type, label, data, expected] of cases) {
@@ -263,14 +289,14 @@ test.describe("activity.describeActivity: one sentence per ActivityType", () => 
     });
   }
 
-  test("all 19 ActivityTypes have a case", () => {
+  test("all 21 ActivityTypes have a case", () => {
     const all = [
       "TaskCreated", "StatusChanged", "Assigned", "Reassigned", "Blocked", "Unblocked", "CommentAdded", "AgentRunQueued",
       "RefinementEvaluated", "AgentRunStarted", "AgentRunFinished",
       "DetailsEdited", "CommentEdited", "AttachmentAdded", "LinkAdded", "LinkRemoved",
-      "AgentStageCompleted", "AgentHandover", "SummaryAdded",
+      "AgentStageCompleted", "AgentHandover", "SummaryAdded", "AttachmentRemoved", "AgentRunRetried",
     ];
-    expect(all).toHaveLength(19);
+    expect(all).toHaveLength(21);
     const covered = new Set(cases.map(([type]) => type));
     for (const type of all) expect(covered, type).toContain(type);
   });
@@ -511,5 +537,70 @@ test.describe("agent hand-over pure helpers (P3, C13, P10)", () => {
     expect(missingContextQuestion([stage(planner("Asked first")), stage(implementer("   "))])).toBe("Asked first");
     expect(missingContextQuestion([stage(null)])).toBeUndefined();
     expect(missingContextQuestion(null)).toBeUndefined();
+  });
+});
+
+test.describe("post-3.8 pure helpers (F1, F4)", () => {
+  test("section defaults per F1", () => {
+    expect(sectionDefaults("description")).toBe(true);
+    expect(sectionDefaults("attachments")).toBe(true);
+    expect(sectionDefaults("refinement", { taskStatus: "Backlog" })).toBe(true);
+    expect(sectionDefaults("refinement", { taskStatus: "ToDo" })).toBe(false);
+    expect(sectionDefaults("agent-run", { runActive: true })).toBe(true);
+    expect(sectionDefaults("agent-run", { runActive: false })).toBe(false);
+    expect(sectionDefaults("proposal", { taskStatus: "Review" })).toBe(true);
+    expect(sectionDefaults("proposal", { taskStatus: "Done" })).toBe(false);
+    for (const id of ["memory", "comments", "activity", "links"] as SectionId[]) {
+      expect(isCountSection(id), id).toBe(true);
+      expect(sectionDefaults(id), id).toBeUndefined();
+      expect(sectionDefaults(id, { count: 0 }), id).toBe(true);
+      expect(sectionDefaults(id, { count: 3 }), id).toBe(true);
+      expect(sectionDefaults(id, { count: 4 }), id).toBe(false);
+    }
+    for (const id of ["description", "attachments", "refinement", "agent-run", "proposal"] as SectionId[]) expect(isCountSection(id), id).toBe(false);
+    expect(sectionStorageKey("u1", "comments")).toBe("taskpilot.section.u1.comments");
+  });
+
+  test("retryDisabledReason cases", () => {
+    const run = { id: "r1", kind: "Pipeline" as const, status: "Escalated" as const };
+    const task = { status: "Doing" as const, assignee: { kind: "Agent" as const, userId: null }, blocked: null };
+    const user = { id: "u1" };
+    const repository = { syncStatus: "Succeeded" as const, lastSyncedAt: "2026-12-07T10:00:00Z" };
+    const ctx = { runs: [run], repository };
+    expect(retryDisabledReason(run, task, user, ctx)).toBeNull();
+    for (const status of ["Failed", "Cancelled"] as const) expect(isRetryableRun({ kind: "Pipeline", status })).toBe(true);
+    for (const status of ["Queued", "Running", "Succeeded"] as const) expect(isRetryableRun({ kind: "Pipeline", status })).toBe(false);
+    expect(isRetryableRun({ kind: "Analyst", status: "Failed" })).toBe(false);
+    expect(retryDisabledReason(run, task, null, ctx)).toBe("Sign in to retry.");
+    expect(retryDisabledReason(run, task, user, { ...ctx, projectArchived: true })).toBe("The project is archived.");
+    expect(retryDisabledReason({ ...run, status: "Succeeded" }, task, user, ctx)).toBe("Only a failed, escalated or cancelled pipeline run can be retried.");
+    expect(retryDisabledReason(run, task, user, { ...ctx, runs: [{ id: "r2", status: "Failed" }, run] })).toBe("A newer run exists for this task.");
+    expect(retryDisabledReason(run, task, user, { ...ctx, runs: [{ id: "r2", status: "Running" }, run] })).toBe("An agent run is already active on this task.");
+    expect(retryDisabledReason(run, { ...task, assignee: null }, user, ctx)).toBe("The task is no longer assigned to the AI Agent.");
+    expect(retryDisabledReason(run, task, user, { ...ctx, providerMissing: true })).toContain("No AI provider is configured.");
+    for (const repo of [null, { ...repository, lastSyncedAt: null }]) {
+      expect(retryDisabledReason(run, task, user, { ...ctx, repository: repo })).toBe("The project needs a linked repository with a successful sync.");
+    }
+    for (const status of ["Backlog", "Done"] as const) {
+      expect(retryDisabledReason(run, { ...task, status }, user, ctx)).toBe("Only a task in ToDo, Doing or Review can be retried.");
+    }
+    const blocked = (setByAgent: boolean) => ({ ...task, blocked: { setByAgent } as never });
+    expect(retryDisabledReason(run, blocked(true), user, ctx)).toBeNull();
+    expect(retryDisabledReason(run, blocked(false), user, ctx)).toBe("A person blocked this task. Clear the block first.");
+  });
+
+  test("analystRetryDisabledReason cases", () => {
+    const task = { status: "Backlog" as const, blocked: null };
+    const rounds = [{ id: "r1" }];
+    expect(analystRetryDisabledReason(task, rounds, false)).toBeNull();
+    // The automatic round limit does not stop a manual retry (the total cap is the server's 409).
+    expect(analystRetryDisabledReason(task, rounds, false, "Refinement.MaxRoundsReached")).toBeNull();
+    expect(analystRetryDisabledReason(task, rounds, false, "Projects.Archived")).toBe("The project is archived.");
+    expect(analystRetryDisabledReason(task, rounds, false, "Agents.ProviderNotConfigured")).toContain("No AI provider is configured.");
+    const refused = "Only unblocked tasks in Backlog can be refined.";
+    expect(analystRetryDisabledReason({ ...task, status: "ToDo" }, rounds, false)).toBe(refused);
+    expect(analystRetryDisabledReason({ ...task, blocked: {} as never }, rounds, false)).toBe(refused);
+    expect(analystRetryDisabledReason(task, rounds, true)).toBe("The analyst is already working on this task.");
+    expect(analystRetryDisabledReason(task, [], false)).toBe("Ask the analyst first.");
   });
 });
