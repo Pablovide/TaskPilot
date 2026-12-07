@@ -154,3 +154,20 @@ rules: `shared-rules.md` (section 0 + shared rules, part of every brief).
   (passed on rerun); no product defect, no fixme. Old-batch screenshots reverted, not committed. Accepted DECISION: the F6
   late-run E2E sets the task status via `sqlcmd` because C4 (no Move while any run is active) now closes the API path to the race
   entirely: C4 is a second, independent guard for F6 on top of the commit-time check (C11).
+- Live smoke (lead, `--profile ai`, `E2E_PIPELINE_LIVE=1`, Ollama `qwen2.5:3b` on CPU, one run each, stack from d3a3034; G6 data,
+  not a gate): README greeting (Hello-World) Succeeded, P/I/R Pass, 3 958 tokens, 56.4 s, 7-line patch touching README only. F8
+  samples on Spoon-Knife: **S** Succeeded (P/I/R Pass, 10 450 tokens, 73.2 s); **M** Succeeded (P/I/R Pass at the first implementer
+  attempt, 5 653 tokens, 53.6 s); **L** Succeeded after 3 reviewer bounces (9 stages, 21 000 tokens, 136.8 s). Before the fix M and L
+  escalated Blocked "invalid after 3 attempts" (lead-repro-f8.md). One run per sample: the model is nondeterministic (M passed once
+  and failed once before the fix), so this is evidence, not a guarantee. F8 (d) did not trigger: no model-limitation entry needed.
+- Review 1 (Claude Code, ctx_aeef6468f5f8, d064898): 2 high, 7 low; verdicts (b) F6 invariant pass, (d) F3 pass, (e) F2 pass,
+  (a) pass with doc defects, (c) fail on line-number stripping, (f) pass except R1-04. Lead triage:
+  - FIXED R1-01 (high) and R1-02 (high), R1-03 (low): copied `n| ` prefixes are stripped only when the file has no line of that
+    shape, and the replacement only when every line of it is numbered; `replaceFile` the same (`SearchMatcher.HasNumberedLines`).
+    Tests EditSetReplaceFileOfNumberedFileKeepsRealPrefixes, EditSetModifyNumberedSearchKeepsRealNumberedLinesInReplacement,
+    EditSetModifyNumberedSearchInNumberedFileIsNotStripped (all three failed before the fix, lead-checked).
+  - FIXED R1-04 (low): Retry requires `syncStatus === "Succeeded"` too; logic.spec cases Failed and Syncing.
+  - FIXED R1-05..R1-09 (low): flows agent-run.md / reassignment.md describe RetryAgentRun; task-status.md row 12
+    ReturnToDoingOnRetry; refinement-round.md sequence uses the new Create signature; rule-coverage E-04 cites current tests; ADR
+    0127 header and body name the removed placeholder note.
+  Build 0 warnings, format clean, Domain 2356 + Api 817 (14 skipped), web lint/typecheck green, logic.spec 143/143.

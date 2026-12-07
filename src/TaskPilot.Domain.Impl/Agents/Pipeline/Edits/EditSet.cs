@@ -181,7 +181,8 @@ public static class EditSet
         }
 
         var text = edit.Content;
-        if (text.StartsWith("1| ", StringComparison.Ordinal) && SearchMatcher.AllNumbered(text))
+        if (text.StartsWith("1| ", StringComparison.Ordinal) && SearchMatcher.AllNumbered(text)
+            && !SearchMatcher.HasNumberedLines(original))
         {
             text = SearchMatcher.StripNumbers(text);
         }

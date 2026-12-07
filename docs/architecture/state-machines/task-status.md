@@ -110,6 +110,7 @@ Pipeline run (C15, ADR 0128).
 | 9 | `RefinementRoundEvaluated` | `RecordActivity` | `ActivityEntry` (`RefinementEvaluated`) | Raised only by `Evaluate`. |
 | 10 | `AgentRunStatusChanged` (every change) | `RecordActivity` | `ActivityEntry` (`AgentRunStarted` on Running, `AgentRunFinished` on a terminal status) with the run `TokenUsage` | Queued and Interrupt have no `ActivityType`. |
 | 11 | `CommentEdited`, `TaskDetailsEdited`, `AttachmentAdded`, `TaskLinkAdded`, `TaskLinkRemoved` (TaskItem, no status effect) | `CommentEditedActivityHandler`, `TaskDetailsEditedActivityHandler`, `AttachmentAddedActivityHandler`, `TaskLinkAddedActivityHandler`, `TaskLinkRemovedActivityHandler` (built, 3.4) | `ActivityEntry.Create(...)` | Types `CommentEdited`, `DetailsEdited`, `AttachmentAdded`, `LinkAdded`, `LinkRemoved`. No follow-up command: none changes status, the assignee or the blocked flag (links are informative, ADR 0017). |
+| 12 | `AgentRunStatusChanged` To=Running, Pipeline run with `Trigger = Retry` (post-3.8) | `ReturnToDoingOnRetry` | `TaskItem.ReturnToDoing(Agent)` when the task is in Review | Built (ADR 0141). On ToDo the StartDoing rule applies; on Doing nothing moves. |
 
 Gaps found against the code (DECISION / request; none change a domain rule):
 

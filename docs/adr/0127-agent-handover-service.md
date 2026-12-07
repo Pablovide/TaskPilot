@@ -1,6 +1,6 @@
 # ADR 0127 - Agent hand-over service: pre-check order, first assignment, agent -> human refusal
 
-- Status: Accepted (the context note checks in the 400 step are removed by 0137)
+- Status: Accepted (amended by 0137: the context note checks of the 400 steps and the "First assignment" placeholder note are removed)
 - Date: 2026-12-04
 - Implements: P3, P5, C12, C13, C16, C20 of tasks 3.7 + 3.8
 - Relates to: [0040](0040-assignee-resource-and-agent-handover.md), [0044](0044-run-cancellation-and-single-active-run.md),
@@ -31,7 +31,7 @@ so it reaches the service through the `IAgentAssignment` port (ADR 0126). The 3.
   After discarding the attempt, an active run in the store means a concurrent hand-over won (409 `Agents.RunAlreadyActive`);
   otherwise it was the version (412).
 - **First assignment** (G4): `Assign(caller)` then `Reassign(Agent)` in the same unit of work, the context note defaulting to
-  "First assignment". The timeline shows `Assigned` then `AgentHandover`; the pre-checks and the run are those of any hand-over.
+  "First assignment" (removed by ADR 0137: no note is written). The timeline shows `Assigned` then `AgentHandover`; the pre-checks and the run are those of any hand-over.
   No handler on `TaskAssigned`.
 - **Agent -> human** (G2): 404 -> 412 -> 400 (`Tasks.AssigneeNotAccessible`, `Tasks.ContextNoteRequired`, branch) ->
   `Projects.Archived` -> `Tasks.AgentRunActive` while a Queued or Running run exists -> `Reassign`. A run is never cancelled

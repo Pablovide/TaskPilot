@@ -35,7 +35,7 @@ export function retryDisabledReason(
   }
   if (task.assignee?.kind !== "Agent") return "The task is no longer assigned to the AI Agent.";
   if (context.providerMissing) return "No AI provider is configured. An admin can set one up in Admin · AI provider.";
-  if (context.repository === null || (context.repository && !context.repository.lastSyncedAt)) {
+  if (context.repository === null || (context.repository && (!context.repository.lastSyncedAt || context.repository.syncStatus !== "Succeeded"))) {
     return "The project needs a linked repository with a successful sync.";
   }
   if (task.status !== "ToDo" && task.status !== "Doing" && task.status !== "Review") {

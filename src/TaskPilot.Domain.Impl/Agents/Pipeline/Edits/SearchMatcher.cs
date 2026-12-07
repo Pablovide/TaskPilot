@@ -31,13 +31,18 @@ internal static partial class SearchMatcher
     internal static Match Replace(string content, string search, string replace)
     {
         var match = Find(content, search, replace);
-        if (match.Status != Status.NotFound || !AllNumbered(search))
+        // Review 1 R1-01..03: copied line numbers are stripped only when the file itself has no "n| " line (otherwise a real line
+        // could be rewritten or a wrong line matched), and the replacement only when every one of its lines is numbered.
+        if (match.Status != Status.NotFound || !AllNumbered(search) || HasNumberedLines(content))
         {
             return match;
         }
 
-        return Find(content, StripNumbers(search), StripNumbers(replace));
+        return Find(content, StripNumbers(search), AllNumbered(replace) ? StripNumbers(replace) : replace);
     }
+
+    /// <summary>Whether any line of the text looks like a numbered line of the files section (<c>n| text</c>).</summary>
+    internal static bool HasNumberedLines(string text) => Lines(text).Any(l => LineNumberPrefix().IsMatch(l));
 
     /// <summary>Whether every non-blank line carries a copied line number.</summary>
     internal static bool AllNumbered(string text)

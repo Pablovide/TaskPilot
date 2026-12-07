@@ -189,7 +189,7 @@ folder given once per section. Every cited test was opened and its assertions re
 | E-01 | `UserCreated` | `UserCreateTests.CreateByActiveAdminBuildsActiveUserAndRaisesUserCreated`, `CreateInitialAdmin...` | `CreateByMemberFails` | covered |
 | E-02 | `TaskCreated` | `TaskItemCreateTests.CreateRaisesTaskCreated` | `CreateWithoutTitleFails` | covered |
 | E-03 | `TaskStatusChanged` | `TaskItemTransitionTests` / `TaskItemPromoteTests` / `TaskItemEscalateTests` (T-10) | per-method rejection tests assert no events | covered |
-| E-04 | `TaskReassigned` | `TaskItemReassignTests.HumanToAgentRecordsReassignmentAndEvent`; `TaskItemReassignDirectionTests.EveryReassignmentIsRecordedAsItsOwnChild` **(new)** | `TaskItemReassignTests.ReassignWithoutContextNoteFails` (`AssertUnchanged` asserts no events) | covered |
+| E-04 | `TaskReassigned` | `TaskItemReassignTests.HumanToAgentRecordsReassignmentAndEvent`; `TaskItemReassignDirectionTests.EveryReassignmentIsRecordedAsItsOwnChild` **(new)** | `TaskItemReassignTests.ReassignHumanToAgentWithoutInstructionStillFailsInstructionRequired`, `ReassignWithoutBranchStillFailsWorkingBranchRequired` (the note is optional since ADR 0137) | covered |
 | E-05 | `TaskBlocked` (+ `TaskUnblocked`) | `TaskItemBlockingTests.FlagBlockedStoresReasonKeepsAssigneeAndRaisesEvent`, `ClearBlockRemovesBlockAndRaisesEvent` | `FlagBlockedWithoutReasonFails`, `ClearBlockWhenNotBlockedFails` | covered |
 | E-06 | `CommentAdded` | `TaskItemCommentTests.AddCommentStoresCommentAndRaisesEvent` | `AddCommentWithoutBodyFails` | covered |
 | E-07 | `RefinementRoundEvaluated` | `RefinementRoundTests.EvaluateReadyCopiesProposalIntoConfirmedScoreAndRaisesEvent` | `EvaluateFailsWhileQuestionsAreUnanswered` | covered |

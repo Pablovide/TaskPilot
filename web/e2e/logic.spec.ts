@@ -578,7 +578,7 @@ test.describe("post-3.8 pure helpers (F1, F4)", () => {
     expect(retryDisabledReason(run, task, user, { ...ctx, runs: [{ id: "r2", status: "Running" }, run] })).toBe("An agent run is already active on this task.");
     expect(retryDisabledReason(run, { ...task, assignee: null }, user, ctx)).toBe("The task is no longer assigned to the AI Agent.");
     expect(retryDisabledReason(run, task, user, { ...ctx, providerMissing: true })).toContain("No AI provider is configured.");
-    for (const repo of [null, { ...repository, lastSyncedAt: null }]) {
+    for (const repo of [null, { ...repository, lastSyncedAt: null }, { ...repository, syncStatus: "Failed" as const }, { ...repository, syncStatus: "Syncing" as const }]) {
       expect(retryDisabledReason(run, task, user, { ...ctx, repository: repo })).toBe("The project needs a linked repository with a successful sync.");
     }
     for (const status of ["Backlog", "Done"] as const) {

@@ -34,8 +34,7 @@ published by the Queued-run sweep, so the worker may start it only at the next s
 
 Known gaps (task-status.md): G7, a hand-over of a task outside ToDo still queues a run whose `StartDoing` is then refused, so the
 run fails and the board does not change; G4, a first assignment never queues a run. Retry after a Failed, Cancelled or Escalated
-run is the two-step hand-over (assign to a human, then back to the agent), because assigning the agent again is 409
-`Tasks.SameAssignee`; a retry command is a requested domain change.
+run is `RetryAgentRun` (post-3.8, ADR 0141); assigning the agent again is still 409 `Tasks.SameAssignee`.
 
 Missing instruction: `Reassign` returns `Tasks.InstructionRequired`; the API answers 400 with `errors.instruction`.
 

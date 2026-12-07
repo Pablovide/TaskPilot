@@ -66,6 +66,30 @@ public class TolerantEditTests
     }
 
     [Fact]
+    public void EditSetReplaceFileOfNumberedFileKeepsRealPrefixes()
+    {
+        const string Numbered = "1| alpha\n2| beta\n";
+
+        Assert.Equal("1| alpha\n2| gamma\n", NewContent(Apply(Numbered, Whole("a.txt", "1| alpha\n2| gamma\n"))));
+    }
+
+    [Fact]
+    public void EditSetModifyNumberedSearchKeepsRealNumberedLinesInReplacement()
+    {
+        var result = Apply(Css, Modify("a.txt", "6|   font: 30px Monaco;", "  font: 24px Monaco;\n7| keep"));
+
+        Assert.Equal(Css.Replace("  font: 30px Monaco;", "  font: 24px Monaco;\n7| keep"), NewContent(result));
+    }
+
+    [Fact]
+    public void EditSetModifyNumberedSearchInNumberedFileIsNotStripped()
+    {
+        var result = Apply("1| alpha\n2| alpha2\n", Modify("a.txt", "9| alpha2", "9| beta"));
+
+        Assert.Equal("Edit #1 (a.txt): SearchNotFound", result.Summary);
+    }
+
+    [Fact]
     public void EditSetReplaceFileUnderLimitReplacesWholeFile()
     {
         Assert.Equal("new\r\ntext\r\n", NewContent(Apply("old\r\n", Whole("a.txt", "new\ntext"))));

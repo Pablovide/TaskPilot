@@ -59,7 +59,7 @@ sequenceDiagram
         T-->>H: TaskStatusChanged(Backlog to ToDo)
     else not ready and rounds left
         RR-->>H: RefinementRoundEvaluated(NeedsAnotherRound)
-        H->>RR: Create(existingRounds, maxRounds, proposed, questions)
+        H->>RR: Create(chainRounds, maxRounds, totalRounds, maxManualRounds, startedByRetry, proposed, questions)
     else MaxRoundsReached
         H-->>H: task stays in Backlog, ActivityEntry only
     end
