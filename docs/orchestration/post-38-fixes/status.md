@@ -42,7 +42,7 @@ rules: `shared-rules.md` (section 0 + shared rules, part of every brief).
 | 2 | Dispatch WS0; lead reproduces F6/F8 live meanwhile; integrate; migrations; db/init; checks | done: F6 + F8 REPRODUCED (d4f7eb0); WS0 merged a7d8d14; migration `PostFixes` + config + ADR rows 5a437af (M1) |
 | 3 | Dispatch WS1-WS4 + WS5a; integrate WS1, WS2, WS3, WS5a, WS4 | done: WS1 312a5d6, WS2 c64bba4, WS3 89905a0, WS5a, WS4, web fix c4ede4a (M2-M5) |
 | 4 | Lead changes (ADR index, coverage, parity, docs greps) | done (M6) |
-| 5 | WS5b specs against the e2e stack; live smoke | pending |
+| 5 | WS5b specs against the e2e stack; live smoke | in progress: stack rebuilt from d3a3034 (fresh DB, Ollama volume kept), WS5b dispatched; live smoke after WS5b (shared provider config) |
 | 6 | Cross-review (max 2 cycles) | pending |
 | 7 | Verification + final summary | pending |
 
@@ -57,6 +57,7 @@ rules: `shared-rules.md` (section 0 + shared rules, part of every brief).
 | 3 | Codex | task_273fe0ab9c86 | ctx_070ffe644bcb | `~/orca/workspaces/TaskPilot/feat-post-38-fixes-ws3` (from c4cfe2a) |
 | 4 | Claude Code | task_514c296b2cd9 | ctx_6ab18b61f247 | `~/orca/workspaces/TaskPilot/feat-post-38-fixes-ws4` (from c4cfe2a) |
 | 3 (send-back) | Codex | task_b98c63e72ab4 | ctx_51dd9f23cda1 | same worktree (follow-up of ctx_070ffe644bcb) |
+| 5b | Claude Code | task_945eb3d02b50 | ctx_3c80c7dc0f79 | `~/orca/workspaces/TaskPilot/feat-post-38-fixes-ws5b` (from d3a3034; e2e stack running) |
 | 5a | Codex | task_f9ec072e5ecb | ctx_141b68b72eea | `~/orca/workspaces/TaskPilot/feat-post-38-fixes-ws5a` (from c4cfe2a) |
 
 ## DECISION lines (lead)
@@ -140,3 +141,9 @@ rules: `shared-rules.md` (section 0 + shared rules, part of every brief).
   ContextNoteRequired, "later iteration"): remaining hits are run-terminal statuses, the unrelated Commercial provider option, the
   historical brief quote in domain-model A-6 (annotated with ADR 0137) and the removal test; ADR 0127's 400 step amended. The
   Human / AI Agent segmented control of the reassign dialog is dialog 05 itself, which F5 keeps (the plain picker is humans only).
+- WS5b (ctx_3c80c7dc0f79) hit the Claude 5-hour session limit at 12:34 (resets 15:50 Europe/Madrid) with work UNCOMMITTED in its
+  worktree (spec edits in web/e2e/*.spec.ts plus regenerated screenshots of earlier batches, which must NOT be committed: only
+  post-38-fixes/screens belongs to WS5b). Lead also hit its usage limit here. Resume: `/orchestration 5` -> send WS5b a resume
+  note (commit its spec work, revert the old-batch screenshots, finish specs, full suite, report), then the live smoke
+  (`E2E_PIPELINE_LIVE=1`, Spoon-Knife S/M/L), phases 6 (cross-review) and 7 (verification, final summary). Stack still running
+  from d3a3034 (e2e override + --profile ai).
