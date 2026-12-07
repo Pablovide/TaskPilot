@@ -39,8 +39,8 @@ rules: `shared-rules.md` (section 0 + shared rules, part of every brief).
 | # | Phase | State |
 |---|---|---|
 | 1 | Ground (baseline, branch, Codex probe, Ollama models, fixture repo, contract, status, briefs) | done |
-| 2 | Dispatch WS0; lead reproduces F6/F8 live meanwhile; integrate; migrations; db/init; checks | in progress |
-| 3 | Dispatch WS1-WS4 + WS5a; integrate WS1, WS2, WS3, WS5a, WS4 | pending |
+| 2 | Dispatch WS0; lead reproduces F6/F8 live meanwhile; integrate; migrations; db/init; checks | done: F6 + F8 REPRODUCED (d4f7eb0); WS0 merged a7d8d14; migration `PostFixes` + config + ADR rows 5a437af (M1) |
+| 3 | Dispatch WS1-WS4 + WS5a; integrate WS1, WS2, WS3, WS5a, WS4 | in progress |
 | 4 | Lead changes (ADR index, coverage, parity, docs greps) | pending |
 | 5 | WS5b specs against the e2e stack; live smoke | pending |
 | 6 | Cross-review (max 2 cycles) | pending |
@@ -51,6 +51,7 @@ rules: `shared-rules.md` (section 0 + shared rules, part of every brief).
 | WS | Agent | Task | Dispatch | Worktree |
 |---|---|---|---|---|
 | codex-probe | Codex | task_f6f516921bb4 | ctx_743a638c878c | `~/orca/workspaces/TaskPilot/post38-codex-probe` (removed after the probe; run_abd04012c1e4) |
+| 0 | Claude Code | task_3afe947291f8 | ctx_a255394df09f | `~/orca/workspaces/TaskPilot/feat-post-38-fixes-ws0` (from 128a19c) |
 
 ## DECISION lines (lead)
 
@@ -68,3 +69,27 @@ rules: `shared-rules.md` (section 0 + shared rules, part of every brief).
   lifecycle and cleanup age, optional note, block author, run trigger, analyst retry caps and supersede, pipeline retry order,
   F6 guards, ReplaceFile, tolerant matching, retry feedback, failureDetail, timeouts, Spoon-Knife fixture, errors, activity
   types, operation count, ownership split, web key, stub scenarios, docs sweep).
+- F6 REPRODUCED (lead-repro-f6.md): the analyst effects commit a round on fresh state without re-checking Backlog; a human who
+  promotes/starts the task during the model call (typically right after answering the last question, which re-queues the analyst)
+  gets a new question round on a ToDo/Doing task. SQL timeline: run started 33.576 (Backlog), Doing 33.653, round 2 committed
+  33.692. Reproduced with the stub (S1, S2, S4) and live with Ollama. C11 amended: the commit-time check is about Backlog; a block
+  during the call keeps the 3.6 R1-02 behaviour (round stored, promotion fails). Rejected: also cancelling on block (churns a
+  tested 3.6 decision outside F6).
+- F8 REPRODUCED (lead-repro-f8.md): "stopped" = Escalated Blocked "The model output was invalid after 3 attempts.", task left in
+  Doing, flagged blocked, agent kept, stage list showing only `Planner: Pass`. qwen2.5:3b on Spoon-Knife: S passed, M and L
+  escalated (M passed on a Debug rerun: nondeterministic). Debug log: the model writes a `modify` whose `search` is the text it wants
+  to add; the feedback "edit 2 (styles.css): the search text was not found" gives no hint. No timeouts (max 63 s per call), no
+  stuck runs, budgets far from limits. Fix order (a)/(b) per C12-C15; C16 changes no budget value.
+- DECISION M0 (stack): the first `up` failed in db-init (login to the freshly created database before it was online, existing
+  volume); a second `up -d` succeeded. Not a product defect; recorded for phase 7. The Debug rerun used a temporary compose
+  override on the Worker only (scratchpad), removed afterwards.
+- DECISION M1 (WS0 integration, a7d8d14 + 5a437af): WS0 (Claude Code, 2e5c2ba) merged without conflict; every named test present
+  (lead-checked by name), ADRs 0135-0138. Accepted DECISIONs: `BlockedByAgent bit NULL` (EF optional complex type; C7's not-null
+  rejected) with a backfill `UPDATE ... SET BlockedByAgent = 0 WHERE BlockedText IS NOT NULL` wrapped in `EXEC(N'...')` so the
+  idempotent script compiles on an existing database (ALTER and UPDATE share a batch); `AgentRun.FailureDetail` column added by
+  WS0; `RefinementRound.Create` signature; `MaxManualRounds` upper bound 50; lowercase `mode` values. Migration `PostFixes`
+  generated with `dotnet dnx dotnet-ef@10.0.13` (no package added), db/init regenerated (BOM/CRLF stripped) and applied to the
+  running stack's existing database (exit 0, no blocked row left NULL). Config keys `Agents__Analyst__MaxManualRounds`,
+  `Agents__Pipeline__WholeFileMaxBytes`, `Agents__Pipeline__ImplementerTimeoutSeconds` in compose, `.env.example`,
+  running-locally.md. ADR index rows 0135-0138; 0016 Superseded by 0135; 0040 and 0069 rows note the amended parts. Build 0
+  warnings, format clean, Domain 2263 + Api 794 (14 skipped). WS0's requests to WS1-WS4 are forwarded in their dispatch specs.
