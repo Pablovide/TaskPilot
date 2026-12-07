@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import type { ReactNode } from "react";
+import { CollapsibleSection } from "@/components/common/CollapsibleSection";
 import { Avatar, Badge, Button } from "@/components/ui";
 import { ActivityTimeline } from "@/components/task/ActivityTimeline";
 import { AgentRunPanel } from "@/components/task/AgentRunPanel";
@@ -15,10 +16,11 @@ import { RefinementSection } from "@/components/task/RefinementSection";
 import { TaskMemorySection } from "@/components/task/TaskMemorySection";
 import { STATUS_TONE } from "@/components/task/shared";
 import { DescriptionEditor, TaskTitleField, useTaskEdit, type TaskEdit } from "@/components/task/TaskEditor";
-import { LaterNote, PageHeader } from "@/components/shell/PageHeader";
+import { PageHeader } from "@/components/shell/PageHeader";
 import { ApiError } from "@/lib/api/client";
 import { useTask } from "@/lib/api/tasks";
 import type { Actor, TaskWithEtag } from "@/lib/api/types";
+import { sectionDefaults } from "@/lib/sections";
 import { initialsOf } from "@/lib/auth/AuthProvider";
 
 // DECISION: dates are shown in UTC so the page reads the same for everyone and in tests.
@@ -29,17 +31,6 @@ const formatDate = (iso: string | null) => (iso ? DATE.format(new Date(iso)) : "
 const actorLabel = (actor: Actor) => (actor.kind === "Agent" ? "AI Agent" : "Teammate");
 
 const kindOf = (kind: Actor["kind"]) => (kind === "Agent" ? "agent" : "human");
-
-function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
-  return (
-    <section aria-labelledby={id} className="flex flex-col gap-3">
-      <h2 id={id} className="text-heading-sm text-text-primary">
-        {title}
-      </h2>
-      {children}
-    </section>
-  );
-}
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -78,7 +69,6 @@ function MetaPanel({ task }: { task: TaskWithEtag }) {
         <Field label="Assignee">
           <AssigneeControl
             task={task}
-            laterNoteId="task-later"
             person={
               assignee ? (
                 <Person name={task.assigneeDisplayName ?? actorLabel(assignee)} kind={kindOf(assignee.kind)} />
@@ -105,9 +95,7 @@ function MetaPanel({ task }: { task: TaskWithEtag }) {
         </div>
       </dl>
       <LinksSection task={task} />
-      <AttachmentsSection task={task} />
       <BlockControl task={task} />
-      <LaterNote id="task-later" />
     </aside>
   );
 }
@@ -139,9 +127,10 @@ function TaskDetail({ task, back }: { task: TaskWithEtag; back: ReactNode }) {
       ) : null}
       <div className="flex items-start gap-6">
         <div className="flex min-w-0 flex-1 flex-col gap-6">
-          <Section id="description-heading" title="Description">
+          <CollapsibleSection sectionId="description" title="Description" defaultOpen={sectionDefaults("description")}>
             <DescriptionEditor edit={edit} task={task} />
-          </Section>
+          </CollapsibleSection>
+          <AttachmentsSection task={task} />
           <RefinementSection task={task} />
           {/* Tasks 3.7/3.8 (P10): the pipeline run panel (with its proposal) and the task memory, which now holds the hand-over history. */}
           <AgentRunPanel task={task} />
@@ -190,5 +179,6 @@ export default function TaskDetailPage() {
     );
   }
 
-  return <TaskDetail task={task} back={back} />;
+  // Keyed: another task starts with its own section defaults.
+  return <TaskDetail key={task.id} task={task} back={back} />;
 }

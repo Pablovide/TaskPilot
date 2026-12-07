@@ -1,14 +1,18 @@
 "use client";
 
 import { useRef, useState, type DragEvent } from "react";
+import { CollapsibleSection } from "@/components/common/CollapsibleSection";
+import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { useStatusMessage } from "@/components/common/StatusMessage";
 import { Button, DownloadIcon, UploadIcon, cx } from "@/components/ui";
 import { formatBytes, formatDateUtc } from "@/lib/activity";
+import { ApiError } from "@/lib/api/client";
 import { describeWriteError } from "@/lib/api/problem";
 import { saveAttachment } from "@/lib/api/saveAttachment";
-import { useUploadAttachment } from "@/lib/api/taskMutations";
+import { useRemoveAttachment, useUploadAttachment } from "@/lib/api/taskMutations";
 import { useTaskAttachments } from "@/lib/api/tasks";
 import type { Attachment, TaskWithEtag } from "@/lib/api/types";
+import { sectionDefaults } from "@/lib/sections";
 import { useWriteFeedback } from "./useWriteFeedback";
 
 /** Same limit as the server (`x-max-size-bytes`, R13). */
@@ -25,7 +29,7 @@ export function checkAttachment(file: { size: number }): string | null {
 }
 
 /**
- * Attachments (A7): list oldest first with a download button per file, "+ Upload" (hidden file input) and drag-and-drop onto the
+ * Attachments (A7, F2; main column): list oldest first with download and remove (confirmed) buttons per file, "+ Upload" (hidden file input) and drag-and-drop onto the
  * section (plain HTML drag events), progress bar while uploading, results through the StatusMessage live region.
  */
 export function AttachmentsSection({ task }: { task: TaskWithEtag }) {
@@ -34,6 +38,10 @@ export function AttachmentsSection({ task }: { task: TaskWithEtag }) {
   const status = useStatusMessage();
   const fail = useWriteFeedback();
   const input = useRef<HTMLInputElement>(null);
+  const uploadButton = useRef<HTMLButtonElement>(null);
+  const remove = useRemoveAttachment(task.projectId);
+  const [removing, setRemoving] = useState<Attachment | null>(null);
+  const [removeError, setRemoveError] = useState<string | undefined>();
   const [dragging, setDragging] = useState(false);
   const [uploading, setUploading] = useState<string | null>(null);
   const [downloading, setDownloading] = useState<string | null>(null);
@@ -68,13 +76,38 @@ export function AttachmentsSection({ task }: { task: TaskWithEtag }) {
     }
   }
 
+  /** Closes the dialog; its opener is gone with the row, so focus goes to "+ Upload". */
+  function removed(message: string) {
+    setRemoving(null);
+    status.show(message, { tone: "success" });
+    window.setTimeout(() => uploadButton.current?.focus(), 0);
+  }
+
+  async function confirmRemove() {
+    if (!removing) return;
+    setRemoveError(undefined);
+    try {
+      await remove.mutateAsync({ taskId: task.id, attachmentId: removing.id, etag: task.etag });
+      removed(`Removed ${removing.fileName}`);
+    } catch (err) {
+      // DECISION: someone else removed it first: that is the wanted result, not the "task not found" exit of other 404s.
+      if (err instanceof ApiError && err.code === "Tasks.AttachmentNotFound") removed(`${removing.fileName} was already removed`);
+      else setRemoveError(fail(err).message);
+    }
+  }
+
   const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer.types).includes("Files");
   const percent = Math.round((upload.progress ?? 0) * 100);
   const busy = uploading !== null;
 
   return (
-    <section
-      aria-labelledby="attachments-heading"
+    <CollapsibleSection
+      sectionId="attachments"
+      title="Attachments"
+      hint={data ? `(${data.length})` : undefined}
+      defaultOpen={sectionDefaults("attachments")}
+    >
+    <div
       data-dragging={dragging ? "" : undefined}
       onDragEnter={(e) => {
         if (!hasFiles(e)) return;
@@ -100,9 +133,6 @@ export function AttachmentsSection({ task }: { task: TaskWithEtag }) {
         dragging ? "border-border-focus bg-bg-brand-subtle" : "border-transparent",
       )}
     >
-      <h2 id="attachments-heading" className="text-overline uppercase text-text-muted">
-        Attachments
-      </h2>
       {isPending ? (
         <p role="status" className="text-body-md text-text-muted">
           Loading attachments…
@@ -137,6 +167,17 @@ export function AttachmentsSection({ task }: { task: TaskWithEtag }) {
               >
                 <DownloadIcon />
               </Button>
+              <Button
+                variant="ghost"
+                className="h-7 px-2"
+                aria-label={`Remove ${a.fileName}`}
+                onClick={() => {
+                  setRemoveError(undefined);
+                  setRemoving(a);
+                }}
+              >
+                Remove
+              </Button>
             </li>
           ))}
         </ul>
@@ -169,7 +210,7 @@ export function AttachmentsSection({ task }: { task: TaskWithEtag }) {
           if (files.length > 0) void uploadFiles(files);
         }}
       />
-      <Button variant="ghost" className="self-start" disabled={busy} onClick={() => input.current?.click()}>
+      <Button ref={uploadButton} variant="ghost" className="self-start" disabled={busy} onClick={() => input.current?.click()}>
         <UploadIcon />+ Upload
       </Button>
       {/* Review 1 R1-11: while an upload runs a drop is refused, so the hint says so instead of inviting it. */}
@@ -178,6 +219,17 @@ export function AttachmentsSection({ task }: { task: TaskWithEtag }) {
           {busy ? "Wait for the current upload to finish" : "Drop the file to upload it"}
         </p>
       ) : null}
-    </section>
+    </div>
+      <ConfirmDialog
+        open={removing !== null}
+        title="Remove attachment"
+        message={removing ? `Remove ${removing.fileName} from ${task.key}? The file cannot be recovered.` : ""}
+        confirmLabel="Remove attachment"
+        pending={remove.isPending}
+        error={removeError}
+        onConfirm={() => void confirmRemove()}
+        onCancel={() => setRemoving(null)}
+      />
+    </CollapsibleSection>
   );
 }

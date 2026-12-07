@@ -85,8 +85,17 @@ export function describeRun(run: Pick<AgentRun, "status" | "startedAt" | "queued
     }
     case "Succeeded":
       return { name, status: "done", detail: "Finished", announcement: "The analyst finished.", active: false, cancelling: false };
-    case "Cancelled":
-      return { name, status: "pending", detail: "Cancelled", announcement: "The analyst run was cancelled.", active: false, cancelling: false };
+    case "Cancelled": {
+      const reason = typeof run.reason === "string" && run.reason.trim() !== "" ? run.reason.trim() : undefined;
+      return {
+        name,
+        status: "pending",
+        detail: reason ? `Cancelled: ${reason}` : "Cancelled",
+        announcement: `The analyst run was cancelled.${reason ? ` ${reason}` : ""}`,
+        active: false,
+        cancelling: false,
+      };
+    }
     case "Failed":
     case "Escalated": {
       const word = OUTCOME_WORD[run.status];

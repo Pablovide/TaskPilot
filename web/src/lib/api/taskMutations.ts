@@ -15,6 +15,7 @@ import {
   etagFromVersion,
   moveTask,
   promoteTask,
+  removeAttachment,
   removeLink,
   unblockTask,
   updateTask,
@@ -295,4 +296,19 @@ export function useUploadAttachment(projectId: string) {
     onSettled: () => setProgress(null),
   });
   return { ...mutation, progress };
+}
+
+/** RemoveAttachment (F2): If-Match = the task ETag; the attachment list and the activity are refetched. */
+export function useRemoveAttachment(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: TaskWrite & { attachmentId: string }) =>
+      removeAttachment(v.taskId, v.attachmentId, ifMatchFor(qc, v.taskId, v.etag)),
+    onSuccess: (_void, v) => invalidateTask(qc, projectId, v.taskId),
+    onError: (err, v) => {
+      // 412 or already gone (404): what is on screen is stale.
+      const kind = describeWriteError(err).kind;
+      if (kind === "precondition" || kind === "notFound") void invalidateTask(qc, projectId, v.taskId);
+    },
+  });
 }

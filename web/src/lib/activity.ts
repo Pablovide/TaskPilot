@@ -317,6 +317,8 @@ function describe({ type, data }: ActivityInput): ActivityView {
       return wrongVersion ? generic() : { sentence: (d && refinementSentence(d)) ?? "evaluated the refinement", known: true };
     case "AgentRunQueued":
       return wrongVersion ? generic() : { sentence: `queued ${runName(d?.kind)}`, known: true };
+    case "AgentRunRetried":
+      return wrongVersion ? generic() : { sentence: `retried ${runName(d?.kind)}`, known: true };
     case "AgentRunStarted":
       return wrongVersion ? generic() : { sentence: (d && startedSentence(d)) ?? "started an agent run", known: true };
     case "AgentRunFinished":
@@ -369,6 +371,10 @@ function describe({ type, data }: ActivityInput): ActivityView {
         sentence: typeof d.sizeBytes === "number" ? `uploaded ${name} (${formatBytes(d.sizeBytes)})` : `uploaded ${name}`,
         known: true,
       };
+    }
+    case "AttachmentRemoved": {
+      const name = text(d.fileName);
+      return { sentence: name ? `removed the attachment ${name}` : "removed an attachment", known: true };
     }
     case "LinkAdded":
     case "LinkRemoved": {
