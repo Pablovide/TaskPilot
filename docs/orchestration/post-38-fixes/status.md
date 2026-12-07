@@ -52,6 +52,12 @@ rules: `shared-rules.md` (section 0 + shared rules, part of every brief).
 |---|---|---|---|---|
 | codex-probe | Codex | task_f6f516921bb4 | ctx_743a638c878c | `~/orca/workspaces/TaskPilot/post38-codex-probe` (removed after the probe; run_abd04012c1e4) |
 | 0 | Claude Code | task_3afe947291f8 | ctx_a255394df09f | `~/orca/workspaces/TaskPilot/feat-post-38-fixes-ws0` (from 128a19c) |
+| 1 | Claude Code | task_3642a6c650a4 | ctx_eb019764cfd1 | `~/orca/workspaces/TaskPilot/feat-post-38-fixes-ws1` (from c4cfe2a) |
+| 2 | Claude Code | task_2bd693f4619f | ctx_77fcc57041c3 | `~/orca/workspaces/TaskPilot/feat-post-38-fixes-ws2` (from c4cfe2a) |
+| 3 | Codex | task_273fe0ab9c86 | ctx_070ffe644bcb | `~/orca/workspaces/TaskPilot/feat-post-38-fixes-ws3` (from c4cfe2a) |
+| 4 | Claude Code | task_514c296b2cd9 | ctx_6ab18b61f247 | `~/orca/workspaces/TaskPilot/feat-post-38-fixes-ws4` (from c4cfe2a) |
+| 3 (send-back) | Codex | task_b98c63e72ab4 | ctx_51dd9f23cda1 | same worktree (follow-up of ctx_070ffe644bcb) |
+| 5a | Codex | task_f9ec072e5ecb | ctx_141b68b72eea | `~/orca/workspaces/TaskPilot/feat-post-38-fixes-ws5a` (from c4cfe2a) |
 
 ## DECISION lines (lead)
 
@@ -93,3 +99,17 @@ rules: `shared-rules.md` (section 0 + shared rules, part of every brief).
   `Agents__Pipeline__WholeFileMaxBytes`, `Agents__Pipeline__ImplementerTimeoutSeconds` in compose, `.env.example`,
   running-locally.md. ADR index rows 0135-0138; 0016 Superseded by 0135; 0040 and 0069 rows note the amended parts. Build 0
   warnings, format clean, Domain 2263 + Api 794 (14 skipped). WS0's requests to WS1-WS4 are forwarded in their dispatch specs.
+- Finding W1 (WS3, Codex, first pass 986b518): only Move ordering, optional note in hand-over/memory and ListKeysAsync; no
+  RemoveAttachment service/controller, no cleanup, no activity mapping, no named test, no ADR 0142, format/test NOT RUN; the worker
+  reported `failed`. Same Codex pattern as 3.5b/3.6/3.8. Its DECISION "agent-run repository optional in TaskCommands" rejected (a
+  null repository silently skips the C4 refusal). Sent back (ctx_51dd9f23cda1) with an ordered 9-item checklist.
+- WS5a (Codex) done: 4488ef8, all 6 named stub tests present (lead-checked by name), `node --test` 30/30 green, ADR 0144. Uses
+  edit kind string `replaceFile`: to be checked against WS2's schema value at WS2 integration. Waits for the integration order.
+- DECISION M2 (WS1 integration, 312a5d6): WS1 (Claude Code, 03e89ff) merged without conflict; all named tests present
+  (lead-checked by name; the three F6 regressions failed on base per the report), ADR 0139 (index row added). Accepted DECISIONs:
+  `AgentRun.Cancel` / `AgentRunOutcome.Cancelled` take an optional reason stored in `FailureReason` (edited outside WS1's owned
+  files; needed for C11, no new column); the chain cap only stops opening a round; a retry without rounds is a normal queue; an
+  Open round left on a task that moved on stays Open (the UI hides answering outside Backlog, WS4). Lead: AgentRun `reason`
+  description also covers an agent-ended Cancelled run; redocly lint valid, bundle and JSON fixture regenerated (1-line diff).
+  Build 0 warnings, format clean, Domain 2286 + Api 798 (14 skipped). WS1's requests to WS2/WS4/WS5 forwarded at their integration
+  or in the WS5b brief.

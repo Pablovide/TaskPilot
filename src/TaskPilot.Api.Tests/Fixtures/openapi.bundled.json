@@ -7111,7 +7111,7 @@
               "null"
             ],
             "maxLength": 2000,
-            "description": "Reason of a Failed or Escalated run (R7; the domain field is `FailureReason`)."
+            "description": "Reason of a Failed or Escalated run, or of a Cancelled run the agent ended itself (for example `Task left Backlog.`, ADR 0139); null for a human cancellation (R7; the domain field is `FailureReason`)."
           },
           "escalationKind": {
             "oneOf": [

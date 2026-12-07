@@ -156,3 +156,4 @@ Status is `Accepted`, `Proposed` (awaiting confirmation by Pablo) or `Superseded
 | [0136](0136-attachment-removal-and-file-lifecycle.md) | Attachment removal and stored-file lifecycle | Accepted |
 | [0137](0137-assignment-without-context-note.md) | Assignment without a context note | Accepted |
 | [0138](0138-manual-agent-retries.md) | Manual agent retries: run trigger, round caps, supersede and block author | Accepted |
+| [0139](0139-refinement-rounds-backlog-only-and-analyst-retry.md) | Refinement rounds only from Analyst runs on Backlog tasks; analyst manual retry | Accepted |
