@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using TaskPilot.Api.Contracts.Agents;
 using TaskPilot.Api.Contracts.Common;
 using TaskPilot.Domain.Agents.Runs;
@@ -92,6 +93,24 @@ public sealed class AgentRunsController(AgentRunCommands commands, AgentRunQueri
         Response.Headers.Location = $"/api/v1/agent-runs/{runId}";
         Response.Headers.RetryAfter = "2";
         return Accepted(Response.Headers.Location.ToString(), result.Value.ToResponse());
+    }
+
+    /// <summary>Retry a finished pipeline run with a fresh run.</summary>
+    /// <remarks>
+    /// moscow: must; command: AgentRun.Queue; authz: ProjectAccess.
+    /// Response headers: Location (the new run), Retry-After (seconds).
+    /// </remarks>
+    [HttpPost("agent-runs/{runId:guid}/retry", Name = "RetryAgentRun")]
+    [ProducesResponseType<AgentRunResponse>(StatusCodes.Status202Accepted)]
+    [ValidationProblemResponse]
+    [ProblemResponse(StatusCodes.Status401Unauthorized)]
+    [ProblemResponse(StatusCodes.Status404NotFound)]
+    [ProblemResponse(StatusCodes.Status409Conflict)]
+    [ProblemResponse(StatusCodes.Status429TooManyRequests)]
+    public ActionResult<AgentRunResponse> RetryAgentRun(
+        Guid runId, [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] RetryAgentRunRequest? request = null)
+    {
+        return NotImplementedYet();
     }
 
     /// <summary>Get the change proposal of a pipeline run.</summary>

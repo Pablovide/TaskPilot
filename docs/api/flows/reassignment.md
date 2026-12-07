@@ -1,6 +1,6 @@
 # Flow: reassignment
 
-Operation: `AssignTask` (`PUT /tasks/{taskId}/assignee`). Rules: T-12..T-16; R6, R7; ADR 0029, 0040.
+Operation: `AssignTask` (`PUT /tasks/{taskId}/assignee`). Rules: T-12..T-16; R6, R7; ADR 0029, 0040, 0137.
 
 ## Human to agent (202)
 
@@ -14,7 +14,7 @@ sequenceDiagram
     participant RabbitMQ
     participant Worker
     participant LLM
-    Web->>Api: AssignTask {assignee: Agent, workingBranch, contextNote, instruction} If-Match "5"
+    Web->>Api: AssignTask {assignee: Agent, workingBranch, instruction} If-Match "5"
     Api->>SQL: load TaskItem (Version 5, assignee = human)
     Api->>Domain: TaskItem.Reassign(to, by, contextNote, instruction, branch, now)
     Domain-->>Api: Success, raises TaskReassigned, records Reassignment
@@ -47,7 +47,7 @@ sequenceDiagram
     participant Api
     participant Domain
     participant SQL as SQL Server
-    Web->>Api: AssignTask {assignee: Human, contextNote, workingBranch?} If-Match "6"
+    Web->>Api: AssignTask {assignee: Human, workingBranch?} If-Match "6"
     Api->>Domain: TaskItem.Reassign(to, by, contextNote, null, branch, now)
     Domain-->>Api: Success, raises TaskReassigned
     Api->>SQL: SaveChanges, dispatch TaskReassigned -> ActivityEntry
@@ -55,4 +55,4 @@ sequenceDiagram
 ```
 
 Agent to human and human to human follow this path; no run is queued. A task with no assignee uses `TaskItem.Assign` (no `Reassignment`, no event, always 200, even for the agent).
-Errors: 409 `Tasks.SameAssignee`, 409 `Tasks.TaskClosed`, 400 `Tasks.ContextNoteRequired` / `Tasks.WorkingBranchRequired`, 412 stale `If-Match`.
+Errors: 409 `Tasks.SameAssignee`, 409 `Tasks.TaskClosed`, 400 `Tasks.WorkingBranchRequired` (a context note is optional and deprecated, ADR 0137), 412 stale `If-Match`.

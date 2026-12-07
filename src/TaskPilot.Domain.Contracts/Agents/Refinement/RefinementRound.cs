@@ -25,7 +25,8 @@ public sealed class RefinementRound : AggregateRoot<RefinementRoundId>
         Score proposedScore,
         string rationale,
         AgentRunId? producedByRunId,
-        DateTimeOffset createdAt)
+        DateTimeOffset createdAt,
+        bool startedByRetry)
         : base(RefinementRoundId.New())
     {
         TaskItemId = taskItemId;
@@ -35,6 +36,7 @@ public sealed class RefinementRound : AggregateRoot<RefinementRoundId>
         ProducedByRunId = producedByRunId;
         Outcome = RefinementOutcome.Open;
         CreatedAt = createdAt;
+        StartedByRetry = startedByRetry;
     }
 
     public TaskItemId TaskItemId { get; private set; }
@@ -51,6 +53,12 @@ public sealed class RefinementRound : AggregateRoot<RefinementRoundId>
 
     public DateTimeOffset? EvaluatedAt { get; private set; }
 
+    /// <summary>Set when a manual retry closed the round unevaluated (ADR 0138).</summary>
+    public DateTimeOffset? SupersededAt { get; private set; }
+
+    /// <summary>True when the run that opened the round was a manual retry; it starts a new automatic chain.</summary>
+    public bool StartedByRetry { get; private set; }
+
     /// <summary>The analyst's reasoning for the proposed score when the round was opened (C7, closes gap R11).</summary>
     public string Rationale { get; private set; }
 
@@ -65,7 +73,12 @@ public sealed class RefinementRound : AggregateRoot<RefinementRoundId>
 
     public IReadOnlyList<RefinementQuestion> Questions => _questions.AsReadOnly();
 
-    /// <summary>Opens a new round. <paramref name="existingRounds"/> is the number of rounds the task already has.</summary>
+    /// <summary>
+    /// Opens a new round. <paramref name="totalRounds"/> is the number of rounds the task already has and
+    /// <paramref name="chainRounds"/> how many of them belong to the current automatic chain (since, and including, the latest
+    /// round started by a retry). Every round respects <paramref name="maxManualRounds"/>; only a round that is not
+    /// <paramref name="startedByRetry"/> also respects <paramref name="maxRounds"/> (ADR 0138).
+    /// </summary>
     // DECISION: whether a new round may start while the previous one is still Open is not enforced here,
     // because only the round count is passed in; the application decides (A-5, suggested: no).
     // DECISION: a round may have zero questions and then be evaluated immediately (A-5).
@@ -73,8 +86,11 @@ public sealed class RefinementRound : AggregateRoot<RefinementRoundId>
     // DECISION (C7): producedBy is nullable so the demo seed (no run) keeps working; every analyst-created round passes its run.
     public static Result<RefinementRound> Create(
         TaskItemId taskItemId,
-        int existingRounds,
+        int chainRounds,
         int maxRounds,
+        int totalRounds,
+        int maxManualRounds,
+        bool startedByRetry,
         Score proposed,
         IReadOnlyList<QuestionDraft> questions,
         string rationale,
@@ -82,15 +98,17 @@ public sealed class RefinementRound : AggregateRoot<RefinementRoundId>
         DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(questions);
-        ArgumentOutOfRangeException.ThrowIfNegative(existingRounds);
+        ArgumentOutOfRangeException.ThrowIfNegative(chainRounds);
         ArgumentOutOfRangeException.ThrowIfLessThan(maxRounds, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(totalRounds, chainRounds);
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxManualRounds, 1);
 
         if (taskItemId.Value == Guid.Empty)
         {
             return Result.Failure<RefinementRound>(RefinementErrors.TaskRequired);
         }
 
-        if (existingRounds >= maxRounds)
+        if (totalRounds >= maxManualRounds || (!startedByRetry && chainRounds >= maxRounds))
         {
             return Result.Failure<RefinementRound>(RefinementErrors.MaxRoundsReached);
         }
@@ -118,7 +136,7 @@ public sealed class RefinementRound : AggregateRoot<RefinementRoundId>
             }
         }
 
-        var round = new RefinementRound(taskItemId, existingRounds + 1, proposed, trimmedRationale, producedBy, now);
+        var round = new RefinementRound(taskItemId, totalRounds + 1, proposed, trimmedRationale, producedBy, now, startedByRetry);
         round._questions.AddRange(questions.Select(q => RefinementQuestion.Create(q.Text.Trim(), q.QuestionCommentId)));
         return round;
     }
@@ -198,6 +216,20 @@ public sealed class RefinementRound : AggregateRoot<RefinementRoundId>
 
         Raise(new RefinementRoundEvaluated(
             Id, TaskItemId, RoundNumber, verdict, ProposedScore, ConfirmedScore, _questions.Count, Actor.Agent(), now));
+        return Result.Success();
+    }
+
+    // DECISION (ADR 0138): no domain event; the timeline row of the retry is the AgentRunRetried of the new run.
+    /// <summary>A manual retry closes an Open round, answered or not, as NeedsAnotherRound so the new round starts clean.</summary>
+    public Result Supersede(DateTimeOffset now)
+    {
+        if (Outcome != RefinementOutcome.Open)
+        {
+            return Result.Failure(RefinementErrors.NotOpen);
+        }
+
+        Outcome = RefinementOutcome.NeedsAnotherRound;
+        SupersededAt = now;
         return Result.Success();
     }
 

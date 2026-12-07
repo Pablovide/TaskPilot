@@ -20,7 +20,7 @@ internal static class RefinementTestData
     public static RefinementRound Round(int questions = 2, int proposed = 5)
     {
         var drafts = Enumerable.Range(0, questions).Select(i => Draft($"Question {i}")).ToList();
-        return RefinementRound.Create(TaskItemId.New(), 0, 3, ScoreOf(proposed), drafts, Rationale, AgentRunId.New(), Now).Value;
+        return RefinementRound.Create(TaskItemId.New(), 0, 3, 0, TaskPilot.Domain.Agents.Runs.AnalystOptions.DefaultMaxManualRounds, false, ScoreOf(proposed), drafts, Rationale, AgentRunId.New(), Now).Value;
     }
 
     public static void AnswerAll(RefinementRound round)

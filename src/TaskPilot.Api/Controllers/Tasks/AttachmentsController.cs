@@ -138,6 +138,26 @@ public sealed partial class AttachmentsController(
         return new FileStreamResult(download.Content, contentType);
     }
 
+    /// <summary>Remove an attachment</summary>
+    /// <remarks>
+    /// moscow: should; command: TaskItem.RemoveAttachment; authz: ProjectAccess.
+    /// Requires If-Match with the task ETag.
+    /// </remarks>
+    [HttpDelete("tasks/{taskId:guid}/attachments/{attachmentId:guid}", Name = "RemoveAttachment")]
+    [Produces("application/json")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProblemResponse(StatusCodes.Status401Unauthorized)]
+    [ProblemResponse(StatusCodes.Status404NotFound)]
+    [ProblemResponse(StatusCodes.Status409Conflict)]
+    [ProblemResponse(StatusCodes.Status412PreconditionFailed)]
+    [ProblemResponse(StatusCodes.Status428PreconditionRequired)]
+    [ProblemResponse(StatusCodes.Status429TooManyRequests)]
+    public IActionResult RemoveAttachment(
+        [FromRoute] Guid taskId, [FromRoute] Guid attachmentId, [FromHeader(Name = IfMatchHeader.Name)] string? ifMatch = null)
+    {
+        return NotImplementedYet();
+    }
+
     private bool TryCreateReader(out MultipartReader reader)
     {
         reader = null!;

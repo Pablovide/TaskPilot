@@ -7,7 +7,7 @@ public sealed record ReassignmentDto(
     Guid Id,
     ActorDto From,
     ActorDto To,
-    string ContextNote,
+    string? ContextNote,
     string? Instruction,
     string Branch,
     ActorDto By,

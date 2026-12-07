@@ -174,8 +174,9 @@ public sealed class TaskItem : AggregateRoot<TaskItemId>
         return Result.Success();
     }
 
-    // DECISION: guards in the K6 order (status, actor, block). The score is already a valid Score value object.
-    public Result PromoteManually(Score score, Actor by, DateTimeOffset now)
+    // DECISION: guards in the K6 order (status, actor, block), then the score (C3): null keeps the existing one, and a task
+    // that has none answers ScoreRequired. The status-change event carries the score the task is promoted with.
+    public Result PromoteManually(Score? score, Actor by, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(by);
 
@@ -194,9 +195,14 @@ public sealed class TaskItem : AggregateRoot<TaskItemId>
             return Result.Failure(TaskErrors.Blocked);
         }
 
-        Score = score;
+        if ((score ?? Score) is not { } effective)
+        {
+            return Result.Failure(TaskErrors.ScoreRequired);
+        }
 
-        return MoveTo(TaskStatus.ToDo, by, now, score);
+        Score = effective;
+
+        return MoveTo(TaskStatus.ToDo, by, now, effective);
     }
 
     public Result PromoteToToDo(ReadyRefinement ready, Actor by, DateTimeOffset now)
@@ -283,13 +289,37 @@ public sealed class TaskItem : AggregateRoot<TaskItemId>
     }
 
     // DECISION: a block is kept when the task goes back to Backlog (it must be cleared explicitly).
+    // ADR 0135: from Done this reopens the task.
     public Result ReturnToBacklog(Actor by, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(by);
 
-        return Status is TaskStatus.Backlog or TaskStatus.Done
-            ? Result.Failure(TaskErrors.InvalidTransition)
-            : MoveTo(TaskStatus.Backlog, by, now);
+        if (Status == TaskStatus.Backlog)
+        {
+            return Result.Failure(TaskErrors.InvalidTransition);
+        }
+
+        ResolvedAt = null;
+
+        return MoveTo(TaskStatus.Backlog, by, now);
+    }
+
+    /// <summary>
+    /// A backward move to ToDo from Doing, Review or Done (ADR 0135), allowed while blocked. Block, assignee, score and working
+    /// branch are kept; from Done the task is reopened. Backlog goes to ToDo through <see cref="PromoteManually"/> only.
+    /// </summary>
+    public Result ReturnToToDo(Actor by, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(by);
+
+        if (Status is not (TaskStatus.Doing or TaskStatus.Review or TaskStatus.Done))
+        {
+            return Result.Failure(TaskErrors.InvalidTransition);
+        }
+
+        ResolvedAt = null;
+
+        return MoveTo(TaskStatus.ToDo, by, now);
     }
 
     // DECISION: open question in the spec - the Assignee is kept when the task goes back to Backlog.
@@ -353,11 +383,6 @@ public sealed class TaskItem : AggregateRoot<TaskItemId>
             return Result.Failure(TaskErrors.SameAssignee);
         }
 
-        if (string.IsNullOrWhiteSpace(contextNote))
-        {
-            return Result.Failure(TaskErrors.ContextNoteRequired);
-        }
-
         var effectiveBranch = branch ?? WorkingBranch;
         if (effectiveBranch is null)
         {
@@ -372,7 +397,10 @@ public sealed class TaskItem : AggregateRoot<TaskItemId>
         var from = Assignee;
         var trimmedInstruction = string.IsNullOrWhiteSpace(instruction) ? null : instruction.Trim();
 
-        _reassignments.Add(Reassignment.Create(from, to, contextNote.Trim(), trimmedInstruction, effectiveBranch, by, now));
+        // ADR 0137: the context note is optional; blank is stored as null.
+        var trimmedNote = string.IsNullOrWhiteSpace(contextNote) ? null : contextNote.Trim();
+
+        _reassignments.Add(Reassignment.Create(from, to, trimmedNote, trimmedInstruction, effectiveBranch, by, now));
         Assignee = to;
         WorkingBranch = effectiveBranch;
         UpdatedAt = now;
@@ -395,7 +423,7 @@ public sealed class TaskItem : AggregateRoot<TaskItemId>
             return Result.Failure(TaskErrors.AlreadyBlocked);
         }
 
-        var blockReason = BlockReason.Create(reason, now);
+        var blockReason = BlockReason.Create(reason, now, by.IsAgent);
         if (blockReason.IsFailure)
         {
             return Result.Failure(blockReason.Error);
@@ -564,6 +592,27 @@ public sealed class TaskItem : AggregateRoot<TaskItemId>
         _attachments.Add(attachment);
         UpdatedAt = now;
         Raise(new AttachmentAdded(Id, attachment.Id, attachment.FileName, sizeBytes, Actor.Human(uploadedBy), now));
+
+        return Result.Success(attachment);
+    }
+
+    /// <summary>
+    /// Removes an attachment's metadata (ADR 0136), in any status including Done and while blocked, and returns it so the caller
+    /// can delete the stored file after the commit.
+    /// </summary>
+    public Result<Attachment> RemoveAttachment(AttachmentId id, Actor by, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(by);
+
+        var attachment = _attachments.Find(a => a.Id == id);
+        if (attachment is null)
+        {
+            return Result.Failure<Attachment>(TaskErrors.AttachmentNotFound);
+        }
+
+        _attachments.Remove(attachment);
+        UpdatedAt = now;
+        Raise(new AttachmentRemoved(Id, attachment.Id, attachment.FileName, by, now));
 
         return Result.Success(attachment);
     }

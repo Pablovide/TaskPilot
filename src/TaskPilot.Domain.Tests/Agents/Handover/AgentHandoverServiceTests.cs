@@ -134,7 +134,6 @@ public sealed class AgentHandoverServiceTests
         var provider = HandoverFixture.NewProvider();
 
         AssertFails(TaskErrors.InstructionRequired, await f.AssignAsync(HandoverFixture.ToAgent(instruction: " ")));
-        AssertFails(TaskErrors.ContextNoteRequired, await f.AssignAsync(HandoverFixture.ToAgent(note: null)));
         AssertFails(CommonErrors.BranchNameInvalid, await f.AssignAsync(HandoverFixture.ToAgent(branch: "bad branch")));
         AssertFails(ProjectErrors.Archived, await f.AssignAsync(HandoverFixture.ToAgent()));
         f.Project.Unarchive();
@@ -320,7 +319,6 @@ public sealed class AgentHandoverServiceTests
         var f = AssignedToAgent();
         f.AddActiveRun();
 
-        AssertFails(TaskErrors.ContextNoteRequired, await f.AssignAsync(new AssignTaskInput(f.Ada, null, null)));
         AssertFails(CommonErrors.BranchNameInvalid, await f.AssignAsync(new AssignTaskInput(f.Ada, "back", "bad branch")));
         AssertFails(TaskErrors.AgentRunActive, await f.AssignAsync(new AssignTaskInput(f.Ada, "back", null)));
     }

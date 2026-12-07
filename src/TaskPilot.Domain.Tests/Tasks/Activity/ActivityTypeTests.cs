@@ -63,7 +63,7 @@ public class ActivityTypeTests
     [Fact]
     public void ThereAreExactlyNineteenMembers()
     {
-        Assert.Equal(19, Enum.GetValues<ActivityType>().Length);
+        Assert.Equal(21, Enum.GetValues<ActivityType>().Length);
     }
 
     [Theory]

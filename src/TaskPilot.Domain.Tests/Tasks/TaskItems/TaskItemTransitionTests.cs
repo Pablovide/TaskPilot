@@ -193,11 +193,10 @@ public class TaskItemTransitionTests
         Assert.Equal((status, TaskStatus.Backlog), (changed.From, changed.To));
     }
 
-    [Theory]
-    [InlineData(TaskStatus.Backlog)]
-    [InlineData(TaskStatus.Done)]
-    public void ReturnToBacklogFromBacklogOrDoneFails(TaskStatus status)
+    [Fact]
+    public void ReturnToBacklogFromBacklogFails()
     {
+        const TaskStatus status = TaskStatus.Backlog;
         var task = TaskTestData.TaskIn(status);
 
         var result = task.ReturnToBacklog(TaskTestData.Human(), TaskTestData.Now);
@@ -232,7 +231,7 @@ public class TaskItemTransitionTests
     }
 
     [Fact]
-    public void DoneIsTerminalForEveryMove()
+    public void DoneRefusesEveryForwardMoveAndEscalation()
     {
         var task = TaskTestData.TaskIn(TaskStatus.Done);
         var by = TaskTestData.Human();
@@ -241,7 +240,6 @@ public class TaskItemTransitionTests
         Assert.Equal(TaskErrors.InvalidTransition, task.SendToReview(by, TaskTestData.Now).Error);
         Assert.Equal(TaskErrors.InvalidTransition, task.ReturnToDoing(by, TaskTestData.Now).Error);
         Assert.Equal(TaskErrors.InvalidTransition, task.Complete(by, TaskTestData.Now).Error);
-        Assert.Equal(TaskErrors.InvalidTransition, task.ReturnToBacklog(by, TaskTestData.Now).Error);
         Assert.Equal(TaskErrors.InvalidTransition, task.EscalateForMissingContext(by, TaskTestData.Now).Error);
         Assert.Equal(TaskStatus.Done, task.Status);
     }

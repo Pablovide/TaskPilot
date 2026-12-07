@@ -11,7 +11,7 @@ namespace TaskPilot.Domain.Tests.Agents.Refinement;
 public sealed class RefinementRoundRationaleTests
 {
     private static Result<RefinementRound> CreateWith(string? rationale, AgentRunId? run = null) =>
-        RefinementRound.Create(TaskItemId.New(), 0, 3, ScoreOf(5), [Draft()], rationale!, run, Now);
+        RefinementRound.Create(TaskItemId.New(), 0, 3, 0, TaskPilot.Domain.Agents.Runs.AnalystOptions.DefaultMaxManualRounds, false, ScoreOf(5), [Draft()], rationale!, run, Now);
 
     [Fact]
     public void CreateStoresTheTrimmedRationaleAndTheProducingRun()

@@ -13,7 +13,6 @@ internal static class TaskErrorFields
         "Common.ScoreInvalid" or "Tasks.ScoreRequired" or "Tasks.ScoreNotAllowed" => "score",
         "Tasks.AssigneeNotAccessible" => "assignee",
         "Common.BranchNameInvalid" or "Tasks.WorkingBranchRequired" => "workingBranch",
-        "Tasks.ContextNoteRequired" => "contextNote",
         "Tasks.InstructionRequired" => "instruction",
         "Tasks.BlockReasonRequired" => "reason",
         "Tasks.RoundMismatch" => "refinementRoundId",

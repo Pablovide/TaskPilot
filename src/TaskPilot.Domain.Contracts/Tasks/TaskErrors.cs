@@ -46,8 +46,8 @@ public static class TaskErrors
     public static readonly DomainError SameAssignee = DomainError.Conflict(
         "Tasks.SameAssignee", "The task is already assigned to that actor.");
 
-    public static readonly DomainError ContextNoteRequired = DomainError.Validation(
-        "Tasks.ContextNoteRequired", "A reassignment needs a non-empty context note.");
+    public static readonly DomainError AgentNotAssigned = DomainError.Conflict(
+        "Tasks.AgentNotAssigned", "The task is not assigned to the agent.");
 
     public static readonly DomainError InstructionRequired = DomainError.Validation(
         "Tasks.InstructionRequired", "Handing a task from a human to the agent needs a non-empty instruction.");

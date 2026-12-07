@@ -20,17 +20,16 @@ public class TaskItemReassignDirectionTests
     [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]
-    public void AgentToHumanWithoutContextNoteFails(string? note)
+    public void AgentToHumanWithoutContextNoteSucceeds(string? note)
     {
         var task = AssignedToAgent(out var agent);
         var human = TaskTestData.Human();
 
         var result = task.Reassign(human, human, note, null, TaskTestData.Branch(), TaskTestData.Now);
 
-        Assert.Equal(TaskErrors.ContextNoteRequired, result.Error);
-        Assert.Equal(agent, task.Assignee);
-        Assert.Empty(task.Reassignments);
-        Assert.Empty(task.DomainEvents);
+        Assert.True(result.IsSuccess);
+        Assert.NotEqual(agent, task.Assignee);
+        Assert.Null(Assert.Single(task.Reassignments).ContextNote);
     }
 
     [Fact]

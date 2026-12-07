@@ -9,4 +9,4 @@ public sealed record TaskDetailReadModel(Guid Id, Guid ProjectId, string Project
     string? WorkingBranch, bool IsBlocked, string? BlockedReason, DateTimeOffset? BlockedAt, DateTimeOffset ReportedAt,
     DateTimeOffset UpdatedAt, DateTimeOffset? ResolvedAt, IReadOnlyList<TaskLinkReadModel> Links,
     IReadOnlyList<ReassignmentReadModel> Reassignments,
-    IReadOnlyList<IncomingTaskLinkReadModel>? LinkedFrom = null);
+    IReadOnlyList<IncomingTaskLinkReadModel>? LinkedFrom = null, bool BlockedByAgent = false);

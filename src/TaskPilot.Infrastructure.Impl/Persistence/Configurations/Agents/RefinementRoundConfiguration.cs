@@ -21,6 +21,8 @@ internal sealed class RefinementRoundConfiguration : IEntityTypeConfiguration<Re
         // rounds; rows that predate the column get an empty string from the migration.
         builder.Property(r => r.Rationale).HasMaxLength(RefinementRound.RationaleMaxLength).IsRequired();
         builder.Property(r => r.EvaluationRationale).HasMaxLength(RefinementRound.RationaleMaxLength);
+        builder.Property(r => r.SupersededAt);
+        builder.Property(r => r.StartedByRetry).HasDefaultValue(false);
         builder.HasOne<AgentRun>().WithMany().HasForeignKey(r => r.ProducedByRunId).OnDelete(DeleteBehavior.NoAction);
         builder.HasOne<AgentRun>().WithMany().HasForeignKey(r => r.EvaluatedByRunId).OnDelete(DeleteBehavior.NoAction);
         builder.HasIndex(r => r.ProducedByRunId);

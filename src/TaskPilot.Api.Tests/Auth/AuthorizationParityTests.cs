@@ -19,7 +19,7 @@ namespace TaskPilot.Api.Tests.Auth;
 /// </summary>
 public class AuthorizationParityTests
 {
-    private const int ExpectedOperations = 67;
+    private const int ExpectedOperations = 69;
 
     /// <summary>
     /// ProjectAccess operations that still answer 501 and therefore have no service to guard yet, with the owner. When one is
@@ -31,6 +31,8 @@ public class AuthorizationParityTests
         ["ApproveAgentRunProposal"] = "task 3.7",
         ["ListTaskCheckpoints"] = "task 3.7",
         ["AddTaskCheckpoint"] = "task 3.7",
+        ["RemoveAttachment"] = "post-3.8 fixes, WS3",
+        ["RetryAgentRun"] = "post-3.8 fixes, WS2",
     };
 
     private static readonly HashSet<string> Levels = ["Anonymous", "Authenticated", "Administrator", "ProjectAccess"];
@@ -150,7 +152,7 @@ public class AuthorizationParityTests
         Assert.Equal(17, counts["Administrator"]);
         Assert.Equal(3, counts["Anonymous"]);
         Assert.Equal(5, counts["Authenticated"]);
-        Assert.Equal(42, counts["ProjectAccess"]);
+        Assert.Equal(44, counts["ProjectAccess"]);
     }
 
     [Fact]

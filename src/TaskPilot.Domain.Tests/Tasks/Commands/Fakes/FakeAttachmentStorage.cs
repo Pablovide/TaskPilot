@@ -34,6 +34,9 @@ internal sealed class FakeAttachmentStorage : IAttachmentStorage
     public Task<Stream?> OpenReadAsync(string storageKey, CancellationToken cancellationToken = default) =>
         Task.FromResult<Stream?>(Files.TryGetValue(storageKey, out var bytes) ? new MemoryStream(bytes) : null);
 
+    public Task<IReadOnlyList<StoredAttachmentKey>> ListKeysAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<StoredAttachmentKey>>([.. Files.Keys.Select(k => new StoredAttachmentKey(k, DateTimeOffset.UnixEpoch))]);
+
     public Task DeleteAsync(string storageKey, CancellationToken cancellationToken = default)
     {
         Files.Remove(storageKey);

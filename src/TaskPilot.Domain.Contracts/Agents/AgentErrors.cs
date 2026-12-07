@@ -16,6 +16,9 @@ public static class AgentErrors
     public static readonly DomainError RunNotActive = DomainError.Conflict(
         "Agents.RunNotActive", "The run already finished and cannot be cancelled.");
 
+    public static readonly DomainError RunNotRetryable = DomainError.Conflict(
+        "Agents.RunNotRetryable", "Only the latest failed, escalated or cancelled pipeline run of a task can be retried.");
+
     public static readonly DomainError UserRequired = DomainError.Validation(
         "Agents.UserRequired", "A valid acting user is required.");
 

@@ -529,15 +529,25 @@ public class TaskCommandsTests
     }
 
     [Theory]
-    [InlineData(TaskStatus.Backlog)]
-    [InlineData(TaskStatus.ToDo)]
     [InlineData(TaskStatus.Doing)]
     [InlineData(TaskStatus.Review)]
-    public async Task DoneIsTerminal(TaskStatus to)
+    public async Task DoneCannotMoveForwardOrBackIntoDoing(TaskStatus to)
     {
         var task = AddTask(TaskStatus.Done);
 
         AssertFailed(TaskErrors.InvalidTransition, await _commands.MoveAsync(task.Id, 1, new MoveTaskInput(to, null, null), _user, Now));
+    }
+
+    // Transitional (ADR 0135): MoveAsync still applies the position before the column command, which Done refuses.
+    // Reopening through the API arrives with the Move changes of WS3; this test is replaced then.
+    [Theory]
+    [InlineData(TaskStatus.Backlog)]
+    [InlineData(TaskStatus.ToDo)]
+    public async Task DoneReopenThroughMoveIsNotWiredYet(TaskStatus to)
+    {
+        var task = AddTask(TaskStatus.Done);
+
+        AssertFailed(TaskErrors.TaskClosed, await _commands.MoveAsync(task.Id, 1, new MoveTaskInput(to, null, null), _user, Now));
     }
 
     [Fact]
@@ -646,7 +656,7 @@ public class TaskCommandsTests
     public async Task PromoteWithAnOpenRoundIsNotReady()
     {
         var task = AddTask();
-        var round = RefinementRound.Create(task.Id, 0, 3, Score.Create(5).Value, [], "Rationale.", AgentRunId.New(), TaskTestData.Now).Value;
+        var round = RefinementRound.Create(task.Id, 0, 3, 0, TaskPilot.Domain.Agents.Runs.AnalystOptions.DefaultMaxManualRounds, false, Score.Create(5).Value, [], "Rationale.", AgentRunId.New(), TaskTestData.Now).Value;
         _rounds.Items.Add(round);
 
         AssertFailed(RefinementErrors.NotReady, await _commands.PromoteAsync(task.Id, 1, round.Id, _user, Now));
@@ -663,7 +673,7 @@ public class TaskCommandsTests
 
     private RefinementRound ReadyRound(TaskItem task)
     {
-        var round = RefinementRound.Create(task.Id, 0, 3, Score.Create(8).Value, [], "Rationale.", AgentRunId.New(), TaskTestData.Now).Value;
+        var round = RefinementRound.Create(task.Id, 0, 3, 0, TaskPilot.Domain.Agents.Runs.AnalystOptions.DefaultMaxManualRounds, false, Score.Create(8).Value, [], "Rationale.", AgentRunId.New(), TaskTestData.Now).Value;
         TaskTestData.AssertSuccess(round.Evaluate(RefinementOutcome.Ready, round.ProposedScore, "Rationale.", AgentRunId.New(), TaskTestData.Now));
         _rounds.Items.Add(round);
         return round;
@@ -806,14 +816,15 @@ public class TaskCommandsTests
     }
 
     [Fact]
-    public async Task ReassignNeedsAContextNote()
+    public async Task ReassignDoesNotNeedAContextNote()
     {
         var task = AddTask(TaskStatus.ToDo);
         TaskTestData.AssertSuccess(task.Assign(Actor.Human(UserId.New()), Actor.Human(UserId.New()), TaskTestData.Now));
 
-        AssertFailed(
-            TaskErrors.ContextNoteRequired,
-            await _commands.AssignAsync(task.Id, 1, new AssignTaskInput(Actor.Human(UserId.New()), null, "feature/x"), _user, Now));
+        var result = await _commands.AssignAsync(task.Id, 1, new AssignTaskInput(Actor.Human(UserId.New()), null, "feature/x"), _user, Now);
+
+        Assert.True(result.IsSuccess);
+        Assert.Null(Assert.Single(task.Reassignments).ContextNote);
     }
 
     [Fact]

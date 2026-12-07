@@ -109,6 +109,9 @@ public sealed class LocalFileAttachmentStorage : IAttachmentStorage
         return Task.CompletedTask;
     }
 
+    public Task<IReadOnlyList<StoredAttachmentKey>> ListKeysAsync(CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("Listing stored keys arrives with the attachment cleanup (ADR 0136).");
+
     private string ResolvePath(string storageKey)
     {
         if (!AttachmentStorageKey.IsValid(storageKey))

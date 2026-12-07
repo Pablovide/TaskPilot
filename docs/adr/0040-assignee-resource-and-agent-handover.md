@@ -1,6 +1,6 @@
 # ADR 0040 - Assignee as a resource; human to agent hand-over returns 202
 
-- Status: Accepted
+- Status: Accepted (context-note rule superseded by 0137)
 - Date: 2026-10-22
 
 ## Context

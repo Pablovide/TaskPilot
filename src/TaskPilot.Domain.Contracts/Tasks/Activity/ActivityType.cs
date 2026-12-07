@@ -30,4 +30,10 @@ public enum ActivityType
 
     /// <summary>A summary was added to the task's memory (3.7, C14), from <c>TaskSummaryAdded</c>.</summary>
     SummaryAdded = 18,
+
+    /// <summary>An attachment was removed (ADR 0136), from <c>AttachmentRemoved</c>.</summary>
+    AttachmentRemoved = 19,
+
+    /// <summary>A human retried an agent (ADR 0138): written instead of <see cref="AgentRunQueued"/> or <see cref="AgentHandover"/>.</summary>
+    AgentRunRetried = 20,
 }

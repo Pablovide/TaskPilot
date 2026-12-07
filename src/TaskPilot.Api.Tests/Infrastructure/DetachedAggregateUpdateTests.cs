@@ -43,7 +43,7 @@ public sealed class DetachedAggregateUpdateTests
     {
         using var context = Context();
         var round = RefinementRound.Create(
-            TaskItemId.New(), 0, 3, Score.Create(5).Value, [], "Rationale.", AgentRunId.New(), Now).Value;
+            TaskItemId.New(), 0, 3, 0, AnalystOptions.DefaultMaxManualRounds, false, Score.Create(5).Value, [], "Rationale.", AgentRunId.New(), Now).Value;
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => new RefinementRoundRepository(context).UpdateAsync(round));
         Assert.Empty(context.ChangeTracker.Entries());

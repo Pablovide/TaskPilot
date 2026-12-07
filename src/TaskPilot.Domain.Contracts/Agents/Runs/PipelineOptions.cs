@@ -19,6 +19,11 @@ public sealed record PipelineOptions
 
     public const double DefaultRepositoryContextShare = 0.4;
 
+    /// <summary>Largest existing file a whole-file edit may replace (C12): 8 KiB.</summary>
+    public const int DefaultWholeFileMaxBytes = 8192;
+
+    public const int DefaultImplementerTimeoutSeconds = 600;
+
     /// <summary>Upper bound of <see cref="Temperature"/>, the usual provider range (as <see cref="AnalystOptions"/>).</summary>
     public const float MaxTemperature = 2f;
 
@@ -41,6 +46,11 @@ public sealed record PipelineOptions
     public int MaxFileBytes { get; init; } = DefaultMaxFileBytes;
 
     public int MaxEditBytes { get; init; } = DefaultMaxEditBytes;
+
+    public int WholeFileMaxBytes { get; init; } = DefaultWholeFileMaxBytes;
+
+    /// <summary>Timeout of the implementer call (C16); other calls keep the provider's request timeout.</summary>
+    public int ImplementerTimeoutSeconds { get; init; } = DefaultImplementerTimeoutSeconds;
 
     /// <summary>Share of each call budget given to the repository-context section, strictly between 0 and 1.</summary>
     public double RepositoryContextShare { get; init; } = DefaultRepositoryContextShare;
@@ -70,6 +80,8 @@ public sealed record PipelineOptions
         RequirePositive(problems, ReviewerMaxOutputTokens, nameof(ReviewerMaxOutputTokens));
         RequirePositive(problems, MaxFileBytes, nameof(MaxFileBytes));
         RequirePositive(problems, MaxEditBytes, nameof(MaxEditBytes));
+        RequirePositive(problems, WholeFileMaxBytes, nameof(WholeFileMaxBytes));
+        RequirePositive(problems, ImplementerTimeoutSeconds, nameof(ImplementerTimeoutSeconds));
 
         if (double.IsNaN(RepositoryContextShare) || RepositoryContextShare <= 0 || RepositoryContextShare >= 1)
         {

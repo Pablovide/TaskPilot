@@ -71,6 +71,7 @@ public static class AgentWorkerServiceCollectionExtensions
         MaxOutputTokens = section.GetValue<int?>("MaxOutputTokens") ?? AnalystOptions.DefaultMaxOutputTokens,
         MaxQuestionsPerRound = section.GetValue<int?>("MaxQuestionsPerRound") ?? AnalystOptions.DefaultMaxQuestionsPerRound,
         MaxRounds = section.GetValue<int?>("MaxRounds") ?? AnalystOptions.DefaultMaxRounds,
+        MaxManualRounds = section.GetValue<int?>("MaxManualRounds") ?? AnalystOptions.DefaultMaxManualRounds,
         RepositoryContextShare = section.GetValue<double?>("RepositoryContextShare") ?? AnalystOptions.DefaultRepositoryContextShare,
     };
 

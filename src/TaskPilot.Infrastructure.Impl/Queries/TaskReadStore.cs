@@ -42,6 +42,7 @@ internal sealed class TaskReadStore(TaskPilotDbContext db) : ITaskReadStore
                              IsBlocked = task.Blocked != null,
                              BlockedReason = task.Blocked!.Text,
                              BlockedAt = (DateTimeOffset?)task.Blocked!.At,
+                             BlockedByAgent = (bool?)task.Blocked!.SetByAgent,
                              task.ReportedAt,
                              task.UpdatedAt,
                              task.ResolvedAt,
@@ -98,7 +99,7 @@ internal sealed class TaskReadStore(TaskPilotDbContext db) : ITaskReadStore
             row.ResolvedAt, links,
             reassignments.Select(r => new ReassignmentReadModel(r.Id.Value, r.FromKind, r.FromUserId?.Value, r.ToKind,
                 r.ToUserId?.Value, r.ContextNote, r.Instruction, r.Branch, r.ByKind, r.ByUserId?.Value, r.At)).ToList(),
-            linkedFrom);
+            linkedFrom, row.BlockedByAgent ?? false);
     }
 
     public async Task<IReadOnlyList<CommentReadModel>?> ListCommentsAsync(Guid taskId, Guid userId, bool isAdmin, int skip, int take,

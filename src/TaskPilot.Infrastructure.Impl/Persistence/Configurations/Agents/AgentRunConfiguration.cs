@@ -40,6 +40,11 @@ internal sealed class AgentRunConfiguration : IEntityTypeConfiguration<AgentRun>
             limits.Property(l => l.Profile).HasColumnName("Limits_Profile");
         });
         builder.Property(r => r.FailureReason).HasMaxLength(2000);
+        builder.Property(r => r.FailureDetail).HasMaxLength(AgentRun.FailureDetailMaxLength);
+
+        // ADR 0138: Normal = 0, so existing rows read as normal runs. RetryOf has no foreign key: it is history, not a relation.
+        builder.Property(r => r.Trigger).HasConversion<int>().HasDefaultValue(AgentRunTrigger.Normal);
+        builder.Property(r => r.RetryOf);
         builder.Property(r => r.Model).HasMaxLength(AgentRun.ModelMaxLength);
         builder.Property(r => r.PromptTemplate).HasMaxLength(AgentRun.PromptTemplateMaxLength);
         builder.Property(r => r.BaseCommit).HasMaxLength(AgentRun.BaseCommitLength).IsFixedLength().IsUnicode(false);
@@ -73,6 +78,7 @@ internal sealed class AgentRunConfiguration : IEntityTypeConfiguration<AgentRun>
         builder.HasEnumCheck<AgentRun, AgentRunStatus>("Status");
         builder.HasEnumCheck<AgentRun, PipelineStage>("NextStage");
         builder.HasEnumCheck<AgentRun, EscalationKind>("EscalationKind");
+        builder.HasEnumCheck<AgentRun, AgentRunTrigger>("Trigger");
         builder.ToTable(t => t.HasCheckConstraint("CK_AgentRuns_Attempt", "[Attempt] >= 0"));
     }
 }

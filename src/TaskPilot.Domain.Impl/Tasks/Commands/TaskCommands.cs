@@ -161,6 +161,7 @@ public sealed class TaskCommands(
                 BoardDragCommand.ReturnToDoing => task.ReturnToDoing(user.Actor, now),
                 BoardDragCommand.Complete => task.Complete(user.Actor, now),
                 BoardDragCommand.ReturnToBacklog => task.ReturnToBacklog(user.Actor, now),
+                BoardDragCommand.ReturnToToDo => task.ReturnToToDo(user.Actor, now),
                 _ => Result.Failure(TaskErrors.InvalidTransition),
             };
         }, ct);

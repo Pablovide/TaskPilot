@@ -654,7 +654,9 @@ classDiagram
         +IReadOnlyList~TaskSummary~ Summaries
         +Create(ProjectId, TaskNumber, title, description, Actor reporter, decimal position, now) Result~TaskItem~$
         +PromoteToToDo(ReadyRefinement, now) Result
-        +PromoteManually(Score, Actor, now) Result
+        +PromoteManually(Score?, Actor, now) Result
+        +ReturnToToDo(Actor, now) Result
+        +RemoveAttachment(AttachmentId, Actor, now) Result~Attachment~
         +EditDetails(title, description, now) Result
         +StartDoing(now) Result
         +SendToReview(now) Result
@@ -662,7 +664,7 @@ classDiagram
         +Complete(now) Result
         +ReturnToBacklog(now) Result
         +Assign(Actor, now) Result
-        +Reassign(Actor to, Actor by, string contextNote, string? instruction, BranchName? branch, now) Result
+        +Reassign(Actor to, Actor by, string? contextNote, string? instruction, BranchName? branch, now) Result
         +FlagBlocked(BlockReason, now) Result
         +ClearBlock(now) Result
         +EscalateForMissingContext(now) Result
@@ -723,7 +725,7 @@ classDiagram
         +ReassignmentId Id
         +Actor? From
         +Actor To
-        +string ContextNote
+        +string? ContextNote
         +string? Instruction
         +BranchName Branch
         +Actor By
@@ -804,7 +806,7 @@ classDiagram
         <<static errors>>
         +InvalidTransition
         +AssigneeRequired
-        +ContextNoteRequired
+        +AgentNotAssigned
         +InstructionRequired
         +WorkingBranchRequired
         +RoundMismatch
@@ -1323,7 +1325,8 @@ inventory above adds it.
 7. **`EscalateForMissingContext`:** moves to Backlog keeping the Assignee (already `// DECISION` in the
    brief); also unspecified whether `Score` stays (proposed: kept) and whether it is allowed from
    `Backlog`/`Done` (proposed: only `ToDo`, `Doing`, `Review`).
-8. **`Done` is terminal** ("any non-Done -> Backlog"); there is no reopen path. Intended, confirm.
+8. **Reopening Done** (ADR 0135, supersedes ADR 0016): `ReturnToToDo` and `ReturnToBacklog` reopen a Done task and clear
+   `ResolvedAt`; every other command still refuses it.
    `Backlog -> Backlog` is `InvalidTransition`.
 9. **Links:** "no duplicates" is ambiguous (same target, or same target+type). Proposal: same target +
    type. Target must be in the same project? Cycles in `DependsOn`/`Blocks`? Not specified (`DECISION`);
@@ -1404,3 +1407,15 @@ Coordinator rulings applied after the first review of the implementation:
   (+ `AgentRunOutcomeKind`), `AgentRunContext`, `IPromptBuilder`, `PromptPlan`, `RenderedPrompt`, `PromptSection`,
   `PromptSectionNames`, `PromptTemplateId`, `IPromptTemplateStore`, `IStructuredCallHelper`, `StructuredCallResult<T>`
   (ADR 0115).
+
+## Post-3.8 additions (WS0, ADRs 0135-0138)
+
+- **TaskItem.** `ReturnToToDo` (Doing, Review, Done), `ReturnToBacklog` also from Done, `PromoteManually(Score?)`,
+  `RemoveAttachment` (raises `AttachmentRemoved`), optional reassignment context note, `BlockReason.SetByAgent`.
+  `BoardDragCommand.ReturnToToDo`. `TaskErrors.ContextNoteRequired` removed; `TaskErrors.AgentNotAssigned` added.
+- **AgentRun.** `AgentRunTrigger` (`Normal`, `Retry`), `RetryOf`, both on `Queue` (optional) and `AgentRunQueued`; a pipeline retry
+  needs `RetryOf` (`AgentErrors.RunNotRetryable`). `FailureDetail` (at most 500) through `RecordFailureDetail`.
+- **RefinementRound.** `Supersede(now)`, `SupersededAt`, `StartedByRetry`, chain and total caps on `Create`.
+- **Options.** `AnalystOptions.MaxManualRounds` (10), `PipelineOptions.WholeFileMaxBytes` (8192) and
+  `ImplementerTimeoutSeconds` (600).
+- **Ports.** `IAttachmentStorage.ListKeysAsync` returns `StoredAttachmentKey(Key, StoredAt)`.
