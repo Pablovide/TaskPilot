@@ -160,3 +160,5 @@ Status is `Accepted`, `Proposed` (awaiting confirmation by Pablo) or `Superseded
 | [0140](0140-tolerant-edit-matching-and-retry-feedback.md) | Tolerant edit matching, whole-file edits and retry feedback | Accepted |
 | [0141](0141-pipeline-retry.md) | Pipeline retry: fresh run, block author rule, ReturnToDoingOnRetry | Accepted |
 | [0142](0142-attachment-removal-and-active-run-moves.md) | Attachment file deleted after commit, orphan cleanup on start; Move refused while an agent run is active | Accepted |
+| [0143](0143-collapsible-task-sections-and-attachments-main-column.md) | Collapsible task detail sections and attachments in the main column | Accepted |
+| [0144](0144-llm-stub-scenarios-for-agent-retries-late-analyst-and-whole-file-edits.md) | LLM stub scenarios for agent retries, late analyst and whole-file edits | Accepted |

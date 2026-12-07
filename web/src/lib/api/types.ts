@@ -577,7 +577,7 @@ export interface PromoteTaskRequest {
 export type PipelineStageName = "Planner" | "Architect" | "Implementer" | "Reviewer" | "Tester";
 export type StageOutcome = "Pass" | "Bounce" | "Blocked" | "MissingContext";
 export type PipelineProfile = "Minimal" | "Full";
-export type EditKind = "Modify" | "Create" | "Delete";
+export type EditKind = "Modify" | "Create" | "Delete" | "ReplaceFile";
 export type ReviewFindingKind = "Design" | "Pattern" | "Other";
 
 export interface PlannerStageDetail {

@@ -130,3 +130,6 @@ rules: `shared-rules.md` (section 0 + shared rules, part of every brief).
   registered in Program.cs. One conflict: `AuthorizationParityTests.PendingProjectAccess`, where WS2 and WS3 each removed their own
   now-implemented operation; both lines dropped (only ApproveAgentRunProposal and the two checkpoint operations stay pending).
   Build 0 warnings, format clean (line endings of the resolved file normalised), Domain 2353 + Api 817 (14 skipped).
+- DECISION M5 (WS5a + WS4 integration): both merged without conflict; stub 30/30. Lead: web `EditKind` gains `ReplaceFile` (WS2
+  request), the proposal/diff badge maps tone neutral and label "Replace file" (typecheck failed on the exhaustive tone maps
+  otherwise). Web lint/typecheck/build green. ADR index rows 0143-0144.
