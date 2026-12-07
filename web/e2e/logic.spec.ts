@@ -550,6 +550,9 @@ test.describe("post-3.8 pure helpers (F1, F4)", () => {
     expect(sectionDefaults("agent-run", { runActive: false })).toBe(false);
     expect(sectionDefaults("proposal", { taskStatus: "Review" })).toBe(true);
     expect(sectionDefaults("proposal", { taskStatus: "Done" })).toBe(false);
+    expect(sectionDefaults("proposal", { taskStatus: "Doing", runSucceeded: true })).toBe(true);
+    expect(sectionDefaults("proposal", { taskStatus: "Doing", runSucceeded: false })).toBe(false);
+    expect(sectionDefaults("proposal", { taskStatus: "ToDo", runSucceeded: true })).toBe(false);
     for (const id of ["memory", "comments", "activity", "links"] as SectionId[]) {
       expect(isCountSection(id), id).toBe(true);
       expect(sectionDefaults(id), id).toBeUndefined();

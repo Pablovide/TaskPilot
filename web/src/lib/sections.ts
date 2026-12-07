@@ -18,6 +18,8 @@ export interface SectionContext {
   runActive?: boolean;
   /** Entries of a list section; undefined while loading. */
   count?: number;
+  /** The run of the proposal Succeeded (proposal). */
+  runSucceeded?: boolean;
 }
 
 /** A list section with more than this many entries starts collapsed. */
@@ -37,7 +39,9 @@ export function sectionDefaults(sectionId: SectionId, context: SectionContext = 
     case "agent-run":
       return context.runActive === true;
     case "proposal":
-      return context.taskStatus === "Review";
+      // Phase 7: a Succeeded run whose task is still in Doing is the moment before the hand-back moves it to Review; the task
+      // refetch after the run can land first, so the proposal opens then too.
+      return context.taskStatus === "Review" || (context.runSucceeded === true && context.taskStatus === "Doing");
     default:
       return context.count === undefined ? undefined : context.count <= SECTION_COLLAPSE_OVER;
   }

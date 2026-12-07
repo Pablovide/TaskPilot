@@ -250,7 +250,7 @@ export function AgentRunPanel({ task }: { task: TaskWithEtag }) {
         <CollapsibleSection
           sectionId="proposal"
           title="Change proposal"
-          defaultOpen={sectionDefaults("proposal", { taskStatus: task.status })}
+          defaultOpen={sectionDefaults("proposal", { taskStatus: task.status, runSucceeded: run.status === "Succeeded" })}
         >
           <ProposalView task={task} runId={run.id} />
         </CollapsibleSection>
