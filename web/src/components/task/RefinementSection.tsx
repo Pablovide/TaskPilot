@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import { CollapsibleSection } from "@/components/common/CollapsibleSection";
 import { FormMessage } from "@/components/common/FormMessage";
 import { ScorePicker } from "@/components/common/ScorePicker";
 import { Badge, Button, CheckIcon, PipelineStage, cx } from "@/components/ui";
@@ -15,9 +16,11 @@ import {
 } from "@/lib/api/agents";
 import { OUTCOME_LABEL, answerBoxId, describeBlocker, describeRun, formatTokens, isRunActive } from "@/lib/api/analyst";
 import type { WriteError } from "@/lib/api/problem";
+import { analystRetryDisabledReason } from "@/lib/api/retry";
 import { usePromoteTask } from "@/lib/api/taskMutations";
 import { useTaskComments } from "@/lib/api/tasks";
 import type { AgentRun, RefinementAnswerResult, RefinementRound, TaskScore, TaskWithEtag } from "@/lib/api/types";
+import { sectionDefaults } from "@/lib/sections";
 import { Textarea } from "./Textarea";
 import { useWriteFeedback } from "./useWriteFeedback";
 
@@ -345,6 +348,7 @@ export function RefinementSection({ task }: { task: TaskWithEtag }) {
   const [note, setNote] = useState<{ roundId: string; text: string; tone: "agent" | "warning" } | null>(null);
   const reasonId = useId();
   const askRef = useRef<HTMLButtonElement>(null);
+  const retryReasonId = useId();
 
   const analyst = rounds.data?.analyst;
   const latestAnalystRun = runs.data?.find((r) => r.kind === "Analyst");
@@ -357,6 +361,8 @@ export function RefinementSection({ task }: { task: TaskWithEtag }) {
   const announcement = run ? describeRun(run).announcement : "";
 
   const items = rounds.data?.items ?? [];
+  // DECISION: roundsUsed counts every round, maxRounds only the automatic chain: after a retry "4/3" would mislead.
+  const retried = (runs.data ?? []).some((r) => r.kind === "Analyst" && r.trigger === "Retry");
   const backlog = task.status === "Backlog";
   if (!backlog && items.length === 0 && !rounds.isPending) return null;
 
@@ -370,12 +376,16 @@ export function RefinementSection({ task }: { task: TaskWithEtag }) {
   const reason = describeBlocker(blocker) ?? (analyst ? undefined : "Checking whether the analyst can run…");
   const canAsk = backlog && !!analyst && analyst.canQueue && !active && !queue.isPending;
 
-  async function ask() {
-    if (!canAsk) return;
+  // F4: "Run analyst again" once a round exists; it supersedes an open round.
+  const retryReason = analystRetryDisabledReason(task, items, active, analyst?.reason ?? null);
+  const canRetry = retryReason === null && !queue.isPending;
+
+  async function ask(mode?: "retry") {
+    if (mode ? !canRetry : !canAsk) return;
     setError(undefined);
     setNote(null);
     try {
-      const queued = await queue.mutateAsync();
+      const queued = await queue.mutateAsync(mode);
       setLocalRunId(queued.id);
     } catch (err) {
       setError(fail(err).message);
@@ -396,21 +406,26 @@ export function RefinementSection({ task }: { task: TaskWithEtag }) {
   }
 
   return (
-    <section aria-labelledby="refinement-heading" className="flex flex-col gap-4 rounded-lg border border-border-default p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="refinement-heading" className="text-heading-sm text-text-primary">
-          Refinement
-        </h2>
-        {analyst ? (
-          <span className="text-caption text-text-muted">
-            Rounds {analyst.roundsUsed}/{analyst.maxRounds}
-          </span>
-        ) : null}
-      </div>
-      <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
-        {announcement}
-      </div>
-
+    <CollapsibleSection
+      sectionId="refinement"
+      title="Refinement"
+      hint={rounds.data ? `(${items.length})` : undefined}
+      defaultOpen={sectionDefaults("refinement", { taskStatus: task.status })}
+      className="rounded-lg border border-border-default p-4"
+      aside={
+        <>
+          {analyst ? (
+            <span className="text-caption text-text-muted">
+              Rounds {analyst.roundsUsed}
+              {retried || analyst.roundsUsed > analyst.maxRounds ? "" : `/${analyst.maxRounds}`}
+            </span>
+          ) : null}
+          <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+            {announcement}
+          </div>
+        </>
+      }
+    >
       {rounds.isPending ? (
         <p className="text-body-md text-text-muted">Loading refinement…</p>
       ) : rounds.error ? (
@@ -432,9 +447,24 @@ export function RefinementSection({ task }: { task: TaskWithEtag }) {
           >
             {queue.isPending ? "Asking…" : "Ask analyst"}
           </Button>
+          {items.length > 0 ? (
+            <Button
+              variant="secondary"
+              aria-disabled={canRetry ? undefined : true}
+              aria-describedby={retryReason ? retryReasonId : undefined}
+              onClick={() => void ask("retry")}
+            >
+              Run analyst again
+            </Button>
+          ) : null}
           {!canAsk && reason ? (
             <span id={reasonId} className="text-caption text-text-muted">
               {reason}
+            </span>
+          ) : null}
+          {items.length > 0 && retryReason ? (
+            <span id={retryReasonId} className="text-caption text-text-muted">
+              Run again: {retryReason}
             </span>
           ) : null}
         </div>
@@ -472,6 +502,6 @@ export function RefinementSection({ task }: { task: TaskWithEtag }) {
       ) : backlog && !open && !rounds.isPending && !rounds.error ? (
         <p className="text-body-md text-text-muted">The analyst has not reviewed this task yet.</p>
       ) : null}
-    </section>
+    </CollapsibleSection>
   );
 }

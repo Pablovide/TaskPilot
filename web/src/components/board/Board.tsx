@@ -407,6 +407,7 @@ export function Board({ projectId, board, matches, onAddTask, focusTaskId, onFoc
           return `Back in ${COLUMN_TITLES[d.landing.status]}, position ${d.landing.index + 1} of ${d.landing.count}.`;
         }
         movedAwayRef.current = true;
+        if (!d.verdict.ok && d.landing.status === d.card.status) return `Back in ${COLUMN_TITLES[d.card.status]}.`;
         if (!d.verdict.ok) {
           return `${d.card.key} cannot move from ${COLUMN_TITLES[d.card.status]} to ${COLUMN_TITLES[d.landing.status]}: ${d.verdict.reason}.`;
         }
@@ -435,6 +436,8 @@ export function Board({ projectId, board, matches, onAddTask, focusTaskId, onFoc
   function dropStateOf(column: TaskStatus): { state: DropState; reason?: string } {
     if (!activeCard) return { state: "idle" };
     const verdict = canDrop(activeCard, column);
+    // The card's own column is never painted as refused (a Done card cannot be reordered, but it is where it came from).
+    if (column === activeCard.status && !verdict.ok) return { state: "idle" };
     return verdict.ok ? { state: "valid" } : { state: "blocked", reason: verdict.reason };
   }
 

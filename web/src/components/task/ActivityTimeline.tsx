@@ -1,9 +1,11 @@
 "use client";
 
+import { CollapsibleSection } from "@/components/common/CollapsibleSection";
 import { Avatar, Badge, Button } from "@/components/ui";
 import { describeActivity, describeActivityChip, formatAbsoluteTime, formatRelativeTime } from "@/lib/activity";
 import { useTaskActivity } from "@/lib/api/tasks";
 import type { ActivityEntry } from "@/lib/api/types";
+import { revealElement, sectionDefaults } from "@/lib/sections";
 import { initialsOf } from "@/lib/auth/AuthProvider";
 
 function Entry({ entry }: { entry: ActivityEntry }) {
@@ -21,7 +23,11 @@ function Entry({ entry }: { entry: ActivityEntry }) {
         <p className="text-text-primary">
           <span className={agent ? "text-body-md-medium text-text-agent" : "text-body-md-medium text-text-primary"}>{name}</span>{" "}
           {view.commentId ? (
-            <a href={`#comment-${view.commentId}`} className="focus-ring text-text-brand underline">
+            <a
+              href={`#comment-${view.commentId}`}
+              className="focus-ring text-text-brand underline"
+              onClick={() => revealElement("comments", `comment-${view.commentId}`)}
+            >
               {view.sentence}
             </a>
           ) : (
@@ -50,10 +56,12 @@ function Entry({ entry }: { entry: ActivityEntry }) {
 export function ActivityTimeline({ taskId }: { taskId: string }) {
   const { data, isPending, error, refetch } = useTaskActivity(taskId);
   return (
-    <section aria-labelledby="activity-heading" className="flex flex-col gap-3">
-      <h2 id="activity-heading" className="text-heading-sm text-text-primary">
-        Activity
-      </h2>
+    <CollapsibleSection
+      sectionId="activity"
+      title="Activity"
+      hint={data ? `(${data.length})` : undefined}
+      defaultOpen={sectionDefaults("activity", { count: data?.length })}
+    >
       {isPending ? (
         <p role="status" className="text-body-md text-text-muted">
           Loading activity…
@@ -74,6 +82,6 @@ export function ActivityTimeline({ taskId }: { taskId: string }) {
           ))}
         </ol>
       )}
-    </section>
+    </CollapsibleSection>
   );
 }

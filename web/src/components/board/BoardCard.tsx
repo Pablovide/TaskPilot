@@ -48,8 +48,7 @@ export function CardFace({ task, projectId, ...rest }: { task: TaskCardDto; proj
  * The "Move to..." button is a second tab stop inside the card that never starts a drag.
  */
 export function BoardCard({ task, projectId, pending, reducedMotion, registerLink, onMoveTo }: BoardCardProps) {
-  // Done is final (canDrop refuses every drop from it), so those cards are not draggable at all.
-  const draggable = !pending && task.status !== "Done";
+  const draggable = !pending; // Done cards too: they can be reopened to ToDo or Backlog (F3).
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
     id: task.id,
     disabled: { draggable: !draggable },

@@ -34,6 +34,7 @@ export function toProblemView(error: unknown, knownFields: readonly string[]): P
 
 /** F8: the fixed sentence for 412 `Concurrency.PreconditionFailed`. */
 export const PRECONDITION_MESSAGE = "This task changed since you opened it. Review the latest version and try again.";
+export const AGENT_RUN_ACTIVE_MESSAGE = "Cancel the agent run first.";
 export const NETWORK_MESSAGE = "Could not reach the server. Check your connection and try again.";
 export const NOT_FOUND_MESSAGE = "This task or project was not found, or you no longer have access to it.";
 
@@ -58,6 +59,8 @@ export function describeWriteError(error: unknown): WriteError {
     case 412:
       return { kind: "precondition", message: PRECONDITION_MESSAGE, fieldErrors: {} };
     case 409:
+      // F3: a move (or reassignment) refused by an active run says what to do.
+      if (error.code === "Tasks.AgentRunActive") return { kind: "conflict", message: AGENT_RUN_ACTIVE_MESSAGE, fieldErrors: {} };
       return { kind: "conflict", message: error.detail ?? error.title, fieldErrors: {} };
     case 404:
       return { kind: "notFound", message: NOT_FOUND_MESSAGE, fieldErrors: {} };

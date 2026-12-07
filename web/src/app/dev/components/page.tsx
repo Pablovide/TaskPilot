@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { CollapsibleSection } from "@/components/common/CollapsibleSection";
 import { CodeOnlyDemos } from "./CodeOnlyDemos";
 import type { ReactNode } from "react";
 import {
@@ -188,6 +189,14 @@ export default function ComponentsGalleryPage() {
           assigneeKind="unassigned"
           assigneeName="Unassigned"
         />
+      </Section>
+      <Section title="CollapsibleSection">
+        <CollapsibleSection sectionId="comments" title="Comments" hint="(2)" defaultOpen>
+          <p className="text-body-md text-text-primary">Content, rendered only while expanded.</p>
+        </CollapsibleSection>
+        <CollapsibleSection sectionId="activity" title="Activity" hint="(34)" defaultOpen={false}>
+          <p className="text-body-md text-text-primary">Content, rendered only while expanded.</p>
+        </CollapsibleSection>
       </Section>
       <Section title="Code-only (not in Figma)">
         <CodeOnlyDemos />

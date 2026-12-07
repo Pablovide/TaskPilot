@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { CollapsibleSection } from "@/components/common/CollapsibleSection";
 import { FormMessage } from "@/components/common/FormMessage";
 import { Button, Comment } from "@/components/ui";
 import { useRefinementRounds } from "@/lib/api/agents";
@@ -9,6 +10,7 @@ import type { WriteError } from "@/lib/api/problem";
 import { useAddComment, useEditComment } from "@/lib/api/taskMutations";
 import { useTaskComments } from "@/lib/api/tasks";
 import type { Comment as CommentDto, TaskWithEtag } from "@/lib/api/types";
+import { openSection, revealElement, sectionDefaults } from "@/lib/sections";
 import { initialsOf, useAuth } from "@/lib/auth/AuthProvider";
 import { Textarea } from "./Textarea";
 import { useWriteFeedback } from "./useWriteFeedback";
@@ -143,6 +145,19 @@ export function CommentsSection({ task }: { task: TaskWithEtag }) {
     }
   }, [replyingTo, editing, focusId]);
 
+  // F1: a deep link to a comment (#comment-<id>) expands the section; the scroll waits for the comments to load.
+  const loaded = data !== undefined;
+  useEffect(() => {
+    const reveal = () => {
+      const id = window.location.hash.slice(1);
+      if (id.startsWith("comment-")) revealElement("comments", id);
+    };
+    if (window.location.hash.startsWith("#comment-")) openSection("comments");
+    if (loaded) reveal();
+    window.addEventListener("hashchange", reveal);
+    return () => window.removeEventListener("hashchange", reveal);
+  }, [loaded]);
+
   const closeInline = (buttonId: string) => {
     focusAfter.current = buttonId;
     setReplyingTo(null);
@@ -206,9 +221,7 @@ export function CommentsSection({ task }: { task: TaskWithEtag }) {
                   variant="ghost"
                   className="h-7 px-2"
                   onClick={() => {
-                    const box = document.getElementById(answerBoxId(openQuestionId));
-                    box?.scrollIntoView({ block: "center" });
-                    box?.focus();
+                    revealElement("refinement", answerBoxId(openQuestionId));
                   }}
                 >
                   Answer in refinement
@@ -263,10 +276,12 @@ export function CommentsSection({ task }: { task: TaskWithEtag }) {
   }
 
   return (
-    <section aria-labelledby="comments-heading" className="flex flex-col gap-3">
-      <h2 id="comments-heading" className="text-heading-sm text-text-primary">
-        {data ? `Comments (${data.length})` : "Comments"}
-      </h2>
+    <CollapsibleSection
+      sectionId="comments"
+      title="Comments"
+      hint={data ? `(${data.length})` : undefined}
+      defaultOpen={sectionDefaults("comments", { count: data?.length })}
+    >
       {isPending ? (
         <p role="status" className="text-body-md text-text-muted">
           Loading comments…
@@ -316,6 +331,6 @@ export function CommentsSection({ task }: { task: TaskWithEtag }) {
         submitLabel="Comment"
         run={addRun()}
       />
-    </section>
+    </CollapsibleSection>
   );
 }

@@ -2,11 +2,13 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { CollapsibleSection } from "@/components/common/CollapsibleSection";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { useStatusMessage } from "@/components/common/StatusMessage";
 import { Badge, Button } from "@/components/ui";
 import { useRemoveLink } from "@/lib/api/taskMutations";
 import type { IncomingTaskLink, LinkType, TaskLink, TaskWithEtag } from "@/lib/api/types";
+import { sectionDefaults } from "@/lib/sections";
 import { LinkTaskDialog } from "./LinkTaskDialog";
 import { INCOMING_LABEL, LINK_TYPES, OUTGOING_LABEL, STATUS_TONE, linkTypeWords, taskHref } from "./shared";
 import { useWriteFeedback } from "./useWriteFeedback";
@@ -108,8 +110,13 @@ export function LinksSection({ task }: { task: TaskWithEtag }) {
       ));
 
   return (
-    <div className="flex flex-col gap-2">
-      <h2 className="text-overline uppercase text-text-muted">Links</h2>
+    <CollapsibleSection
+      sectionId="links"
+      title="Links"
+      variant="side"
+      hint={`(${outgoing.length + incoming.length})`}
+      defaultOpen={sectionDefaults("links", { count: outgoing.length + incoming.length })}
+    >
       {outgoing.length === 0 && incoming.length === 0 ? (
         <p className="text-body-md text-text-muted">No linked tasks</p>
       ) : (
@@ -139,6 +146,6 @@ export function LinksSection({ task }: { task: TaskWithEtag }) {
         onConfirm={() => void confirmRemove()}
         onCancel={() => setRemoving(null)}
       />
-    </div>
+    </CollapsibleSection>
   );
 }
