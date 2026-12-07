@@ -157,3 +157,5 @@ Status is `Accepted`, `Proposed` (awaiting confirmation by Pablo) or `Superseded
 | [0137](0137-assignment-without-context-note.md) | Assignment without a context note | Accepted |
 | [0138](0138-manual-agent-retries.md) | Manual agent retries: run trigger, round caps, supersede and block author | Accepted |
 | [0139](0139-refinement-rounds-backlog-only-and-analyst-retry.md) | Refinement rounds only from Analyst runs on Backlog tasks; analyst manual retry | Accepted |
+| [0140](0140-tolerant-edit-matching-and-retry-feedback.md) | Tolerant edit matching, whole-file edits and retry feedback | Accepted |
+| [0141](0141-pipeline-retry.md) | Pipeline retry: fresh run, block author rule, ReturnToDoingOnRetry | Accepted |

@@ -113,3 +113,14 @@ rules: `shared-rules.md` (section 0 + shared rules, part of every brief).
   description also covers an agent-ended Cancelled run; redocly lint valid, bundle and JSON fixture regenerated (1-line diff).
   Build 0 warnings, format clean, Domain 2286 + Api 798 (14 skipped). WS1's requests to WS2/WS4/WS5 forwarded at their integration
   or in the WS5b brief.
+- WS4 (Claude Code) done: dd03604; lint/typecheck/build green, colour grep 0; Figma MCP read 2:257 (2:445 NOT RUN: only a field
+  removed); ADR 0143; WS1's four requests included. logic.spec.ts: 129 passed, 7 failing because they assert the old transition
+  table (legitimately altered by C2; WS5b updates them). Pure helpers for WS5b: `sectionDefaults`, `isCountSection`,
+  `sectionStorageKey` (lib/sections.ts), `allowedTargets`, `canDrop(card, to)` (lib/board/transitions.ts), `retryDisabledReason(run,
+  task, user, context)`, `isRetryableRun`, `analystRetryDisabledReason`. Waits for the integration order (last).
+- DECISION M3 (WS2 integration): WS2 (Claude Code, 998fd3e) merged without conflict; all 35 named tests present (lead-checked by
+  name), ADRs 0140-0141 (index rows added). WS1's optional Cancelled reason preserved (executor line 400 passes `outcome.Reason`).
+  Schema enum value is exactly `replaceFile` (matches WS5a). Template `implementer.v2` (numbered file sections). Budgets unchanged
+  (C16, evidence in lead-repro-f8.md). Lead: `ReplaceFile` added to the contract `EditKind` (with the size rule), example template
+  `implementer.v2`, ai-layer.md template list; redocly valid, bundle + fixture regenerated. Build 0 warnings, format clean, Domain
+  2334 + Api 804 (14 skipped). The web `EditKind` type gains `ReplaceFile` at WS4 integration (WS4 already finished).

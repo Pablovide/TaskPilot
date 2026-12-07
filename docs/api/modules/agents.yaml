@@ -480,7 +480,7 @@ paths:
                     findings: []
                     tokens: { input: 6100, output: 1700, total: 7800 }
                     at: '2026-10-22T10:02:10Z'
-                    promptTemplate: implementer.v1
+                    promptTemplate: implementer.v2
                     detail:
                       planner: null
                       implementer:
@@ -960,7 +960,10 @@ components:
       enum: [Minimal, Full]
     EditKind:
       type: string
-      enum: [Modify, Create, Delete]
+      description: >-
+        Kind of a proposed edit (ADR 0124, ADR 0140). ReplaceFile rewrites an existing file whole and is allowed only for a file
+        no larger than `Agents:Pipeline:WholeFileMaxBytes` (default 8192 bytes).
+      enum: [Modify, Create, Delete, ReplaceFile]
     ReviewFindingKind:
       type: string
       description: Flag members of ReviewFindingKinds, serialized as an array; None is the empty array.
