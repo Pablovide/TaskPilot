@@ -71,6 +71,12 @@ internal static class ActivityData
         w.WriteNumber("sizeBytes", sizeBytes);
     });
 
+    public static string AttachmentRemoved(AttachmentId attachmentId, string fileName) => Build(w =>
+    {
+        w.WriteString("attachmentId", Id(attachmentId.Value));
+        w.WriteString("fileName", fileName);
+    });
+
     public static string Link(TaskLinkId linkId, TaskItemId targetTaskId, string? targetKey, LinkType linkType) => Build(w =>
     {
         w.WriteString("linkId", Id(linkId.Value));

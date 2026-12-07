@@ -1,6 +1,7 @@
 using TaskPilot.Domain.Common.Ids;
 using TaskPilot.Domain.Common.Results;
 using TaskPilot.Domain.Common.Storage;
+using TaskPilot.Domain.Common.Primitives;
 using TaskPilot.Domain.Tasks.Queries;
 using TaskPilot.Domain.Tasks.TaskItems;
 
@@ -11,8 +12,9 @@ namespace TaskPilot.Domain.Tasks.Commands;
 /// guard load first, then stream to storage, then the domain command, then the save, with compensation of the stored file on every
 /// path that does not end in a committed attachment row.
 /// </summary>
-public sealed class AttachmentCommands(
-    TaskWriteGuard guard, IAttachmentStorage storage, ITaskReadStore readStore, AttachmentLimits limits)
+public sealed partial class AttachmentCommands(
+    TaskWriteGuard guard, IAttachmentStorage storage, ITaskReadStore readStore, AttachmentLimits limits,
+    IOptimisticUnitOfWork unitOfWork, ITaskItemRepository tasks)
 {
     public const string DefaultContentType = "application/octet-stream";
 
@@ -126,6 +128,19 @@ public sealed class AttachmentCommands(
         return rows is null
             ? Result.Failure<IReadOnlyList<AttachmentReadModel>>(TaskErrors.NotFound)
             : Result.Success(rows);
+    }
+
+    public async Task<Result<string>> RemoveAsync(Guid taskId, Guid attachmentId, long expectedVersion, CommandUser user,
+        DateTimeOffset now, CancellationToken cancellationToken = default)
+    {
+        var loaded = await guard.LoadIfMatchBeforeArchivedAsync(TaskItemId.From(taskId), expectedVersion, cancellationToken);
+        if (loaded.IsFailure) return Result.Failure<string>(loaded.Error);
+        var removed = loaded.Value.Task.RemoveAttachment(AttachmentId.From(attachmentId), user.Actor, now);
+        if (removed.IsFailure) return Result.Failure<string>(removed.Error);
+        await tasks.UpdateAsync(loaded.Value.Task, cancellationToken);
+        var saved = await unitOfWork.SaveCheckedAsync(cancellationToken);
+        if (saved.IsFailure) return Result.Failure<string>(saved.Error);
+        return Result.Success(removed.Value.StorageKey);
     }
 
     /// <summary>

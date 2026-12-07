@@ -1,4 +1,5 @@
 using TaskPilot.Domain.Common;
+using TaskPilot.Domain.Agents.Runs;
 using TaskPilot.Domain.Common.Ids;
 using TaskPilot.Domain.Common.Primitives;
 using TaskPilot.Domain.Common.Results;
@@ -6,6 +7,23 @@ using TaskPilot.Domain.Identity.Auth;
 using TaskPilot.Domain.Tasks.Queries;
 
 namespace TaskPilot.Domain.Tests.Tasks.Commands.Fakes;
+
+internal sealed class FakeCommandAgentRunRepository : IAgentRunRepository
+{
+    public IReadOnlyList<AgentRun> Active { get; set; } = [];
+    public int ActiveLookups { get; private set; }
+    public Task<AgentRun?> GetByIdAsync(AgentRunId id, CancellationToken cancellationToken = default) => Task.FromResult<AgentRun?>(null);
+    public Task AddAsync(AgentRun run, CancellationToken cancellationToken = default) => Task.CompletedTask;
+    public Task UpdateAsync(AgentRun run, CancellationToken cancellationToken = default) => Task.CompletedTask;
+    public Task RemoveAsync(AgentRun run, CancellationToken cancellationToken = default) => Task.CompletedTask;
+    public Task<IReadOnlyList<AgentRun>> GetActiveByTaskAsync(TaskItemId taskItemId, CancellationToken cancellationToken = default)
+    {
+        ActiveLookups++;
+        return Task.FromResult(Active);
+    }
+    public Task<IReadOnlyList<AgentRun>> GetByTaskAsync(TaskItemId taskItemId, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<AgentRun>>([]);
+    public Task<IReadOnlyList<AgentRun>> GetStaleAsync(DateTimeOffset queuedBefore, DateTimeOffset heartbeatBefore, int max, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<AgentRun>>([]);
+}
 
 /// <summary>
 /// <see cref="IProjectAccessService"/> fake. Knobs: <see cref="AllowAll"/> (default true) answers yes for every project and

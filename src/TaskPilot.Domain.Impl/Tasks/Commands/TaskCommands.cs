@@ -28,7 +28,7 @@ public sealed class TaskCommands(
     IOptimisticUnitOfWork unitOfWork,
     ITaskReadStore readStore,
     IAgentAssignment agentAssignment,
-    IAgentRunRepository? runs = null)
+    IAgentRunRepository runs)
 {
     public async Task<Result<TaskDetailReadModel>> CreateAsync(
         ProjectId projectId, string? title, string? description, CommandUser user, DateTimeOffset now, CancellationToken ct = default)
@@ -112,6 +112,14 @@ public sealed class TaskCommands(
         {
             var task = g.Task;
 
+            if (input.To == task.Status)
+            {
+                if (input.Score is not null) return Result.Failure(TaskErrors.ScoreNotAllowed);
+                return input.Position is { } reorderPosition
+                    ? task.Move(reorderPosition, now)
+                    : Result.Failure(TaskErrors.InvalidTransition);
+            }
+
             var drag = TaskTransitions.ForDrag(task.Status, input.To);
             if (drag.IsFailure)
             {
@@ -137,10 +145,13 @@ public sealed class TaskCommands(
             }
 
             var statusChanges = input.To != task.Status;
-            if (statusChanges && runs is not null && (await runs.GetActiveByTaskAsync(task.Id, ct)).Count > 0)
+            if (statusChanges && (await runs.GetActiveByTaskAsync(task.Id, ct)).Count > 0)
             {
                 return Result.Failure(TaskErrors.AgentRunActive);
             }
+
+            var targetPosition = input.To == TaskStatus.Done ? (decimal?)null : input.Position
+                ?? ((await tasks.GetMaxPositionAsync(task.ProjectId, input.To, ct)) ?? 0m) + 1m;
 
             // DECISION: apply the column command before the position. Reopening Done is a domain transition which rejects a
             // preliminary Move while the aggregate still has Done status.
@@ -155,14 +166,11 @@ public sealed class TaskCommands(
                 BoardDragCommand.ReturnToToDo => task.ReturnToToDo(user.Actor, now),
                 _ => Result.Failure(TaskErrors.InvalidTransition),
             };
-            if (changed.IsFailure || input.To == TaskStatus.Done)
+            if (changed.IsFailure || targetPosition is null)
             {
                 return changed;
             }
-
-            var position = input.Position
-                ?? ((await tasks.GetMaxPositionAsync(task.ProjectId, input.To, ct)) ?? 0m) + 1m;
-            return task.Move(position, now);
+            return task.Move(targetPosition.Value, now);
         }, ct);
 
     public Task<Result<TaskDetailReadModel>> PromoteAsync(

@@ -302,6 +302,18 @@ public class ActivityHandlerTests
         Assert.Equal("diseño \"final\" <v2>.pdf", data.GetProperty("fileName").GetString());
     }
 
+    [Fact]
+    public async Task ActivityAttachmentRemovedHasFileName()
+    {
+        var actor = TaskTestData.Human();
+        var id = AttachmentId.New();
+        await new AttachmentRemovedActivityHandler(_activity).HandleAsync(new AttachmentRemoved(_task.Id, id, "design.pdf", actor, At));
+        var data = Parse(Single(actor, ActivityType.AttachmentRemoved).Data);
+        Assert.Equal(["v", "attachmentId", "fileName"], Names(data));
+        Assert.Equal(id.Value.ToString("D"), data.GetProperty("attachmentId").GetString());
+        Assert.Equal("design.pdf", data.GetProperty("fileName").GetString());
+    }
+
     [Theory]
     [InlineData(LinkType.RelatesTo)]
     [InlineData(LinkType.Blocks)]

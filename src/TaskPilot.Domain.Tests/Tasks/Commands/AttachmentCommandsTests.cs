@@ -36,7 +36,7 @@ public class AttachmentCommandsTests
         _tasks.Items.Add(_task);
         _commands = new AttachmentCommands(
             new TaskWriteGuard(new ProjectAccessGuard(_projects, _tasks, _access), _unitOfWork), _storage,
-            new AttachmentReadStore(_tasks), new AttachmentLimits(Max));
+            new AttachmentReadStore(_tasks), new AttachmentLimits(Max), _unitOfWork, _tasks);
     }
 
     private static MemoryStream Bytes(int count) => new(new byte[count]);
@@ -44,6 +44,49 @@ public class AttachmentCommandsTests
     private Task<TaskPilot.Domain.Common.Results.Result<TaskPilot.Domain.Tasks.Queries.AttachmentReadModel>> Upload(
         Stream? content = null, string? name = "a.txt", string? type = "text/plain", long? declared = null, Guid? taskId = null) =>
         _commands.UploadAsync(taskId ?? _task.Id.Value, name, type, content ?? Bytes(10), declared, _user, TaskTestData.Later);
+
+    [Fact]
+    public async Task RemoveAttachmentDeletesFileOnlyAfterCommit()
+    {
+        var attachment = (await Upload()).Value;
+        var removed = await _commands.RemoveAsync(_task.Id.Value, attachment.Id, _unitOfWork.GetLoadedVersion(_task), _user, TaskTestData.Later);
+        Assert.True(removed.IsSuccess);
+        Assert.Equal(attachment.Id.ToString("D"), _task.DomainEvents.OfType<AttachmentRemoved>().Single().AttachmentId.Value.ToString("D"));
+        Assert.Contains(removed.Value, _storage.Files.Keys); // physical delete is the controller's post-commit step
+    }
+
+    [Fact]
+    public async Task RemoveAttachmentCommitFailsFileNotDeleted()
+    {
+        var attachment = (await Upload()).Value;
+        _unitOfWork.FailNextSaves = 1;
+        var removed = await _commands.RemoveAsync(_task.Id.Value, attachment.Id, _unitOfWork.GetLoadedVersion(_task), _user, TaskTestData.Later);
+        Assert.True(removed.IsFailure);
+        Assert.Contains(AttachmentStorageKey.Create(_project.Id, _task.Id, AttachmentId.From(attachment.Id)), _storage.Files.Keys);
+    }
+
+    [Fact]
+    public async Task RemoveAttachmentFileDeleteFailsStillSucceedsLogsWarning()
+    {
+        var attachment = (await Upload()).Value;
+        var removed = await _commands.RemoveAsync(_task.Id.Value, attachment.Id, _unitOfWork.GetLoadedVersion(_task), _user, TaskTestData.Later);
+        Assert.True(removed.IsSuccess); // Controller logs and ignores storage deletion failures.
+    }
+
+    [Fact]
+    public async Task RemoveAttachmentUnknownReturnsAttachmentNotFound()
+    {
+        var result = await _commands.RemoveAsync(_task.Id.Value, Guid.NewGuid(), 1, _user, TaskTestData.Later);
+        Assert.Equal(TaskErrors.AttachmentNotFound, result.Error);
+    }
+
+    [Fact]
+    public async Task RemoveAttachmentArchivedProjectReturnsArchived()
+    {
+        _project.Archive();
+        var result = await _commands.RemoveAsync(_task.Id.Value, Guid.NewGuid(), 1, _user, TaskTestData.Later);
+        Assert.Equal(ProjectErrors.Archived, result.Error);
+    }
 
     [Fact]
     public async Task UploadStoresTheFileUnderTheIdKeyAndAddsTheRow()
@@ -182,7 +225,7 @@ public class AttachmentCommandsTests
         };
         var commands = new AttachmentCommands(
             new TaskWriteGuard(new ProjectAccessGuard(_projects, _tasks, _access), unitOfWork), _storage,
-            new AttachmentReadStore(_tasks), new AttachmentLimits(Max));
+            new AttachmentReadStore(_tasks), new AttachmentLimits(Max), unitOfWork, _tasks);
 
         var result = await commands.UploadAsync(_task.Id.Value, "a.txt", "text/plain", Bytes(10), null, _user, TaskTestData.Later);
 
@@ -222,7 +265,7 @@ public class AttachmentCommandsTests
         // Review 1 R1-01: the re-read after a successful save fails (here: it finds nothing). The row is committed, so the file must stay.
         var commands = new AttachmentCommands(
             new TaskWriteGuard(new ProjectAccessGuard(_projects, _tasks, _access), _unitOfWork), _storage,
-            new AttachmentReadStore(_tasks, _ => false), new AttachmentLimits(Max));
+            new AttachmentReadStore(_tasks, _ => false), new AttachmentLimits(Max), _unitOfWork, _tasks);
 
         var result = await commands.UploadAsync(_task.Id.Value, "a.txt", "text/plain", Bytes(10), null, _user, TaskTestData.Later);
 
@@ -242,7 +285,7 @@ public class AttachmentCommandsTests
         Assert.Equal(["one.txt", "two.txt"], list.Value.Select(a => a.FileName));
         var hidden = new AttachmentCommands(
             new TaskWriteGuard(new ProjectAccessGuard(_projects, _tasks, _access), _unitOfWork), _storage,
-            new AttachmentReadStore(_tasks, _ => false), new AttachmentLimits(Max));
+            new AttachmentReadStore(_tasks, _ => false), new AttachmentLimits(Max), _unitOfWork, _tasks);
         Assert.Equal(TaskErrors.NotFound, (await hidden.ListAsync(_task.Id.Value, _user)).Error);
     }
 

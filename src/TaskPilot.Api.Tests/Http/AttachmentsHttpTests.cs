@@ -229,6 +229,64 @@ public sealed class AttachmentsHttpTests : IDisposable
     }
 
     [Fact]
+    public async Task RemoveAttachmentReturns204AndAttachmentGone()
+    {
+        var id = await UploadAsync("remove.txt");
+        _h.Http.Request.Headers[IfMatchHeader.Name] = IfMatchHeader.Format(1);
+        var response = await _h.Controller.RemoveAttachment(_h.Task.Id.Value, id, IfMatchHeader.Format(1));
+        Assert.IsType<NoContentResult>(response);
+        Assert.Empty(_h.Task.Attachments);
+        Assert.Equal(0, _h.StoredFileCount());
+    }
+
+    [Fact]
+    public async Task RemoveAttachmentFileDeleteFailsStillSucceedsLogsWarning()
+    {
+        var id = await UploadAsync("remove-fails.txt");
+        _h.ControllerStorage.FailDeletes = true;
+        var result = await _h.Controller.RemoveAttachment(_h.Task.Id.Value, id, IfMatchHeader.Format(1));
+        Assert.IsType<NoContentResult>(result);
+        Assert.Contains(_h.ControllerLogger.Messages, message => message.Contains("AttachmentFileDeleteFailed", StringComparison.Ordinal));
+        Assert.Equal(1, _h.StoredFileCount());
+    }
+
+    [Fact]
+    public async Task RemoveAttachmentWithoutIfMatchReturns428()
+    {
+        var id = await UploadAsync("remove.txt");
+        var result = await _h.Controller.RemoveAttachment(_h.Task.Id.Value, id, null);
+        Assert.Equal(428, Assert.IsType<ProblemObjectResult>(result).StatusCode);
+    }
+
+    [Fact]
+    public async Task RemoveAttachmentStaleIfMatchReturns412()
+    {
+        var id = await UploadAsync("remove.txt");
+        _h.Version = 2;
+        _h.Http.Request.Headers[IfMatchHeader.Name] = IfMatchHeader.Format(1);
+        var result = await _h.Controller.RemoveAttachment(_h.Task.Id.Value, id, IfMatchHeader.Format(1));
+        Assert.Equal(412, Assert.IsType<ProblemObjectResult>(result).StatusCode);
+    }
+
+    [Fact]
+    public async Task RemoveAttachmentUnknownReturns404AttachmentNotFound()
+    {
+        _h.Http.Request.Headers[IfMatchHeader.Name] = IfMatchHeader.Format(1);
+        var result = await _h.Controller.RemoveAttachment(_h.Task.Id.Value, Guid.NewGuid(), IfMatchHeader.Format(1));
+        Assert.Equal("Tasks.AttachmentNotFound", ProblemCode(result));
+    }
+
+    [Fact]
+    public async Task RemoveAttachmentNoProjectAccessReturns404()
+    {
+        var id = await UploadAsync("remove.txt");
+        _h.AccessAllowed = false;
+        _h.Http.Request.Headers[IfMatchHeader.Name] = IfMatchHeader.Format(1);
+        var result = await _h.Controller.RemoveAttachment(_h.Task.Id.Value, id, IfMatchHeader.Format(1));
+        Assert.Equal(404, Assert.IsType<ProblemObjectResult>(result).StatusCode);
+    }
+
+    [Fact]
     public async Task DownloadIsAnAttachmentWithNosniffAndLength()
     {
         var id = await UploadAsync("report.txt");

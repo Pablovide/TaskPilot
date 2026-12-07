@@ -93,7 +93,7 @@ public sealed class LocalFileAttachmentStorageTests : IDisposable
     }
 
     [Fact]
-    public async Task DeleteOfAKeyThatNeverExistedIsFine()
+    public async Task StorageDeleteMissingKeyIsNoOp()
     {
         await _storage.DeleteAsync(AttachmentStorageKey.Create(ProjectId.New(), TaskItemId.New(), AttachmentId.New()));
     }

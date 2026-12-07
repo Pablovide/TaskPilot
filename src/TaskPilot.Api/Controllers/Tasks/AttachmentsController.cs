@@ -6,6 +6,7 @@ using TaskPilot.Api.Contracts.Common;
 using TaskPilot.Api.Contracts.Tasks;
 using TaskPilot.Api.Http;
 using TaskPilot.Domain.Common.ValueObjects;
+using TaskPilot.Domain.Common.Storage;
 using TaskPilot.Domain.Identity.Auth;
 using TaskPilot.Domain.Tasks;
 using TaskPilot.Domain.Tasks.Commands;
@@ -16,7 +17,8 @@ public sealed partial class AttachmentsController(
     AttachmentCommands commands,
     ICurrentUser currentUser,
     TimeProvider timeProvider,
-    ILogger<AttachmentsController> logger) : ApiControllerBase
+    ILogger<AttachmentsController> logger,
+    IAttachmentStorage storage) : ApiControllerBase
 {
     private const string FilePartName = "file";
 
@@ -152,10 +154,23 @@ public sealed partial class AttachmentsController(
     [ProblemResponse(StatusCodes.Status412PreconditionFailed)]
     [ProblemResponse(StatusCodes.Status428PreconditionRequired)]
     [ProblemResponse(StatusCodes.Status429TooManyRequests)]
-    public IActionResult RemoveAttachment(
+    public async Task<IActionResult> RemoveAttachment(
         [FromRoute] Guid taskId, [FromRoute] Guid attachmentId, [FromHeader(Name = IfMatchHeader.Name)] string? ifMatch = null)
     {
-        return NotImplementedYet();
+        if (!IfMatchHeader.TryParse(ifMatch, HttpContext, out var expectedVersion, out var problem)) return problem;
+        var result = await commands.RemoveAsync(taskId, attachmentId, expectedVersion, CurrentCommandUser(), timeProvider.GetUtcNow());
+        if (result.IsFailure) return result.Error.ToProblem(HttpContext);
+        // DECISION: the domain command returns the removed storage key only after SaveCheckedAsync commits; the Api owns physical
+        // storage I/O and warning logs, so a failed delete cannot roll back metadata or change the 204 response.
+        try
+        {
+            await storage.DeleteAsync(result.Value, CancellationToken.None);
+        }
+        catch (Exception)
+        {
+            LogAttachmentFileDeleteFailed(logger, taskId, attachmentId);
+        }
+        return NoContent();
     }
 
     private bool TryCreateReader(out MultipartReader reader)
@@ -179,4 +194,8 @@ public sealed partial class AttachmentsController(
     [LoggerMessage(EventId = 10, Level = LogLevel.Warning,
         Message = "Attachment content missing: task {TaskId} attachment {AttachmentId} has a row but no stored file")]
     private static partial void LogContentMissing(ILogger logger, Guid taskId, Guid attachmentId);
+
+    [LoggerMessage(EventId = 11, Level = LogLevel.Warning,
+        Message = "AttachmentFileDeleteFailed task {TaskId} attachment {AttachmentId}")]
+    private static partial void LogAttachmentFileDeleteFailed(ILogger logger, Guid taskId, Guid attachmentId);
 }
