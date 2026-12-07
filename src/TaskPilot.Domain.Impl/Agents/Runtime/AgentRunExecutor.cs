@@ -388,6 +388,11 @@ public sealed class AgentRunExecutor(
 
         KeepPromptTemplate(run, fresh);
         var at = now();
+        if (!string.IsNullOrWhiteSpace(outcome.Detail))
+        {
+            _ = fresh.RecordFailureDetail(outcome.Detail);
+        }
+
         var applied = outcome.Kind switch
         {
             AgentRunOutcomeKind.Failed => fresh.Fail(outcome.Reason, at),

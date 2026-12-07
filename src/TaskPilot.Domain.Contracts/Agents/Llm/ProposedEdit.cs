@@ -6,8 +6,8 @@ namespace TaskPilot.Domain.Agents.Llm;
 /// the clone at the run's base commit by the pipeline's <c>EditSet</c> validator; an edit is never applied to a repository.
 /// </summary>
 /// <param name="Path">Repository-relative path with '/' separators.</param>
-/// <param name="Kind">Modify, Create or Delete.</param>
+/// <param name="Kind">Modify, Create, Delete or ReplaceFile.</param>
 /// <param name="Search">Modify only: the exact text to find.</param>
 /// <param name="Replace">Modify only: the replacement text (may be empty).</param>
-/// <param name="Content">Create only: the whole content of the new file.</param>
+/// <param name="Content">Create and ReplaceFile: the whole content of the file.</param>
 public sealed record ProposedEdit(string Path, EditKind Kind, string? Search, string? Replace, string? Content);

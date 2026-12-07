@@ -6,6 +6,7 @@
 - Relates to: [0094](0094-provider-neutral-llm-client-contract.md), [0096](0096-activity-model-cost-and-pricing-port.md),
   [0115](0115-agent-runtime-abstractions.md), [0116](0116-agent-run-executor-delivery-and-recovery.md),
   [0117](0117-prompt-builder-sections-and-budgets.md)
+- Amended by: [0140](0140-tolerant-edit-matching-and-retry-feedback.md) (timeouts are not retried; failure detail)
 
 ## Context
 

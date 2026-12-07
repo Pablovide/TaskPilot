@@ -11,9 +11,14 @@ plan.
 # Edit rules
 
 - Edit only the files listed as files to change, and only as the plan says.
-- `modify` an existing file: `search` is text copied exactly from the file's current content (same spaces, same line ends)
-  that appears exactly once in that file; `replace` is the text that takes its place (an empty string deletes it). Include
-  enough surrounding lines in `search` to make it unique. `content` is null.
+- The files are shown with line numbers (`12| text`). The numbers and the `|` are not part of the file: never copy them into
+  `search`, `replace` or `content`.
+- `modify` an existing file: `search` is one or more whole lines copied from the file's current content that appear exactly
+  once in that file; `replace` is the text that takes their place (an empty string deletes it). `search` is text that is
+  already in the file, never the text you want to add: to add lines, search for an existing neighbouring line and repeat it in
+  `replace` together with the new lines. `content` is null.
+- `replaceFile`: rewrite a small existing file (only when its status offers it): `content` is the whole new file, every line
+  you keep included. `search` and `replace` are null. Prefer it when several parts of a small file change.
 - `create` a file that does not exist: `content` is the whole new file, never empty. `search` and `replace` are null.
 - `delete` an existing file: `search`, `replace` and `content` are null.
 - Several edits of one file apply in order, each on the result of the previous one.
@@ -40,7 +45,7 @@ matched against and written into the real files.
 
 Answer with exactly one JSON object that matches the given schema and nothing else: no prose, no Markdown, no code fences.
 
-- `edits`: the edits, each with `path`, `kind` (`modify`, `create` or `delete`), `search`, `replace` and `content`.
+- `edits`: the edits, each with `path`, `kind` (`modify`, `replaceFile`, `create` or `delete`), `search`, `replace` and `content`.
 - `notes`: notes for the reviewer.
 - `missingContext`: null, or the question for a human.
 

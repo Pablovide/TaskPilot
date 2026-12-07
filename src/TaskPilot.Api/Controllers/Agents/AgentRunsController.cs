@@ -10,6 +10,7 @@ using TaskPilot.Domain.Identity.Auth;
 using TaskPilot.Domain.Tasks;
 using TaskPilot.Api.Http;
 using TaskPilot.Domain.Agents.Llm;
+using TaskPilot.Domain.Agents.Retry;
 using System.Text.Json;
 using TaskPilot.Domain.Agents.Llm.Schemas;
 
@@ -17,7 +18,7 @@ namespace TaskPilot.Api.Controllers.Agents;
 
 [Produces("application/json")]
 public sealed class AgentRunsController(AgentRunCommands commands, AgentRunQueries queries, ICurrentUser currentUser,
-    TimeProvider clock) : ApiControllerBase
+    TimeProvider clock, RetryAgentRunService retries) : ApiControllerBase
 {
     /// <summary>Trigger the analyst for a task.</summary>
     /// <remarks>
@@ -122,10 +123,17 @@ public sealed class AgentRunsController(AgentRunCommands commands, AgentRunQueri
     [ProblemResponse(StatusCodes.Status404NotFound)]
     [ProblemResponse(StatusCodes.Status409Conflict)]
     [ProblemResponse(StatusCodes.Status429TooManyRequests)]
-    public ActionResult<AgentRunResponse> RetryAgentRun(
-        Guid runId, [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] RetryAgentRunRequest? request = null)
+    public async Task<IActionResult> RetryAgentRun(
+        Guid runId,
+        [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] RetryAgentRunRequest? request = null,
+        CancellationToken cancellationToken = default)
     {
-        return NotImplementedYet();
+        var result = await retries.RetryAsync(
+            AgentRunId.From(runId), request?.AdditionalInstruction, currentUser.UserId, clock.GetUtcNow(), cancellationToken);
+        if (result.IsFailure) return result.Error.ToProblem(HttpContext);
+        Response.Headers.Location = $"/api/v1/agent-runs/{result.Value.Id.Value}";
+        Response.Headers.RetryAfter = "2";
+        return Accepted(Response.Headers.Location.ToString(), result.Value.ToResponse());
     }
 
     /// <summary>Get the change proposal of a pipeline run.</summary>

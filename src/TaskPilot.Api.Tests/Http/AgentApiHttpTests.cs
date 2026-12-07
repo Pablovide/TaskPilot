@@ -6,6 +6,7 @@ using TaskPilot.Domain.Tasks.TaskItems;
 using TaskPilot.Domain.Tasks.Queries;
 using TaskPilot.Api.Contracts.Tasks;
 using TaskPilot.Domain.Common.ValueObjects;
+using TaskPilot.Domain.Projects.Projects;
 
 namespace TaskPilot.Api.Tests.Http;
 
@@ -25,6 +26,82 @@ public sealed class AgentApiHttpTests : IAsyncLifetime
         using var r = await Send(HttpMethod.Post, $"{TaskPath}/analyst-runs");
         Assert.Equal(HttpStatusCode.Accepted, r.StatusCode); Assert.EndsWith("/api/v1/agent-runs/" + _h.Store.Runs.Single().Id.Value, r.Headers.Location!.ToString()); Assert.Contains("Retry-After", r.Headers.ToString());
     }
+    private AgentRun AddRetryableRun()
+    {
+        var now = DateTimeOffset.UtcNow.AddMinutes(-1);
+        var project = _h.Store.Project;
+        Assert.True(project.LinkRepository(RepositoryUrl.Create("https://github.com/octocat/Hello-World.git").Value, BranchName.Create("main").Value, null, Role.Admin, []).IsSuccess);
+        var link = project.RepositoryLink!;
+        project.MarkSyncQueued(link.Id, now);
+        project.MarkSyncStarted(link.Id, now);
+        var sha = CommitSha.Create(new string('1', 40)).Value;
+        project.RecordSyncSucceeded(link.Id, sha, 1, [new RepositoryBranch(link.DefaultBranch, sha, now)], now);
+        var task = _h.Store.Task;
+        var human = Actor.Human(_h.Store.User);
+        Assert.True(task.PromoteManually(Score.Create(3).Value, human, now).IsSuccess);
+        Assert.True(task.Assign(human, human, now).IsSuccess);
+        Assert.True(task.Reassign(Actor.Agent(), human, null, "Do it.", BranchName.Create("work").Value, now).IsSuccess);
+        var run = AgentRun.Queue(task.Id, AgentRunKind.Pipeline, 4000, RunLimits.Default, human, now).Value;
+        run.Start(now);
+        run.RecordFailureDetail("Edit #1 (README): SearchNotFound");
+        run.Escalate(EscalationKind.Blocked, AgentRunReasons.InvalidOutput, now);
+        _h.Store.Runs.Add(run);
+        return run;
+    }
+
+    [Fact]
+    public async Task RetryAgentRunReturns202WithNewRun()
+    {
+        var previous = AddRetryableRun();
+        using var r = await Send(HttpMethod.Post, $"{RunPath(previous.Id.Value)}/retry", """{"additionalInstruction":"Use replaceFile."}""");
+        using var j = await Body(r);
+        Assert.Equal(HttpStatusCode.Accepted, r.StatusCode);
+        var id = j.RootElement.GetProperty("id").GetGuid();
+        Assert.NotEqual(previous.Id.Value, id);
+        Assert.EndsWith($"/api/v1/agent-runs/{id}", r.Headers.Location!.ToString(), StringComparison.Ordinal);
+        Assert.Equal("Retry", j.RootElement.GetProperty("trigger").GetString());
+        Assert.Equal(previous.Id.Value, j.RootElement.GetProperty("retryOf").GetGuid());
+        Assert.Equal(id, Assert.Single(_h.Store.Published).Value);
+    }
+
+    [Fact]
+    public async Task RetryAgentRunUnknownRunReturns404()
+    {
+        using var r = await Send(HttpMethod.Post, $"{RunPath(Guid.NewGuid())}/retry");
+        Assert.Equal(HttpStatusCode.NotFound, r.StatusCode);
+    }
+
+    [Fact]
+    public async Task RetryAgentRunNotRetryableReturns409RunNotRetryable()
+    {
+        var run = _h.Store.AddRun(terminal: true);
+        using var r = await Send(HttpMethod.Post, $"{RunPath(run.Id.Value)}/retry");
+        using var j = await Body(r);
+        Assert.Equal(HttpStatusCode.Conflict, r.StatusCode);
+        Assert.Equal("Agents.RunNotRetryable", j.RootElement.GetProperty("code").GetString());
+    }
+
+    [Fact]
+    public async Task RetryAgentRunInstructionTooLongReturns400()
+    {
+        var previous = AddRetryableRun();
+        using var r = await Send(HttpMethod.Post, $"{RunPath(previous.Id.Value)}/retry", $$"""{"additionalInstruction":"{{new string('x', 4001)}}"}""");
+        using var j = await Body(r);
+        Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
+        Assert.Equal("Validation.Failed", j.RootElement.GetProperty("code").GetString());
+    }
+
+    [Fact]
+    public async Task GetAgentRunReturnsFailureDetailTriggerRetryOf()
+    {
+        var previous = AddRetryableRun();
+        using var r = await Send(HttpMethod.Get, RunPath(previous.Id.Value));
+        using var j = await Body(r);
+        Assert.Equal("Edit #1 (README): SearchNotFound", j.RootElement.GetProperty("failureDetail").GetString());
+        Assert.Equal("Normal", j.RootElement.GetProperty("trigger").GetString());
+        Assert.Equal(JsonValueKind.Null, j.RootElement.GetProperty("retryOf").ValueKind);
+    }
+
     [Fact]
     public async Task QueueAnalystRunReturns409Codes()
     {
