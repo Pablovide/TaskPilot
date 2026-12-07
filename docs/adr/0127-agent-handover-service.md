@@ -1,6 +1,6 @@
 # ADR 0127 - Agent hand-over service: pre-check order, first assignment, agent -> human refusal
 
-- Status: Accepted
+- Status: Accepted (the context note checks in the 400 step are removed by 0137)
 - Date: 2026-12-04
 - Implements: P3, P5, C12, C13, C16, C20 of tasks 3.7 + 3.8
 - Relates to: [0040](0040-assignee-resource-and-agent-handover.md), [0044](0044-run-cancellation-and-single-active-run.md),

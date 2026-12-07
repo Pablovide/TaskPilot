@@ -1220,7 +1220,7 @@ whether a new round is allowed while the previous is `Open` (`DECISION`; suggest
 holds the `CommentId`; the application must check, `DECISION`).
 
 ### A-6. Reassignment, working branch and Assign vs Reassign
-Brief: reassigning "in either direction" requires a context note and a working branch; Human -> Agent
+Brief: reassigning "in either direction" requires a context note and a working branch (the note requirement is removed by ADR 0137, post-3.8: the task itself is the context); Human -> Agent
 also needs an instruction. Unclear points:
 - Human -> Human reassign: is it covered? Agent -> Agent does not exist (a single `Agent` actor).
   **Proposal:** the note/branch rules apply to any change of `Assignee` once one is set; instruction

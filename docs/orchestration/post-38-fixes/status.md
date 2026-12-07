@@ -40,8 +40,8 @@ rules: `shared-rules.md` (section 0 + shared rules, part of every brief).
 |---|---|---|
 | 1 | Ground (baseline, branch, Codex probe, Ollama models, fixture repo, contract, status, briefs) | done |
 | 2 | Dispatch WS0; lead reproduces F6/F8 live meanwhile; integrate; migrations; db/init; checks | done: F6 + F8 REPRODUCED (d4f7eb0); WS0 merged a7d8d14; migration `PostFixes` + config + ADR rows 5a437af (M1) |
-| 3 | Dispatch WS1-WS4 + WS5a; integrate WS1, WS2, WS3, WS5a, WS4 | in progress |
-| 4 | Lead changes (ADR index, coverage, parity, docs greps) | pending |
+| 3 | Dispatch WS1-WS4 + WS5a; integrate WS1, WS2, WS3, WS5a, WS4 | done: WS1 312a5d6, WS2 c64bba4, WS3 89905a0, WS5a, WS4, web fix c4ede4a (M2-M5) |
+| 4 | Lead changes (ADR index, coverage, parity, docs greps) | done (M6) |
 | 5 | WS5b specs against the e2e stack; live smoke | pending |
 | 6 | Cross-review (max 2 cycles) | pending |
 | 7 | Verification + final summary | pending |
@@ -133,3 +133,10 @@ rules: `shared-rules.md` (section 0 + shared rules, part of every brief).
 - DECISION M5 (WS5a + WS4 integration): both merged without conflict; stub 30/30. Lead: web `EditKind` gains `ReplaceFile` (WS2
   request), the proposal/diff badge maps tone neutral and label "Replace file" (typecheck failed on the exhaustive tone maps
   otherwise). Web lint/typecheck/build green. ADR index rows 0143-0144.
+- DECISION M6 (phase 4): ADR index rows 0135-0144 present; 0016 Superseded by 0135; 0040, 0069 and 0127 rows and headers name
+  the parts amended by 0135/0137. coverage.md: 66 of 69 implemented (lead-checked: three actions still return NotImplementedYet:
+  ApproveAgentRunProposal, ListTaskCheckpoints, AddTaskCheckpoint) and a post-3.8 row (new and changed operations). Parity:
+  runtime-vs-contract and authorization parity green in Api.Tests at 69. Docs greps (Done terminal, context note required,
+  ContextNoteRequired, "later iteration"): remaining hits are run-terminal statuses, the unrelated Commercial provider option, the
+  historical brief quote in domain-model A-6 (annotated with ADR 0137) and the removal test; ADR 0127's 400 step amended. The
+  Human / AI Agent segmented control of the reassign dialog is dialog 05 itself, which F5 keeps (the plain picker is humans only).
