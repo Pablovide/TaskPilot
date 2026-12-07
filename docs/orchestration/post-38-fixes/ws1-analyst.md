@@ -45,7 +45,7 @@ Domain.Tests (unit, fakes as the existing analyst tests use):
 - `F6_<root-cause-name>_RegressionFailsBeforeFix` (name it after the cause you found; one per reproduced path)
 - `Handler_TaskLeftBacklogBeforeStart_CancelsWithTaskNotInBacklog_NoRound`
 - `Effects_TaskLeftBacklogBeforeCommit_CancelsAndWritesNothing`
-- `Effects_TaskBlockedBeforeCommit_CancelsAndWritesNothing`
+- `Effects_TaskBlockedBeforeCommit_KeepsR102Behaviour_RoundStoredPromotionFails`
 - `Answer_LastAnswer_TaskNotInBacklog_DoesNotQueue`
 - `Answer_LastAnswer_RoundStillOpen_TaskInBacklog_Queues`
 - `Answer_ToClosedRound_FailsNotOpen_DoesNotQueue`

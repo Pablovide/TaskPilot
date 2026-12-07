@@ -256,8 +256,9 @@ given: author the human, outcome Partial, body `Retry instruction: <text>`, runI
 Choreography `ReturnToDoingOnRetry`: when a Pipeline run with `Trigger = Retry` starts on a task in Review, `ReturnToDoing(agent)`;
 on ToDo the existing StartDoing rule applies; on Doing nothing.
 
-**C11 F6 guards (WS1).** `AnalystRunHandler` checks Backlog (and not blocked) at start and again inside the effects unit of work
-before writing anything; otherwise the run ends `Cancelled` (today the start check ends it `Failed`) with the existing constant
+**C11 F6 guards (WS1).** Root cause in `lead-repro-f6.md`. `AnalystRunHandler` checks Backlog at start (and not blocked, as today)
+and Backlog again inside the effects unit of work before writing anything (a block during the call keeps the 3.6 R1-02 behaviour:
+round stored, promotion fails; DECISION: the F6 invariant is about Backlog); otherwise the run ends `Cancelled` (today the start check ends it `Failed`) with the existing constant
 `AgentRunReasons.TaskNotInBacklog`, whose text becomes `"Task left Backlog."` (F6 wording; assertions on the old text are
 legitimately updated); no round, comment or score is written. `RefinementCommands.AnswerAsync` queues the re-evaluation only when
 the round is still Open after the answer AND the task is still in Backlog; otherwise it returns `reevaluationQueued = false` with
