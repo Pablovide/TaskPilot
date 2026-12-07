@@ -33,7 +33,9 @@ internal static partial class SearchMatcher
         var match = Find(content, search, replace);
         // Review 1 R1-01..03: copied line numbers are stripped only when the file itself has no "n| " line (otherwise a real line
         // could be rewritten or a wrong line matched), and the replacement only when every one of its lines is numbered.
-        if (match.Status != Status.NotFound || !AllNumbered(search) || HasNumberedLines(content))
+        // Review 2 R2-03: a search of blank numbered lines only would strip to a bare line end and match anywhere.
+        if (match.Status != Status.NotFound || !AllNumbered(search) || HasNumberedLines(content)
+            || StripNumbers(search).Trim().Length == 0)
         {
             return match;
         }
@@ -125,9 +127,20 @@ internal static partial class SearchMatcher
             return new Match(count == 0 ? Status.NotFound : Status.Ambiguous, null);
         }
 
+        // Review 2 R2-01: a CRLF file keeps CRLF even when a one-line search brings a multi-line replacement.
+        if (IsCrlf(content))
+        {
+            replace = WithLineEnds(replace, "\r\n");
+        }
+
         var index = content.IndexOf(search, StringComparison.Ordinal);
         return new Match(Status.Applied, string.Concat(content.AsSpan(0, index), replace, content.AsSpan(index + search.Length)));
     }
+
+    // Every line end of the file is CRLF (a mixed file is left as the model wrote it).
+    private static bool IsCrlf(string content) =>
+        content.Contains("\r\n", StringComparison.Ordinal)
+        && !content.Replace("\r\n", string.Empty, StringComparison.Ordinal).Contains('\n', StringComparison.Ordinal);
 
     // Overlapping occurrences count too ("aa" in "aaa" is ambiguous); stops at 2.
     private static int Occurrences(string content, string search)

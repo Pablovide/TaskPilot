@@ -171,3 +171,15 @@ rules: `shared-rules.md` (section 0 + shared rules, part of every brief).
     ReturnToDoingOnRetry; refinement-round.md sequence uses the new Create signature; rule-coverage E-04 cites current tests; ADR
     0127 header and body name the removed placeholder note.
   Build 0 warnings, format clean, Domain 2356 + Api 817 (14 skipped), web lint/typecheck green, logic.spec 143/143.
+- Review 2 (Claude Code, ctx_38305ee8e951, last cycle): R1-01..R1-09 confirmed fixed with new counter-examples; (c) and (f) pass.
+  4 new, all low. Lead triage:
+  - FIXED R2-01: an exact match in an all-CRLF file converts the replacement to CRLF also for a one-line search (test
+    EditSetModifyOneLineSearchMultiLineReplaceKeepsCrlf). Pre-existing (3.8).
+  - ACCEPTED R2-02 (DECISION): a partly numbered replacement or `replaceFile`, or a numbered one for a file that holds real `n| `
+    lines, is applied with the prefixes. Why: stripping there is exactly what corrupted real lines (R1-01/02), and the result is
+    visible in the proposal diff the human approves, so nothing is silent. Rejected: refusing such edits with a hint (would also
+    refuse legitimate edits of files written in that shape and costs a retry on the 3B model).
+  - FIXED R2-03: a search of blank numbered lines only is not stripped (test EditSetModifyBlankNumberedSearchOnlyIsNotStripped).
+    Both new tests failed before the fix (lead-checked).
+  - FIXED R2-04: ADR 0040 header names ADR 0141 for retries; coverage.md bullet closed.
+  Build 0 warnings, format clean, Domain 2358 + Api 817 (14 skipped). Phase 6 closed after 2 cycles.

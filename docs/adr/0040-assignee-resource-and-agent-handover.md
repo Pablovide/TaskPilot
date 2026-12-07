@@ -1,6 +1,6 @@
 # ADR 0040 - Assignee as a resource; human to agent hand-over returns 202
 
-- Status: Accepted (context-note rule superseded by 0137)
+- Status: Accepted (context-note rule superseded by 0137; retry after a terminal run is `RetryAgentRun`, ADR 0141, not the two-step hand-over)
 - Date: 2026-10-22
 
 ## Context

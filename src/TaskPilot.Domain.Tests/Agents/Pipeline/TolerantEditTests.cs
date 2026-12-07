@@ -90,6 +90,20 @@ public class TolerantEditTests
     }
 
     [Fact]
+    public void EditSetModifyOneLineSearchMultiLineReplaceKeepsCrlf()
+    {
+        Assert.Equal("a\r\nz\r\nb\r\n", NewContent(Apply("a\r\nb\r\n", Modify("a.txt", "a", "a\nz"))));
+    }
+
+    [Fact]
+    public void EditSetModifyBlankNumberedSearchOnlyIsNotStripped()
+    {
+        var result = Apply("a\n", Modify("a.txt", "1|\n2|", "z"));
+
+        Assert.Equal("Edit #1 (a.txt): SearchNotFound", result.Summary);
+    }
+
+    [Fact]
     public void EditSetReplaceFileUnderLimitReplacesWholeFile()
     {
         Assert.Equal("new\r\ntext\r\n", NewContent(Apply("old\r\n", Whole("a.txt", "new\ntext"))));
