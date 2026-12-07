@@ -159,3 +159,4 @@ Status is `Accepted`, `Proposed` (awaiting confirmation by Pablo) or `Superseded
 | [0139](0139-refinement-rounds-backlog-only-and-analyst-retry.md) | Refinement rounds only from Analyst runs on Backlog tasks; analyst manual retry | Accepted |
 | [0140](0140-tolerant-edit-matching-and-retry-feedback.md) | Tolerant edit matching, whole-file edits and retry feedback | Accepted |
 | [0141](0141-pipeline-retry.md) | Pipeline retry: fresh run, block author rule, ReturnToDoingOnRetry | Accepted |
+| [0142](0142-attachment-removal-and-active-run-moves.md) | Attachment file deleted after commit, orphan cleanup on start; Move refused while an agent run is active | Accepted |

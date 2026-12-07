@@ -124,3 +124,9 @@ rules: `shared-rules.md` (section 0 + shared rules, part of every brief).
   (C16, evidence in lead-repro-f8.md). Lead: `ReplaceFile` added to the contract `EditKind` (with the size rule), example template
   `implementer.v2`, ai-layer.md template list; redocly valid, bundle + fixture regenerated. Build 0 warnings, format clean, Domain
   2334 + Api 804 (14 skipped). The web `EditKind` type gains `ReplaceFile` at WS4 integration (WS4 already finished).
+- DECISION M4 (WS3 integration): WS3 second pass (Codex; 82fcd86 on top of 986b518) has all 31 named tests (lead-checked by name),
+  ADR 0142 (index row added), the agent-run repository required in TaskCommands, the file deleted only after the commit (the
+  service returns the storage key after SaveChecked; the controller deletes and logs a failure), the cleanup hosted service
+  registered in Program.cs. One conflict: `AuthorizationParityTests.PendingProjectAccess`, where WS2 and WS3 each removed their own
+  now-implemented operation; both lines dropped (only ApproveAgentRunProposal and the two checkpoint operations stay pending).
+  Build 0 warnings, format clean (line endings of the resolved file normalised), Domain 2353 + Api 817 (14 skipped).

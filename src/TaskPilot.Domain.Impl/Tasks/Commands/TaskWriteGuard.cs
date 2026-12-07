@@ -51,6 +51,18 @@ public sealed class TaskWriteGuard(ProjectAccessGuard access, IOptimisticUnitOfW
         return Result.Success(new GuardedTask(task, project, loadedVersion));
     }
 
+    public async Task<Result<GuardedTask>> LoadIfMatchBeforeArchivedAsync(
+        TaskItemId taskId, long expectedVersion, CancellationToken cancellationToken = default)
+    {
+        var accessible = await Access.GetTaskAsync(taskId, cancellationToken);
+        if (accessible.IsFailure) return Result.Failure<GuardedTask>(accessible.Error);
+        var (task, project) = accessible.Value;
+        var loadedVersion = unitOfWork.GetLoadedVersion(task);
+        if (loadedVersion != expectedVersion) return Result.Failure<GuardedTask>(ConcurrencyErrors.PreconditionFailed);
+        if (project.Archived) return Result.Failure<GuardedTask>(ProjectErrors.Archived);
+        return Result.Success(new GuardedTask(task, project, loadedVersion));
+    }
+
     /// <summary>
     /// Step 6 of A3: saves with <paramref name="expectedVersion"/> (If-Match operations) or the loaded version (<c>null</c>,
     /// append-only operations) as the original value of the concurrency token. A token mismatch is

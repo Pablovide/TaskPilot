@@ -269,7 +269,7 @@ public sealed class AgentHandoverServiceTests
     }
 
     [Fact]
-    public async Task FirstAssignmentToAgentAssignsCallerThenReassignsDefaultContextNote()
+    public async Task HandoverWithoutContextNoteSucceeds()
     {
         var f = new HandoverFixture(assigned: false);
 
@@ -283,10 +283,18 @@ public sealed class AgentHandoverServiceTests
         var reassigned = Assert.IsType<TaskReassigned>(events[1]);
         Assert.Equal((f.User.Actor, Actor.Agent()), (reassigned.From, reassigned.To));
         var handover = Assert.Single(f.Task.Reassignments);
-        Assert.Equal(AgentHandoverService.FirstAssignmentNote, handover.ContextNote);
-        Assert.Equal("First assignment", handover.ContextNote);
+        Assert.Null(handover.ContextNote);
         Assert.Equal(1, f.Uow.Saves);
         Assert.Single(f.Dispatcher.Published);
+    }
+
+    [Fact]
+    public async Task HandoverFirstAssignmentToAgentWritesNoPlaceholderNote()
+    {
+        var f = new HandoverFixture(TaskStatus.ToDo, assigned: false);
+        var result = await f.AssignAsync(HandoverFixture.ToAgent(note: null));
+        Assert.True(result.IsSuccess, result.IsFailure ? result.Error.Code : null);
+        Assert.Null(Assert.Single(f.Task.Reassignments).ContextNote);
     }
 
     [Fact]
@@ -349,7 +357,7 @@ public sealed class AgentHandoverServiceTests
         var grace = Actor.Human(UserId.New());
         var commands = new TaskCommands(
             new TaskWriteGuard(new ProjectAccessGuard(f.Projects, f.Tasks, f.Access), f.Uow), f.Tasks, f.Projects,
-            new FakeRefinementRoundRepository(), f.Access, f.Uow, f.ReadStore, f.Service);
+            new FakeRefinementRoundRepository(), f.Access, f.Uow, f.ReadStore, f.Service, new TaskPilot.Domain.Tests.Tasks.Commands.Fakes.FakeCommandAgentRunRepository());
 
         var result = await commands.AssignAsync(f.Task.Id, 1, new AssignTaskInput(grace, "Over to you", "tp-1-grace", "ignored"), f.User, HandoverFixture.Now);
 

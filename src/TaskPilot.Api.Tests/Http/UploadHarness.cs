@@ -2,11 +2,13 @@ using System.Text;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using TaskPilot.Api.Controllers.Tasks;
 using TaskPilot.Domain.Common;
 using TaskPilot.Domain.Common.Ids;
 using TaskPilot.Domain.Common.Primitives;
+using TaskPilot.Domain.Common.Storage;
 using TaskPilot.Domain.Common.Results;
 using TaskPilot.Domain.Common.ValueObjects;
 using TaskPilot.Domain.Identity.Auth;
@@ -32,20 +34,24 @@ internal sealed class UploadHarness : IDisposable
     private readonly string _root = Path.Combine(Path.GetTempPath(), "tp-upload-tests-" + Guid.NewGuid().ToString("N"));
     private readonly Project _project = Project.Create(
         ProjectName.Create("Alpha").Value, ProjectKey.Create("ALP").Value, null, keyTaken: false, DateTimeOffset.UnixEpoch).Value;
+    private readonly AllowAll _access = new();
+    private readonly Uow _uow = new();
 
     public UploadHarness()
     {
         Task = TaskItem.Create(_project.Id, TaskNumber.Create(1).Value, "Fix", "d", Actor.Human(UserId.New()), 1m, DateTimeOffset.UnixEpoch).Value;
         Storage = new LocalFileAttachmentStorage(Options.Create(new AttachmentOptions { RootPath = _root, MaxSizeBytes = Max }));
+        ControllerStorage = new ControllerStorageAdapter(Storage);
         var tasks = new Tasks(Task);
-        var guard = new TaskWriteGuard(new ProjectAccessGuard(new Projects(_project), tasks, new AllowAll()), new Uow());
+        var guard = new TaskWriteGuard(new ProjectAccessGuard(new Projects(_project), tasks, _access), _uow);
         var limits = new AttachmentLimits(Max);
         Limits = limits;
         Controller = new AttachmentsController(
-            new AttachmentCommands(guard, Storage, new Reads(Task), limits),
+            new AttachmentCommands(guard, Storage, new Reads(Task), limits, _uow, tasks),
             new FakeCurrentUser(UserId.New(), Role.Member),
             TimeProvider.System,
-            NullLogger<AttachmentsController>.Instance)
+            ControllerLogger,
+            ControllerStorage)
         {
             ControllerContext = new Microsoft.AspNetCore.Mvc.ControllerContext { HttpContext = NewHttp() },
         };
@@ -55,9 +61,17 @@ internal sealed class UploadHarness : IDisposable
 
     public LocalFileAttachmentStorage Storage { get; }
 
+    public ControllerStorageAdapter ControllerStorage { get; }
+
+    public RecordingControllerLogger ControllerLogger { get; } = new();
+
     public AttachmentLimits Limits { get; }
 
     public AttachmentsController Controller { get; }
+
+    public bool AccessAllowed { get => _access.Allowed; set => _access.Allowed = value; }
+
+    public long Version { get => _uow.Version; set => _uow.Version = value; }
 
     public HttpContext Http => Controller.HttpContext;
 
@@ -99,12 +113,30 @@ internal sealed class UploadHarness : IDisposable
         }
     }
 
+    internal sealed class ControllerStorageAdapter(IAttachmentStorage inner) : IAttachmentStorage
+    {
+        public bool FailDeletes { get; set; }
+        public Task<StoredAttachment> SaveAsync(ProjectId projectId, TaskItemId taskId, AttachmentId attachmentId, Stream content, long maxBytes, CancellationToken cancellationToken = default) => inner.SaveAsync(projectId, taskId, attachmentId, content, maxBytes, cancellationToken);
+        public Task<Stream?> OpenReadAsync(string storageKey, CancellationToken cancellationToken = default) => inner.OpenReadAsync(storageKey, cancellationToken);
+        public Task DeleteAsync(string storageKey, CancellationToken cancellationToken = default) => FailDeletes ? System.Threading.Tasks.Task.FromException(new IOException("delete failed")) : inner.DeleteAsync(storageKey, cancellationToken);
+        public Task<IReadOnlyList<StoredAttachmentKey>> ListKeysAsync(CancellationToken cancellationToken = default) => inner.ListKeysAsync(cancellationToken);
+    }
+
+    internal sealed class RecordingControllerLogger : ILogger<AttachmentsController>
+    {
+        public List<string> Messages { get; } = [];
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) => Messages.Add(formatter(state, exception));
+    }
+
     private sealed class AllowAll : IProjectAccessService
     {
-        public Task<bool> CanAccessAsync(ProjectId projectId, CancellationToken cancellationToken = default) => System.Threading.Tasks.Task.FromResult(true);
+        public bool Allowed { get; set; } = true;
+        public Task<bool> CanAccessAsync(ProjectId projectId, CancellationToken cancellationToken = default) => System.Threading.Tasks.Task.FromResult(Allowed);
 
         public Task<bool> CanUserAccessAsync(ProjectId projectId, UserId userId, CancellationToken cancellationToken = default) =>
-            System.Threading.Tasks.Task.FromResult(true);
+            System.Threading.Tasks.Task.FromResult(Allowed);
     }
 
     private sealed class Projects(Project project) : IProjectRepository
@@ -132,7 +164,7 @@ internal sealed class UploadHarness : IDisposable
 
         public Task AddAsync(TaskItem taskItem, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
-        public Task UpdateAsync(TaskItem taskItem, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task UpdateAsync(TaskItem taskItem, CancellationToken cancellationToken = default) => System.Threading.Tasks.Task.CompletedTask;
 
         public Task<IReadOnlyList<TaskItem>> GetByProjectAsync(ProjectId projectId, TaskStatus? status = null, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
@@ -146,8 +178,9 @@ internal sealed class UploadHarness : IDisposable
 
     private sealed class Uow : IOptimisticUnitOfWork
     {
+        public long Version { get; set; } = 1;
         public long GetLoadedVersion<TId>(AggregateRoot<TId> aggregate)
-            where TId : notnull => 1;
+            where TId : notnull => Version;
 
         public Task<Result> SaveChangesAsync<TId>(AggregateRoot<TId> aggregate, long expectedVersion, CancellationToken cancellationToken = default)
             where TId : notnull => System.Threading.Tasks.Task.FromResult(Result.Success());

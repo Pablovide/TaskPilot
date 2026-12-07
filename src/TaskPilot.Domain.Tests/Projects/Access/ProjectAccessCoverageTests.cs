@@ -11,7 +11,7 @@ public class ProjectAccessCoverageTests
         [
             "CreateTask", "UpdateTask", "MoveTask", "PromoteTask", "BlockTask", "UnblockTask", "AssignTask", "AddComment", "EditComment",
             "GetBoard", "GetTask", "ListComments", "ListTaskActivity",
-            "UploadAttachment", "ListAttachments", "DownloadAttachment", "AddLink", "RemoveLink",
+            "UploadAttachment", "ListAttachments", "DownloadAttachment", "RemoveAttachment", "AddLink", "RemoveLink",
             "GetProject", "ListProjectAccess", "ListProjectMembers",
             "GetProjectRepository", "LinkProjectRepository", "UpdateProjectRepository", "UnlinkProjectRepository",
             "SyncProjectRepository", "ListProjectRepositoryBranches",

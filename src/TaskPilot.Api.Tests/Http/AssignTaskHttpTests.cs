@@ -3,6 +3,8 @@ using System.Text.Json;
 using TaskPilot.Domain.Agents;
 using TaskPilot.Domain.Agents.Runs;
 using TaskPilot.Domain.Common.ValueObjects;
+using TaskPilot.Domain.Tasks.TaskItems;
+using TaskStatus = TaskPilot.Domain.Tasks.TaskItems.TaskStatus;
 using TaskPilot.Domain.Tasks;
 
 namespace TaskPilot.Api.Tests.Http;
@@ -21,6 +23,17 @@ public sealed class AssignTaskHttpTests : IAsyncLifetime
     private Actor Me => Actor.Human(_h.Store.User);
 
     private async Task<HttpResponseMessage> Send(string json) => await _h.Client.SendAsync(_h.Assign(json));
+
+    private async Task<HttpResponseMessage> Move(string json)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/tasks/{_h.Store.Task.Id.Value}/moves")
+        {
+            Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json"),
+        };
+        request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", AgentApiHarness.Token(_h.Store.User.Value));
+        request.Headers.TryAddWithoutValidation("If-Match", "\"1\"");
+        return await _h.Client.SendAsync(request);
+    }
 
     private static async Task<JsonDocument> Body(HttpResponseMessage response) => JsonDocument.Parse(await response.Content.ReadAsStringAsync());
 
@@ -54,6 +67,44 @@ public sealed class AssignTaskHttpTests : IAsyncLifetime
         Assert.NotNull(response.Headers.Location);
         Assert.True(_h.Agent.Received!.Assignee.IsAgent);
         Assert.Null(_h.Agent.Received.ContextNote);
+    }
+
+    [Fact]
+    public async Task AssignTaskWithoutContextNoteSucceeds()
+    {
+        Assert.True(_h.Store.Task.Assign(Me, Me, DateTimeOffset.UtcNow).IsSuccess);
+        var humanId = Guid.NewGuid();
+        using (var reassign = await Send("{\"assignee\":{\"kind\":\"Human\",\"userId\":\"" + humanId.ToString("D") + "\"},\"workingBranch\":\"alp-1-fix\"}"))
+        {
+            Assert.Equal(HttpStatusCode.OK, reassign.StatusCode);
+        }
+        using var response = await Send("""{"assignee":{"kind":"Agent"},"instruction":"Fix the greeting."}""");
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        Assert.Null(_h.Agent.Received!.ContextNote);
+    }
+
+    [Fact]
+    public async Task MoveTaskActiveRunReturns409AgentRunActive()
+    {
+        _h.Store.AddRun();
+        using var response = await Move("""{"to":"ToDo","score":3}""");
+        using var body = await Body(response);
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal("Tasks.AgentRunActive", body.RootElement.GetProperty("code").GetString());
+    }
+
+    [Fact]
+    public async Task MoveTaskDoneToToDoReturns200()
+    {
+        var task = _h.Store.Task;
+        Assert.True(task.PromoteManually(Score.Create(5).Value, Me, DateTimeOffset.UtcNow).IsSuccess);
+        Assert.True(task.Assign(Me, Me, DateTimeOffset.UtcNow).IsSuccess);
+        Assert.True(task.StartDoing(Me, DateTimeOffset.UtcNow).IsSuccess);
+        Assert.True(task.SendToReview(Me, DateTimeOffset.UtcNow).IsSuccess);
+        Assert.True(task.Complete(Me, DateTimeOffset.UtcNow).IsSuccess);
+        using var response = await Move("""{"to":"ToDo"}""");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(TaskStatus.ToDo, task.Status);
     }
 
     [Fact]

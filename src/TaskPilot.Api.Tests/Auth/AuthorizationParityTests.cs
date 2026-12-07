@@ -31,7 +31,6 @@ public class AuthorizationParityTests
         ["ApproveAgentRunProposal"] = "task 3.7",
         ["ListTaskCheckpoints"] = "task 3.7",
         ["AddTaskCheckpoint"] = "task 3.7",
-        ["RemoveAttachment"] = "post-3.8 fixes, WS3",
     };
 
     private static readonly HashSet<string> Levels = ["Anonymous", "Authenticated", "Administrator", "ProjectAccess"];
