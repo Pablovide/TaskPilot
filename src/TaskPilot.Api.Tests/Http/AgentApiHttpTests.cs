@@ -165,14 +165,14 @@ public sealed class AgentApiHttpTests : IAsyncLifetime
         using var longBody = await Send(HttpMethod.Post, $"{TaskPath}/summaries", JsonSerializer.Serialize(new { body = new string('x', 4001), outcome = "Completed" }));
         Assert.Equal(HttpStatusCode.BadRequest, empty.StatusCode); Assert.Equal(HttpStatusCode.BadRequest, longBody.StatusCode);
         // R1-03: request validation answers first, with the field named in errors.
-        foreach (var r in new[] { empty, longBody }) { var json = JsonDocument.Parse(await r.Content.ReadAsStringAsync()).RootElement; Assert.Equal("Validation.Failed", json.GetProperty("code").GetString()); Assert.Contains(json.GetProperty("errors").EnumerateObject(), e => e.Name.Equals("body", StringComparison.OrdinalIgnoreCase)); }
+        foreach (var r in new[] { empty, longBody }) { var json = JsonElement.Parse(await r.Content.ReadAsStringAsync()); Assert.Equal("Validation.Failed", json.GetProperty("code").GetString()); Assert.Contains(json.GetProperty("errors").EnumerateObject(), e => e.Name.Equals("body", StringComparison.OrdinalIgnoreCase)); }
     }
 
     [Fact]
     public async Task AddTaskSummaryOutcomeRequired400()
     {
         using var r = await Send(HttpMethod.Post, $"{TaskPath}/summaries", """{"body":"note"}"""); Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
-        Assert.Equal("Validation.Failed", JsonDocument.Parse(await r.Content.ReadAsStringAsync()).RootElement.GetProperty("code").GetString());
+        Assert.Equal("Validation.Failed", JsonElement.Parse(await r.Content.ReadAsStringAsync()).GetProperty("code").GetString());
     }
 
     [Fact]
