@@ -283,8 +283,7 @@ public sealed class AgentHandoverServiceTests
         var reassigned = Assert.IsType<TaskReassigned>(events[1]);
         Assert.Equal((f.User.Actor, Actor.Agent()), (reassigned.From, reassigned.To));
         var handover = Assert.Single(f.Task.Reassignments);
-        Assert.Equal(AgentHandoverService.FirstAssignmentNote, handover.ContextNote);
-        Assert.Equal("First assignment", handover.ContextNote);
+        Assert.Null(handover.ContextNote);
         Assert.Equal(1, f.Uow.Saves);
         Assert.Single(f.Dispatcher.Published);
     }
