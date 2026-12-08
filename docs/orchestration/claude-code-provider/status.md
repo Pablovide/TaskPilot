@@ -37,8 +37,8 @@ DECISION line below. Contract: `contract.md` (section 2 verbatim + lead amendmen
 |---|---|---|
 | 1 | Ground (precondition, baseline, branch, contract, probes, briefs) | done |
 | 2 | WS0; integrate; migration; db/init | done (M1) |
-| 3 | WS1-WS4 + WS5a in parallel; integrate WS1, WS2, WS3, WS5a, WS4 | in progress |
-| 4 | Lead changes (ADR index, coverage, parity, greps) | pending |
+| 3 | WS1-WS4 + WS5a in parallel; integrate WS1, WS2, WS3, WS5a, WS4 | done (M2) |
+| 4 | Lead changes (ADR index, coverage, parity, greps) | done (M3) |
 | 5 | WS5b specs on the e2e stack; live tests + G6 smoke if credential | pending |
 | 6 | Cross-review (max 2 cycles) | pending |
 | 7 | Verification + final summary | pending |
@@ -106,3 +106,21 @@ DECISION line below. Contract: `contract.md` (section 2 verbatim + lead amendmen
   keys uncommented like the Ollama ones. Requests (lead, at merge): the six `Ai__ClaudeCode__*` keys and a tmpfs for WorkRoot on
   api and worker in docker-compose.yml; ADR index row; check docs vs ADRs 0148/0149 and the `Category=LiveClaudeCode` filter.
   Noted, no change: the 600 s request timeout is below the 900 s run timeout.
+- WS1 done (Claude Code, b6d511f): all 63 named tests present (lead-checked by name; 5 live tests skipped without the token),
+  ADRs 0148/0149; budget shape of WS5a mapped to BudgetExceeded. Accepted DECISIONs: MaxOutputTokens/Temperature not enforced
+  (no flag); stdin content verbatim (role-marker look-alikes not escaped: the content is already delimited by the PromptBuilder
+  and the CLI has no tools; flagged for review (b)); system prompt >= 128 KiB -> ContextTooLarge (Linux argument limit); the
+  factory takes the Claude Code factory as an optional dependency; undecryptable or multi-line credential -> AuthenticationFailed;
+  unusable work root -> ProviderNotInstalled; no usage on success -> estimated as for Ollama; several models -> the one with most
+  output tokens; only a successful `--version` is cached; a child keeping a pipe open is not waited beyond 2 s; one output cap
+  for stdout + stderr. NOT RUN by WS1: live tests, the Linux signal path (phase 5/6).
+- DECISION M2 (phase 3 integration): merged WS1 145970f, then lead wiring ad5d08c (`AddClaudeCode(configuration)` after
+  `AddAiSecretsAndPricing`, `await app.Services.LogClaudeCodeCliAsync()` after `Build()` in both Program.cs), WS2 9b7ee9f, WS3
+  fae3de3, WS5a 2ad56ba, WS4 (no conflicts anywhere). Lead: compose keys and the 0700 tmpfs on api and worker (WS3 request,
+  `compose config` valid with the e2e override); `admin-ai-provider.spec.ts` label "Commercial API (Available in a later
+  iteration)" (WS4 finding); ADR index 0145-0153 in order; `ai-claude-code-cli.md` in the architecture index. Build 0 warnings,
+  format clean, Domain 2396 + Api 882 (19 skipped: 14 Ollama live + 5 Claude Code live); web lint/typecheck/build; fake CLI 16/16.
+- DECISION M3 (phase 4): coverage.md row (no new operation, still 69 / 66 implemented); runtime-vs-contract and authorization
+  parity green (in Api.Tests); greps: no process type outside `Processes/ProcessRunner.cs` in production code; no SDK or process
+  type in the Domain projects; no `"git"` invocation; `--bare` only inside the `CredentialKind.ApiKey` branch; no credential
+  variable name in a log call. Clean.
