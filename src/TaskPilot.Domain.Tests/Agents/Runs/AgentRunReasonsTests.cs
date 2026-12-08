@@ -12,6 +12,9 @@ public sealed class AgentRunReasonsTests
     [InlineData(AgentRunReasons.ModelNotAvailable, "The configured model is not available.")]
     [InlineData(AgentRunReasons.ContextTooLarge, "The request is too large for the model context window.")]
     [InlineData(AgentRunReasons.ProviderCannotRun, "The AI provider cannot run this request.")]
+    [InlineData(AgentRunReasons.AuthenticationFailed, "The AI provider rejected the credential.")]
+    [InlineData(AgentRunReasons.ProviderNotInstalled, "The AI provider is not installed on this server.")]
+    [InlineData(AgentRunReasons.BudgetExceeded, "The call reached the maximum USD per call.")]
     [InlineData(AgentRunReasons.TokenBudgetExceeded, "The run would exceed its token budget.")]
     [InlineData(AgentRunReasons.TimedOut, "The run timed out.")]
     [InlineData(AgentRunReasons.ProviderTimeout, "The AI provider did not answer in time.")]
@@ -38,7 +41,7 @@ public sealed class AgentRunReasonsTests
             .Select(f => (string)f.GetRawConstantValue()!)
             .ToList();
 
-        Assert.Equal(20, reasons.Count);
+        Assert.Equal(23, reasons.Count);
         Assert.Equal(reasons.Count, reasons.Distinct(StringComparer.Ordinal).Count());
         Assert.All(reasons, r => Assert.InRange(r.Length, 1, 2000));
     }

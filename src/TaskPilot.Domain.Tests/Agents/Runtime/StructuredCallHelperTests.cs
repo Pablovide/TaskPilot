@@ -164,6 +164,26 @@ public class StructuredCallHelperTests
         Assert.Single(_h.Client.Requests);
     }
 
+    [Theory]
+    [InlineData("Llm.AuthenticationFailed", "The AI provider rejected the credential.")]
+    [InlineData("Llm.ProviderNotInstalled", "The AI provider is not installed on this server.")]
+    [InlineData("Llm.BudgetExceeded", "The call reached the maximum USD per call.")]
+    public async Task ClaudeCodeCliErrorsFailAtOnceWithSpecificReason(string code, string reason)
+    {
+        var error = code switch
+        {
+            "Llm.AuthenticationFailed" => LlmErrors.AuthenticationFailed,
+            "Llm.ProviderNotInstalled" => LlmErrors.ProviderNotInstalled,
+            _ => LlmErrors.BudgetExceeded,
+        };
+        _h.Client.ThenReturn(ScriptedLlmClient.Fail(error));
+
+        var result = await CallAsync();
+
+        Assert.Equal(reason, result.Outcome.Reason);
+        Assert.Single(_h.Client.Requests);
+    }
+
     [Fact]
     public async Task ContextTooLargeFailsAtOnce()
     {

@@ -136,3 +136,13 @@ DECISION line below. Contract: `contract.md` (section 2 verbatim + lead amendmen
   the default; api and worker recreated; no ephemeral-key warning. Rejected: editing the user's `.env` (not ours), or a
   production default (a production key must never be a known value). Pablo's own stack still needs the key in `.env` for the CLI
   provider: running-locally.md already says so (line 162); listed in the final summary.
+- WS5b done (Claude Code, 0546ad1, merged f50ee4c): all 17 named specs present (11 API, 6 UI), screenshots form-empty / form-saved
+  / test-ok / test-failed (lead viewed form-saved: kind, model, credential type radios, privacy help, stored-credential hint,
+  max USD, max tokens); fake credentials only. Suite in three batches: 325 passed, 27 skipped, 1 smoke login timeout passed on
+  rerun; provider restored to the llm-stub. It needed one nudge (ended its turn while the suite ran; same as 3.8/post-38).
+  Accepted DECISIONs: empty-form shot from an intercepted 404; `afterAll` restores the previous Ollama config; switch-back asserts
+  the stored config; cost asserted from tokens with the fake's prices; the pipeline case skips without outbound network.
+  Lead fixes from its findings: (1) the shared secrets key (W1) and a running-locally note that this provider needs
+  `Secrets__EncryptionKey` in `.env`; (2) agent runs reported "The AI provider cannot run this request." for the three new
+  errors: StructuredCallHelper now fails at once with `AuthenticationFailed` / `ProviderNotInstalled` / `BudgetExceeded`
+  reasons (AgentRunReasons +3, test ClaudeCodeCliErrorsFailAtOnceWithSpecificReason x3, reason texts test, analyst.md rows).

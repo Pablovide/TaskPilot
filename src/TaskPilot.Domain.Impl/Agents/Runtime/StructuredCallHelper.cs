@@ -222,6 +222,16 @@ public sealed class StructuredCallHelper(
             return new Step(AgentCallOutcome.ContextTooLarge, null, null, AgentRunOutcome.Failed(AgentRunReasons.ContextTooLarge));
         }
 
+        // Claude Code CLI provider (lead, phase 5): specific reasons so the panel says what to fix; no retry (they are not transient).
+        var specific = code == LlmErrors.AuthenticationFailed.Code ? AgentRunReasons.AuthenticationFailed
+            : code == LlmErrors.ProviderNotInstalled.Code ? AgentRunReasons.ProviderNotInstalled
+            : code == LlmErrors.BudgetExceeded.Code ? AgentRunReasons.BudgetExceeded
+            : null;
+        if (specific is not null)
+        {
+            return new Step(AgentCallOutcome.ProviderCannotRun, null, null, AgentRunOutcome.Failed(specific));
+        }
+
         // ProviderNotSupportedYet, InvalidRequest and anything unknown fail at once (C4).
         return new Step(AgentCallOutcome.ProviderCannotRun, null, null, AgentRunOutcome.Failed(AgentRunReasons.ProviderCannotRun));
     }

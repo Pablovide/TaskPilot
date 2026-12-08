@@ -164,6 +164,9 @@ What the run ends with (`AgentRunReasons`, C4) and what the user sees on the tas
 | Model not available | Failed | The configured model is not available. | the reason; nothing posted |
 | Context too large | Failed | The request is too large for the model context window. | the reason; nothing posted |
 | Provider not supported / invalid request | Failed | The AI provider cannot run this request. | the reason; nothing posted |
+| Credential rejected (Claude Code CLI, ADR 0149) | Failed | The AI provider rejected the credential. | the reason; nothing posted |
+| CLI not installed (ADR 0149) | Failed | The AI provider is not installed on this server. | the reason; nothing posted |
+| Per-call USD cap reached (ADR 0149) | Failed | The call reached the maximum USD per call. | the reason; nothing posted |
 | Budget does not fit after shrinking, or overrun | Escalated (TokenBudget) | The run would exceed its token budget. | escalation; usage kept; nothing posted |
 | Timeout | Failed | The run timed out. | the reason; nothing posted |
 | Human cancellation | Cancelled | (none) | Cancelled run; partial results discarded, usage kept |
