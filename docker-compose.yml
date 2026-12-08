@@ -84,6 +84,12 @@ services:
       Secrets__KeyId: ${Secrets__KeyId:-dev-1}
       Ai__Ollama__RequestTimeoutSeconds: ${Ai__Ollama__RequestTimeoutSeconds:-300}
       Ai__Ollama__ConnectTimeoutSeconds: ${Ai__Ollama__ConnectTimeoutSeconds:-5}
+      Ai__ClaudeCode__ExecutablePath: ${Ai__ClaudeCode__ExecutablePath:-claude}
+      Ai__ClaudeCode__WorkRoot: ${Ai__ClaudeCode__WorkRoot:-/tmp/taskpilot-claude}
+      Ai__ClaudeCode__MaxTurns: ${Ai__ClaudeCode__MaxTurns:-3}
+      Ai__ClaudeCode__RequestTimeoutSeconds: ${Ai__ClaudeCode__RequestTimeoutSeconds:-600}
+      Ai__ClaudeCode__MaxConcurrency: ${Ai__ClaudeCode__MaxConcurrency:-2}
+      Ai__ClaudeCode__MaxOutputBytes: ${Ai__ClaudeCode__MaxOutputBytes:-4194304}
       Git__AllowedHosts: ${Git__AllowedHosts:-github.com,gitlab.com,bitbucket.org}
       Git__ClonesRoot: ${Git__ClonesRoot:-/var/lib/taskpilot/repos}
       Agents__Analyst__MaxRounds: ${Agents__Analyst__MaxRounds:-3}
@@ -97,6 +103,9 @@ services:
       Messaging__RabbitMq__Password: ${RABBITMQ_DEFAULT_PASS}
       # Attachment files live on the named volume below (only the api writes them). Both values default sensibly.
       Attachments__RootPath: ${Attachments__RootPath:-/var/lib/taskpilot/attachments}
+    # ADR 0151: per-call Claude Code CLI files stay in memory; 1654 is the images' APP_UID.
+    tmpfs:
+      - /tmp/taskpilot-claude:uid=1654,gid=1654,mode=0700
     volumes:
       - attachments:/var/lib/taskpilot/attachments
     depends_on:
@@ -130,6 +139,12 @@ services:
       Secrets__KeyId: ${Secrets__KeyId:-dev-1}
       Ai__Ollama__RequestTimeoutSeconds: ${Ai__Ollama__RequestTimeoutSeconds:-300}
       Ai__Ollama__ConnectTimeoutSeconds: ${Ai__Ollama__ConnectTimeoutSeconds:-5}
+      Ai__ClaudeCode__ExecutablePath: ${Ai__ClaudeCode__ExecutablePath:-claude}
+      Ai__ClaudeCode__WorkRoot: ${Ai__ClaudeCode__WorkRoot:-/tmp/taskpilot-claude}
+      Ai__ClaudeCode__MaxTurns: ${Ai__ClaudeCode__MaxTurns:-3}
+      Ai__ClaudeCode__RequestTimeoutSeconds: ${Ai__ClaudeCode__RequestTimeoutSeconds:-600}
+      Ai__ClaudeCode__MaxConcurrency: ${Ai__ClaudeCode__MaxConcurrency:-2}
+      Ai__ClaudeCode__MaxOutputBytes: ${Ai__ClaudeCode__MaxOutputBytes:-4194304}
       Git__AllowedHosts: ${Git__AllowedHosts:-github.com,gitlab.com,bitbucket.org}
       Git__ClonesRoot: ${Git__ClonesRoot:-/var/lib/taskpilot/repos}
       Agents__RunTimeoutSeconds: ${Agents__RunTimeoutSeconds:-900}
@@ -158,6 +173,9 @@ services:
       Agents__Pipeline__ImplementerTimeoutSeconds: ${Agents__Pipeline__ImplementerTimeoutSeconds:-600}
       Git__SyncTimeoutSeconds: ${Git__SyncTimeoutSeconds:-300}
       Git__MaxRepositorySizeMB: ${Git__MaxRepositorySizeMB:-500}
+    # ADR 0151: per-call Claude Code CLI files stay in memory; 1654 is the images' APP_UID.
+    tmpfs:
+      - /tmp/taskpilot-claude:uid=1654,gid=1654,mode=0700
     volumes:
       - repos:/var/lib/taskpilot/repos
     depends_on:
