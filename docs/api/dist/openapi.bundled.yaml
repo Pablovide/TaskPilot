@@ -3990,17 +3990,7 @@ components:
           minimum: 0
         message:
           type: string
-          description: 'Sanitized failure reason; present only when `ok` is false. Always exactly one of these fixed strings (never a response body, address or exception text), one per failure class: `The AI provider could not be reached. Check the endpoint and that the server is running.` (connection refused, DNS, timeout, 5xx); `The configured model is not available on the AI provider.` (the server does not have the model); `The AI provider answered, but not in the expected format.` (output that does not match the probe contract); `The AI provider is rate limiting requests. Try again later.` (provider answered 429); `The commercial provider arrives in phase 2 of task 3.5a` (kind Commercial, no adapter yet); `The AI provider rejected the credential. Check it or create a new one.` (credential rejected or expired); `The Claude Code CLI is not installed or cannot run on this server.` (CLI missing or unusable); `The call reached the configured maximum USD per call.` (per-call money cap); `The connection test failed.` (any other failure). Mirrored by `AiProviderTestMessages` in Domain.Contracts.'
-          enum:
-            - The AI provider could not be reached. Check the endpoint and that the server is running.
-            - The configured model is not available on the AI provider.
-            - The AI provider answered, but not in the expected format.
-            - The AI provider is rate limiting requests. Try again later.
-            - The commercial provider arrives in phase 2 of task 3.5a
-            - The AI provider rejected the credential. Check it or create a new one.
-            - The Claude Code CLI is not installed or cannot run on this server.
-            - The call reached the configured maximum USD per call.
-            - The connection test failed.
+          description: 'When `ok` is false: the sanitized failure reason, always exactly one of these fixed strings (never a response body, address or exception text), one per failure class: `The AI provider could not be reached. Check the endpoint and that the server is running.` (connection refused, DNS, timeout, 5xx); `The configured model is not available on the AI provider.` (the server does not have the model); `The AI provider answered, but not in the expected format.` (output that does not match the probe contract); `The AI provider is rate limiting requests. Try again later.` (provider answered 429); `The commercial provider arrives in phase 2 of task 3.5a` (kind Commercial, no adapter yet); `The AI provider rejected the credential. Check it or create a new one.` (credential rejected or expired); `The Claude Code CLI is not installed or cannot run on this server.` (CLI missing or unusable); `The call reached the configured maximum USD per call.` (per-call money cap); `The connection test failed.` (any other failure). Mirrored by `AiProviderTestMessages` in Domain.Contracts. When `ok` is true: absent, except for kind `ClaudeCodeCli`, where it is `Connection OK (<runtime>).` with the installed CLI version, for example `Connection OK (Claude Code CLI 2.1.339).` (ADR 0150). Not an enum: the success text carries the version.'
       examples:
         - ok: true
           kind: Commercial

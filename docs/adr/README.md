@@ -165,3 +165,4 @@ Status is `Accepted`, `Proposed` (awaiting confirmation by Pablo) or `Superseded
 | [0145](0145-claude-code-cli-provider-kind-and-configuration.md) | Claude Code CLI provider kind and its configuration | Accepted |
 | [0146](0146-child-processes-only-through-iprocessrunner.md) | Child processes only through IProcessRunner | Accepted |
 | [0147](0147-provider-reported-cost.md) | Provider-reported cost | Accepted |
+| [0150](0150-admin-backend-for-claude-code-cli.md) | Admin backend for the Claude Code CLI provider | Accepted |
