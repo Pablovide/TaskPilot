@@ -7,9 +7,11 @@ import { Select } from "@/components/common/Select";
 import { useStatusMessage } from "@/components/common/StatusMessage";
 import { formatAbsoluteTime } from "@/lib/activity";
 import { useAiProvider, useAiProviderMutations } from "@/lib/api/admin";
+import { hasStoredCredential, isValidMaxUsd, toConfigureRequest, usesEndpoint, type AiProviderFormValues as Values } from "@/lib/api/aiProvider";
 import { ApiError } from "@/lib/api/client";
 import { describeWriteError, toProblemView } from "@/lib/api/problem";
 import type { AiProvider, AiProviderTestResult, ProviderKind } from "@/lib/api/types";
+import { CredentialKindField } from "./CredentialKindField";
 
 export const DEFAULT_OLLAMA_ENDPOINT = "http://ollama:11434";
 /** Same text as the server's `Agents.EndpointInvalid` (review 1, R1-01). */
@@ -22,6 +24,10 @@ const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
 export const MAX_TOKENS_INVALID = "Max tokens per run must be greater than zero.";
 export const MODEL_REQUIRED = "The model name cannot be empty.";
 export const COMMERCIAL_LATER = "Available in a later iteration";
+/** Same texts as the server's `Agents.MaxUsdInvalid` and `Agents.ApiKeyRequired`. */
+export const MAX_USD_INVALID = "Max USD per call must be greater than zero.";
+export const CREDENTIAL_REQUIRED = "This provider requires a credential (an API key or token).";
+const CLAUDE_MODELS = ["sonnet", "opus", "haiku"];
 
 // DECISION: phase 1 flag. Phase 2 of task 3.5a flips this to true; the Commercial path (API key field) is already built behind the kind.
 const COMMERCIAL_ENABLED = false;
@@ -40,35 +46,36 @@ export function isValidEndpoint(value: string): boolean {
   }
 }
 
-interface Values {
-  kind: ProviderKind;
-  model: string;
-  endpoint: string;
-  maxTokens: string;
-  apiKey: string;
-}
-
-const FIELDS = ["kind", "model", "endpoint", "apiKey", "maxTokensPerRun"] as const;
+const FIELDS = ["kind", "model", "endpoint", "credentialKind", "apiKey", "maxUsdPerCall", "maxTokensPerRun"] as const;
 
 function initialValues(provider: AiProvider | null): Values {
-  if (!provider) return { kind: "Ollama", model: "", endpoint: DEFAULT_OLLAMA_ENDPOINT, maxTokens: "100000", apiKey: "" };
+  if (!provider) {
+    return { kind: "Ollama", model: "", endpoint: DEFAULT_OLLAMA_ENDPOINT, maxTokens: "100000", apiKey: "", credentialKind: "OAuthToken", maxUsd: "" };
+  }
   return {
     kind: provider.kind,
     model: provider.model,
-    endpoint: provider.endpoint ?? (provider.kind === "Ollama" ? DEFAULT_OLLAMA_ENDPOINT : ""),
+    // The CLI provider has no endpoint: switching back to Ollama starts from the default.
+    endpoint: provider.endpoint ?? (provider.kind === "Commercial" ? "" : DEFAULT_OLLAMA_ENDPOINT),
     maxTokens: String(provider.maxTokensPerRun),
     apiKey: "",
+    credentialKind: provider.credentialKind ?? "OAuthToken",
+    maxUsd: provider.maxUsdPerCall == null ? "" : String(provider.maxUsdPerCall),
   };
 }
 
-function validate(v: Values): Record<string, string> {
+function validate(v: Values, credentialStored: boolean): Record<string, string> {
   const errors: Record<string, string> = {};
   if (v.model.trim() === "") errors.model = MODEL_REQUIRED;
   else if (CONTROL_CHARS.test(v.model)) errors.model = MODEL_INVALID;
   const tokens = Number(v.maxTokens);
   if (v.maxTokens.trim() === "" || !Number.isInteger(tokens) || tokens <= 0) errors.maxTokensPerRun = MAX_TOKENS_INVALID;
   if (v.kind === "Ollama" && v.endpoint.trim() === "") errors.endpoint = ENDPOINT_INVALID;
-  else if (v.endpoint.trim() !== "" && !isValidEndpoint(v.endpoint)) errors.endpoint = ENDPOINT_INVALID;
+  else if (usesEndpoint(v.kind) && v.endpoint.trim() !== "" && !isValidEndpoint(v.endpoint)) errors.endpoint = ENDPOINT_INVALID;
+  if (v.kind === "ClaudeCodeCli") {
+    if (v.apiKey.trim() === "" && !credentialStored) errors.apiKey = CREDENTIAL_REQUIRED;
+    if (!isValidMaxUsd(v.maxUsd)) errors.maxUsdPerCall = MAX_USD_INVALID;
+  }
   return errors;
 }
 
@@ -76,9 +83,12 @@ function TestResult({ result, error }: { result?: AiProviderTestResult; error?: 
   if (error) return <p className="text-body-md text-text-danger">{error}</p>;
   if (!result) return null;
   return result.ok ? (
-    <p className="text-body-md text-text-success">
-      Connected to {result.model} in {result.latencyMs} ms
-    </p>
+    <>
+      <p className="text-body-md text-text-success">
+        Connected to {result.model} in {result.latencyMs} ms
+      </p>
+      {result.message ? <p className="text-body-md text-text-muted">{result.message}</p> : null}
+    </>
   ) : (
     <p className="text-body-md text-text-danger">{result.message ?? "The connection test failed."}</p>
   );
@@ -118,12 +128,13 @@ function ProviderForm({ provider }: { provider: AiProvider | null }) {
   const saving = configure.isPending;
   const fieldError = (name: string) => clientErrors[name] ?? serverProblem?.fields[name];
   const isOllama = values.kind === "Ollama";
-  const keyStored = provider?.hasApiKey === true;
+  const isClaude = values.kind === "ClaudeCodeCli";
+  const keyStored = hasStoredCredential(provider, values.kind, values.credentialKind);
 
   function onSubmit(event: FormEvent) {
     event.preventDefault();
     if (configure.isPending) return;
-    const errors = validate(values);
+    const errors = validate(values, keyStored);
     setClientErrors(errors);
     const firstInvalid = FIELDS.find((name) => errors[name]);
     if (firstInvalid) {
@@ -131,16 +142,8 @@ function ProviderForm({ provider }: { provider: AiProvider | null }) {
       formRef.current?.querySelector<HTMLElement>(`[name="${firstInvalid}"]`)?.focus();
       return;
     }
-    const endpoint = values.endpoint.trim();
     configure.mutate(
-      {
-        kind: values.kind,
-        model: values.model.trim(),
-        endpoint: endpoint === "" ? null : endpoint,
-        // Write-only: an empty field means "keep the stored key" (not sent). Never sent for Ollama.
-        ...(!isOllama && values.apiKey !== "" ? { apiKey: values.apiKey } : {}),
-        maxTokensPerRun: Number(values.maxTokens),
-      },
+      toConfigureRequest(values),
       {
         onSuccess: ({ created, provider: saved }) => {
           test.reset();
@@ -190,13 +193,15 @@ function ProviderForm({ provider }: { provider: AiProvider | null }) {
           name="kind"
           className="max-w-md"
           value={values.kind}
-          onChange={(e) => set("kind", e.target.value as ProviderKind)}
+          // A typed credential never follows a change of provider.
+          onChange={(e) => setValues((v) => ({ ...v, kind: e.target.value as ProviderKind, apiKey: "" }))}
           error={fieldError("kind")}
-          hint={COMMERCIAL_ENABLED ? undefined : `Commercial: ${COMMERCIAL_LATER}.`}
+          hint={COMMERCIAL_ENABLED ? undefined : `Commercial API: ${COMMERCIAL_LATER}.`}
         >
           <option value="Ollama">Ollama (local)</option>
+          <option value="ClaudeCodeCli">Claude Code (CLI)</option>
           <option value="Commercial" disabled={!COMMERCIAL_ENABLED && values.kind !== "Commercial"}>
-            {COMMERCIAL_ENABLED || values.kind === "Commercial" ? "Commercial" : `Commercial (${COMMERCIAL_LATER})`}
+            {COMMERCIAL_ENABLED || values.kind === "Commercial" ? "Commercial API" : `Commercial API (${COMMERCIAL_LATER})`}
           </option>
         </Select>
         <Input
@@ -210,25 +215,48 @@ function ProviderForm({ provider }: { provider: AiProvider | null }) {
           value={values.model}
           onChange={(e) => set("model", e.target.value)}
           error={fieldError("model")}
-          hint="The model name on the provider, for example qwen2.5:3b, qwen2.5:0.5b or llama3.2:3b. It must already be pulled on the server."
+          list={isClaude ? "ai-provider-claude-models" : undefined}
+          hint={
+            isClaude
+              ? "An alias (sonnet, opus, haiku) or a full model name."
+              : "The model name on the provider, for example qwen2.5:3b, qwen2.5:0.5b or llama3.2:3b. It must already be pulled on the server."
+          }
         />
-        <Input
-          label={isOllama ? "Endpoint" : "Endpoint (optional)"}
-          name="endpoint"
-          type="url"
-          autoComplete="off"
-          required={isOllama}
-          maxLength={2048}
-          className="w-full max-w-md"
-          readOnly={saving}
-          value={values.endpoint}
-          onChange={(e) => set("endpoint", e.target.value)}
-          error={fieldError("endpoint")}
-          hint={isOllama ? "Absolute http or https URL of the Ollama server. In Docker Compose: http://ollama:11434." : undefined}
-        />
+        {isClaude ? (
+          <>
+            <datalist id="ai-provider-claude-models">
+              {CLAUDE_MODELS.map((name) => (
+                <option key={name} value={name} />
+              ))}
+            </datalist>
+            <CredentialKindField
+              value={values.credentialKind}
+              onChange={(credentialKind) => {
+                if (!saving) setValues((v) => ({ ...v, credentialKind, apiKey: "" }));
+              }}
+              error={fieldError("credentialKind")}
+            />
+          </>
+        ) : null}
+        {usesEndpoint(values.kind) ? (
+          <Input
+            label={isOllama ? "Endpoint" : "Endpoint (optional)"}
+            name="endpoint"
+            type="url"
+            autoComplete="off"
+            required={isOllama}
+            maxLength={2048}
+            className="w-full max-w-md"
+            readOnly={saving}
+            value={values.endpoint}
+            onChange={(e) => set("endpoint", e.target.value)}
+            error={fieldError("endpoint")}
+            hint={isOllama ? "Absolute http or https URL of the Ollama server. In Docker Compose: http://ollama:11434." : undefined}
+          />
+        ) : null}
         {isOllama ? null : (
           <Input
-            label="API key"
+            label={isClaude ? "Credential" : "API key"}
             name="apiKey"
             type="password"
             autoComplete="new-password"
@@ -239,12 +267,31 @@ function ProviderForm({ provider }: { provider: AiProvider | null }) {
             onChange={(e) => set("apiKey", e.target.value)}
             error={fieldError("apiKey")}
             hint={
-              keyStored
-                ? "A key is stored. Leave this empty to keep it, or type a new one to replace it."
-                : "Required the first time. Stored encrypted and never shown again."
+              isClaude
+                ? keyStored
+                  ? "A credential is stored. Leave this empty to keep it, or type a new one to replace it. Stored encrypted, never shown again."
+                  : "Required. Stored encrypted, never shown again."
+                : keyStored
+                  ? "A key is stored. Leave this empty to keep it, or type a new one to replace it."
+                  : "Required the first time. Stored encrypted and never shown again."
             }
           />
         )}
+        {isClaude ? (
+          // DECISION: a text input with a decimal keypad. A number input reports "" for unreadable text, which would silently drop the cap.
+          <Input
+            label="Max USD per call (optional)"
+            name="maxUsdPerCall"
+            inputMode="decimal"
+            autoComplete="off"
+            className="w-full max-w-md"
+            readOnly={saving}
+            value={values.maxUsd}
+            onChange={(e) => set("maxUsd", e.target.value)}
+            error={fieldError("maxUsdPerCall")}
+            hint="Stops a single call that would cost more. Use a point for decimals; leave empty for no cap."
+          />
+        ) : null}
         <Input
           label="Max tokens per run"
           name="maxTokensPerRun"
@@ -274,7 +321,8 @@ function ProviderForm({ provider }: { provider: AiProvider | null }) {
           Test connection
         </h3>
         <p id="ai-provider-test-hint" className="text-caption text-text-muted">
-          Tests the saved configuration, not unsaved edits. Save first. A local model can take up to a minute to answer.
+          Tests the saved configuration, not unsaved edits. Save first. {provider?.kind === "ClaudeCodeCli" ? "It" : "A local model"} can take up to a
+          minute to answer.
         </p>
         <div>
           {/* R1-07: aria-disabled while testing keeps keyboard focus on the button (as Save, F3). */}
@@ -292,7 +340,9 @@ function ProviderForm({ provider }: { provider: AiProvider | null }) {
         </div>
         <div role="status" aria-live="polite" aria-atomic="true" className="min-h-6">
           {test.isPending ? (
-            <p className="text-body-md text-text-muted">Testing the connection. A local model can take up to a minute, please wait…</p>
+            <p className="text-body-md text-text-muted">
+              Testing the connection. {provider?.kind === "ClaudeCodeCli" ? "This" : "A local model"} can take up to a minute, please wait…
+            </p>
           ) : (
             <TestResult result={test.data} error={testError} />
           )}
