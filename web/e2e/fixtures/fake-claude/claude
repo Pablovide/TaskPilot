@@ -1,0 +1,3 @@
+#!/bin/bash
+# Fake Claude Code CLI (E2E only, ADR 0153). The node binary is copied into the volume by the fake-claude-node service.
+exec /opt/fake-node/node /opt/fake-claude/cli.mjs "$@"

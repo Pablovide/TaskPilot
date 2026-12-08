@@ -13,10 +13,40 @@ services:
       retries: 15
       start_period: 2s
 
+  # Fake Claude Code CLI (ADR 0153): the api/worker images have no Node, so a glibc node binary is copied into a volume.
+  fake-claude-node:
+    image: node:22-bookworm-slim
+    command: ["cp", "/usr/local/bin/node", "/out/node"]
+    volumes:
+      - fake-claude-node:/out
+    restart: "no"
+
+  api:
+    environment:
+      Ai__ClaudeCode__ExecutablePath: /opt/fake-claude/claude
+    volumes:
+      - ./web/e2e/fixtures/fake-claude:/opt/fake-claude:ro
+      - ./web/e2e/fixtures/llm-stub:/opt/llm-stub:ro
+      - fake-claude-node:/opt/fake-node:ro
+    depends_on:
+      fake-claude-node:
+        condition: service_completed_successfully
+
   # Lead (3.6 phase 4): fast recovery for the analyst E2E (Worker restart during a slow run, WS5b).
   worker:
+    volumes:
+      - ./web/e2e/fixtures/fake-claude:/opt/fake-claude:ro
+      - ./web/e2e/fixtures/llm-stub:/opt/llm-stub:ro
+      - fake-claude-node:/opt/fake-node:ro
+    depends_on:
+      fake-claude-node:
+        condition: service_completed_successfully
     environment:
+      Ai__ClaudeCode__ExecutablePath: /opt/fake-claude/claude
       Agents__HeartbeatSeconds: "5"
       Agents__Sweep__IntervalSeconds: "5"
       Agents__Sweep__QueuedOlderThanSeconds: "15"
       Agents__Sweep__HeartbeatTimeoutSeconds: "20"
+
+volumes:
+  fake-claude-node:
