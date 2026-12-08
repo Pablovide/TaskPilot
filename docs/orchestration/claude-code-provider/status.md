@@ -146,3 +146,25 @@ DECISION line below. Contract: `contract.md` (section 2 verbatim + lead amendmen
   `Secrets__EncryptionKey` in `.env`; (2) agent runs reported "The AI provider cannot run this request." for the three new
   errors: StructuredCallHelper now fails at once with `AuthenticationFailed` / `ProviderNotInstalled` / `BudgetExceeded`
   reasons (AgentRunReasons +3, test ClaudeCodeCliErrorsFailAtOnceWithSpecificReason x3, reason texts test, analyst.md rows).
+- Review 1 (Claude Code, ctx_8138ec2bc96a, a36bc01): 2 high, 7 low; (a) FAIL, (b) FAIL, (c) (d) (e) PASS. Lead triage:
+  - FIXED R1-01 (high, security): the CLI expands `@<path>` in stdin and sends the file to the provider even with
+    `--tools ""` when not in `--bare` (OAuth, the UI default), so task text / comments / repository files could pull any file the
+    app user can read (other projects' clones) into the prompt. Lead REPRODUCED on Linux with the worker image's CLI 2.1.339:
+    canary file in a container, fake `/v1/messages` listener on the host via `ANTHROPIC_BASE_URL`: `@/tmp/canary.txt` -> canary
+    sent; plain path -> not sent; `CLAUDE_CODE_DISABLE_ATTACHMENTS=1` -> not sent; `--settings` deny `Read(//**)`/`Read(~/**)`
+    -> not sent; the final flag set (both) with OAuth and with API key + `--bare` -> reaches the API, canary not sent. Both
+    mitigations kept (68347df); tests EnvironmentDisablesFileAttachments, ArgumentsDenyEveryFileRead (+ updated
+    ArgumentsContainEveryRequiredFlag / EnvironmentStartsEmptyAndSetsOnlyAllowedVariables); ADR 0148 amendment (re-run the canary
+    probe on every CLI upgrade); ai-claude-code-cli.md security model. `/proc/<pid>/environ` via `@` is covered by the same two
+    mitigations (a standalone-container variant is not representative and was stopped).
+  - R1-02 (high): the live G6 smoke spec did not exist -> sent back to WS5b (follow-up ctx_52cc55f787e8): written (7b2b4c7),
+    skips cleanly without the token; the live run stays NOT RUN (no credential).
+  - FIXED R1-03 (running-locally text), R1-04 (undecryptable credential logged as a warning with the error code only,
+    LoggerMessage), R1-05 (admin.yaml / conventions: the ADR 0150 keep-credential exception; re-bundled, lint valid), R1-06
+    (Development check shared with the secrets protector), R1-08 (duplicate coverage row removed), R1-09 (the fake CLI also
+    refuses without `--setting-sources ""`, `--permission-mode dontAsk`, `--no-session-persistence`, the deny `--settings` and
+    `CLAUDE_CODE_DISABLE_ATTACHMENTS=1`; tests `attachments enabled is refused`, `settings and session isolation missing is
+    refused`; fake 18/18).
+  - R1-07 (low): Linux cancellation path -> WS5b runs a `[stub:cc-slow]` cancel on the rebuilt stack (api + worker rebuilt from
+    68347df).
+  Build 0 warnings, format clean, Domain 2402 + Api 884 (19 skipped).
