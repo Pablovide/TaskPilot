@@ -36,7 +36,7 @@ DECISION line below. Contract: `contract.md` (section 2 verbatim + lead amendmen
 | # | Phase | State |
 |---|---|---|
 | 1 | Ground (precondition, baseline, branch, contract, probes, briefs) | done |
-| 2 | WS0; integrate; migration; db/init | pending |
+| 2 | WS0; integrate; migration; db/init | in progress: WS0 dispatched from b42a84f |
 | 3 | WS1-WS4 + WS5a in parallel; integrate WS1, WS2, WS3, WS5a, WS4 | pending |
 | 4 | Lead changes (ADR index, coverage, parity, greps) | pending |
 | 5 | WS5b specs on the e2e stack; live tests + G6 smoke if credential | pending |
@@ -48,6 +48,7 @@ DECISION line below. Contract: `contract.md` (section 2 verbatim + lead amendmen
 | WS | Agent | Task | Dispatch | Worktree |
 |---|---|---|---|---|
 | codex-probe | Codex | task_ff561e062b60 | ctx_8fe0673ee2a3 | `~/orca/workspaces/TaskPilot/cc-provider-codex-probe` (removed) |
+| 0 | Claude Code | task_9deaafed8857 | ctx_696f8ef2912a | `~/orca/workspaces/TaskPilot/feat-cc-provider-ws0` (from b42a84f) |
 
 ## DECISION lines (lead)
 
