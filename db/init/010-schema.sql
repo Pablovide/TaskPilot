@@ -1432,3 +1432,64 @@ END;
 COMMIT;
 GO
 
+BEGIN TRANSACTION;
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261208131336_ClaudeCodeProvider'
+)
+BEGIN
+    ALTER TABLE [agents].[AiProviderConfigs] DROP CONSTRAINT [CK_AiProviderConfigs_Kind];
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261208131336_ClaudeCodeProvider'
+)
+BEGIN
+    ALTER TABLE [agents].[AiProviderConfigs] ADD [CredentialKind] int NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261208131336_ClaudeCodeProvider'
+)
+BEGIN
+    ALTER TABLE [agents].[AiProviderConfigs] ADD [MaxUsdPerCall] decimal(18,6) NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261208131336_ClaudeCodeProvider'
+)
+BEGIN
+    ALTER TABLE [agents].[AgentRuns] ADD [ReportedCostUsd] decimal(18,6) NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261208131336_ClaudeCodeProvider'
+)
+BEGIN
+    EXEC(N'ALTER TABLE [agents].[AiProviderConfigs] ADD CONSTRAINT [CK_AiProviderConfigs_CredentialKind] CHECK ([CredentialKind] IN (0, 1))');
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261208131336_ClaudeCodeProvider'
+)
+BEGIN
+    EXEC(N'ALTER TABLE [agents].[AiProviderConfigs] ADD CONSTRAINT [CK_AiProviderConfigs_Kind] CHECK ([Kind] IN (0, 1, 2))');
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261208131336_ClaudeCodeProvider'
+)
+BEGIN
+    INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+    VALUES (N'20261208131336_ClaudeCodeProvider', N'10.0.13');
+END;
+
+COMMIT;
+GO
+

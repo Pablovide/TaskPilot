@@ -162,3 +162,6 @@ Status is `Accepted`, `Proposed` (awaiting confirmation by Pablo) or `Superseded
 | [0142](0142-attachment-removal-and-active-run-moves.md) | Attachment file deleted after commit, orphan cleanup on start; Move refused while an agent run is active | Accepted |
 | [0143](0143-collapsible-task-sections-and-attachments-main-column.md) | Collapsible task detail sections and attachments in the main column | Accepted |
 | [0144](0144-llm-stub-scenarios-for-agent-retries-late-analyst-and-whole-file-edits.md) | LLM stub scenarios for agent retries, late analyst and whole-file edits | Accepted |
+| [0145](0145-claude-code-cli-provider-kind-and-configuration.md) | Claude Code CLI provider kind and its configuration | Accepted |
+| [0146](0146-child-processes-only-through-iprocessrunner.md) | Child processes only through IProcessRunner | Accepted |
+| [0147](0147-provider-reported-cost.md) | Provider-reported cost | Accepted |

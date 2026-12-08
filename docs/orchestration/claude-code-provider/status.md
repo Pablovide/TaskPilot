@@ -36,8 +36,8 @@ DECISION line below. Contract: `contract.md` (section 2 verbatim + lead amendmen
 | # | Phase | State |
 |---|---|---|
 | 1 | Ground (precondition, baseline, branch, contract, probes, briefs) | done |
-| 2 | WS0; integrate; migration; db/init | in progress: WS0 dispatched from b42a84f |
-| 3 | WS1-WS4 + WS5a in parallel; integrate WS1, WS2, WS3, WS5a, WS4 | pending |
+| 2 | WS0; integrate; migration; db/init | done (M1) |
+| 3 | WS1-WS4 + WS5a in parallel; integrate WS1, WS2, WS3, WS5a, WS4 | in progress |
 | 4 | Lead changes (ADR index, coverage, parity, greps) | pending |
 | 5 | WS5b specs on the e2e stack; live tests + G6 smoke if credential | pending |
 | 6 | Cross-review (max 2 cycles) | pending |
@@ -62,3 +62,11 @@ DECISION line below. Contract: `contract.md` (section 2 verbatim + lead amendmen
 - DECISION B4 (C5 vs cost): per-call reported cost needs plumbing in AgentRun / StructuredCallHelper / the finished-activity
   handler; allowed as plumbing only (A3, ADR 0147). Rejected: leaving the CLI cost unrecorded, or a per-call activity entry.
 - DECISION B5 (fake CLI runtime): the production images stay Node-free; the e2e override brings a node binary (A14).
+- DECISION M1 (WS0 integration, 596f46f merged f00fb7e): every named test present (lead-checked by name), ADRs 0145-0147 (index
+  rows added). Accepted DECISIONs: endpoint refused even when malformed; `MaxUsdPerCall` rounded to 6 decimals (0 after rounding
+  or overflow -> MaxUsdInvalid); negative reported cost dropped, sum capped; cost without tokens kept with zero usage;
+  `LlmFailure` usage/model/cost are `init`; process request/result are classes (no record `ToString` leaking a credential);
+  `Agents.ApiKeyRequired` text provider neutral, code unchanged. Lead: migration `ClaudeCodeProvider` (CredentialKind int NULL +
+  check (0,1), MaxUsdPerCall decimal(18,6), AgentRuns.ReportedCostUsd decimal(18,6), Kind check (0,1,2)); converted to a
+  file-scoped namespace (IDE0161 is an error in this repo); db/init regenerated idempotent (BOM/CRLF stripped). Build 0
+  warnings, format clean, Domain 2380 + Api 818 (14 skipped).
