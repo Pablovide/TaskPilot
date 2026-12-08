@@ -99,3 +99,10 @@ DECISION line below. Contract: `contract.md` (section 2 verbatim + lead amendmen
   the connection probe schema is answered by the fake itself; `cc-*` markers are also read from `--model` (the TestAiProvider
   prompt is fixed); the `cc-budget` shape (`subtype` error_max_budget_usd, exit 1, "Reached maximum budget") is an assumption,
   forwarded to WS1 (send to ctx_fc1075790d6b) so the parser maps it to BudgetExceeded. Held for the merge order (after WS1, WS3).
+- WS3 done (Claude Code, d3c1aa8): ADR 0151; CLI 2.1.339 at /usr/local/bin/claude in both images (native installer in its own
+  stage), version printed as uid 1654; image sizes api 349 -> 644 MB, worker 347 -> 642 MB (+295 MB each: the CLI is one
+  self-contained binary). Accepted DECISIONs: compose commands with `-p taskpilot` from the worktree (stays inside this compose
+  project); WorkRoot 0700; the aspnet:10.0 base is Ubuntu 24.04 (the brief said Debian; installer works unchanged); `.env.example`
+  keys uncommented like the Ollama ones. Requests (lead, at merge): the six `Ai__ClaudeCode__*` keys and a tmpfs for WorkRoot on
+  api and worker in docker-compose.yml; ADR index row; check docs vs ADRs 0148/0149 and the `Category=LiveClaudeCode` filter.
+  Noted, no change: the 600 s request timeout is below the 900 s run timeout.
