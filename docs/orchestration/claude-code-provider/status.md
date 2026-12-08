@@ -24,10 +24,10 @@ DECISION line below. Contract: `contract.md` (section 2 verbatim + lead amendmen
 |---|---|---|
 | 0 Foundation | Claude Code | prompt |
 | 1 CLI adapter | Claude Code | prompt |
-| 2 Admin backend + pricing | Codex | probe passed |
-| 3 Docker + docs | Codex | probe passed |
+| 2 Admin backend + pricing | Claude Code | Codex usage limit (B6) |
+| 3 Docker + docs | Claude Code | Codex usage limit (B6) |
 | 4 Admin UI | Claude Code | prompt |
-| 5a Fake CLI | Codex | probe passed |
+| 5a Fake CLI | Claude Code | Codex usage limit (B6) |
 | 5b E2E specs | Claude Code | prompt |
 | Reviewer | Claude Code | prompt |
 
@@ -49,6 +49,14 @@ DECISION line below. Contract: `contract.md` (section 2 verbatim + lead amendmen
 |---|---|---|---|---|
 | codex-probe | Codex | task_ff561e062b60 | ctx_8fe0673ee2a3 | `~/orca/workspaces/TaskPilot/cc-provider-codex-probe` (removed) |
 | 0 | Claude Code | task_9deaafed8857 | ctx_696f8ef2912a | `~/orca/workspaces/TaskPilot/feat-cc-provider-ws0` (from b42a84f) |
+| 1 | Claude Code | task_2dcfcc14cc29 | ctx_fc1075790d6b | `~/orca/workspaces/TaskPilot/feat-cc-provider-ws1` (from 544a4b7) |
+| 2 (Codex, failed) | Codex | task_81b2473b0b7f | ctx_bb63702f54f2 | usage limit at start, no commit; worktree removed |
+| 3 (Codex, failed) | Codex | task_1df647e3e4eb | ctx_d775c012cc72 | usage limit at start, no commit; worktree removed |
+| 5a (Codex, failed) | Codex | task_8db5beb633d2 | ctx_f6eac0c0b015 | usage limit at start, no commit; worktree removed |
+| 2 | Claude Code | task_7377d8367e7a | ctx_91ec52c3659e | `~/orca/workspaces/TaskPilot/feat-cc-provider-ws2-cc` (from 544a4b7) |
+| 3 | Claude Code | task_1f7969d36799 | ctx_c858a9f733e2 | `~/orca/workspaces/TaskPilot/feat-cc-provider-ws3-cc` (from 544a4b7) |
+| 4 | Claude Code | task_ce63fd447f83 | ctx_a4bdcde3d430 | `~/orca/workspaces/TaskPilot/feat-cc-provider-ws4` (from 544a4b7) |
+| 5a | Claude Code | task_d916e9f2768e | ctx_895af7797631 | `~/orca/workspaces/TaskPilot/feat-cc-provider-ws5a-cc` (from 544a4b7) |
 
 ## DECISION lines (lead)
 
@@ -70,3 +78,8 @@ DECISION line below. Contract: `contract.md` (section 2 verbatim + lead amendmen
   check (0,1), MaxUsdPerCall decimal(18,6), AgentRuns.ReportedCostUsd decimal(18,6), Kind check (0,1,2)); converted to a
   file-scoped namespace (IDE0161 is an error in this repo); db/init regenerated idempotent (BOM/CRLF stripped). Build 0
   warnings, format clean, Domain 2380 + Api 818 (14 skipped).
+- DECISION B6 (Codex unavailable): the three Codex workers (WS2, WS3, WS5a) failed at their first turn with "Codex hit its usage
+  limit", available again on 02/01/2027, after the CAT3 delivery (13/12/2026). Their worktrees had no commit; removed with
+  `orca worktree rm`, the three dispatches closed as lost, and the workstreams re-dispatched to Claude Code from the same base
+  (544a4b7) with the same briefs. Rejected: waiting for the reset (misses the deadline), or folding them into WS1/WS4 (owned
+  files would overlap). The phase 1 probe passing minutes earlier did not predict the quota.
