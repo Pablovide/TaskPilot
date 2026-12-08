@@ -23,6 +23,9 @@ services:
 
   api:
     environment:
+      # Lead (claude-code-provider phase 5): one fixed TEST-ONLY key shared by api and worker, so a credential stored by the
+      # api decrypts in the worker even when .env has no Secrets__EncryptionKey (each service would make its own ephemeral key).
+      Secrets__EncryptionKey: ${Secrets__EncryptionKey:-lGlTK3BNNt0cOqZX2CYGlD6B7Go/VbIo6fe5x4nBl5Y=}
       Ai__ClaudeCode__ExecutablePath: /opt/fake-claude/claude
     volumes:
       - ./web/e2e/fixtures/fake-claude:/opt/fake-claude:ro
@@ -42,6 +45,9 @@ services:
       fake-claude-node:
         condition: service_completed_successfully
     environment:
+      # Lead (claude-code-provider phase 5): one fixed TEST-ONLY key shared by api and worker, so a credential stored by the
+      # api decrypts in the worker even when .env has no Secrets__EncryptionKey (each service would make its own ephemeral key).
+      Secrets__EncryptionKey: ${Secrets__EncryptionKey:-lGlTK3BNNt0cOqZX2CYGlD6B7Go/VbIo6fe5x4nBl5Y=}
       Ai__ClaudeCode__ExecutablePath: /opt/fake-claude/claude
       Agents__HeartbeatSeconds: "5"
       Agents__Sweep__IntervalSeconds: "5"

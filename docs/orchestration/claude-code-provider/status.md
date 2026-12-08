@@ -129,3 +129,10 @@ DECISION line below. Contract: `contract.md` (section 2 verbatim + lead amendmen
   `Ai__ClaudeCode__ExecutablePath`). Two `taskpilot-ollama*` containers created at 13:40 by a worker's one-off compose run are
   left running (same project, not part of the e2e services) and go at the final teardown. WS5b dispatched (task_a6032676af80,
   ctx_f4a4de36cb46, from 839f1df). Credential absent: `LiveClaudeCode` tests and the G6 smoke NOT RUN (A17).
+- DECISION W1 (WS5b blocker, ctx_f4a4de36cb46): the local `.env` has no `Secrets__EncryptionKey` (it predates 3.5a), compose
+  passes an empty value, so api and worker each made their own ephemeral key and the worker could not decrypt the credential the
+  api stored (analyst run Failed "The AI provider cannot run this request."). Pre-existing behaviour (Ollama needs no secret, so
+  it never showed). Fix: `docker-compose.e2e.yml` gives api and worker one fixed TEST-ONLY key (the `.env.example` dev value) as
+  the default; api and worker recreated; no ephemeral-key warning. Rejected: editing the user's `.env` (not ours), or a
+  production default (a production key must never be a known value). Pablo's own stack still needs the key in `.env` for the CLI
+  provider: running-locally.md already says so (line 162); listed in the final summary.
