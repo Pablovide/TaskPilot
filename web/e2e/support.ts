@@ -599,3 +599,22 @@ export function forceTaskToToDoInDatabase(taskId: string) {
   docker(["exec", SQL_CONTAINER, "sh", "-c",
     `/opt/mssql-tools18/bin/sqlcmd -C -b -I -S localhost -U sa -P "${"$"}{MSSQL_SA_PASSWORD:-$SA_PASSWORD}" -d TaskPilot -Q "${sql}"`]);
 }
+
+// ---- Claude Code CLI provider helpers (api-ai-claude-code.spec.ts, admin-ai-claude-code.spec.ts, WS5b, ADR 0153) ----
+export const CC_VERSION_MESSAGE = "Connection OK (Claude Code CLI 2.1.339).";
+export const CC_AUTH_MESSAGE = "The AI provider rejected the credential. Check it or create a new one.";
+export const CC_BUDGET_MESSAGE = "The call reached the configured maximum USD per call.";
+
+/** Made-up credentials for the fake CLI, unique per call so a leak is easy to search for. Never a real one. */
+export const fakeClaudeToken = () => `fake-oauth-token-${sfx()}`;
+export const fakeClaudeApiKey = () => `sk-ant-fake-${sfx()}`;
+
+export const claudeProvider = (extra: Json = {}): Json => ({
+  kind: "ClaudeCodeCli", model: "sonnet", credentialKind: "OAuthToken", apiKey: fakeClaudeToken(), maxTokensPerRun: 20_000, ...extra,
+});
+
+/** Puts back the Ollama configuration found before the spec; the deterministic stub when there was none (or not an Ollama one). */
+export async function restoreOllamaProvider(request: APIRequestContext, admin: ApiSession, previous: Json | null) {
+  const { kind, endpoint, model, maxTokensPerRun } = previous ?? {};
+  await putAiProvider(request, admin, kind === "Ollama" ? { kind, endpoint, model, maxTokensPerRun } : STUB_PROVIDER);
+}
