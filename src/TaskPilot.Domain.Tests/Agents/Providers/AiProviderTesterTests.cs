@@ -192,6 +192,50 @@ public sealed class AiProviderTesterTests
     public void DefaultCapIsSixtySeconds() =>
         Assert.Equal(TimeSpan.FromSeconds(60), new AiProviderTester(_repository, Factory, _clock).Timeout);
 
+    private void StoreClaudeCodeCli() =>
+        _repository.Stored = AiProviderConfig.Configure(
+            ProviderKind.ClaudeCodeCli, "sonnet", null, EncryptedSecret.Create("c").Value, 10, UserId.New(), Role.Admin, Now,
+            CredentialKind.OAuthToken).Value;
+
+    private async Task<AiProviderTestOutcome> TestCliFailure(DomainError error)
+    {
+        StoreClaudeCodeCli();
+        _client.Handler = (_, _) => Task.FromResult(LlmResult.Fail<ConnectionProbeOutput>(error));
+        return (await Tester().TestAsync()).Value;
+    }
+
+    [Fact]
+    public async Task TesterAuthenticationFailedReturnsAuthMessage() =>
+        Assert.Equal(AiProviderTestMessages.AuthenticationFailed, (await TestCliFailure(LlmErrors.AuthenticationFailed)).Message);
+
+    [Fact]
+    public async Task TesterProviderNotInstalledReturnsNotInstalledMessage() =>
+        Assert.Equal(AiProviderTestMessages.ProviderNotInstalled, (await TestCliFailure(LlmErrors.ProviderNotInstalled)).Message);
+
+    [Fact]
+    public async Task TesterBudgetExceededReturnsBudgetMessage() =>
+        Assert.Equal(AiProviderTestMessages.BudgetExceeded, (await TestCliFailure(LlmErrors.BudgetExceeded)).Message);
+
+    [Fact]
+    public async Task TesterSuccessAppendsRuntimeDescription()
+    {
+        StoreClaudeCodeCli();
+
+        var result = await new AiProviderTester(_repository, Factory, _clock, new FakeRuntimeInfo()).TestAsync();
+
+        Assert.True(result.Value.Ok);
+        Assert.Equal("Connection OK (Claude Code CLI 2.1.339).", result.Value.Message);
+    }
+
+    [Fact]
+    public async Task TesterOllamaSuccessMessageUnchanged()
+    {
+        var result = await new AiProviderTester(_repository, Factory, _clock, new FakeRuntimeInfo()).TestAsync();
+
+        Assert.True(result.Value.Ok);
+        Assert.Null(result.Value.Message);
+    }
+
     [Fact]
     public async Task CommercialIsReportedAsNotSupportedYetThroughTheFactoryClient()
     {

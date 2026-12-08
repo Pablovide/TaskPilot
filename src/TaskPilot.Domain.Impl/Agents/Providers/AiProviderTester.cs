@@ -9,7 +9,12 @@ namespace TaskPilot.Domain.Agents.Providers;
 /// configuration. A provider failure is a successful call with <c>Ok = false</c> and a fixed message (SSRF: nothing from the provider,
 /// the endpoint or an exception ever reaches the caller); only "never configured" is a failure.
 /// </summary>
-public sealed class AiProviderTester(IAiProviderConfigRepository repository, ILlmClientFactory factory, TimeProvider clock)
+public sealed class AiProviderTester(
+    IAiProviderConfigRepository repository,
+    ILlmClientFactory factory,
+    TimeProvider clock,
+    // DECISION (ADR 0150): optional, so a host without a runtime description still tests the provider.
+    IAiProviderRuntimeInfo? runtimeInfo = null)
 {
     public const int ProbeMaxOutputTokens = 16;
 
@@ -59,9 +64,35 @@ public sealed class AiProviderTester(IAiProviderConfigRepository repository, ILl
         }
 
         // The model that was configured is reported, not what the server echoes: it is what the admin typed and can compare.
-        return result.Completion.Value.Ok
-            ? Result.Success(new AiProviderTestOutcome(true, config.Kind, config.Model, Elapsed(started), null))
-            : Result.Success(Failed(config, started, AiProviderTestMessages.InvalidOutput));
+        if (!result.Completion.Value.Ok)
+        {
+            return Result.Success(Failed(config, started, AiProviderTestMessages.InvalidOutput));
+        }
+
+        // The latency is the completion's alone, so it is read before the runtime is asked about itself.
+        var latency = Elapsed(started);
+        var message = await SuccessMessageAsync(config.Kind, cap.Token, cancellationToken);
+        return Result.Success(new AiProviderTestOutcome(true, config.Kind, config.Model, latency, message));
+    }
+
+    // DECISION (ADR 0150): "Connection OK (<description>)." when there is something to say, otherwise no message, as before.
+    private async Task<string?> SuccessMessageAsync(ProviderKind kind, CancellationToken capped, CancellationToken caller)
+    {
+        if (runtimeInfo is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            var description = await runtimeInfo.DescribeAsync(kind, capped);
+            return description is null ? null : $"Connection OK ({description}).";
+        }
+        catch (OperationCanceledException) when (!caller.IsCancellationRequested)
+        {
+            // The completion already succeeded; running out of time for the description does not undo it.
+            return null;
+        }
     }
 
     internal static string MessageFor(DomainError error) => error.Code switch
@@ -71,6 +102,9 @@ public sealed class AiProviderTester(IAiProviderConfigRepository repository, ILl
         "Llm.InvalidOutput" => AiProviderTestMessages.InvalidOutput,
         "Llm.RateLimited" => AiProviderTestMessages.RateLimited,
         "Llm.ProviderNotSupportedYet" => AiProviderTestMessages.NotSupportedYet,
+        "Llm.AuthenticationFailed" => AiProviderTestMessages.AuthenticationFailed,
+        "Llm.ProviderNotInstalled" => AiProviderTestMessages.ProviderNotInstalled,
+        "Llm.BudgetExceeded" => AiProviderTestMessages.BudgetExceeded,
         _ => AiProviderTestMessages.Generic,
     };
 
