@@ -10,7 +10,7 @@ namespace TaskPilot.Infrastructure.Ai.ClaudeCode;
 /// Builds the clients of the CLI provider for <see cref="LlmClientFactory"/> (A13). A singleton, so its semaphore limits the CLI
 /// processes of the whole host, whatever clients the cache drops.
 /// </summary>
-public sealed class ClaudeCodeClientFactory(
+public sealed partial class ClaudeCodeClientFactory(
     IOptions<ClaudeCodeOptions> options,
     IProcessRunner runner,
     ISecretProtector protector,
@@ -32,6 +32,12 @@ public sealed class ClaudeCodeClientFactory(
         // DECISION: a stored credential that cannot be decrypted, or is not one line of text, reads as a rejected credential: the
         // fix is the same, enter it again.
         var secret = protector.Unprotect(configuration.ApiKey);
+        if (secret.IsFailure)
+        {
+            // Review 1 R1-04 (ADR 0099): log the secrets error code only, so a key mismatch between api and worker is visible.
+            LogUndecryptable(loggerFactory.CreateLogger<ClaudeCodeClientFactory>(), secret.Error.Code);
+        }
+
         var credential = secret.IsSuccess ? secret.Value.Trim() : string.Empty;
         if (credential.Length == 0 || credential.Any(char.IsControl))
         {
@@ -44,4 +50,8 @@ public sealed class ClaudeCodeClientFactory(
     }
 
     public void Dispose() => _slots.Dispose();
+
+    [LoggerMessage(Level = LogLevel.Warning,
+        Message = "The stored AI provider credential could not be decrypted ({ErrorCode}); check Secrets__EncryptionKey.")]
+    private static partial void LogUndecryptable(ILogger logger, string errorCode);
 }

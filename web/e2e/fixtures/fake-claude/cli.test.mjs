@@ -33,11 +33,12 @@ const OAUTH = { CLAUDE_CODE_OAUTH_TOKEN: 'fake-token' };
 function args({ schema = SCHEMAS.analyst, model = 'haiku', tools = '', extra = [] } = {}) {
   return ['-p', '--output-format', 'json', '--json-schema', JSON.stringify(schema), '--model', model, '--system-prompt', 'system',
     '--tools', tools, '--disallowedTools', 'mcp__*', '--strict-mcp-config', '--permission-mode', 'dontAsk',
-    '--no-session-persistence', '--max-turns', '3', '--setting-sources', '', ...extra];
+    '--no-session-persistence', '--max-turns', '3', '--setting-sources', '',
+    '--settings', '{"permissions":{"deny":["Read(//**)","Read(~/**)"]}}', ...extra];
 }
 
 function start(argv, env) {
-  return spawn(process.execPath, [CLI, ...argv], { env: { FAKE_CLAUDE_STUB_URL: stubUrl, ...env } });
+  return spawn(process.execPath, [CLI, ...argv], { env: { FAKE_CLAUDE_STUB_URL: stubUrl, CLAUDE_CODE_DISABLE_ATTACHMENTS: '1', ...env } });
 }
 
 async function run(argv, { stdin = '', env = OAUTH } = {}) {
@@ -71,6 +72,25 @@ test('tools enabled is refused', async () => {
   assert.equal(done.code, 2);
   assert.match(done.stderr, /--tools/);
   assert.equal(done.stdout, '');
+});
+
+test('attachments enabled is refused', async () => {
+  const done = await run(args(), { env: { ...OAUTH, CLAUDE_CODE_DISABLE_ATTACHMENTS: '' } });
+  assert.equal(done.code, 2);
+  assert.match(done.stderr, /CLAUDE_CODE_DISABLE_ATTACHMENTS/);
+});
+
+test('settings and session isolation missing is refused', async () => {
+  const without = (flag, withValue) => {
+    const argv = args();
+    const i = argv.indexOf(flag);
+    argv.splice(i, withValue ? 2 : 1);
+    return argv;
+  };
+  for (const argv of [without('--settings', true), without('--setting-sources', true), without('--no-session-persistence', false),
+    args().map((value) => (value === 'dontAsk' ? 'default' : value))]) {
+    assert.equal((await run(argv)).code, 2);
+  }
 });
 
 test('mcp isolation missing is refused', async () => {

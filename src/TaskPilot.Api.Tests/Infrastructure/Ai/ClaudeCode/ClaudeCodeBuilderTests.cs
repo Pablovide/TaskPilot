@@ -23,6 +23,7 @@ public class ClaudeCodeBuilderTests
             "-p", "--output-format", "json", "--json-schema", "{\"type\": \"object\"}", "--model", "sonnet", "--system-prompt",
             "line one\n\"two\" --bare", "--tools", "", "--disallowedTools", "mcp__*", "--strict-mcp-config", "--permission-mode",
             "dontAsk", "--no-session-persistence", "--max-turns", "3", "--setting-sources", "",
+            "--settings", "{\"permissions\":{\"deny\":[\"Read(//**)\",\"Read(~/**)\"]}}",
         ],
         Arguments());
 
@@ -67,7 +68,7 @@ public class ClaudeCodeBuilderTests
         var environment = Environment(host: new() { ["PATH"] = "/usr/bin", ["HOME"] = "/root", ["SECRETS__KEY"] = "x" });
 
         Assert.Equal(
-            ["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CONFIG_DIR", "DISABLE_AUTOUPDATER", "HOME", "PATH"],
+            ["CLAUDE_CODE_DISABLE_ATTACHMENTS", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CONFIG_DIR", "DISABLE_AUTOUPDATER", "HOME", "PATH"],
             environment.Keys.Order(StringComparer.Ordinal));
         Assert.Equal("/w/home", environment["HOME"]);
         Assert.Equal("/w/config", environment["CLAUDE_CONFIG_DIR"]);
@@ -101,6 +102,13 @@ public class ClaudeCodeBuilderTests
         Assert.False(environment.ContainsKey("HTTP_PROXY"));
         Assert.False(environment.ContainsKey("NO_PROXY"));
     }
+
+    [Fact]
+    public void EnvironmentDisablesFileAttachments() => Assert.Equal("1", Environment()["CLAUDE_CODE_DISABLE_ATTACHMENTS"]);
+
+    [Fact]
+    public void ArgumentsDenyEveryFileRead() => Assert.Equal(
+        "{\"permissions\":{\"deny\":[\"Read(//**)\",\"Read(~/**)\"]}}", After(Arguments(), "--settings"));
 
     [Fact]
     public void EnvironmentDisablesAutoUpdateAndNonEssentialTraffic()

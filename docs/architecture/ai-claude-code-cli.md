@@ -14,7 +14,7 @@ One `ILlmClient.CompleteAsync<T>` call is one CLI process and one provider attem
   `--disallowedTools "mcp__*"`, `--strict-mcp-config`, `--permission-mode dontAsk`, `--no-session-persistence`,
   `--max-turns`, `--setting-sources ""`, `--max-budget-usd` when `MaxUsdPerCall` is set, `--bare` only for an API key.
 - The conversation goes to stdin, never into an argument: `<<<USER>>>` / `<<<ASSISTANT>>>` blocks and a closing line.
-- Environment: `PATH`, `HOME`, `CLAUDE_CONFIG_DIR`, `DISABLE_AUTOUPDATER`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, the
+- Environment: `PATH`, `HOME`, `CLAUDE_CONFIG_DIR`, `DISABLE_AUTOUPDATER`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, `CLAUDE_CODE_DISABLE_ATTACHMENTS` (no `@path` expansion, ADR 0148 amendment), the
   one credential variable and the host's proxy variables if any. HOME, config and working directory are per call and
   deleted afterwards.
 - A cancelled call gets SIGINT, then SIGTERM, then a kill of the process tree (ADR 0148).
@@ -27,6 +27,11 @@ One `ILlmClient.CompleteAsync<T>` call is one CLI process and one provider attem
   (`CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY`).
 - The credential is stored encrypted (ADR 0022) and never appears in arguments, logs, exceptions or responses.
 - Task text, comments and repository context are sent to Anthropic when this provider is active.
+
+- File mentions: the CLI would expand `@<path>` in stdin and send the file even without tools; `CLAUDE_CODE_DISABLE_ATTACHMENTS=1` and
+  `--settings` denying every `Read` stop it (verified with a canary on Linux, review 1 R1-01).
+- A stored credential that cannot be decrypted is logged as a warning with the secrets error code only and fails the call as
+  `Llm.AuthenticationFailed` (review 1 R1-04).
 
 ## Output and error mapping
 

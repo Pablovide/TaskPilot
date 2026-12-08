@@ -244,7 +244,7 @@ API keys and repository credentials are accepted in request bodies (`writeOnly: 
 There is no way to read a secret back. Omitting a secret on update behaves differently per resource, and clients must not assume
 one rule:
 
-- AI provider API key (`ConfigureAiProvider`): omitted keeps the stored key; required only on the first Commercial or ClaudeCodeCli configuration (an API key or an OAuth token, per `credentialKind`).
+- AI provider API key (`ConfigureAiProvider`): omitted keeps the stored key; required on the first Commercial or ClaudeCodeCli configuration (an API key or an OAuth token, per `credentialKind`), and for ClaudeCodeCli again after a change of kind or of `credentialKind` (ADR 0150).
 - Repository credentials (`UpdateProjectRepository`, ADR 0103, which supersedes ADR 0036): omitting `credentials` keeps the stored
   token, except when the URL's host or port changes, which drops it (review 1 R1-03); an explicit `null`, an empty or a blank
   string removes it; any other string replaces it; any other JSON kind is 400. `UnlinkProjectRepository` discards it.

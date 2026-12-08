@@ -28,6 +28,15 @@ The CLI is an agent. TaskPilot uses it only as a model gateway (contract C3), wi
 - `MaxOutputTokens` and `Temperature` have no flag and are not enforced by the CLI.
 - The factory caches one client per (kind, model, credential kind, SHA-256 of the protected credential, `MaxUsdPerCall`).
 
+### Amendment (review 1, R1-01)
+
+The CLI expands `@<path>` mentions it finds in stdin and sends the file to the provider, even with `--tools ""` and outside
+`--bare` (reproduced on Linux with CLI 2.1.339 in the worker image: a canary file named in stdin reached a fake `/v1/messages`
+endpoint with an OAuth token). Task text, comments, memory and repository files are untrusted, so the adapter also sets
+`CLAUDE_CODE_DISABLE_ATTACHMENTS=1` and passes `--settings {"permissions":{"deny":["Read(//**)","Read(~/**)"]}}` (each alone
+stopped the leak; both are kept, defence in depth). The fake CLI of the E2E refuses a call without them. Re-run the canary probe
+(`docs/orchestration/claude-code-provider/status.md`, R1-01) on every CLI upgrade.
+
 ## Options considered
 
 - The prompt as an argument: rejected, visible in process lists and limited in length.

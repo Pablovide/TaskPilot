@@ -8,6 +8,9 @@ namespace TaskPilot.Infrastructure.Ai.ClaudeCode;
 // them and the actual usage is recorded (rejected: undocumented environment variables for the output cap).
 public static class ClaudeCodeArgumentsBuilder
 {
+    /// <summary>Inline settings JSON that denies every file read (absolute and home paths).</summary>
+    internal const string DenyFileReadsSettings = "{\"permissions\":{\"deny\":[\"Read(//**)\",\"Read(~/**)\"]}}";
+
     public static IReadOnlyList<string> Build(
         string model,
         string systemPrompt,
@@ -31,6 +34,8 @@ public static class ClaudeCodeArgumentsBuilder
             "--max-turns", maxTurns.ToString(CultureInfo.InvariantCulture),
             // DECISION (A1): the empty value loads no user, project or local settings.
             "--setting-sources", string.Empty,
+            // Review 1 R1-01, defence in depth: no file read is permitted even if an attachment or tool path appears.
+            "--settings", DenyFileReadsSettings,
         ];
 
         if (maxUsdPerCall is { } usd)
