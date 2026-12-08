@@ -1,0 +1,21 @@
+{
+  "type": "result",
+  "subtype": "success",
+  "is_error": false,
+  "api_error": null,
+  "api_error_status": null,
+  "terminal_reason": "completed",
+  "num_turns": 1,
+  "total_cost_usd": 0.002,
+  "usage": {
+    "input_tokens": 900,
+    "cache_creation_input_tokens": 100,
+    "cache_read_input_tokens": 0,
+    "output_tokens": 300
+  },
+  "modelUsage": {},
+  "session_id": "00000000-0000-0000-0000-000000000000",
+  "uuid": "00000000-0000-0000-0000-000000000000",
+  "result": "{\"ok\":false}",
+  "_synthesized": "Synthesized by WS1 in the probe shape (A2); not a recorded CLI output."
+}

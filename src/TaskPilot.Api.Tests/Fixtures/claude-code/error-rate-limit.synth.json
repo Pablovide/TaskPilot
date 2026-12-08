@@ -1,0 +1,21 @@
+{
+  "type": "result",
+  "subtype": "success",
+  "is_error": true,
+  "api_error": "rate_limit",
+  "api_error_status": 429,
+  "terminal_reason": "api_error",
+  "num_turns": 1,
+  "total_cost_usd": 0,
+  "usage": {
+    "input_tokens": 0,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "output_tokens": 0
+  },
+  "modelUsage": {},
+  "session_id": "00000000-0000-0000-0000-000000000000",
+  "uuid": "00000000-0000-0000-0000-000000000000",
+  "result": "API Error: Rate limit reached",
+  "_synthesized": "Synthesized by WS1 in the probe shape (A2); not a recorded CLI output."
+}

@@ -13,7 +13,11 @@ One `ILlmClient.CompleteAsync<T>` call is one CLI process and one provider attem
 - Flags: `-p`, `--output-format json`, `--json-schema`, `--model`, `--system-prompt`, `--tools ""`,
   `--disallowedTools "mcp__*"`, `--strict-mcp-config`, `--permission-mode dontAsk`, `--no-session-persistence`,
   `--max-turns`, `--setting-sources ""`, `--max-budget-usd` when `MaxUsdPerCall` is set, `--bare` only for an API key.
-- The conversation goes to stdin, never into an argument.
+- The conversation goes to stdin, never into an argument: `<<<USER>>>` / `<<<ASSISTANT>>>` blocks and a closing line.
+- Environment: `PATH`, `HOME`, `CLAUDE_CONFIG_DIR`, `DISABLE_AUTOUPDATER`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, the
+  one credential variable and the host's proxy variables if any. HOME, config and working directory are per call and
+  deleted afterwards.
+- A cancelled call gets SIGINT, then SIGTERM, then a kill of the process tree (ADR 0148).
 - Pinned CLI version: 2.1.339.
 
 ## Security model
@@ -29,6 +33,7 @@ One `ILlmClient.CompleteAsync<T>` call is one CLI process and one provider attem
 The CLI prints one JSON object. Failure is read from `is_error`, `api_error` and the exit code, never from `subtype`.
 `structured_output` (else the `result` text) goes through the same strict parser and schema validator as Ollama.
 Provider-specific failures: `Llm.AuthenticationFailed`, `Llm.ProviderNotInstalled`, `Llm.BudgetExceeded`.
+Cache tokens count as input. The full table is in ADR 0149.
 
 ## Cost
 
@@ -38,7 +43,7 @@ for a subscription token it is not an invoice.
 ## Limits and differences from Ollama
 
 - No temperature and no maximum output flag: neither is enforced by the CLI. The run's token budget still applies.
-- Input over 9 MB is refused as `Llm.ContextTooLarge` before the process starts.
+- Input over 9 MB, or a system prompt of 128 KiB or more, is refused as `Llm.ContextTooLarge` before the process starts.
 - Defaults: 3 turns, 600 s timeout, 2 concurrent processes, 4 MB of output.
 
 ## Operations
