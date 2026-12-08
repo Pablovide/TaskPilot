@@ -61,7 +61,7 @@ internal sealed class AgentRunSession(
                 if (commit.Usage is not null)
                 {
                     // An overrun escalates the row here exactly as it escalated the executor's run (C3).
-                    _ = fresh.AddUsage(commit.Usage, commit.Model, commit.At);
+                    _ = fresh.AddUsage(commit.Usage, commit.Model, commit.ReportedCostUsd, commit.At);
                 }
 
                 await runs.UpdateAsync(fresh, cancellationToken);

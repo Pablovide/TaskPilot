@@ -10,7 +10,9 @@ public sealed record AiProviderReadModel(
     bool HasApiKey,
     int MaxTokensPerRun,
     UserId UpdatedBy,
-    DateTimeOffset UpdatedAt)
+    DateTimeOffset UpdatedAt,
+    CredentialKind? CredentialKind = null,
+    decimal? MaxUsdPerCall = null)
 {
     public static AiProviderReadModel From(AiProviderConfig config)
     {
@@ -23,6 +25,8 @@ public sealed record AiProviderReadModel(
             config.ApiKey is not null,
             config.MaxTokensPerRun,
             config.UpdatedBy,
-            config.UpdatedAt);
+            config.UpdatedAt,
+            config.CredentialKind,
+            config.MaxUsdPerCall);
     }
 }

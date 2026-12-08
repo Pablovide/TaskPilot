@@ -22,6 +22,15 @@ public static class AiProviderTestMessages
     /// <summary>The configured kind has no adapter yet (Llm.ProviderNotSupportedYet); the message of O1.</summary>
     public const string NotSupportedYet = "The commercial provider arrives in phase 2 of task 3.5a";
 
+    /// <summary>The credential was rejected or expired (Llm.AuthenticationFailed).</summary>
+    public const string AuthenticationFailed = "The AI provider rejected the credential. Check it or create a new one.";
+
+    /// <summary>The CLI binary is missing or cannot run (Llm.ProviderNotInstalled).</summary>
+    public const string ProviderNotInstalled = "The Claude Code CLI is not installed or cannot run on this server.";
+
+    /// <summary>The per-call money cap was reached (Llm.BudgetExceeded).</summary>
+    public const string BudgetExceeded = "The call reached the configured maximum USD per call.";
+
     /// <summary>Any other failure (for example Llm.ContextTooLarge or Llm.InvalidRequest).</summary>
     public const string Generic = "The connection test failed.";
 }

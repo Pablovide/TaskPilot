@@ -39,6 +39,7 @@ internal sealed class AgentRunConfiguration : IEntityTypeConfiguration<AgentRun>
             // C3: stored as int; Minimal = 0, so the migration's default for existing rows reads as Minimal.
             limits.Property(l => l.Profile).HasColumnName("Limits_Profile");
         });
+        builder.Property(r => r.ReportedCostUsd).HasPrecision(18, 6);
         builder.Property(r => r.FailureReason).HasMaxLength(2000);
         builder.Property(r => r.FailureDetail).HasMaxLength(AgentRun.FailureDetailMaxLength);
 

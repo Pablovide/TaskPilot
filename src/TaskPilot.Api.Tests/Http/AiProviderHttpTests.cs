@@ -90,7 +90,7 @@ public sealed class AiProviderHttpTests : IAsyncLifetime
         Assert.Equal(AdminId, json.GetProperty("updatedBy").GetGuid());
         Assert.True(json.TryGetProperty("updatedAt", out _));
         Assert.Equal(
-            ["endpoint", "hasApiKey", "kind", "maxTokensPerRun", "model", "updatedAt", "updatedBy"],
+            ["credentialKind", "endpoint", "hasApiKey", "kind", "maxTokensPerRun", "maxUsdPerCall", "model", "updatedAt", "updatedBy"],
             json.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
     }
 
@@ -109,6 +109,24 @@ public sealed class AiProviderHttpTests : IAsyncLifetime
         Assert.Null(second.Headers.Location);
         Assert.Equal("llama3.1:8b", Json(secondBody).GetProperty("model").GetString());
         Assert.Equal(2, _h.Uow.Saves);
+    }
+
+    [Fact]
+    public async Task ConfigureAiProviderRequestMapsCredentialKindAndMaxUsd()
+    {
+        var request = $$"""{"kind":"ClaudeCodeCli","model":"sonnet","apiKey":"{{SecretKey}}","credentialKind":"OAuthToken","maxUsdPerCall":0.5,"maxTokensPerRun":200000}""";
+
+        var (put, putBody) = await Send(HttpMethod.Put, "admin/ai-provider", Admin, request);
+        var (_, getBody) = await Send(HttpMethod.Get, "admin/ai-provider", Admin);
+
+        Assert.Equal(HttpStatusCode.Created, put.StatusCode);
+        Assert.Equal(CredentialKind.OAuthToken, _h.Repository.Stored!.CredentialKind);
+        Assert.Equal(0.5m, _h.Repository.Stored.MaxUsdPerCall);
+        var json = Json(getBody);
+        Assert.Equal("ClaudeCodeCli", json.GetProperty("kind").GetString());
+        Assert.Equal("OAuthToken", json.GetProperty("credentialKind").GetString());
+        Assert.Equal(0.5m, json.GetProperty("maxUsdPerCall").GetDecimal());
+        Assert.DoesNotContain(SecretKey, putBody + getBody, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -26,6 +26,8 @@ public sealed class AiProviderCommands(
         string? apiKey,
         int maxTokensPerRun,
         DateTimeOffset now,
+        CredentialKind? credentialKind = null,
+        decimal? maxUsdPerCall = null,
         CancellationToken cancellationToken = default)
     {
         // The API policy already answered 403 Auth.AdminRequired; the domain checks again, and a non-admin must not reach the protector.
@@ -60,7 +62,7 @@ public sealed class AiProviderCommands(
 
         for (var attempt = 1; ; attempt++)
         {
-            var outcome = await ApplyAsync(actor, actorRole, kind, model, uri, newKey, maxTokensPerRun, now, cancellationToken);
+            var outcome = await ApplyAsync(actor, actorRole, kind, model, uri, newKey, maxTokensPerRun, now, credentialKind, maxUsdPerCall, cancellationToken);
             if (outcome.IsSuccess || outcome.Error != ConcurrencyErrors.PreconditionFailed)
             {
                 return outcome;
@@ -76,14 +78,14 @@ public sealed class AiProviderCommands(
 
     private async Task<Result<ConfigureAiProviderOutcome>> ApplyAsync(
         UserId actor, Role actorRole, ProviderKind kind, string? model, Uri? endpoint, EncryptedSecret? newKey, int maxTokensPerRun,
-        DateTimeOffset now, CancellationToken cancellationToken)
+        DateTimeOffset now, CredentialKind? credentialKind, decimal? maxUsdPerCall, CancellationToken cancellationToken)
     {
         var existing = await repository.GetAsync(cancellationToken);
         bool created;
         AiProviderConfig config;
         if (existing is null)
         {
-            var configured = AiProviderConfig.Configure(kind, model, endpoint, newKey, maxTokensPerRun, actor, actorRole, now);
+            var configured = AiProviderConfig.Configure(kind, model, endpoint, newKey, maxTokensPerRun, actor, actorRole, now, credentialKind, maxUsdPerCall);
             if (configured.IsFailure)
             {
                 return Result.Failure<ConfigureAiProviderOutcome>(configured.Error);
@@ -96,7 +98,7 @@ public sealed class AiProviderCommands(
         else
         {
             // Omitted key keeps the stored one (domain DECISION A-8); there is no way to clear it through the API.
-            var updated = existing.Update(kind, model, endpoint, newKey ?? existing.ApiKey, maxTokensPerRun, actor, actorRole, now);
+            var updated = existing.Update(kind, model, endpoint, newKey ?? existing.ApiKey, maxTokensPerRun, actor, actorRole, now, credentialKind, maxUsdPerCall);
             if (updated.IsFailure)
             {
                 return Result.Failure<ConfigureAiProviderOutcome>(updated.Error);

@@ -23,7 +23,7 @@ public static class AgentErrors
         "Agents.UserRequired", "A valid acting user is required.");
 
     public static readonly DomainError ApiKeyRequired = DomainError.Validation(
-        "Agents.ApiKeyRequired", "A commercial provider requires an API key.");
+        "Agents.ApiKeyRequired", "This provider requires a credential (an API key or token).");
 
     public static readonly DomainError EndpointRequired = DomainError.Validation(
         "Agents.EndpointRequired", "An Ollama provider requires an endpoint.");
@@ -39,6 +39,15 @@ public static class AgentErrors
 
     public static readonly DomainError MaxTokensInvalid = DomainError.Validation(
         "Agents.MaxTokensInvalid", "Max tokens per run must be greater than zero.");
+
+    public static readonly DomainError EndpointNotAllowed = DomainError.Validation(
+        "Agents.EndpointNotAllowed", "A Claude Code CLI provider does not take an endpoint.");
+
+    public static readonly DomainError CredentialKindRequired = DomainError.Validation(
+        "Agents.CredentialKindRequired", "A Claude Code CLI provider requires a credential kind.");
+
+    public static readonly DomainError MaxUsdInvalid = DomainError.Validation(
+        "Agents.MaxUsdInvalid", "Max USD per call must be greater than zero.");
 
     public static readonly DomainError TaskRequired = DomainError.Validation(
         "Agents.TaskRequired", "A task is required.");

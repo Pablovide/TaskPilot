@@ -115,8 +115,11 @@ and each condition has exactly one code.
 | `Common.NotFound` | 404 | Application | Missing or invisible resource that has no own not-found code, today a team (R4). Resources with their own code answer it instead, with the same 404 for missing and inaccessible: `Projects.NotFound` (project, board), `Tasks.NotFound` (task and below), `Identity.UserNotFound` (user, ADR 0033) |
 | `Identity.UserNotFound` | 404 | Application | Unknown user id (`GetUser`, admin operations, `AddTeamMember` body) |
 | `Agents.ProviderNotConfigured` | 404 on `GetAiProvider` / `TestAiProvider`, 409 on `QueueAnalystRun` and the re-evaluation of `AnswerRefinementQuestion` | Domain (kind NotFound; the 409 uses the Conflict copy `AgentErrors.ProviderNotConfiguredConflict`, same code and text, task 3.6 C12) | The AI provider singleton was never configured (task 3.5a; `AgentErrors.ProviderNotConfigured`) |
-| `Llm.InvalidOutput`, `Llm.ProviderUnavailable`, `Llm.RateLimited`, `Llm.ModelNotAvailable`, `Llm.ContextTooLarge`, `Llm.ProviderNotSupportedYet`, `Llm.InvalidRequest` | none | Domain (`LlmErrors`) | Never a response code: they are internal to the provider layer. `TestAiProvider` turns them into `200` with `ok: false` and one fixed `message` (see `AiProviderTestResult`); the agent stages (3.6) record them on the run |
+| `Llm.InvalidOutput`, `Llm.ProviderUnavailable`, `Llm.RateLimited`, `Llm.ModelNotAvailable`, `Llm.ContextTooLarge`, `Llm.ProviderNotSupportedYet`, `Llm.InvalidRequest`, `Llm.AuthenticationFailed`, `Llm.ProviderNotInstalled`, `Llm.BudgetExceeded` | none | Domain (`LlmErrors`) | Never a response code: they are internal to the provider layer. `TestAiProvider` turns them into `200` with `ok: false` and one fixed `message` (see `AiProviderTestResult`); the agent stages (3.6) record them on the run |
 | `Tasks.ActivityModelInvalid`, `Tasks.ActivityCostInvalid` | none | Domain (kind Validation) | Writing an activity entry with a model of 0 or over 200 characters, or a negative cost; internal, no endpoint writes activity (R12) |
+| `Agents.EndpointNotAllowed` | 400 | Domain (kind Validation) | `ConfigureAiProvider`: a `ClaudeCodeCli` configuration with an endpoint (`errors.endpoint`) |
+| `Agents.CredentialKindRequired` | 400 | Domain (kind Validation) | `ConfigureAiProvider`: `ClaudeCodeCli` without `credentialKind` (`errors.credentialKind`) |
+| `Agents.MaxUsdInvalid` | 400 | Domain (kind Validation) | `ConfigureAiProvider`: `maxUsdPerCall` not greater than zero (`errors.maxUsdPerCall`) |
 | `Agents.ProposalNotFound` | 404 | Domain (kind NotFound, tasks 3.7/3.8) | `GetAgentRunProposal`, `DownloadAgentRunProposalPatch`: the run has no proposal (it did not succeed, or it is an Analyst run) |
 | `Tasks.AgentHandoverNotAllowed` | 409 | Domain (kind Conflict, tasks 3.7/3.8) | `AssignTask` to the agent: the task is not in ToDo or Doing (4th pre-check of C13, after `Projects.Archived`, `Agents.ProviderNotConfigured`, `Projects.RepositoryNotSynced`; before `Tasks.Blocked`, `Agents.RunAlreadyActive`) |
 | `Tasks.AgentRunActive` | 409 | Domain (kind Conflict, tasks 3.7/3.8) | `AssignTask` from the agent to a human, and `MoveTask` (after `Projects.Archived`, before the domain rules), while the task has a Queued or Running run of any kind ("Cancel the agent run first"); checked after the 400s |
@@ -241,7 +244,7 @@ API keys and repository credentials are accepted in request bodies (`writeOnly: 
 There is no way to read a secret back. Omitting a secret on update behaves differently per resource, and clients must not assume
 one rule:
 
-- AI provider API key (`ConfigureAiProvider`): omitted keeps the stored key; required only on the first Commercial configuration.
+- AI provider API key (`ConfigureAiProvider`): omitted keeps the stored key; required only on the first Commercial or ClaudeCodeCli configuration (an API key or an OAuth token, per `credentialKind`).
 - Repository credentials (`UpdateProjectRepository`, ADR 0103, which supersedes ADR 0036): omitting `credentials` keeps the stored
   token, except when the URL's host or port changes, which drops it (review 1 R1-03); an explicit `null`, an empty or a blank
   string removes it; any other string replaces it; any other JSON kind is 400. `UnlinkProjectRepository` discards it.

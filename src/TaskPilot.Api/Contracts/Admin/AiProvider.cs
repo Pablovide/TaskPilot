@@ -18,6 +18,10 @@ public sealed record AiProvider
     [Range(1, int.MaxValue)]
     public required int MaxTokensPerRun { get; init; }
 
+    public required CredentialKind? CredentialKind { get; init; }
+
+    public required decimal? MaxUsdPerCall { get; init; }
+
     public required Guid UpdatedBy { get; init; }
 
     public required DateTimeOffset UpdatedAt { get; init; }

@@ -14,6 +14,7 @@ public sealed record ConfigureAiProviderRequest
     [StringLength(2048)]
     public string? Endpoint { get; init; }
 
+    // The write-only credential: an API key or an OAuth token, depending on CredentialKind.
     // Printable ASCII only (real keys are): one byte per character, so the base64 ciphertext of 2000 characters fits its column.
     [StringLength(2000, MinimumLength = 1)]
     [RegularExpression("^[!-~]+$", ErrorMessage = "The API key can only contain printable ASCII characters, without spaces.")]
@@ -21,4 +22,10 @@ public sealed record ConfigureAiProviderRequest
 
     [Range(1, int.MaxValue)]
     public required int MaxTokensPerRun { get; init; }
+
+    [EnumDataType(typeof(CredentialKind))]
+    public CredentialKind? CredentialKind { get; init; }
+
+    // No [Range]: the domain answers Agents.MaxUsdInvalid.
+    public decimal? MaxUsdPerCall { get; init; }
 }

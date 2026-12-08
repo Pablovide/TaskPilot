@@ -1,0 +1,47 @@
+# AI provider: Claude Code CLI
+
+Provider kind `ClaudeCodeCli` (ADR 0145) runs the Claude Code CLI headless as a child process of the Api (TestAiProvider)
+and the Worker (agent runs). The CLI is a text-in / JSON-out model gateway: no tools, no MCP, no sessions.
+
+## Flow
+
+One `ILlmClient.CompleteAsync<T>` call is one CLI process and one provider attempt; retries stay in
+`StructuredCallHelper`. The process is run only through `IProcessRunner` (ADR 0146).
+
+## Invocation
+
+- Flags: `-p`, `--output-format json`, `--json-schema`, `--model`, `--system-prompt`, `--tools ""`,
+  `--disallowedTools "mcp__*"`, `--strict-mcp-config`, `--permission-mode dontAsk`, `--no-session-persistence`,
+  `--max-turns`, `--setting-sources ""`, `--max-budget-usd` when `MaxUsdPerCall` is set, `--bare` only for an API key.
+- The conversation goes to stdin, never into an argument.
+- Pinned CLI version: 2.1.339.
+
+## Security model
+
+- No tools and no MCP server; the working directory is an empty per-call temporary directory.
+- The environment starts empty. It holds only what the CLI needs and exactly one credential variable
+  (`CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY`).
+- The credential is stored encrypted (ADR 0022) and never appears in arguments, logs, exceptions or responses.
+- Task text, comments and repository context are sent to Anthropic when this provider is active.
+
+## Output and error mapping
+
+The CLI prints one JSON object. Failure is read from `is_error`, `api_error` and the exit code, never from `subtype`.
+`structured_output` (else the `result` text) goes through the same strict parser and schema validator as Ollama.
+Provider-specific failures: `Llm.AuthenticationFailed`, `Llm.ProviderNotInstalled`, `Llm.BudgetExceeded`.
+
+## Cost
+
+`total_cost_usd` is stored as the run's reported cost and preferred over `ILlmPricing` (ADR 0147). It is an estimate, and
+for a subscription token it is not an invoice.
+
+## Limits and differences from Ollama
+
+- No temperature and no maximum output flag: neither is enforced by the CLI. The run's token budget still applies.
+- Input over 9 MB is refused as `Llm.ContextTooLarge` before the process starts.
+- Defaults: 3 turns, 600 s timeout, 2 concurrent processes, 4 MB of output.
+
+## Operations
+
+Settings live under `Ai__ClaudeCode__*` (`ExecutablePath`, `WorkRoot`, `MaxTurns`, `RequestTimeoutSeconds`,
+`MaxConcurrency`, `MaxOutputBytes`). The provider and its credential are configured in Admin, never seeded.
