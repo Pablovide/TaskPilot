@@ -83,3 +83,47 @@ None (0153 covers the strategy).
 
 - Lead: state in the running-locally docs that this provider needs `Secrets__EncryptionKey` shared by api and worker.
 - Lead (optional): specific run reasons for the three new errors.
+
+## Follow-up (review 1: R1-02, R1-07)
+
+### R1-02 - live G6 smoke
+
+`web/e2e/claude-code-live.spec.ts` (new) with `live analyst sample vague`, `live analyst sample medium`,
+`live analyst sample clear`, `live pipeline sample on Spoon-Knife`; run command in `docs/dev/running-locally.md`.
+
+| Check | Result |
+| --- | --- |
+| Live run against the real CLI | NOT RUN: no credential |
+| Without `TASKPILOT_CLAUDE_CODE_TOKEN` | 4 skipped, provider untouched |
+| Fake token and `E2E_CLAUDE_CODE_LIVE=1` on the e2e stack | 4 skipped, provider untouched |
+| `npm run lint`, `typecheck` | pass |
+
+DECISION items:
+
+- Needs `E2E_CLAUDE_CODE_LIVE=1` besides the token, and also skips when the api container's `ExecutablePath` is the fake
+  (rejected: reading the TestAiProvider message, which is the same for both).
+- Skips when the stored provider is not Ollama: a stored credential cannot be read back, so it could not be restored.
+- Afterwards the stored credential is overwritten with a dummy before Ollama is restored, because Ollama keeps it.
+- Trace, screenshot and video are off and nothing is attached, so the configure request body is never recorded.
+- `maxUsdPerCall` 1 as a money guard.
+- `retries` is the run's redelivered attempts; retries of a single model call show only in the Worker log.
+- The analyst samples are the three of `analyst-live.spec.ts` (task 3.6).
+
+### R1-07 - cancellation of a running CLI call
+
+Stack rebuilt from 68347df, provider `ClaudeCodeCli` with model `[stub:cc-slow]` and a fake credential, analyst run on a
+Backlog task, cancelled through the API about 4 s after it started. `ps -eo pid,ppid,stat,cmd` in the worker, read-only.
+
+| Observation | During the call | After cancellation |
+| --- | --- | --- |
+| Processes besides `dotnet` (PID 1) and `ps` | fake `claude` (`node`, PID 205, PPID 1, `Sl`) | none |
+| Zombies | none | none |
+| `/tmp/taskpilot-claude` | one per-call directory | empty |
+
+The run ended `Cancelled` (cancel requested 15:06:42.6, finished 15:06:44.5 UTC, well before the 30 s sleep ends).
+The process arguments include `--settings` with the deny-reads rules. The provider was restored to the llm-stub. The 17
+Claude Code specs pass again on the rebuilt stack. The signal that ended the process (SIGINT, SIGTERM or kill) was not
+observed.
+
+An earlier attempt is not counted: the new fake CLI was mounted while the images still had the old adapter, so every call
+was refused (`Llm.ProviderUnavailable`) and there was no process to cancel.
