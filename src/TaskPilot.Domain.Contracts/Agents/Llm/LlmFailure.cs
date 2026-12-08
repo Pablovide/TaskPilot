@@ -33,6 +33,12 @@ public sealed record LlmFailure
 
     public bool UsageEstimated { get; }
 
+    /// <summary>The call ran past its request timeout (C15); the error stays <see cref="LlmErrors.ProviderUnavailable"/>.</summary>
+    public bool IsTimeout { get; private init; }
+
+    /// <summary>No answer within the request timeout.</summary>
+    public static LlmFailure TimedOut() => Of(LlmErrors.ProviderUnavailable) with { IsTimeout = true };
+
     /// <summary>A failure with no payload (unavailable, rate limited, model not available, context too large, not supported yet).</summary>
     public static LlmFailure Of(DomainError error)
     {

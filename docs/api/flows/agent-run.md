@@ -60,9 +60,11 @@ sequenceDiagram
     Api-->>Web: 200 task with blocked flag
 ```
 
-Retry: a Failed, Cancelled or Escalated pipeline run is retried through `AssignTask`, the supported two-step hand-over (assign the
-task to a human, then back to the agent). Assigning the agent again is 409 `Tasks.SameAssignee`. A retry command is a requested
-domain change; there is no extra endpoint.
+Retry (post-3.8, ADR 0141): `POST /agent-runs/{runId}/retry` (`RetryAgentRun`, 202 + the new run) retries the latest Failed,
+Cancelled or Escalated pipeline run of a task still assigned to the agent, with an optional `additionalInstruction` added to the
+task memory. It clears a block the agent set (a human-set block answers 409 `Tasks.Blocked`) and starts a fresh run (Planner
+first); a task in Review moves back to Doing when the run starts (`ReturnToDoingOnRetry`). The analyst is retried with
+`QueueAnalystRun` and the body `{ "mode": "retry" }` (ADR 0139).
 
 Escalation kinds: `MissingContext`, `Blocked`, `ReviewLoopLimit`, `TestLoopLimit`, `StageLimit`, `TokenBudget`.
 

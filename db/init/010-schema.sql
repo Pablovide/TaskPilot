@@ -1325,3 +1325,110 @@ END;
 COMMIT;
 GO
 
+BEGIN TRANSACTION;
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261207112710_PostFixes'
+)
+BEGIN
+    ALTER TABLE [tasks].[ActivityEntries] DROP CONSTRAINT [CK_ActivityEntries_Type];
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261207112710_PostFixes'
+)
+BEGIN
+    ALTER TABLE [tasks].[TaskItems] ADD [BlockedByAgent] bit NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261207112710_PostFixes'
+)
+BEGIN
+    EXEC(N'UPDATE [tasks].[TaskItems] SET [BlockedByAgent] = 0 WHERE [BlockedText] IS NOT NULL;');
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261207112710_PostFixes'
+)
+BEGIN
+    ALTER TABLE [agents].[RefinementRounds] ADD [StartedByRetry] bit NOT NULL DEFAULT CAST(0 AS bit);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261207112710_PostFixes'
+)
+BEGIN
+    ALTER TABLE [agents].[RefinementRounds] ADD [SupersededAt] datetimeoffset(3) NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261207112710_PostFixes'
+)
+BEGIN
+    DECLARE @var1 nvarchar(max);
+    SELECT @var1 = QUOTENAME([d].[name])
+    FROM [sys].[default_constraints] [d]
+    INNER JOIN [sys].[columns] [c] ON [d].[parent_column_id] = [c].[column_id] AND [d].[parent_object_id] = [c].[object_id]
+    WHERE ([d].[parent_object_id] = OBJECT_ID(N'[tasks].[Reassignments]') AND [c].[name] = N'ContextNote');
+    IF @var1 IS NOT NULL EXEC(N'ALTER TABLE [tasks].[Reassignments] DROP CONSTRAINT ' + @var1 + ';');
+    ALTER TABLE [tasks].[Reassignments] ALTER COLUMN [ContextNote] nvarchar(4000) NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261207112710_PostFixes'
+)
+BEGIN
+    ALTER TABLE [agents].[AgentRuns] ADD [FailureDetail] nvarchar(500) NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261207112710_PostFixes'
+)
+BEGIN
+    ALTER TABLE [agents].[AgentRuns] ADD [RetryOf] uniqueidentifier NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261207112710_PostFixes'
+)
+BEGIN
+    ALTER TABLE [agents].[AgentRuns] ADD [Trigger] int NOT NULL DEFAULT 0;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261207112710_PostFixes'
+)
+BEGIN
+    EXEC(N'ALTER TABLE [agents].[AgentRuns] ADD CONSTRAINT [CK_AgentRuns_Trigger] CHECK ([Trigger] IN (0, 1))');
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261207112710_PostFixes'
+)
+BEGIN
+    EXEC(N'ALTER TABLE [tasks].[ActivityEntries] ADD CONSTRAINT [CK_ActivityEntries_Type] CHECK ([Type] IN (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20))');
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261207112710_PostFixes'
+)
+BEGIN
+    INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+    VALUES (N'20261207112710_PostFixes', N'10.0.13');
+END;
+
+COMMIT;
+GO
+

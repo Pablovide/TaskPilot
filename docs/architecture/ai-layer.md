@@ -151,7 +151,7 @@ recorded), the base commit (`IRepositoryFileReader.ResolveBaseAsync`: working br
 head; recorded once through the stage recorder), then Planner -> Implementer -> Reviewer with the review loop (fourth bounce
 escalates `ReviewLoopLimit`). Each stage builds untrusted sections (task, instruction, conversation, memory, repository context;
 plus plan, full files to change and review feedback for the implementer; plan, unified diff, notes and changed content for the
-reviewer), calls the same `StructuredCallHelper` with its template (`planner.v1`, `implementer.v1`, `reviewer.v1`) and the P6
+reviewer), calls the same `StructuredCallHelper` with its template (`planner.v1`, `implementer.v2` (numbered file sections, ADR 0140), `reviewer.v1`) and the P6
 bounds (`PipelineOutputValidator`; the implementer's `EditSet` rules are part of the validation, so a broken edit is retried
 with `edit <n> (<path>): <rule>`), and records the stage. Call budget per stage (C22): `remaining * weight / remaining weights`
 (30 / 50 / 20). Reviewer Pass -> `Succeeded(ChangeProposal(plan, "", diff, "Tests not executed ...", editsJson, base, branch))`

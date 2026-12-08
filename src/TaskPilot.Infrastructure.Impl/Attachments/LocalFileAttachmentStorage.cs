@@ -109,6 +109,20 @@ public sealed class LocalFileAttachmentStorage : IAttachmentStorage
         return Task.CompletedTask;
     }
 
+    public Task<IReadOnlyList<StoredAttachmentKey>> ListKeysAsync(CancellationToken cancellationToken = default)
+    {
+        if (!Directory.Exists(_root)) return Task.FromResult<IReadOnlyList<StoredAttachmentKey>>([]);
+        var keys = new List<StoredAttachmentKey>();
+        foreach (var file in Directory.EnumerateFiles(_root, "*", SearchOption.AllDirectories))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var key = Path.GetRelativePath(_root, file).Replace(Path.DirectorySeparatorChar, '/');
+            if (AttachmentStorageKey.IsValid(key))
+                keys.Add(new StoredAttachmentKey(key, File.GetLastWriteTimeUtc(file)));
+        }
+        return Task.FromResult<IReadOnlyList<StoredAttachmentKey>>(keys);
+    }
+
     private string ResolvePath(string storageKey)
     {
         if (!AttachmentStorageKey.IsValid(storageKey))

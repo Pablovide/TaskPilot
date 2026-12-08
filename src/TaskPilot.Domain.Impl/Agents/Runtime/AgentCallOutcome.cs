@@ -12,4 +12,5 @@ public enum AgentCallOutcome
     ContextTooLarge = 6,
     ProviderCannotRun = 7,
     TokenBudgetExceeded = 8,
+    ProviderTimeout = 9,
 }

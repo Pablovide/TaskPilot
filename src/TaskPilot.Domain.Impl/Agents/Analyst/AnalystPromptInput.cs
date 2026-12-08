@@ -138,6 +138,11 @@ public static class AnalystPromptInput
             }
 
             text.Append(CultureInfo.InvariantCulture, $"Round {round.RoundNumber} ({round.Outcome}), proposed score {round.ProposedScore}");
+            if (round.SupersededAt is not null)
+            {
+                text.Append(", superseded by a manual retry");
+            }
+
             text.AppendLine();
             text.Append("Rationale: ").Append(round.Rationale);
             if (round.EvaluationRationale is { } evaluation)

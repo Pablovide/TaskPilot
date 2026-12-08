@@ -18,7 +18,7 @@ public static class TaskDetailMappings
         task.AssigneeKind is null ? null : new ActorDto(task.AssigneeKind.Value, task.AssigneeId),
         task.Score,
         task.WorkingBranch,
-        task.IsBlocked ? new BlockInfo(task.BlockedReason ?? string.Empty, task.BlockedAt ?? task.UpdatedAt) : null,
+        task.IsBlocked ? new BlockInfo(task.BlockedReason ?? string.Empty, task.BlockedAt ?? task.UpdatedAt, task.BlockedByAgent) : null,
         task.ReportedAt,
         task.UpdatedAt,
         task.ResolvedAt,

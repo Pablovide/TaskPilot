@@ -27,6 +27,7 @@ public static class ProjectAccessCoverage
         // 3.4: AttachmentCommands and LinkCommands run through TaskWriteGuard; the download opens the task through ProjectAccessGuard.
         ["UploadAttachment"] = AccessEnforcement.Guard,
         ["DownloadAttachment"] = AccessEnforcement.Guard,
+        ["RemoveAttachment"] = AccessEnforcement.Guard,
         ["AddLink"] = AccessEnforcement.Guard,
         ["RemoveLink"] = AccessEnforcement.Guard,
 
@@ -53,6 +54,7 @@ public static class ProjectAccessCoverage
         ["ListTaskAgentRuns"] = AccessEnforcement.Guard,
         ["GetAgentRun"] = AccessEnforcement.Guard,
         ["CancelAgentRun"] = AccessEnforcement.Guard,
+        ["RetryAgentRun"] = AccessEnforcement.Guard,
         ["GetAgentRunProposal"] = AccessEnforcement.Guard,
         ["DownloadAgentRunProposalPatch"] = AccessEnforcement.Guard,
         ["ListTaskSummaries"] = AccessEnforcement.Guard,

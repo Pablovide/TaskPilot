@@ -1,6 +1,6 @@
 # ADR 0119 - Analyst run handler: inputs, validation and effects
 
-- Status: Accepted
+- Status: Accepted (amended by 0139: a task that left Backlog cancels the run and nothing is stored)
 - Date: 2026-12-03
 - Implements: R7, R8, C4, C7, C10, C16, C17 of task 3.6 (`docs/orchestration/analyst-agent/contract.md`)
 - Relates to: [0043](0043-refinement-answers-as-comments.md), [0044](0044-run-cancellation-and-single-active-run.md),

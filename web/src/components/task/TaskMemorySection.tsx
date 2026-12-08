@@ -1,12 +1,14 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { CollapsibleSection } from "@/components/common/CollapsibleSection";
 import { Avatar, Badge, Button, cx } from "@/components/ui";
 import { formatAbsoluteTime, formatDateUtc } from "@/lib/activity";
 import { useTaskSummaries } from "@/lib/api/agents";
 import { SUMMARY_OUTCOME_TONE } from "@/lib/api/pipeline";
 import { useAllProjectMembers } from "@/lib/api/repository";
 import type { Actor, TaskSummary, TaskWithEtag } from "@/lib/api/types";
+import { sectionDefaults } from "@/lib/sections";
 import { initialsOf } from "@/lib/auth/AuthProvider";
 import { AddNoteDialog } from "./AddNoteDialog";
 
@@ -56,17 +58,21 @@ export function TaskMemorySection({ task }: { task: TaskWithEtag }) {
   const items = summaries.data ?? [];
   const handovers = [...task.reassignments].sort((a, b) => b.at.localeCompare(a.at));
 
+  const count = summaries.data ? summaries.data.length + handovers.length : undefined;
+
   return (
-    <section aria-labelledby="memory-heading" className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="memory-heading" className="text-heading-sm text-text-primary">
-          Task memory
-        </h2>
+    <>
+    <CollapsibleSection
+      sectionId="memory"
+      title="Task memory"
+      hint={count === undefined ? undefined : `(${count})`}
+      defaultOpen={sectionDefaults("memory", { count })}
+      aside={
         <Button ref={opener} variant="secondary" onClick={() => setAdding(true)}>
           Add note
         </Button>
-      </div>
-
+      }
+    >
       {summaries.isPending ? (
         <p className="text-body-md text-text-muted">Loading the task memory…</p>
       ) : summaries.error ? (
@@ -115,7 +121,8 @@ export function TaskMemorySection({ task }: { task: TaskWithEtag }) {
         </section>
       ) : null}
 
+    </CollapsibleSection>
       <AddNoteDialog task={task} open={adding} onClose={() => setAdding(false)} returnFocusRef={opener} />
-    </section>
+    </>
   );
 }

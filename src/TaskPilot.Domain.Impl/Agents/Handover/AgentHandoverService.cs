@@ -40,8 +40,6 @@ public sealed class AgentHandoverService(
     IAgentRunLog log,
     PipelineOptions options) : IAgentAssignment
 {
-    /// <summary>The context note of a first assignment to the agent when the request leaves it empty (P3, C13).</summary>
-    public const string FirstAssignmentNote = "First assignment";
 
     /// <summary>The Warning event when the run could not be published after commit (the sweeper re-publishes it).</summary>
     public const string PublishFailedEvent = "AgentRunPublishFailed";
@@ -86,12 +84,6 @@ public sealed class AgentHandoverService(
         if (string.IsNullOrWhiteSpace(input.Instruction))
         {
             return Result.Failure<AssignTaskResult>(TaskErrors.InstructionRequired);
-        }
-
-        var note = string.IsNullOrWhiteSpace(input.ContextNote) && firstAssignment ? FirstAssignmentNote : input.ContextNote;
-        if (string.IsNullOrWhiteSpace(note))
-        {
-            return Result.Failure<AssignTaskResult>(TaskErrors.ContextNoteRequired);
         }
 
         var branch = ParseBranch(input.WorkingBranch);
@@ -143,7 +135,7 @@ public sealed class AgentHandoverService(
             }
         }
 
-        var reassigned = task.Reassign(input.Assignee, user.Actor, note, input.Instruction, branch.Value, now);
+        var reassigned = task.Reassign(input.Assignee, user.Actor, input.ContextNote, input.Instruction, branch.Value, now);
         if (reassigned.IsFailure)
         {
             return Result.Failure<AssignTaskResult>(reassigned.Error);
@@ -183,11 +175,6 @@ public sealed class AgentHandoverService(
         if (input.Assignee.UserId is not { } assigneeId || !await access.CanUserAccessAsync(task.ProjectId, assigneeId, ct))
         {
             return Result.Failure<AssignTaskResult>(TaskErrors.AssigneeNotAccessible);
-        }
-
-        if (string.IsNullOrWhiteSpace(input.ContextNote))
-        {
-            return Result.Failure<AssignTaskResult>(TaskErrors.ContextNoteRequired);
         }
 
         var branch = ParseBranch(input.WorkingBranch);

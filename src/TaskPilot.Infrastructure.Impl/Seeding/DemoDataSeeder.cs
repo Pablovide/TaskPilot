@@ -174,7 +174,7 @@ public sealed class DemoDataSeeder(
         {
             var score = Must(Score.Create(spec.Score));
             var round = Must(RefinementRound.Create(
-                task.Id, 0, RefinementRound.DefaultMaxRounds, score, [], SeedRationale, producedBy: null, now));
+                task.Id, 0, RefinementRound.DefaultMaxRounds, 0, TaskPilot.Domain.Agents.Runs.AnalystOptions.DefaultMaxManualRounds, false, score, [], SeedRationale, producedBy: null, now));
             Must(round.Evaluate(RefinementOutcome.Ready, score, SeedRationale, evaluatedBy: null, now));
             await rounds.AddAsync(round, cancellationToken);
             Must(task.PromoteToToDo(Must(round.ToReadyRefinement()), reporter, Next()));

@@ -1,6 +1,6 @@
 # Flow: reassignment
 
-Operation: `AssignTask` (`PUT /tasks/{taskId}/assignee`). Rules: T-12..T-16; R6, R7; ADR 0029, 0040.
+Operation: `AssignTask` (`PUT /tasks/{taskId}/assignee`). Rules: T-12..T-16; R6, R7; ADR 0029, 0040, 0137.
 
 ## Human to agent (202)
 
@@ -14,7 +14,7 @@ sequenceDiagram
     participant RabbitMQ
     participant Worker
     participant LLM
-    Web->>Api: AssignTask {assignee: Agent, workingBranch, contextNote, instruction} If-Match "5"
+    Web->>Api: AssignTask {assignee: Agent, workingBranch, instruction} If-Match "5"
     Api->>SQL: load TaskItem (Version 5, assignee = human)
     Api->>Domain: TaskItem.Reassign(to, by, contextNote, instruction, branch, now)
     Domain-->>Api: Success, raises TaskReassigned, records Reassignment
@@ -34,8 +34,7 @@ published by the Queued-run sweep, so the worker may start it only at the next s
 
 Known gaps (task-status.md): G7, a hand-over of a task outside ToDo still queues a run whose `StartDoing` is then refused, so the
 run fails and the board does not change; G4, a first assignment never queues a run. Retry after a Failed, Cancelled or Escalated
-run is the two-step hand-over (assign to a human, then back to the agent), because assigning the agent again is 409
-`Tasks.SameAssignee`; a retry command is a requested domain change.
+run is `RetryAgentRun` (post-3.8, ADR 0141); assigning the agent again is still 409 `Tasks.SameAssignee`.
 
 Missing instruction: `Reassign` returns `Tasks.InstructionRequired`; the API answers 400 with `errors.instruction`.
 
@@ -47,7 +46,7 @@ sequenceDiagram
     participant Api
     participant Domain
     participant SQL as SQL Server
-    Web->>Api: AssignTask {assignee: Human, contextNote, workingBranch?} If-Match "6"
+    Web->>Api: AssignTask {assignee: Human, workingBranch?} If-Match "6"
     Api->>Domain: TaskItem.Reassign(to, by, contextNote, null, branch, now)
     Domain-->>Api: Success, raises TaskReassigned
     Api->>SQL: SaveChanges, dispatch TaskReassigned -> ActivityEntry
@@ -55,4 +54,4 @@ sequenceDiagram
 ```
 
 Agent to human and human to human follow this path; no run is queued. A task with no assignee uses `TaskItem.Assign` (no `Reassignment`, no event, always 200, even for the agent).
-Errors: 409 `Tasks.SameAssignee`, 409 `Tasks.TaskClosed`, 400 `Tasks.ContextNoteRequired` / `Tasks.WorkingBranchRequired`, 412 stale `If-Match`.
+Errors: 409 `Tasks.SameAssignee`, 409 `Tasks.TaskClosed`, 400 `Tasks.WorkingBranchRequired` (a context note is optional and deprecated, ADR 0137), 412 stale `If-Match`.

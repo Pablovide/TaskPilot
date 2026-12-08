@@ -47,6 +47,8 @@ export interface Actor {
 export interface BlockInfo {
   text: string;
   at: string;
+  /** C7: the agent flagged it (a pipeline retry clears such a block). */
+  setByAgent?: boolean;
 }
 
 export interface TaskCard {
@@ -146,7 +148,7 @@ export interface Reassignment {
   id: string;
   from: Actor;
   to: Actor;
-  contextNote: string;
+  contextNote: string | null;
   instruction: string | null;
   branch: string;
   by: Actor;
@@ -219,7 +221,9 @@ export type ActivityType =
   | "AgentRunQueued"
   | "AgentStageCompleted"
   | "AgentHandover"
-  | "SummaryAdded";
+  | "SummaryAdded"
+  | "AttachmentRemoved"
+  | "AgentRunRetried";
 
 /** common.yaml TokenUsage. */
 export interface TokenUsage {
@@ -337,7 +341,7 @@ export interface MoveTaskRequest {
   to: TaskStatus;
   /** Omitted: the server appends to the end of the target column. Ignored by the server when `to` is Done. */
   position?: number;
-  /** Required for Backlog -> ToDo, rejected on every other move. */
+  /** Backlog -> ToDo only: required when the task has no score yet (C3); rejected on every other move. */
   score?: TaskScore;
 }
 
@@ -362,8 +366,6 @@ export interface AssignTaskRequest {
   instruction?: string;
   /** Required unless the task already has one. */
   workingBranch?: string;
-  /** Required when the task already has an assignee (reassignment); a first assignment to the agent defaults it server-side. */
-  contextNote?: string;
 }
 
 export interface AddCommentRequest {
@@ -499,6 +501,11 @@ export interface AgentRun {
   /** C5: set while a Running run is finishing its current call after a cancel request. */
   cancellationRequestedAt: string | null;
   lastHeartbeatAt: string | null;
+  /** C8: how the run was queued; optional so older payloads still parse. */
+  trigger?: "Normal" | "Retry";
+  retryOf?: string | null;
+  /** C15: sanitized detail of a Failed / Escalated run. */
+  failureDetail?: string | null;
 }
 
 export type AgentRunPage = CursorPage<AgentRun>;
@@ -570,7 +577,7 @@ export interface PromoteTaskRequest {
 export type PipelineStageName = "Planner" | "Architect" | "Implementer" | "Reviewer" | "Tester";
 export type StageOutcome = "Pass" | "Bounce" | "Blocked" | "MissingContext";
 export type PipelineProfile = "Minimal" | "Full";
-export type EditKind = "Modify" | "Create" | "Delete";
+export type EditKind = "Modify" | "Create" | "Delete" | "ReplaceFile";
 export type ReviewFindingKind = "Design" | "Pattern" | "Other";
 
 export interface PlannerStageDetail {

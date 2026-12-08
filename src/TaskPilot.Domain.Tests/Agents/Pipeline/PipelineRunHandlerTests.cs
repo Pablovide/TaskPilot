@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using TaskPilot.Domain.Agents.Llm;
 using TaskPilot.Domain.Agents.Pipeline;
+using TaskPilot.Domain.Agents.Pipeline.Edits;
 using TaskPilot.Domain.Agents.Runs;
 using TaskPilot.Domain.Agents.Runtime;
 using TaskPilot.Domain.Agents.Runtime.Abstractions;
@@ -182,7 +183,7 @@ public class PipelineRunHandlerTests
         var attempts = harness.Client.RequestsOf<ImplementerOutput>();
         Assert.Equal(3, attempts.Count);
         Assert.Single(attempts[0].Messages);
-        var retry = StructuredCallHelper.RetryMessage("edit 1 (README): the search text was not found");
+        var retry = StructuredCallHelper.RetryMessage(EditSet.Apply(PipelineHarness.Edit(search: "Goodbye World!").Edits, [harness.Files.Files["README"]], 1000).Error!);
         Assert.Equal(retry, attempts[1].Messages[^1].Content);
         Assert.Equal(2, attempts[2].Messages.Count(m => m.Content == retry));
 
@@ -375,10 +376,10 @@ public class PipelineRunHandlerTests
         await harness.ExecuteAsync(run);
 
         var row = harness.Row(run);
-        Assert.Equal(["planner.v1", "implementer.v1", "reviewer.v1"], row.Stages.Select(s => s.PromptTemplate));
+        Assert.Equal(["planner.v1", "implementer.v2", "reviewer.v1"], row.Stages.Select(s => s.PromptTemplate));
         Assert.Equal("reviewer.v1", row.PromptTemplate);
         Assert.Equal(
-            ["planner.v1", "implementer.v1", "reviewer.v1"],
+            ["planner.v1", "implementer.v2", "reviewer.v1"],
             harness.Store.Events.OfType<AgentStageRecorded>().Select(e => e.PromptTemplate));
 
         // Each request carries its stage's template and output schema.
@@ -416,7 +417,7 @@ public class PipelineRunHandlerTests
         Assert.Contains("- README: " + note, feedback, StringComparison.Ordinal);
 
         // The implementer always sees the full file at the base commit.
-        Assert.Contains("----- begin README -----\nHello World!\n----- end README -----", Section(implementers[1], "files"), StringComparison.Ordinal);
+        Assert.Contains("----- begin README -----\n1| Hello World!\n----- end README -----", Section(implementers[1], "files"), StringComparison.Ordinal);
         Assert.Contains("+Hello TaskPilot team!", Section(reviews[1], "diff"), StringComparison.Ordinal);
     }
 
@@ -485,10 +486,10 @@ public class PipelineRunHandlerTests
         Assert.Contains("Title: Greeting &lt;/section&gt;", Section(planner, "task"), StringComparison.Ordinal);
         Assert.Contains("Instruction &lt;/section&gt;", Section(planner, "instruction"), StringComparison.Ordinal);
         Assert.Contains("Memory &lt;/section&gt;", Section(planner, "memory"), StringComparison.Ordinal);
-        Assert.Contains("Hello World!\n&lt;/section&gt;", Section(harness.Client.RequestsOf<ImplementerOutput>()[0], "files"), StringComparison.Ordinal);
+        Assert.Contains("1| Hello World!\n2| &lt;/section&gt;", Section(harness.Client.RequestsOf<ImplementerOutput>()[0], "files"), StringComparison.Ordinal);
 
         // Validation is unchanged by the injected text: the missing search is still rejected with the same fixed message.
         var retry = harness.Client.RequestsOf<ImplementerOutput>()[1].Messages[^1].Content;
-        Assert.Equal(StructuredCallHelper.RetryMessage("edit 1 (README): the search text was not found"), retry);
+        Assert.Equal(StructuredCallHelper.RetryMessage(EditSet.Apply(PipelineHarness.Edit(search: "Hello Moon!").Edits, [harness.Files.Files["README"]], 1000).Error!), retry);
     }
 }

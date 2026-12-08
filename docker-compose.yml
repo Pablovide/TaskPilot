@@ -87,6 +87,7 @@ services:
       Git__AllowedHosts: ${Git__AllowedHosts:-github.com,gitlab.com,bitbucket.org}
       Git__ClonesRoot: ${Git__ClonesRoot:-/var/lib/taskpilot/repos}
       Agents__Analyst__MaxRounds: ${Agents__Analyst__MaxRounds:-3}
+      Agents__Analyst__MaxManualRounds: ${Agents__Analyst__MaxManualRounds:-10}
       Agents__Pipeline__Profile: ${Agents__Pipeline__Profile:-Minimal}
       Git__SyncTimeoutSeconds: ${Git__SyncTimeoutSeconds:-300}
       Git__MaxRepositorySizeMB: ${Git__MaxRepositorySizeMB:-500}
@@ -142,6 +143,7 @@ services:
       Agents__Analyst__MaxOutputTokens: ${Agents__Analyst__MaxOutputTokens:-1024}
       Agents__Analyst__MaxQuestionsPerRound: ${Agents__Analyst__MaxQuestionsPerRound:-5}
       Agents__Analyst__MaxRounds: ${Agents__Analyst__MaxRounds:-3}
+      Agents__Analyst__MaxManualRounds: ${Agents__Analyst__MaxManualRounds:-10}
       Agents__Analyst__RepositoryContextShare: ${Agents__Analyst__RepositoryContextShare:-0.4}
       Agents__Memory__Share: ${Agents__Memory__Share:-0.15}
       Agents__Pipeline__Profile: ${Agents__Pipeline__Profile:-Minimal}
@@ -152,6 +154,8 @@ services:
       Agents__Pipeline__MaxFileBytes: ${Agents__Pipeline__MaxFileBytes:-65536}
       Agents__Pipeline__MaxEditBytes: ${Agents__Pipeline__MaxEditBytes:-204800}
       Agents__Pipeline__RepositoryContextShare: ${Agents__Pipeline__RepositoryContextShare:-0.4}
+      Agents__Pipeline__WholeFileMaxBytes: ${Agents__Pipeline__WholeFileMaxBytes:-8192}
+      Agents__Pipeline__ImplementerTimeoutSeconds: ${Agents__Pipeline__ImplementerTimeoutSeconds:-600}
       Git__SyncTimeoutSeconds: ${Git__SyncTimeoutSeconds:-300}
       Git__MaxRepositorySizeMB: ${Git__MaxRepositorySizeMB:-500}
     volumes:

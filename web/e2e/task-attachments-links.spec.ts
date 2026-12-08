@@ -55,7 +55,7 @@ async function openTask(page: Page, t: { id: string; title: string }) {
 }
 
 const meta = (page: Page) => page.getByRole("complementary", { name: "Task details" });
-const attachments = (page: Page) => page.locator("section[aria-labelledby=attachments-heading]");
+const attachments = (page: Page) => page.getByRole("region", { name: "Attachments", exact: true });
 const timeline = (page: Page) => page.locator("section").filter({ has: page.getByRole("heading", { level: 2, name: "Activity" }) }).locator("ol > li");
 
 /** The sentence lines of the timeline, newest first, with the actor name and the relative time stripped to the sentence. */
@@ -211,4 +211,28 @@ test("an incoming link of a task the user created is listed as read-only and the
   const depended = meta(page).getByRole("list", { name: "Depended on by", exact: true });
   await expect(depended.getByRole("link", { name: a.key })).toBeVisible();
   await expect(meta(page).getByText("Links from other tasks are removed on the task that created them.")).toBeVisible();
+});
+
+test("remove attachment with confirmation", async ({ page, request }) => {
+  const t = await seed(request, "remove-file");
+  await openTask(page, t);
+  await page.getByLabel("Attachment file").setInputFiles({ name: "obsolete.txt", mimeType: "text/plain", buffer: makeBuffer(64) });
+  const row = attachments(page).getByRole("listitem").filter({ hasText: "obsolete.txt" });
+  await expect(row).toBeVisible();
+  // F2: attachments live in the main column, not in the side panel.
+  await expect(meta(page).getByRole("region", { name: "Attachments" })).toHaveCount(0);
+
+  const remove = page.getByRole("button", { name: "Remove obsolete.txt" });
+  await remove.click();
+  const dialog = page.getByRole("dialog", { name: "Remove attachment" });
+  await expect(dialog).toContainText("obsolete.txt");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(row).toBeVisible();
+
+  await remove.click();
+  await dialog.getByRole("button", { name: "Remove attachment" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText("Removed obsolete.txt", { exact: true })).toBeVisible();
+  await expect(attachments(page).getByText("No attachments")).toBeVisible();
+  await expect(timeline(page).first()).toContainText("removed the attachment obsolete.txt");
 });

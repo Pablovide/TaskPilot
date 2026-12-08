@@ -11,4 +11,7 @@ public enum EditKind
 
     /// <summary>Delete an existing file.</summary>
     Delete = 2,
+
+    /// <summary>Replace the whole content of a small existing file with <see cref="ProposedEdit.Content"/> (C12).</summary>
+    ReplaceFile = 3,
 }

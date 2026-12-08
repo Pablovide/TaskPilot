@@ -9,4 +9,5 @@ public enum BoardDragCommand
     Complete = 3,
     ReturnToBacklog = 4,
     PromoteManually = 5,
+    ReturnToToDo = 6,
 }

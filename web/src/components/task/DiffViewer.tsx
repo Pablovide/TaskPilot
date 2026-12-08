@@ -14,7 +14,7 @@ const LINE_STYLE: Record<DiffLine["type"], string> = {
 const MARKER: Record<DiffLine["type"], string> = { add: "+", remove: "-", context: " ", note: "\\" };
 const SR_MARKER: Record<DiffLine["type"], string> = { add: "added: ", remove: "removed: ", context: "", note: "" };
 
-const KIND_TONE = { Create: "success", Modify: "neutral", Delete: "danger" } as const;
+const KIND_TONE = { Create: "success", Modify: "neutral", Delete: "danger", ReplaceFile: "neutral" } as const;
 
 function FileBody({ file, id }: { file: DiffFile; id: string }) {
   return (
@@ -117,7 +117,7 @@ export function DiffViewer({ diff, label = "Proposed changes" }: { diff: string;
                   {open ? "▾" : "▸"}
                 </span>
                 <span className="min-w-0 flex-1 truncate font-mono text-mono-sm text-text-primary">{file.path}</span>
-                <Badge tone={KIND_TONE[file.kind]}>{file.kind}</Badge>
+                <Badge tone={KIND_TONE[file.kind]}>{file.kind === "ReplaceFile" ? "Replace file" : file.kind}</Badge>
                 <span className="text-caption text-text-success">+{file.added}</span>
                 <span className="text-caption text-text-danger">-{file.removed}</span>
               </button>

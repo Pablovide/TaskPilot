@@ -11,4 +11,8 @@ public sealed record PromptPlan(
     IReadOnlyList<PromptSection> Sections,
     LlmOutputSchema OutputSchema,
     int MaxOutputTokens,
-    float Temperature);
+    float Temperature)
+{
+    /// <summary>Timeout of the calls of this plan (C16); null uses the provider's request timeout.</summary>
+    public TimeSpan? Timeout { get; init; }
+}

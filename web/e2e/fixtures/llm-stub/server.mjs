@@ -2,8 +2,8 @@ import http from 'node:http';
 import { createHash } from 'node:crypto';
 
 const MODEL = process.env.LLM_STUB_MODEL ?? 'qwen2.5:0.5b';
-const SCENARIOS = ['ask2', 'ready', 'garbage', 'slow', 'ask1', 'maxrounds'];
-const PIPELINE_SCENARIOS = ['pipeline-pass', 'pipeline-bounce1', 'pipeline-loop', 'pipeline-missing', 'pipeline-bad-edit', 'pipeline-slow'];
+const SCENARIOS = ['ask2', 'ready', 'garbage', 'slow', 'ask1', 'maxrounds', 'analyst-late'];
+const PIPELINE_SCENARIOS = ['pipeline-pass', 'pipeline-bounce1', 'pipeline-loop', 'pipeline-missing', 'pipeline-bad-edit', 'pipeline-slow', 'pipeline-retry-pass', 'pipeline-whole-file'];
 
 function sendJson(response, status, value) {
   response.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });
@@ -50,8 +50,11 @@ function pipelineOutput(stage, scenario, bounceCount) {
   };
   if (stage === 'implementer') return {
     edits: [
-      { path: 'README', kind: 'modify', search: scenario === 'pipeline-bad-edit' ? 'This text is not in README.' : 'Hello World!', replace: 'Hello TaskPilot!', content: null },
+      ...(scenario === 'pipeline-whole-file'
+        ? [{ path: 'README', kind: 'replaceFile', search: null, replace: null, content: '# TaskPilot\n\nHello TaskPilot!\n\nTaskPilot end-to-end fixture note.\n' }]
+        : [{ path: 'README', kind: 'modify', search: scenario === 'pipeline-bad-edit' ? 'This text is not in README.' : 'Hello World!', replace: 'Hello TaskPilot!', content: null },
       { path: 'docs/taskpilot-e2e.md', kind: 'create', search: null, replace: null, content: 'TaskPilot end-to-end fixture note.' },
+        ]),
     ], notes: 'Applied the requested greeting update.', missingContext: null,
   };
   const bounce = scenario === 'pipeline-loop' || (scenario === 'pipeline-bounce1' && bounceCount === 0);
@@ -94,6 +97,7 @@ export function createStubServer() {
   const counts = Object.fromEntries([...SCENARIOS, 'default'].map((scenario) => [scenario, 0]));
   const pipelineCounts = Object.fromEntries(PIPELINE_SCENARIOS.map((scenario) => [scenario, 0]));
   const bounceCounts = new Map();
+  const pipelineRuns = new Map();
   const memories = new Map();
   const server = http.createServer(async (request, response) => {
     const url = new URL(request.url ?? '/', 'http://localhost');
@@ -113,7 +117,7 @@ export function createStubServer() {
     if (request.method === 'POST' && url.pathname === '/__stub/reset') {
       for (const key of Object.keys(counts)) counts[key] = 0;
       for (const key of Object.keys(pipelineCounts)) pipelineCounts[key] = 0;
-      bounceCounts.clear(); memories.clear();
+      bounceCounts.clear(); pipelineRuns.clear(); memories.clear();
       sendJson(response, 200, { reset: true });
       return;
     }
@@ -130,11 +134,19 @@ export function createStubServer() {
         const scenario = pipelineScenario(title);
         pipelineCounts[scenario]++;
         memories.set(key, memoryContent(payload.messages));
+        const taskKey = key === 'unknown' ? title : key;
+        let taskRuns = pipelineRuns.get(taskKey);
+        if (!taskRuns) { taskRuns = { runs: 0, implementerCalls: 0 }; pipelineRuns.set(taskKey, taskRuns); }
+        if (stage === 'planner') { taskRuns.runs++; taskRuns.implementerCalls = 0; }
+        if (stage === 'implementer') taskRuns.implementerCalls++;
         const callCount = bounceCounts.get(key) ?? 0;
         bounceCounts.set(key, callCount + (stage === 'reviewer' ? 1 : 0));
         const respond = () => {
           if (response.destroyed) return;
-          const content = JSON.stringify(pipelineOutput(stage, scenario, callCount));
+          const effectiveScenario = scenario === 'pipeline-retry-pass' && taskRuns.runs > 1 ? 'pipeline-pass' : scenario;
+          const result = pipelineOutput(stage, effectiveScenario, callCount);
+          if (scenario === 'pipeline-retry-pass' && taskRuns.runs === 1 && stage === 'implementer') result.edits[0].search = 'This text is not in README.';
+          const content = JSON.stringify(result);
           sendJson(response, 200, { model: payload.model ?? MODEL, created_at: new Date(0).toISOString(), message: { role: 'assistant', content }, done: true, prompt_eval_count: 100, eval_count: 50 });
         };
         if (scenario === 'pipeline-slow') {
@@ -147,6 +159,18 @@ export function createStubServer() {
       }
       const scenario = scenarioFor(payload.messages);
       counts[scenario]++;
+      if (scenario === 'analyst-late') {
+        const delay = Math.max(0, Number.parseInt(process.env.STUB_ANALYST_LATE_MS ?? '5000', 10) || 0);
+        const timer = setTimeout(() => {
+          if (!response.destroyed) {
+            const content = JSON.stringify(analystOutput('ready', payload.messages));
+            sendJson(response, 200, { model: payload.model ?? MODEL, created_at: new Date(0).toISOString(), message: { role: 'assistant', content }, done: true, prompt_eval_count: 100 + roundsIn(payload.messages) * 10, eval_count: 50 });
+          }
+        }, delay);
+        response.on('close', () => clearTimeout(timer));
+        console.log(`scenario=${scenario} status=delayed`);
+        return;
+      }
       if (scenario === 'slow') {
         const timer = setTimeout(() => {
           if (!response.destroyed) {

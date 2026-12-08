@@ -11,6 +11,10 @@ public sealed class AgentRunCommands(AnalystRunQueuer queuer, AgentRunQueries qu
     public Task<Result<AgentRun>> QueueAnalystAsync(TaskItemId taskId, UserId userId, DateTimeOffset now, CancellationToken ct = default) =>
         queuer.QueueAsync(taskId, userId, now, ct);
 
+    public Task<Result<AgentRun>> QueueAnalystAsync(TaskItemId taskId, UserId userId, AgentRunTrigger mode, DateTimeOffset now,
+        CancellationToken ct = default) =>
+        queuer.QueueAsync(taskId, userId, mode, now, ct);
+
     /// <summary>How many times a cancellation that lost a race with the Worker's own write (Start, heartbeat, stage) is re-read and re-applied.</summary>
     public const int CancelAttempts = 3;
 

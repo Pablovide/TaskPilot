@@ -62,7 +62,7 @@ internal sealed class AgentApiServiceFixture
     public RefinementRound AddRound(int number, int questions = 1, bool answered = false, RefinementOutcome outcome = RefinementOutcome.Open)
     {
         var drafts = Enumerable.Range(0, questions).Select(i => new QuestionDraft($"Question {i}", CommentId.New())).ToList();
-        var round = RefinementRound.Create(Task.Id, number - 1, 3, Score.Create(5).Value, drafts, "Rationale.", AgentRunId.New(), Now).Value;
+        var round = RefinementRound.Create(Task.Id, number - 1, 3, number - 1, AnalystOptions.DefaultMaxManualRounds, false, Score.Create(5).Value, drafts, "Rationale.", AgentRunId.New(), Now).Value;
         Rounds.Items.Add(round);
         if (answered) foreach (var q in round.Questions) Assert.True(round.AnswerQuestion(q.Id, CommentId.New(), Now).IsSuccess);
         if (outcome != RefinementOutcome.Open) Assert.True(round.Evaluate(outcome, Score.Create(5).Value, "Evaluated.", AgentRunId.New(), Now).IsSuccess);

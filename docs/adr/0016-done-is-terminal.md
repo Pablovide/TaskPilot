@@ -1,6 +1,6 @@
 # ADR 0016 - Done is a terminal task status
 
-- Status: Accepted
+- Status: Superseded by 0135
 - Date: 2026-10-20
 
 ## Context

@@ -1,5 +1,5 @@
 import path from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import {
   API,
   apiAddLink,
@@ -11,6 +11,16 @@ import {
   apiRemoveLink,
   apiUpload,
   as,
+  expandSection,
+  sectionToggle,
+  outboundSkipReason,
+  repositoryPath,
+  restoreProvider,
+  useStubProvider,
+  waitAgentRun,
+  PUBLIC_REPO_URL,
+  SYNC_TIMEOUT_MS,
+  type Json,
   apiMove,
   archiveProject,
   cardLink,
@@ -22,16 +32,19 @@ import {
   makeBuffer,
   openBoard,
   openProjectBoard,
+  reloadApp,
   settleAfterDrag,
   signIn,
   type KanbanSessions,
   type ThrowawayProject,
 } from "./support";
 
-// Review artifacts (ADR 0064): one PNG per screen at 1440x900. The default resolves from the repo root.
+// Review artifacts (ADR 0064): one PNG per screen at 1440x900.
+// DECISION: the screens of earlier batches are not regenerated into docs/ any more (their defaults are under test-results/; set
+// the *_SCREENSHOT_DIR variables to refresh them). Only the post-3.8 screens are written to docs/.
 const dir = process.env.SCREENSHOT_DIR
   ? path.resolve(process.env.SCREENSHOT_DIR)
-  : path.resolve(__dirname, "../../docs/orchestration/walking-skeleton/screens");
+  : path.resolve(__dirname, "../test-results/screens/walking-skeleton");
 
 test("screenshots: login, projects, board, task detail", async ({ page }) => {
   await page.goto("/login");
@@ -59,7 +72,7 @@ test("screenshots: login, projects, board, task detail", async ({ page }) => {
 // The data is a project of its own with fixed card titles, so a re-run produces the same pictures (apart from dates and the key).
 const kanbanDir = process.env.KANBAN_SCREENSHOT_DIR
   ? path.resolve(process.env.KANBAN_SCREENSHOT_DIR)
-  : path.resolve(__dirname, "../../docs/orchestration/kanban-frontend/screens");
+  : path.resolve(__dirname, "../test-results/screens/kanban-frontend");
 
 type Seed = { score?: number; assignee?: { userId: string }; blocked?: string; description?: string };
 
@@ -167,7 +180,6 @@ test.describe("kanban screenshots", () => {
     await dialog.getByRole("combobox", { name: "Assignee" }).click();
     await dialog.getByRole("option", { name: /Ada/ }).click();
     await dialog.getByRole("textbox", { name: "Working branch" }).fill("feat/login-rate-limit");
-    await dialog.getByRole("textbox", { name: "Context note" }).fill("Grace is out until Monday. The limiter middleware is done, the tests still need writing.");
     await expect(dialog.getByRole("button", { name: "Reassign", exact: true })).toBeEnabled();
     await page.screenshot({ path: path.join(kanbanDir, "reassign-dialog.png") });
     await dialog.getByRole("button", { name: "Cancel" }).click();
@@ -186,7 +198,7 @@ test.describe("kanban screenshots", () => {
 // A project of its own with fixed titles, so a re-run produces the same pictures (apart from dates and the key).
 const attachmentsDir = process.env.ATTACHMENTS_SCREENSHOT_DIR
   ? path.resolve(process.env.ATTACHMENTS_SCREENSHOT_DIR)
-  : path.resolve(__dirname, "../../docs/orchestration/attachments-activity/screens");
+  : path.resolve(__dirname, "../test-results/screens/attachments-activity");
 
 test.describe("attachments and links screenshots", () => {
   let s: KanbanSessions;
@@ -259,10 +271,13 @@ test.describe("attachments and links screenshots", () => {
     await gotoApp(page, `/projects/${project.id}/tasks/${ids[MAIN]}`);
     await expect(page.getByRole("heading", { level: 1, name: MAIN })).toBeVisible();
     const aside = page.getByRole("complementary", { name: "Task details" });
+    // More than 3 links and activity entries: both start collapsed (F1).
+    await expandSection(page, "Links");
+    await expandSection(page, "Activity");
     await expect(aside.getByRole("list", { name: "Blocks", exact: true }).getByRole("listitem")).toHaveCount(2);
     await expect(aside.getByRole("list", { name: "Blocked by", exact: true })).toBeVisible();
     await expect(aside.getByRole("list", { name: "Depended on by", exact: true })).toBeVisible();
-    const files = page.locator("section[aria-labelledby=attachments-heading]");
+    const files = page.getByRole("region", { name: "Attachments", exact: true });
     await expect(files.getByRole("button", { name: "Download redirect-trace.har" })).toBeVisible();
     await expect(files.getByRole("button", { name: "Download login-error.png" })).toBeVisible();
     // created, edited, promoted, assigned, blocked, unblocked, comment, 2 uploads, 5 links added (4 outgoing + the removed one), 1 removed.
@@ -306,7 +321,8 @@ test.describe("attachments and links screenshots", () => {
 
   test("attachments section while a file is dragged over it", async ({ page }) => {
     await gotoApp(page, `/projects/${project.id}/tasks/${ids[MAIN]}`);
-    const files = page.locator("section[aria-labelledby=attachments-heading]");
+    // The drop target is the dashed box inside the Attachments section.
+    const files = page.getByRole("region", { name: "Attachments", exact: true }).locator("div.border-dashed");
     await expect(files.getByRole("button", { name: "Download login-error.png" })).toBeVisible();
     // Plain HTML drag events (A7): dispatch dragenter and dragover with a file in the data transfer, no mouse involved.
     const dataTransfer = await page.evaluateHandle(() => {
@@ -321,5 +337,106 @@ test.describe("attachments and links screenshots", () => {
     await files.scrollIntoViewIfNeeded();
     await page.screenshot({ path: path.join(attachmentsDir, "attachments-drop.png") });
     await files.dispatchEvent("dragleave", { dataTransfer });
+  });
+});
+
+// Post-3.8 screens (F1, F2, F3, F4): 1440x900 PNGs in docs/orchestration/post-38-fixes/screens.
+const post38Dir = path.resolve(__dirname, "../../docs/orchestration/post-38-fixes/screens");
+const SECTIONS = ["Description", "Attachments", "Refinement", "Comments", "Activity", "Links", "Task memory"];
+
+test.describe("post-3.8 screenshots", () => {
+  let s: KanbanSessions;
+  let project: ThrowawayProject;
+  let previous: Json | null = null;
+
+  test.beforeAll(async ({ playwright, baseURL }) => {
+    const ctx = await playwright.request.newContext({ baseURL });
+    s = await kanbanSessions(ctx);
+    project = await createThrowawayProject(ctx, s.admin, [s.ada, s.grace]);
+    previous = await useStubProvider(ctx, s.admin);
+    await ctx.dispose();
+  });
+
+  test.afterAll(async ({ playwright, baseURL }) => {
+    const ctx = await playwright.request.newContext({ baseURL });
+    await restoreProvider(ctx, s.admin, previous);
+    await archiveProject(ctx, s.admin, project.id);
+    await ctx.dispose();
+  });
+
+  test.beforeEach(async ({ page }) => {
+    await signIn(page);
+  });
+
+  const shot = async (page: Page, name: string) => {
+    await page.mouse.move(0, 0);
+    await page.screenshot({ path: path.join(post38Dir, `${name}.png`) });
+  };
+
+  test("task detail expanded and collapsed", async ({ page, request }) => {
+    const { task } = await apiCreateTask(request, s.admin, project.id, "Rework the login redirect", "The redirect works locally but not behind the reverse proxy.");
+    expect((await apiUpload(request, s.admin, task.id, { name: "redirect-trace.har", buffer: makeBuffer(2048) })).status()).toBe(201);
+    const comment = await request.post(`${API}/tasks/${task.id}/comments`, { headers: as(s.ada), data: { body: "Repro steps attached." } });
+    expect(comment.status()).toBe(201);
+    await gotoApp(page, `/projects/${project.id}/tasks/${task.id}`);
+    for (const name of SECTIONS) await expandSection(page, name);
+    await shot(page, "task-detail-expanded");
+    for (const name of SECTIONS) {
+      await sectionToggle(page, name).click();
+      await expect(sectionToggle(page, name)).toHaveAttribute("aria-expanded", "false");
+    }
+    await shot(page, "task-detail-collapsed");
+  });
+
+  test("agent run with Retry", async ({ page, request }) => {
+    test.setTimeout(240_000);
+    const skip = await outboundSkipReason(request);
+    test.skip(skip !== null, skip ?? "");
+    const repo = repositoryPath(project.id);
+    const linked = await request.post(repo, { headers: as(s.admin), data: { url: PUBLIC_REPO_URL, defaultBranch: "master" } });
+    expect(linked.status(), await linked.text()).toBe(201);
+    await expect.poll(async () => (await (await request.get(repo, { headers: as(s.admin) })).json()).syncStatus,
+      { timeout: SYNC_TIMEOUT_MS, intervals: [500, 1000, 2000] }).toBe("Succeeded");
+    const created = await apiCreateTask(request, s.admin, project.id, "Update the greeting [stub:pipeline-bad-edit]", "Change the README greeting.");
+    const moved = await apiMove(request, s.admin, created.task.id, created.etag, { to: "ToDo", score: 3 });
+    const handover = await request.put(`${API}/tasks/${created.task.id}/assignee`, {
+      headers: as(s.admin, { "If-Match": moved.etag }),
+      data: { assignee: { kind: "Agent" }, workingBranch: "e2e/screens", instruction: "Change the greeting." },
+    });
+    expect(handover.status(), await handover.text()).toBe(202);
+    expect((await waitAgentRun(request, s.admin, (await handover.json()).id, 180_000)).status).toBe("Escalated");
+    await gotoApp(page, `/projects/${project.id}/tasks/${created.task.id}`);
+    await expandSection(page, "Agent run");
+    const retry = page.getByRole("region", { name: "Agent run" }).getByRole("button", { name: "Retry", exact: true });
+    await expect(retry).not.toHaveAttribute("aria-disabled", "true");
+    await retry.scrollIntoViewIfNeeded();
+    await shot(page, "agent-run-retry");
+  });
+
+  test("refinement with Run analyst again", async ({ page, request }) => {
+    const { task } = await apiCreateTask(request, s.admin, project.id, "Payment settings page [stub:ask1]", "Build a payment settings page.");
+    const queued = await request.post(`${API}/tasks/${task.id}/analyst-runs`, { headers: as(s.admin) });
+    expect(queued.status(), await queued.text()).toBe(202);
+    await waitAgentRun(request, s.admin, (await queued.json()).id);
+    await gotoApp(page, `/projects/${project.id}/tasks/${task.id}`);
+    const again = page.getByRole("button", { name: "Run analyst again" });
+    await expect(again).not.toHaveAttribute("aria-disabled", "true");
+    await again.scrollIntoViewIfNeeded();
+    await shot(page, "refinement-run-again");
+  });
+
+  test("board with a Done card dragged back", async ({ page, request }) => {
+    const created = await apiCreateTask(request, s.admin, project.id, "Set up the CI cache");
+    let etag = (await apiMove(request, s.admin, created.task.id, created.etag, { to: "ToDo", score: 3 })).etag;
+    etag = (await apiAssign(request, s.admin, created.task.id, etag, s.ada.userId)).etag;
+    for (const to of ["Doing", "Review", "Done"]) etag = (await apiMove(request, s.admin, created.task.id, etag, { to })).etag;
+    await openProjectBoard(page, project.id);
+    await dragCard(page, "Set up the CI cache", { column: "ToDo" });
+    await expect(column(page, "ToDo").getByRole("link", { name: "Set up the CI cache", exact: true })).toBeVisible();
+    await expect.poll(async () => (await apiGetTask(request, s.admin, created.task.id)).task.status).toBe("ToDo");
+    // Reload so the picture shows the settled card, not the drag overlay of the drop animation.
+    await reloadApp(page);
+    await expect(column(page, "ToDo").getByRole("link", { name: "Set up the CI cache", exact: true })).toBeVisible();
+    await shot(page, "board-done-dragged-back");
   });
 });

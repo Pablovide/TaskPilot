@@ -68,6 +68,7 @@ Domain command to operationId matrix. Public domain commands with no operation a
 | tasks | `RemoveLink` | DELETE | `/tasks/{taskId}/links/{linkId}` | could | `TaskItem.RemoveLink` | ProjectAccess |
 | tasks | `ListAttachments` | GET | `/tasks/{taskId}/attachments` | should | `query` | ProjectAccess |
 | tasks | `UploadAttachment` | POST | `/tasks/{taskId}/attachments` | should | `TaskItem.AddAttachment` | ProjectAccess |
+| tasks | `RemoveAttachment` | DELETE | `/tasks/{taskId}/attachments/{attachmentId}` | should | `TaskItem.RemoveAttachment` | ProjectAccess |
 | tasks | `DownloadAttachment` | GET | `/tasks/{taskId}/attachments/{attachmentId}/content` | should | `query` | ProjectAccess |
 | tasks | `ListTaskActivity` | GET | `/tasks/{taskId}/activity` | should | `query` | ProjectAccess |
 | agents | `ListRefinementRounds` | GET | `/tasks/{taskId}/refinement-rounds` | must | `query` | ProjectAccess |
@@ -78,6 +79,7 @@ Domain command to operationId matrix. Public domain commands with no operation a
 | agents | `ListTaskAgentRuns` | GET | `/tasks/{taskId}/agent-runs` | must | `query` | ProjectAccess |
 | agents | `GetAgentRun` | GET | `/agent-runs/{runId}` | must | `query` | ProjectAccess |
 | agents | `CancelAgentRun` | POST | `/agent-runs/{runId}/cancellation` | must | `AgentRun.Cancel` | ProjectAccess |
+| agents | `RetryAgentRun` | POST | `/agent-runs/{runId}/retry` | must | `AgentRun.Queue` | ProjectAccess |
 | agents | `GetAgentRunProposal` | GET | `/agent-runs/{runId}/proposal` | must | `query` | ProjectAccess |
 | agents | `DownloadAgentRunProposalPatch` | GET | `/agent-runs/{runId}/proposal/patch` | must | `query` | ProjectAccess |
 | agents | `ApproveAgentRunProposal` | POST | `/agent-runs/{runId}/proposal/approval` | could | `AgentRun.ApproveProposal (requested)` | ProjectAccess |
@@ -86,13 +88,13 @@ Domain command to operationId matrix. Public domain commands with no operation a
 | agents | `ListTaskSummaries` | GET | `/tasks/{taskId}/summaries` | should | `query` | ProjectAccess |
 | agents | `AddTaskSummary` | POST | `/tasks/{taskId}/summaries` | should | `TaskItem.AddSummary` | ProjectAccess |
 
-`x-domain-command` may list alternatives (`A | B`); each alternative is a covered command. `MoveTask` is the `TaskTransitions.ForDrag` policy and runs `StartDoing`, `SendToReview`, `ReturnToDoing`, `Complete` or `ReturnToBacklog`.
+`x-domain-command` may list alternatives (`A | B`); each alternative is a covered command. `MoveTask` is the `TaskTransitions.ForDrag` policy and runs `StartDoing`, `SendToReview`, `ReturnToDoing`, `Complete`, `ReturnToBacklog` or `ReturnToToDo`.
 Requirements source: no document with MoSCoW priorities exists in the repository, so `x-moscow` was only checked for internal consistency.
 
 ## Implementation status (runtime, after tasks 3.7 + 3.8)
 
 Derived from the controllers: an operation is implemented when its action no longer returns `NotImplementedYet()` (501
-`Common.NotImplemented`). 67 operations since 3.7/3.8 added `DownloadAgentRunProposalPatch`. 64 of 67 operations are implemented (38 after 3.2, + 5 in 3.4, + 3 in 3.5a phase 1, + 6 in 3.5b, + 8 in 3.6, + 4 in 3.7/3.8: `GetAgentRunProposal`, `DownloadAgentRunProposalPatch`, `ListTaskSummaries`, `AddTaskSummary`; `AssignTask` was already counted and now also serves the agent paths). The prompt of 3.7/3.8 expected 65; the real count is 64 because `AssignTask` was not a 501 operation before (only its agent branch was).
+`Common.NotImplemented`). 69 operations since the post-3.8 batch added `RemoveAttachment` and `RetryAgentRun` (both implemented by that batch: **66 of 69 implemented**); 67 after 3.7/3.8 added `DownloadAgentRunProposalPatch`. 64 of 67 operations are implemented (38 after 3.2, + 5 in 3.4, + 3 in 3.5a phase 1, + 6 in 3.5b, + 8 in 3.6, + 4 in 3.7/3.8: `GetAgentRunProposal`, `DownloadAgentRunProposalPatch`, `ListTaskSummaries`, `AddTaskSummary`; `AssignTask` was already counted and now also serves the agent paths). The prompt of 3.7/3.8 expected 65; the real count is 64 because `AssignTask` was not a 501 operation before (only its agent branch was).
 
 | Status | Operations |
 |---|---|
@@ -102,6 +104,7 @@ Derived from the controllers: an operation is implemented when its action no lon
 | Implemented in 3.7/3.8 | `AssignTask` agent paths (human -> agent hand-over and first assignment to the agent: 202 with the queued Pipeline run; agent -> human refused with 409 `Tasks.AgentRunActive` while a run is active, ADR 0127), `GetAgentRunProposal`, `DownloadAgentRunProposalPatch`, `ListTaskSummaries`, `AddTaskSummary` (ADR 0132) |
 | Implemented in 3.4 (attachments, links, activity) | `UploadAttachment` (streamed multipart, 10 MiB, 413 before buffering, ADR 0090), `ListAttachments`, `DownloadAttachment` (always `attachment`, `nosniff`), `AddLink` (same-project target, `Tasks.LinkTargetInvalid`, ADR 0091), `RemoveLink` (If-Match). `ListTaskActivity` (since 2.7) now returns entries written by the in-process handlers (ADRs 0086, 0089) |
 | Implemented in 3.6 (analyst agent + shared runtime; ADRs 0113-0122) | `QueueAnalystRun` (202, pre-checks of C11, budget from the provider config), `ListRefinementRounds` (with `analyst` availability), `GetRefinementRound`, `AnswerRefinementQuestion` (`RefinementAnswerResult`, re-evaluation after the last answer), `ConfirmRefinementScore`, `ListTaskAgentRuns`, `GetAgentRun` (`Retry-After` while active), `CancelAgentRun` (cooperative, `Agents.RunNotActive`). `GetBoard` cards carry `activeRun` |
+| Implemented in the post-3.8 fixes (ADRs 0135-0144) | `RemoveAttachment` (204, `If-Match` required, file deleted after the commit, orphan cleanup on Api start, ADR 0136/0142), `RetryAgentRun` (202 + the new run, C10 pre-check order, ADR 0141). Changed: `MoveTask` (C2 table: ToDo/Backlog from any status, Done reopen, optional `score`, 409 `Tasks.AgentRunActive` on a status change while a run is active, ADR 0135/0142), `QueueAnalystRun` (optional body `{ mode: normal \| retry }`, ADR 0139), `AssignTask` (`contextNote` optional and deprecated, ADR 0137), `GetAgentRun` (`trigger`, `retryOf`, `failureDetail`) |
 | Still 501 | `ApproveAgentRunProposal` (Could; M14, applying a patch is the post-CAT3 feature buffer), `ListTaskCheckpoints` and `AddTaskCheckpoint` (8b, Should) |
 | Implemented in 3.2 (users, RBAC) | `ChangeMyPassword`, `CreateUser`, `ListUsers`, `GetUser` (with teams, ADR 0075), `ChangeUserRole`, `DeactivateUser`, `ReactivateUser`, `CreateProject`, `GetProject`, `ArchiveProject`, `UnarchiveProject`, `ListProjectAccess`, `GrantProjectAccess`, `RevokeProjectAccess`, `ListProjectMembers`, `ListTeams`, `CreateTeam`, `GetTeam`, `AddTeamMember`, `RemoveTeamMember`. Every action's authorization level is pinned to `x-authz` by `AuthorizationParityTests` (ADR 0072) |
 | Implemented in 3.5a phase 1 (AI provider, Ollama) | `GetAiProvider` (404 `Agents.ProviderNotConfigured` until configured), `ConfigureAiProvider` (upsert 201/200, write-only AES-GCM-protected `apiKey`, 409 after lost save races), `TestAiProvider` (real structured completion through `ILlmClient`, fixed sanitized messages, 5 per minute per administrator). Commercial is stored but answers "not supported yet" until phase 2 (Anthropic API) |
@@ -118,7 +121,7 @@ The 3.1 task operations now have a client in `web/` (ADRs 0080, 0082, 0084). `If
 | `CreateTask` | board "+ New task" dialog | none (contract) |
 | `MoveTask` | board drag and drop, keyboard drag, "Move to..." menu, Backlog -> ToDo score dialog | board card `version` |
 | `UpdateTask` | board reorder inside a column (`position`); task detail title / description edit | card `version` / task `ETag` |
-| `AssignTask` | task detail Assign / Reassign (human, and the AI Agent step of dialog 05 since 3.7/3.8: instruction, branch, context note); board drop on Doing without assignee | task `ETag` / card `version` |
+| `AssignTask` | task detail Assign / Reassign (human, and the AI Agent step of dialog 05 since 3.7/3.8: instruction, branch); board drop on Doing without assignee | task `ETag` / card `version` |
 | `BlockTask`, `UnblockTask` | task detail "Flag as blocked" / "Clear block" | task `ETag` |
 | `AddComment` | task detail composer and Reply (`replyTo`) | none (contract) |
 | `EditComment` | task detail Edit on the current user's own human comments | task `ETag` (ADR 0039) |
@@ -136,7 +139,7 @@ The 3.1 task operations now have a client in `web/` (ADRs 0080, 0082, 0084). `If
 | `Project.MarkSyncStarted`, `Project.RecordSyncSucceeded`, `Project.RecordSyncFailed`, `Project.ReserveTaskNumber` | Worker or task-creation internals, no actor |
 | `Project.HasAccess`, `Team.HasMember` | Queries used for authorization |
 | Project rename/description/key edit, team rename/delete | No domain method |
-| `TaskItem.StartDoing`, `SendToReview`, `ReturnToDoing`, `Complete`, `ReturnToBacklog` | Reached only through `MoveTask` (R5) |
+| `TaskItem.StartDoing`, `SendToReview`, `ReturnToDoing`, `Complete`, `ReturnToBacklog`, `ReturnToToDo` | Reached only through `MoveTask` (R5) |
 | `TaskItem.EscalateForMissingContext` | Agent-driven; a human drag never maps to it (ADR 0015) |
 | `TaskItem.PromoteToToDo` (automatic) | Also run by the Worker's `AnalystRunHandler` in the unit of work that makes the round Ready (3.6); `PromoteTask` is the manual retry path after `Tasks.Blocked` |
 | `ActivityEntry.Create` | Written by in-process event handlers; API reads only |
@@ -155,5 +158,5 @@ Not edited in this task; see each `ws<N>-report.md` and `review1-coverage-notes.
 - (Closed in 3.5b: the keep / replace / clear option of `Project.UpdateRepositoryLink`, ADR 0103.) Project edit method (Won't in 3.2: project rename/edit, team rename/delete, user hard delete, self-registration).
 - `TaskItem.Edit(title, description, now)`; `TaskErrors.TaskNotFound`. (Closed in 3.4: `TaskErrors.AttachmentNotFound`, plus `AttachmentContentMissing` and `LinkTargetInvalid`.)
 - `ProposalAlreadyApproved`, `AgentRun.ApproveProposal` (M14, post-CAT3). (Closed in 3.6 WS0: `AgentErrors.RunAlreadyActive`, plus `AgentErrors.RunNotActive`; closed in 3.7/3.8: `Agents.ProposalNotFound` (404, ADR 0132).)
-- A retry command or `SameAssignee` relaxation after a terminal pipeline run. (Closed in 3.6 WS0: `Refinement.AlreadyPromoted` is a DomainError; the application still checks the task status because the round cannot see it.)
+- A retry command or `SameAssignee` relaxation after a terminal pipeline run: closed post-3.8 by `RetryAgentRun` (ADR 0141); `SameAssignee` stays. (Earlier closed item in 3.6 WS0: `Refinement.AlreadyPromoted` is a DomainError; the application still checks the task status because the round cannot see it.)
 - (Closed in 3.7/3.8: the `AssignTask` 202 carries the queued run, published after commit by the hand-over service (ADR 0127); gap G4 (first assignment to the agent = `Assign(caller)` + `Reassign(Agent)`) and G7 (hand-over allowed only from ToDo or Doing, `Tasks.AgentHandoverNotAllowed`) of `task-status.md`.)

@@ -36,6 +36,7 @@ public sealed class StructuredCallHelper(
         var invalidOutputs = 0;
         var providerRetries = 0;
         var templateRecorded = false;
+        string? lastViolation = null;
 
         while (true)
         {
@@ -66,6 +67,7 @@ public sealed class StructuredCallHelper(
             var request = retryMessages.Count == 0
                 ? rendered.Request
                 : rendered.Request with { Messages = [.. rendered.Request.Messages, .. retryMessages] };
+            request = request with { Timeout = plan.Timeout };
             calls++;
             // Prompts and outputs go only to Detail (Debug, Development only, R6); never to the Information line.
             log.Detail(run.Id, "prompt", PromptText(request));
@@ -94,7 +96,7 @@ public sealed class StructuredCallHelper(
 
             await hooks.CommitRun(new RunUsageCommit(plan.Template.ToString(), usage, model, at), CancellationToken.None);
 
-            var step = Classify(result, validate, ref providerRetries);
+            var step = Classify(run.Kind, result, validate, ref providerRetries);
             var outcomeClass = overrun ? AgentCallOutcome.TokenBudgetExceeded : step.Outcome;
             // Review 1 R1-11: the provider call of this structured call (1..n) and the run attempt are separate fields, so the
             // calls of a re-executed run can be told apart.
@@ -114,10 +116,11 @@ public sealed class StructuredCallHelper(
             if (step.RetryDetail is { } detail)
             {
                 invalidOutputs++;
+                lastViolation = step.Outcome == AgentCallOutcome.InvalidOutput ? "The output did not match the schema." : Summarize(detail);
                 if (invalidOutputs > InvalidOutputRetries)
                 {
                     return StructuredCallResult.Terminal<T>(
-                        AgentRunOutcome.Escalated(EscalationKind.Blocked, AgentRunReasons.InvalidOutput), calls);
+                        AgentRunOutcome.Escalated(EscalationKind.Blocked, AgentRunReasons.InvalidOutput).WithDetail(lastViolation), calls);
                 }
 
                 retryMessages.Add(new LlmMessage(LlmMessageRole.User, RetryMessage(detail)));
@@ -138,6 +141,16 @@ public sealed class StructuredCallHelper(
     public static string RetryMessage(string detail) =>
         $"Your previous answer was rejected: {detail.Trim()} Answer again with only a JSON object that matches the requested schema.";
 
+    // C15: the first line of a violation (inside its section when it has one), without control characters. Violations are fixed
+    // texts except an edit's path; closest lines and other hints are never part of it.
+    private static string Summarize(string violation)
+    {
+        var line = violation.Split('\n').FirstOrDefault(l => !l.StartsWith("<section", StringComparison.Ordinal)) ?? string.Empty;
+        line = line.Replace("&lt;", "<", StringComparison.Ordinal).Replace("&gt;", ">", StringComparison.Ordinal)
+            .Replace("&amp;", "&", StringComparison.Ordinal);
+        return new string([.. line.Where(c => !char.IsControl(c))]).TrimEnd('.');
+    }
+
     private static string PromptText(LlmRequest request) =>
         "SYSTEM:\n" + request.SystemPrompt
         + string.Concat(request.Messages.Select(m => $"\n{m.Role.ToString().ToUpperInvariant()}:\n{m.Content}"));
@@ -145,7 +158,7 @@ public sealed class StructuredCallHelper(
     private static AgentRunOutcome TokenBudgetOutcome() =>
         AgentRunOutcome.Escalated(EscalationKind.TokenBudget, AgentRunReasons.TokenBudgetExceeded);
 
-    private Step Classify<T>(LlmResult<T> result, Func<T, string?> validate, ref int providerRetries)
+    private Step Classify<T>(AgentRunKind kind, LlmResult<T> result, Func<T, string?> validate, ref int providerRetries)
     {
         if (result.IsSuccess)
         {
@@ -154,6 +167,19 @@ public sealed class StructuredCallHelper(
             return violation is null
                 ? new Step(AgentCallOutcome.Success, null, null, null)
                 : new Step(AgentCallOutcome.ValidationFailed, string.IsNullOrWhiteSpace(violation) ? "The output broke a rule." : violation, null, null);
+        }
+
+        // C15, C16: a timeout is reported as one and not retried (a retry would spend the run timeout). DECISION: a Pipeline run
+        // escalates Blocked (a human sees it and retries); an analyst run, which has no escalation flow, fails.
+        if (result.Failure.IsTimeout)
+        {
+            return new Step(
+                AgentCallOutcome.ProviderTimeout,
+                null,
+                null,
+                kind == AgentRunKind.Pipeline
+                    ? AgentRunOutcome.Escalated(EscalationKind.Blocked, AgentRunReasons.ProviderTimeout)
+                    : AgentRunOutcome.Failed(AgentRunReasons.ProviderTimeout));
         }
 
         var code = result.Failure.Error.Code;

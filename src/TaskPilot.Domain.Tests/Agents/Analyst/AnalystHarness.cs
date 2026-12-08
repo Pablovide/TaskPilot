@@ -47,7 +47,7 @@ internal sealed class AnalystHarness
 
     public TaskItem Task { get; }
 
-    public AgentRun Run { get; }
+    public AgentRun Run { get; private set; }
 
     public AiProviderConfig Provider { get; }
 
@@ -86,6 +86,15 @@ internal sealed class AnalystHarness
     public static AnalystOutput Ready(int score = 5, string rationale = Rationale) => new([], ScoreOf(score), true, rationale);
 
     public static AnalystOutput NotReady(params string[] questions) => new(questions, ScoreOf(5), false, Rationale);
+
+    /// <summary>Replaces <see cref="Run"/> with a Running manual retry.</summary>
+    public void UseRetryRun()
+    {
+        Run = AgentRun.Queue(
+            Task.Id, AgentRunKind.Analyst, 10_000, RunLimits.Default, Actor.Human(Reporter), Created, AgentRunTrigger.Retry).Value;
+        Ok(Run.Start(Created));
+        Run.ClearDomainEvents();
+    }
 
     public AnalystRunHandler Handler() =>
         new(Rounds, Tasks, Projects, Repository, Options, Log, Memory);
@@ -130,7 +139,7 @@ internal sealed class AnalystHarness
         var drafts = questions
             .Select(q => new QuestionDraft(q, Task.AddComment(Actor.Agent(), $"Question: {q}", null, Created).Value.Id))
             .ToList();
-        var round = RefinementRound.Create(Task.Id, Rounds.Items.Count, Options.MaxRounds, ScoreOf(3), drafts, "Earlier rationale.", AgentRunId.New(), Created).Value;
+        var round = RefinementRound.Create(Task.Id, Rounds.Items.Count, Options.MaxRounds, Rounds.Items.Count, AnalystOptions.DefaultMaxManualRounds, false, ScoreOf(3), drafts, "Earlier rationale.", AgentRunId.New(), Created).Value;
         round.ClearDomainEvents();
         Rounds.Items.Add(round);
         Task.ClearDomainEvents();

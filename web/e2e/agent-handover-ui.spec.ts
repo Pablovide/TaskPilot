@@ -4,7 +4,7 @@ import { expect, test, type APIRequestContext, type Locator, type Page } from "@
 import {
   API, PUBLIC_REPO_URL, SYNC_TIMEOUT_MS, apiAssign, apiCreateTask, apiGetTask, apiMove, archiveProject,
   as, createThrowawayProject, gotoApp, kanbanSessions, outboundSkipReason, repositoryPath, restoreProvider, signIn,
-  useStubProvider, waitAgentRun, type ApiSession, type Json, type KanbanSessions, type ThrowawayProject,
+  useStubProvider, waitAgentRun, expandSection, type ApiSession, type Json, type KanbanSessions, type ThrowawayProject,
 } from "./support";
 
 // Hand-over UI (P10, C20-C27): dialog 05 agent step, run panel, board chip, proposal and diff, task memory. Screenshots at
@@ -70,7 +70,6 @@ async function fillAgentStep(page: Page) {
   await dialog.getByRole("group", { name: "New assignee" }).getByText("AI Agent", { exact: true }).click();
   await dialog.getByLabel("Instruction for the AI Agent").fill("Implement the retry helper.");
   await dialog.getByLabel("Working branch").fill("e2e/pipeline");
-  await dialog.getByLabel("Context note").fill("Payment retries must only cover transient errors.");
   const submit = dialog.getByRole("button", { name: "Reassign to AI Agent" });
   await expect(submit).toBeEnabled();
   await expect(submit).not.toHaveAttribute("aria-disabled", "true");
@@ -132,7 +131,6 @@ test.describe("agent hand-over UI (P10, C20-C27)", () => {
     const humanDialog = page.getByRole("dialog");
     await humanDialog.getByRole("option", { name: /Ada Lovelace/ }).click();
     await humanDialog.getByLabel("Working branch").fill("e2e/pipeline");
-    await humanDialog.getByLabel("Context note").fill("Returning this task for review.");
     await humanDialog.getByRole("button", { name: "Reassign", exact: true }).click();
     await expect(humanDialog).toBeHidden();
     await expect.poll(async () => (await apiGetTask(request, admin, task.id)).task.assignee).toMatchObject({ kind: "Human", userId: sessions.ada.userId });
@@ -163,6 +161,8 @@ test.describe("agent hand-over UI (P10, C20-C27)", () => {
     expect((await waitAgentRun(request, admin, run.id as string, 60_000)).status).toBe("Escalated");
     await gotoApp(page, `/projects/${project.id}/tasks/${task.id}`);
     const panel = runPanel(page);
+    // A finished run starts collapsed (F1).
+    await expandSection(page, "Agent run");
     await expect(panel.getByText("Escalated", { exact: true })).toBeVisible({ timeout: 30_000 });
     await expect(panel.getByText("Question for a human: Which file holds the greeting text?").first()).toBeVisible();
     const memory = page.getByRole("region", { name: "Task memory" });
@@ -179,6 +179,8 @@ test.describe("agent hand-over UI (P10, C20-C27)", () => {
     const run = await apiHandOver(request, task);
     await gotoApp(page, `/projects/${project.id}/tasks/${task.id}`);
     const panel = runPanel(page);
+    // Expanded while the run is active, collapsed if it had already finished (F1).
+    await expandSection(page, "Agent run");
     await expect(panel.getByText("Succeeded", { exact: true })).toBeVisible({ timeout: 120_000 });
     for (const stage of ["Planner", "Implementer"]) await expect(chip(panel, stage)).toContainText("done");
     await expect(chip(panel, "Reviewer")).toContainText("passed");
@@ -200,5 +202,37 @@ test.describe("agent hand-over UI (P10, C20-C27)", () => {
 
     const memory = page.getByRole("region", { name: "Task memory" });
     await expect(memory.getByRole("list", { name: "Summaries, newest first" }).getByRole("listitem").first()).toContainText("Completed");
+  });
+
+  test("reassign dialog and hand-over dialog have no context note textbox", async ({ page, request }) => {
+    const task = await seed(request, "pipeline-slow");
+    await gotoApp(page, `/projects/${project.id}/tasks/${task.id}`);
+    await page.getByRole("button", { name: "Reassign", exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByLabel("Working branch")).toBeVisible();
+    await expect(dialog.getByRole("textbox", { name: /context note/i })).toHaveCount(0);
+    await dialog.getByRole("group", { name: "New assignee" }).getByText("AI Agent", { exact: true }).click();
+    await expect(dialog.getByLabel("Instruction for the AI Agent")).toBeVisible();
+    await expect(dialog.getByRole("textbox", { name: /context note/i })).toHaveCount(0);
+  });
+
+  test("retry button on escalated run with instruction", async ({ page, request }) => {
+    test.setTimeout(240_000);
+    const task = await seed(request, "pipeline-retry-pass");
+    const first = await apiHandOver(request, task);
+    expect((await waitAgentRun(request, admin, first.id as string, 120_000)).status).toBe("Escalated");
+    await gotoApp(page, `/projects/${project.id}/tasks/${task.id}`);
+    await expandSection(page, "Agent run");
+    const panel = runPanel(page);
+    await expect(panel.getByText("Escalated: Blocked")).toBeVisible();
+    await expect(panel.getByText(/^Reason: /)).toBeVisible();
+    await expect(panel.getByText(/^Detail: Edit #\d+ \(README\)/)).toBeVisible();
+    await panel.getByRole("textbox", { name: "Additional instruction" }).fill("Copy the greeting exactly.");
+    const retry = panel.getByRole("button", { name: "Retry", exact: true });
+    await expect(retry).not.toHaveAttribute("aria-disabled", "true");
+    await retry.click();
+    await expect(panel.getByText("Succeeded", { exact: true })).toBeVisible({ timeout: 120_000 });
+    await expandSection(page, "Task memory");
+    await expect(page.getByRole("region", { name: "Task memory" })).toContainText("Retry instruction: Copy the greeting exactly.");
   });
 });

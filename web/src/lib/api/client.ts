@@ -222,7 +222,7 @@ export const moveTask = (taskId: string, body: MoveTaskRequest, ifMatch: string)
 export const promoteTask = (taskId: string, body: PromoteTaskRequest, ifMatch: string) =>
   taskRequest(`${taskPath(taskId)}/promotion`, writeInit("POST", body, ifMatch)); // PromoteTask
 
-/** First assignment `{ assignee }`, or reassign with `workingBranch` + `contextNote`; If-Match required. Human assignees only (F1). */
+/** First assignment `{ assignee }`, or reassign with `workingBranch`; If-Match required. Human assignees only (F1). */
 export const assignTask = (taskId: string, body: AssignTaskRequest, ifMatch: string) =>
   taskRequest(`${taskPath(taskId)}/assignee`, writeInit("PUT", body, ifMatch)); // AssignTask
 
@@ -253,6 +253,10 @@ export const listProjectMembers = (projectId: string) =>
 /** 201; append-only, no If-Match. The task version moves: callers refetch the task. */
 export const addLink = (taskId: string, body: AddLinkRequest) =>
   request<TaskLink>(`${taskPath(taskId)}/links`, writeInit("POST", body)); // AddLink
+
+/** 204; If-Match required (the task ETag). */
+export const removeAttachment = (taskId: string, attachmentId: string, ifMatch: string) =>
+  request<void>(`${taskPath(taskId)}/attachments/${encodeURIComponent(attachmentId)}`, writeInit("DELETE", undefined, ifMatch)); // RemoveAttachment
 
 /** 204; If-Match required (the task ETag). */
 export const removeLink = (taskId: string, linkId: string, ifMatch: string) =>

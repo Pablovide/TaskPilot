@@ -2498,7 +2498,7 @@
           "tasks"
         ],
         "summary": "Move a task to another column",
-        "description": "The single status-change endpoint (R5, ADR 0038). `TaskTransitions.ForDrag(from, to)` is a policy, not a command: it resolves which of the six board commands runs\n(T-34, ADR 0015 as superseded by ADR 0069), then the API invokes that command on the aggregate:\n`Backlog->ToDo` `TaskItem.PromoteManually`, `ToDo->Doing` `TaskItem.StartDoing`, `Doing->Review` `TaskItem.SendToReview`,\n`Review->Doing` `TaskItem.ReturnToDoing`, `Review->Done` `TaskItem.Complete`, `ToDo|Doing|Review->Backlog`\n`TaskItem.ReturnToBacklog`. Any other pair, including `to` equal to the current status, is 409 `Tasks.InvalidTransition`\n(reordering inside a column is `UpdateTask` `position`). Every change raises `TaskStatusChanged`. Rules: T-04..T-10, T-11 (a blocked task\ncannot move forward but may go back, ADR 0017), Done is terminal (ADR 0016). `EscalateForMissingContext` is agent-driven and not exposed.\n\n`Backlog->ToDo` by a human (ADR 0069): `score` is REQUIRED (`Tasks.ScoreRequired`, 400) and must be one of 1, 2, 3, 5, 8, 13\n(`Common.ScoreInvalid`, 400); it becomes the task's score. The refinement-based `PromoteTask` stays available as the other path\nto ToDo. On every other move `score` is rejected (`Tasks.ScoreNotAllowed`, 400) so a client never believes it was stored.\nGuards of `PromoteManually` in order: status Backlog (`Tasks.InvalidTransition`), human actor (`Tasks.ManualPromotionRequiresHuman`,\nunreachable through the API where the actor is always the caller), not blocked (`Tasks.Blocked`).\n\n`position` (optional) is applied with `TaskItem.Move` BEFORE the status command, in the same unit of work (a task in Done refuses\n`Move` with `Tasks.TaskClosed`, so applying it after `Complete` would always fail). When `to` is `Done`, `position` is ignored\nand the card keeps its current `position`. When `position` is omitted the server appends the card to the end of the target\ncolumn (the domain does not recompute `position` on status change, A-11.5). NaN, Infinity or an out-of-range `position` is a 400.\n\nOrder of checks and concurrency as in `UpdateTask`: 404, 409 `Projects.Archived`, 412 (stale `If-Match`, before domain rules),\nthen the rules; the write is conditional on the version.\n\nErrors: 400 (`Tasks.ScoreRequired`, `Tasks.ScoreNotAllowed`, `Common.ScoreInvalid`, `Tasks.AssigneeRequired`: `StartDoing` needs an\nassignee; invalid `to`/`position`), 401, 404, 409 (`Tasks.InvalidTransition`, `Tasks.Blocked`, `Tasks.TaskClosed`,\n`Projects.Archived`), 412, 428, 429.\n",
+        "description": "The single status-change endpoint (R5, ADR 0038). `TaskTransitions.ForDrag(from, to)` is a policy, not a command: it resolves which of the seven board commands runs\n(T-34, ADR 0069 and ADR 0135), then the API invokes that command on the aggregate:\n`Backlog->ToDo` `TaskItem.PromoteManually`, `ToDo->Doing` `TaskItem.StartDoing`, `Doing->Review` `TaskItem.SendToReview`,\n`Review->Doing` `TaskItem.ReturnToDoing`, `Review->Done` `TaskItem.Complete`, `Doing|Review|Done->ToDo`\n`TaskItem.ReturnToToDo`, `ToDo|Doing|Review|Done->Backlog` `TaskItem.ReturnToBacklog`. Any other pair, including `to` equal\nto the current status, is 409 `Tasks.InvalidTransition` (reordering inside a column is `UpdateTask` `position`). Every change\nraises `TaskStatusChanged`. Rules: T-04..T-10, T-11 (a blocked task cannot move forward but may go back to ToDo or Backlog,\nADR 0017). Moving a Done task back reopens it and clears `resolvedAt` (ADR 0135); Done is reached only from Review.\n`EscalateForMissingContext` is agent-driven and not exposed.\n\nA task with a Queued or Running agent run of any kind cannot be moved: 409 `Tasks.AgentRunActive` (\"Cancel the agent run\nfirst\"), checked after `Projects.Archived` and before the domain rules.\n\n`Backlog->ToDo` by a human (ADR 0069, ADR 0135): `score` must be one of 1, 2, 3, 5, 8, 13 (`Common.ScoreInvalid`, 400). It is\nrequired only when the task has no score yet (`Tasks.ScoreRequired`, 400); a scored task keeps its score unless a new one is\nsent. The refinement-based `PromoteTask` stays available as the other path to ToDo. On every other move `score` is rejected\n(`Tasks.ScoreNotAllowed`, 400) so a client never believes it was stored.\nGuards of `PromoteManually` in order: status Backlog (`Tasks.InvalidTransition`), human actor (`Tasks.ManualPromotionRequiresHuman`,\nunreachable through the API where the actor is always the caller), not blocked (`Tasks.Blocked`), a score\n(`Tasks.ScoreRequired`).\n\n`position` (optional) is applied with `TaskItem.Move` BEFORE the status command, in the same unit of work (a task in Done refuses\n`Move` with `Tasks.TaskClosed`, so applying it after `Complete` would always fail). When `to` is `Done`, `position` is ignored\nand the card keeps its current `position`. When `position` is omitted the server appends the card to the end of the target\ncolumn (the domain does not recompute `position` on status change, A-11.5). NaN, Infinity or an out-of-range `position` is a 400.\n\nOrder of checks and concurrency as in `UpdateTask`: 404, 409 `Projects.Archived`, 412 (stale `If-Match`, before domain rules),\nthen the rules; the write is conditional on the version.\n\nErrors: 400 (`Tasks.ScoreRequired`, `Tasks.ScoreNotAllowed`, `Common.ScoreInvalid`, `Tasks.AssigneeRequired`: `StartDoing` needs an\nassignee; invalid `to`/`position`), 401, 404, 409 (`Projects.Archived`, `Tasks.AgentRunActive`, `Tasks.InvalidTransition`,\n`Tasks.Blocked`, `Tasks.TaskClosed`), 412, 428, 429.\n",
         "x-moscow": "must",
         "x-domain-command": "TaskTransitions.ForDrag",
         "x-authz": "ProjectAccess",
@@ -2799,7 +2799,7 @@
           "tasks"
         ],
         "summary": "Assign or reassign a task",
-        "description": "Sets the assignee (R6, ADR 0040, tasks 3.7/3.8). The API chooses the path from the current state and the requested assignee:\n\n- Human -> human, or a first assignment to a human: `TaskItem.Assign` (no assignee yet; T-12, records no Reassignment) or\n  `TaskItem.Reassign` (T-13..T-16, records a `Reassignment`). `200` with the task.\n- Human -> agent (hand-over, P3): `TaskItem.Reassign(Agent, ...)` plus `AgentRun.Queue(Pipeline, ...)` in ONE unit of work;\n  the run is published after commit. `202 Accepted` with the queued run and `Location: /api/v1/agent-runs/{runId}` (R7).\n- First assignment to the agent (no assignee yet): `TaskItem.Assign(caller)` then `TaskItem.Reassign(Agent, ...)` and the\n  queue, in the same unit of work and with the same pre-checks; `contextNote` defaults to `First assignment` when empty;\n  the timeline shows both entries (`Assigned`, then `AgentHandover`). `202` with the run.\n- Agent -> human: `TaskItem.Reassign` (context note and branch as for humans), refused with 409 `Tasks.AgentRunActive` while\n  the task has a Queued or Running run of any kind (\"Cancel the agent run first\"); no run is cancelled implicitly. `200`.\n\n`instruction` (1-4000) is required when the task goes to the agent (400 with `errors.instruction`,\n`Tasks.InstructionRequired`); it is what the agent must do and is untrusted data in its prompt. `contextNote` is required by\n`Reassign` (`Tasks.ContextNoteRequired`) and ignored on a first assignment to a human. `workingBranch` is required unless the\ntask already has one (`Tasks.WorkingBranchRequired`, `Common.BranchNameInvalid` for a bad git ref); for the agent it is\nmetadata for the human who applies the proposal: nothing is ever written to Git (ADR 0009). A human assignee must be a user\nwith access to the project (400 `errors.assignee`).\n\nPrecedence (C13): 404 (no access) -> 428/412 (`If-Match`) -> 400 (request validation) -> 409 pre-checks of a hand-over to\nthe agent, in this order: `Projects.Archived`, `Agents.ProviderNotConfigured`, `Projects.RepositoryNotSynced` (the project's\nrepository link has a successful sync), `Tasks.AgentHandoverNotAllowed` (the task must be in ToDo or Doing: refine and\npromote a Backlog task first, move a Review task back to Doing for rework, Done is closed), `Tasks.Blocked`,\n`Agents.RunAlreadyActive` (also the answer to a queue-time race) -> domain (`Tasks.SameAssignee`, `Tasks.TaskClosed`,\n`Tasks.WorkingBranchRequired`, ...). Agent -> human: `Tasks.AgentRunActive` after the 400s.\n\nRETRY: after a pipeline run ends Failed, Cancelled or Escalated with the agent still assigned, assigning the agent again is\n409 `Tasks.SameAssignee`; hand the task to a human, then back to the agent. A run that needs more context hands the task\nback to the delegating human itself (task-status.md row 4).\n",
+        "description": "Sets the assignee (R6, ADR 0040, tasks 3.7/3.8). The API chooses the path from the current state and the requested assignee:\n\n- Human -> human, or a first assignment to a human: `TaskItem.Assign` (no assignee yet; T-12, records no Reassignment) or\n  `TaskItem.Reassign` (T-13..T-16, records a `Reassignment`). `200` with the task.\n- Human -> agent (hand-over, P3): `TaskItem.Reassign(Agent, ...)` plus `AgentRun.Queue(Pipeline, ...)` in ONE unit of work;\n  the run is published after commit. `202 Accepted` with the queued run and `Location: /api/v1/agent-runs/{runId}` (R7).\n- First assignment to the agent (no assignee yet): `TaskItem.Assign(caller)` then `TaskItem.Reassign(Agent, ...)` and the\n  queue, in the same unit of work and with the same pre-checks;\n  the timeline shows both entries (`Assigned`, then `AgentHandover`). `202` with the run.\n- Agent -> human: `TaskItem.Reassign` (branch as for humans), refused with 409 `Tasks.AgentRunActive` while\n  the task has a Queued or Running run of any kind (\"Cancel the agent run first\"); no run is cancelled implicitly. `200`.\n\n`instruction` (1-4000) is required when the task goes to the agent (400 with `errors.instruction`,\n`Tasks.InstructionRequired`); it is what the agent must do and is untrusted data in its prompt. `contextNote` is optional and\ndeprecated (ADR 0137: the task itself is the context); when sent on a reassignment it is still stored. `workingBranch` is required unless the\ntask already has one (`Tasks.WorkingBranchRequired`, `Common.BranchNameInvalid` for a bad git ref); for the agent it is\nmetadata for the human who applies the proposal: nothing is ever written to Git (ADR 0009). A human assignee must be a user\nwith access to the project (400 `errors.assignee`).\n\nPrecedence (C13): 404 (no access) -> 428/412 (`If-Match`) -> 400 (request validation) -> 409 pre-checks of a hand-over to\nthe agent, in this order: `Projects.Archived`, `Agents.ProviderNotConfigured`, `Projects.RepositoryNotSynced` (the project's\nrepository link has a successful sync), `Tasks.AgentHandoverNotAllowed` (the task must be in ToDo or Doing: refine and\npromote a Backlog task first, move a Review task back to Doing for rework, Done is closed), `Tasks.Blocked`,\n`Agents.RunAlreadyActive` (also the answer to a queue-time race) -> domain (`Tasks.SameAssignee`, `Tasks.TaskClosed`,\n`Tasks.WorkingBranchRequired`, ...). Agent -> human: `Tasks.AgentRunActive` after the 400s.\n\nRETRY: after a pipeline run ends Failed, Cancelled or Escalated with the agent still assigned, assigning the agent again is\n409 `Tasks.SameAssignee`; hand the task to a human, then back to the agent. A run that needs more context hands the task\nback to the delegating human itself (task-status.md row 4).\n",
         "x-moscow": "must",
         "x-domain-command": "TaskItem.Assign | TaskItem.Reassign",
         "x-authz": "ProjectAccess",
@@ -3323,6 +3323,53 @@
         }
       }
     },
+    "/tasks/{taskId}/attachments/{attachmentId}": {
+      "delete": {
+        "operationId": "RemoveAttachment",
+        "tags": [
+          "tasks"
+        ],
+        "summary": "Remove an attachment",
+        "description": "Domain command `TaskItem.RemoveAttachment` (ADR 0136). Any user with access to the project may remove any attachment, in\nevery status including Done and while blocked. `If-Match` is required, as for `RemoveLink` (ADR 0039). The row is removed\nfirst; the stored file is deleted after the commit, and a failed file delete does not change the 204 (a cleanup at Api\nstart removes files without a row). Raises `AttachmentRemoved` (activity `AttachmentRemoved`).\n\nErrors: 401, 404 (task or `Tasks.AttachmentNotFound`), 409 (`Projects.Archived`), 412, 428, 429.\n",
+        "x-moscow": "should",
+        "x-domain-command": "TaskItem.RemoveAttachment",
+        "x-authz": "ProjectAccess",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TaskId"
+          },
+          {
+            "$ref": "#/components/parameters/AttachmentId"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Attachment removed."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "428": {
+            "$ref": "#/components/responses/PreconditionRequired"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      }
+    },
     "/tasks/{taskId}/attachments/{attachmentId}/content": {
       "get": {
         "operationId": "DownloadAttachment",
@@ -3671,7 +3718,10 @@
                     "model": null,
                     "promptTemplate": null,
                     "cancellationRequestedAt": null,
-                    "lastHeartbeatAt": null
+                    "lastHeartbeatAt": null,
+                    "trigger": "Normal",
+                    "retryOf": null,
+                    "failureDetail": null
                   }
                 }
               }
@@ -3773,7 +3823,7 @@
       "post": {
         "operationId": "QueueAnalystRun",
         "summary": "Trigger the analyst for a task.",
-        "description": "Domain command `AgentRun.Queue(taskId, Analyst, tokenBudget, limits, queuedBy, now)` (rules A-15, A-29) with the caller\nas `queuedBy`; it raises `AgentRunQueued` (activity `AgentRunQueued`). The token budget is copied from the AI provider\nconfig (`MaxTokensPerRun`) by the server. The Queued run is committed, then `RunAgentRun` is published after the commit\n(messaging.md). Asynchronous (R7): returns `202` with `Location` of the queued run. The Worker's analyst run evaluates\nthe open round and either creates the next one or promotes the task (task 3.6, R8; state-machines/refinement-round.md).\n\nThe API runs these pre-checks, in this order, before calling `AgentRun.Queue`, each failing with exactly one 409 code\n(task 3.6, C11):\n1. the project is not archived (`Projects.Archived`);\n2. an AI provider is configured (`Agents.ProviderNotConfigured`, answered 409 here although the admin read answers 404);\n3. rounds are left: an Open round exists or the task has fewer than `MaxRounds` rounds (`Refinement.MaxRoundsReached`);\n4. the Open round, if any, has no unanswered question (`Refinement.QuestionsUnanswered`);\n5. the task is in Backlog and not blocked (`Tasks.InvalidTransition`);\n6. no Queued or Running run exists for the task, a pending cancellation request included (`Agents.RunAlreadyActive`).\n\nA concurrent queue that passes the pre-checks is stopped by the filtered unique index on the active run of a task; that\nviolation is answered 409 `Agents.RunAlreadyActive` too (C13).\n",
+        "description": "Domain command `AgentRun.Queue(taskId, Analyst, tokenBudget, limits, queuedBy, now)` (rules A-15, A-29) with the caller\nas `queuedBy`; it raises `AgentRunQueued` (activity `AgentRunQueued`). The token budget is copied from the AI provider\nconfig (`MaxTokensPerRun`) by the server. The Queued run is committed, then `RunAgentRun` is published after the commit\n(messaging.md). Asynchronous (R7): returns `202` with `Location` of the queued run. The Worker's analyst run evaluates\nthe open round and either creates the next one or promotes the task (task 3.6, R8; state-machines/refinement-round.md).\n\nThe body is optional (ADR 0138); no body means `{\"mode\": \"normal\"}`.\n\nEvery queue (normal, automatic re-evaluation and retry) answers 409 `Refinement.MaxRoundsReached` once the task has\n`Agents__Analyst__MaxManualRounds` (default 10) rounds in total. `Agents__Analyst__MaxRounds` (default 3) limits only the\ncurrent automatic chain: the rounds since, and including, the latest round opened by a retry.\n\n`mode: retry` (\"Run analyst again\") is allowed whatever the last outcome and the chain count. An Open round, answered or\nnot, is superseded (`RefinementRound.Supersede`: `NeedsAnotherRound`) in the same unit of work as the queue, and the run is\nqueued with `trigger = Retry` (activity `AgentRunRetried`). A retry on a task without any round is a normal queue. Retry\npre-checks in order: 404, 409 `Projects.Archived`, `Agents.ProviderNotConfigured`, `Tasks.InvalidTransition` (not in\nBacklog, or blocked), `Agents.RunAlreadyActive`, `Refinement.MaxRoundsReached` (total).\n\nFor `mode: normal` the API runs these pre-checks, in this order, before calling `AgentRun.Queue`, each failing with exactly\none 409 code (task 3.6, C11):\n1. the project is not archived (`Projects.Archived`);\n2. an AI provider is configured (`Agents.ProviderNotConfigured`, answered 409 here although the admin read answers 404);\n3. rounds are left: the total is under `MaxManualRounds`, and an Open round exists or the current chain has fewer than\n   `MaxRounds` rounds (`Refinement.MaxRoundsReached`);\n4. the Open round, if any, has no unanswered question (`Refinement.QuestionsUnanswered`);\n5. the task is in Backlog and not blocked (`Tasks.InvalidTransition`);\n6. no Queued or Running run exists for the task, a pending cancellation request included (`Agents.RunAlreadyActive`).\n\nA concurrent queue that passes the pre-checks is stopped by the filtered unique index on the active run of a task; that\nviolation is answered 409 `Agents.RunAlreadyActive` too (C13).\n",
         "tags": [
           "agents"
         ],
@@ -3785,9 +3835,29 @@
             "$ref": "#/components/parameters/TaskId"
           }
         ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QueueAnalystRunRequest"
+              },
+              "examples": {
+                "retry": {
+                  "value": {
+                    "mode": "retry"
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "202": {
             "$ref": "#/components/responses/RunAccepted"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
@@ -3877,7 +3947,10 @@
                       "model": "llama3.1:8b",
                       "promptTemplate": "analyst.v1",
                       "cancellationRequestedAt": null,
-                      "lastHeartbeatAt": "2026-10-22T09:31:05Z"
+                      "lastHeartbeatAt": "2026-10-22T09:31:05Z",
+                      "trigger": "Normal",
+                      "retryOf": null,
+                      "failureDetail": null
                     }
                   ],
                   "nextCursor": null
@@ -4005,7 +4078,7 @@
                         "total": 7800
                       },
                       "at": "2026-10-22T10:02:10Z",
-                      "promptTemplate": "implementer.v1",
+                      "promptTemplate": "implementer.v2",
                       "detail": {
                         "planner": null,
                         "implementer": {
@@ -4026,7 +4099,10 @@
                   "model": "llama3.1:8b",
                   "promptTemplate": null,
                   "cancellationRequestedAt": null,
-                  "lastHeartbeatAt": "2026-10-22T10:02:20Z"
+                  "lastHeartbeatAt": "2026-10-22T10:02:20Z",
+                  "trigger": "Normal",
+                  "retryOf": null,
+                  "failureDetail": null
                 }
               }
             }
@@ -4062,6 +4138,61 @@
         "responses": {
           "202": {
             "$ref": "#/components/responses/RunAccepted"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      }
+    },
+    "/agent-runs/{runId}/retry": {
+      "post": {
+        "operationId": "RetryAgentRun",
+        "summary": "Retry a finished pipeline run with a fresh run.",
+        "description": "Queues a NEW pipeline run (`AgentRun.Queue` with `trigger = Retry`, `retryOf = runId`) that starts at the Planner and sees\nthe earlier runs' summaries in the task memory; the old run is not resumed (ADR 0138). Returns `202` with `Location` of the\nnew run. No `If-Match`: the run id and the active-run check are the concurrency guard, as for `CancelAgentRun`.\n\nThe body is optional. `additionalInstruction` (at most 4000 characters after trimming, blank = none) is stored as a human\nmemory entry (`Partial`, \"Retry instruction: ...\"). A block set by the agent is cleared in the same unit of work; a block set\nby a human must be cleared first. A task in Review returns to Doing when the retry run starts; ToDo starts Doing as usual.\n\nErrors, in this order: 404 (as `GetAgentRun`), 400 `Validation.Failed` (instruction too long), 409 `Projects.Archived`,\n`Agents.RunNotRetryable` (not a Pipeline run, not Failed / Escalated / Cancelled, or not the latest run of the task),\n`Tasks.AgentNotAssigned`, `Agents.ProviderNotConfigured`, `Projects.RepositoryNotSynced`, `Tasks.InvalidTransition`\n(status not ToDo, Doing or Review), `Tasks.Blocked` (block set by a human), `Agents.RunAlreadyActive`.\n",
+        "tags": [
+          "agents"
+        ],
+        "x-moscow": "must",
+        "x-domain-command": "AgentRun.Queue",
+        "x-authz": "ProjectAccess",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RunId"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetryAgentRunRequest"
+              },
+              "examples": {
+                "withInstruction": {
+                  "value": {
+                    "additionalInstruction": "Only change styles.css."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "$ref": "#/components/responses/RunAccepted"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
@@ -5849,7 +5980,8 @@
         "additionalProperties": false,
         "required": [
           "text",
-          "at"
+          "at",
+          "setByAgent"
         ],
         "properties": {
           "text": {
@@ -5858,6 +5990,10 @@
           },
           "at": {
             "$ref": "#/components/schemas/Timestamp"
+          },
+          "setByAgent": {
+            "type": "boolean",
+            "description": "True when the agent set the block; only such a block is cleared by `RetryAgentRun` (ADR 0138)."
           }
         }
       },
@@ -6239,8 +6375,12 @@
             "$ref": "#/components/schemas/Actor"
           },
           "contextNote": {
-            "type": "string",
-            "maxLength": 4000
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 4000,
+            "description": "Null when the reassignment carried no note (ADR 0137)."
           },
           "instruction": {
             "type": [
@@ -6460,7 +6600,7 @@
               8,
               13
             ],
-            "description": "Story points. Required when moving Backlog to ToDo (`Tasks.ScoreRequired`); rejected on every other move\n(`Tasks.ScoreNotAllowed`).\n"
+            "description": "Story points, only for Backlog to ToDo; rejected on every other move (`Tasks.ScoreNotAllowed`). Required only when the\ntask has no score yet (`Tasks.ScoreRequired`); a scored task keeps its score when omitted.\n"
           }
         }
       },
@@ -6508,7 +6648,8 @@
           "contextNote": {
             "type": "string",
             "maxLength": 4000,
-            "description": "Required when the task already has an assignee (reassignment)."
+            "deprecated": true,
+            "description": "Optional (ADR 0137): the task itself is the context of a reassignment, so no note is required. Accepted for compatibility and stored when given."
           },
           "instruction": {
             "type": "string",
@@ -6672,10 +6813,12 @@
       },
       "EditKind": {
         "type": "string",
+        "description": "Kind of a proposed edit (ADR 0124, ADR 0140). ReplaceFile rewrites an existing file whole and is allowed only for a file no larger than `Agents:Pipeline:WholeFileMaxBytes` (default 8192 bytes).",
         "enum": [
           "Modify",
           "Create",
-          "Delete"
+          "Delete",
+          "ReplaceFile"
         ]
       },
       "StageEditSummary": {
@@ -6889,6 +7032,14 @@
           }
         ]
       },
+      "AgentRunTrigger": {
+        "type": "string",
+        "description": "Why the run was queued (ADR 0138).",
+        "enum": [
+          "Normal",
+          "Retry"
+        ]
+      },
       "AgentRun": {
         "type": "object",
         "description": "The agent run resource (AgentRun aggregate). Read-only; changes happen through commands.",
@@ -6915,7 +7066,10 @@
           "model",
           "promptTemplate",
           "cancellationRequestedAt",
-          "lastHeartbeatAt"
+          "lastHeartbeatAt",
+          "trigger",
+          "retryOf",
+          "failureDetail"
         ],
         "properties": {
           "id": {
@@ -6959,7 +7113,7 @@
               "null"
             ],
             "maxLength": 2000,
-            "description": "Reason of a Failed or Escalated run (R7; the domain field is `FailureReason`)."
+            "description": "Reason of a Failed or Escalated run, or of a Cancelled run the agent ended itself (for example `Task left Backlog.`, ADR 0139); null for a human cancellation (R7; the domain field is `FailureReason`)."
           },
           "escalationKind": {
             "oneOf": [
@@ -7084,6 +7238,28 @@
                 "type": "null"
               }
             ]
+          },
+          "trigger": {
+            "$ref": "#/components/schemas/AgentRunTrigger"
+          },
+          "retryOf": {
+            "description": "The run this one retries; null for a normal run (and an analyst retry that names none).",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "failureDetail": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 500,
+            "description": "Sanitized detail of a Failed or Escalated run (for example `Edit #1 (styles.css): SearchNotFound`); never prompt or model output."
           }
         },
         "examples": [
@@ -7118,7 +7294,10 @@
             "model": null,
             "promptTemplate": null,
             "cancellationRequestedAt": null,
-            "lastHeartbeatAt": null
+            "lastHeartbeatAt": null,
+            "trigger": "Normal",
+            "retryOf": null,
+            "failureDetail": null
           }
         ]
       },
@@ -7322,7 +7501,7 @@
       },
       "ActivityType": {
         "type": "string",
-        "description": "Kind of activity entry; values are appended, never renumbered. The `data` JSON per type is in docs/domain/activity.md.\nAgent run entries (task 3.6, C16; all `\"v\": 1`):\n- `AgentRunQueued` (actor = the human who queued): `{kind, tokenBudget}`.\n- `AgentRunStarted` (actor = agent): `{kind, attempt}`.\n- `AgentRunFinished` (actor = agent, or the human who cancelled): `{kind, status, escalationKind?, reason?,\n  tokens: {input, output, total}, durationMs, promptTemplate?}`, with the entry's `model` and `estimatedCostUsd`\n  columns set (cost 0 for Ollama).\n- `RefinementEvaluated` (actor = agent): `{roundNumber, outcome, proposedScore, confirmedScore?, questions}`.\nPipeline and memory entries (tasks 3.7/3.8, C14, C16; all `\"v\": 1`):\n- `AgentRunFinished` of a Pipeline run also carries `profile`, `reviewCycles`, and `followUp` (`not-applied:<error code>`)\n  when a choreography step after the run could not be applied.\n- `AgentStageCompleted` (actor = agent; entry `model` and `tokenUsage` set): `{runId, stage, cycle, outcome, findings[],\n  tokens: {input, output, total}, promptTemplate?}`.\n- `AgentHandover` (actor = the human who handed over; replaces `Reassigned` for human -> agent): `{runId, from: ActorRef,\n  to: ActorRef, instruction (<= 140 chars, ellipsis), branch}`.\n- `SummaryAdded` (actor = the summary author): `{summaryId, outcome, authorKind, runId?}`.\n",
+        "description": "Kind of activity entry; values are appended, never renumbered. The `data` JSON per type is in docs/domain/activity.md.\nAgent run entries (task 3.6, C16; all `\"v\": 1`):\n- `AgentRunQueued` (actor = the human who queued): `{kind, tokenBudget}`.\n- `AgentRunStarted` (actor = agent): `{kind, attempt}`.\n- `AgentRunFinished` (actor = agent, or the human who cancelled): `{kind, status, escalationKind?, reason?,\n  tokens: {input, output, total}, durationMs, promptTemplate?}`, with the entry's `model` and `estimatedCostUsd`\n  columns set (cost 0 for Ollama).\n- `RefinementEvaluated` (actor = agent): `{roundNumber, outcome, proposedScore, confirmedScore?, questions}`.\nPipeline and memory entries (tasks 3.7/3.8, C14, C16; all `\"v\": 1`):\n- `AgentRunFinished` of a Pipeline run also carries `profile`, `reviewCycles`, and `followUp` (`not-applied:<error code>`)\n  when a choreography step after the run could not be applied.\n- `AgentStageCompleted` (actor = agent; entry `model` and `tokenUsage` set): `{runId, stage, cycle, outcome, findings[],\n  tokens: {input, output, total}, promptTemplate?}`.\n- `AgentHandover` (actor = the human who handed over; replaces `Reassigned` for human -> agent): `{runId, from: ActorRef,\n  to: ActorRef, instruction (<= 140 chars, ellipsis), branch}`.\n- `SummaryAdded` (actor = the summary author): `{summaryId, outcome, authorKind, runId?}`.\nPost-3.8 entries (all `\"v\": 1`):\n- `AttachmentRemoved` (actor = the human): `{attachmentId, fileName}`.\n- `AgentRunRetried` (actor = the human who retried; replaces `AgentRunQueued` / `AgentHandover`): `{runId, kind,\n  previousRunId?}`.\n",
         "enum": [
           "TaskCreated",
           "StatusChanged",
@@ -7342,7 +7521,9 @@
           "AgentRunQueued",
           "AgentStageCompleted",
           "AgentHandover",
-          "SummaryAdded"
+          "SummaryAdded",
+          "AttachmentRemoved",
+          "AgentRunRetried"
         ]
       },
       "ActivityEntry": {
@@ -7812,6 +7993,25 @@
           }
         ]
       },
+      "QueueAnalystRunRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "normal",
+              "retry"
+            ],
+            "default": "normal"
+          }
+        },
+        "examples": [
+          {
+            "mode": "retry"
+          }
+        ]
+      },
       "AgentRunPage": {
         "description": "Cursor page of runs (R9).",
         "allOf": [
@@ -7837,6 +8037,24 @@
           {
             "items": [],
             "nextCursor": null
+          }
+        ]
+      },
+      "RetryAgentRunRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "additionalInstruction": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 4000
+          }
+        },
+        "examples": [
+          {
+            "additionalInstruction": "Only change styles.css."
           }
         ]
       },
@@ -8993,7 +9211,10 @@
               "model": null,
               "promptTemplate": null,
               "cancellationRequestedAt": null,
-              "lastHeartbeatAt": null
+              "lastHeartbeatAt": null,
+              "trigger": "Normal",
+              "retryOf": null,
+              "failureDetail": null
             }
           }
         }
@@ -9387,7 +9608,8 @@
           "workingBranch": "fix/login-redirect",
           "blocked": {
             "text": "Waiting for the identity provider fix.",
-            "at": "2026-10-22T11:00:00Z"
+            "at": "2026-10-22T11:00:00Z",
+            "setByAgent": false
           },
           "reportedAt": "2026-10-21T14:00:00Z",
           "updatedAt": "2026-10-22T11:00:00Z",

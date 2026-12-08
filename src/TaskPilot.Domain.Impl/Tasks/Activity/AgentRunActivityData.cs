@@ -22,6 +22,17 @@ internal static class AgentRunActivityData
         w.WriteNumber("tokenBudget", tokenBudget);
     });
 
+    /// <summary>AgentRunRetried (C8): <c>{runId, kind, previousRunId?}</c>.</summary>
+    public static string Retried(AgentRunId runId, AgentRunKind kind, AgentRunId? previousRunId) => Build(w =>
+    {
+        w.WriteString("runId", runId.Value.ToString("D"));
+        w.WriteString("kind", kind.ToString());
+        if (previousRunId is { } previous)
+        {
+            w.WriteString("previousRunId", previous.Value.ToString("D"));
+        }
+    });
+
     public static string Started(AgentRunKind kind, int attempt) => Build(w =>
     {
         w.WriteString("kind", kind.ToString());

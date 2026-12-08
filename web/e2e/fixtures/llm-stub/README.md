@@ -5,9 +5,17 @@ This test-only Node HTTP server implements the Ollama subset used by `MeaiLlmCli
 `[stub:ask2]`, `[stub:ready]`, `[stub:garbage]`, `[stub:slow]`, `[stub:ask1]`, or `[stub:maxrounds]` in request messages.
 Pipeline requests are detected from the properties in Ollama's schema body (`steps`, `edits`, or `comments`) and use task-title
 markers `[stub:pipeline-pass]`, `[stub:pipeline-bounce1]`, `[stub:pipeline-loop]`, `[stub:pipeline-missing]`,
-`[stub:pipeline-bad-edit]`, and `[stub:pipeline-slow]`. The pipeline slow delay is `STUB_SLOW_MS` (default 8000).
+`[stub:pipeline-bad-edit]`, `[stub:pipeline-slow]`, `[stub:pipeline-retry-pass]`, and `[stub:pipeline-whole-file]`. The
+pipeline slow delay is `STUB_SLOW_MS` (default 8000). The retry-pass scenario returns a README search that never matches on
+every implementer attempt in the first run; the first Planner call starts a run, and a later Planner call starts the passing run.
+Its run counter is isolated by task key (or title if no key is present), and `/__stub/reset` clears it.
+
+`[stub:analyst-late]` returns the normal ready/questions script after `STUB_ANALYST_LATE_MS` (default 5000 ms), allowing an
+E2E to move the task while the analyst call is in flight. `[stub:pipeline-whole-file]` returns a single `replaceFile` edit
+with the complete new README content.
 
 `GET /__stub/calls` returns per-scenario counts, `GET /__stub/last-memory-hash?taskKey=...` returns the last memory section hash,
-and `POST /__stub/reset` clears state. The server logs only one scenario/status line per chat call, never prompt contents.
+and `POST /__stub/reset` clears scenario counts, memory hashes, reviewer bounce counts, and per-task pipeline run state. The
+server logs only one scenario/status line per chat call, never prompt contents.
 `LLM_STUB_MODEL` overrides the model name (default `qwen2.5:0.5b`). Run tests with
 `node --test web/e2e/fixtures/llm-stub/server.test.mjs`.

@@ -95,7 +95,10 @@ public sealed class TaskMemoryProvider(ITokenEstimator tokens, double memoryShar
         var text = new StringBuilder();
         text.Append("Latest hand-over to the agent (").Append(Timestamp(handover.At)).Append(", by ").Append(Who(handover.By)).Append("):\n");
         text.Append("Instruction: ").Append(handover.Instruction ?? "none").Append('\n');
-        text.Append("Context note: ").Append(handover.ContextNote).Append('\n');
+        if (!string.IsNullOrWhiteSpace(handover.ContextNote))
+        {
+            text.Append("Context note: ").Append(handover.ContextNote).Append('\n');
+        }
         text.Append("Branch: ").Append(handover.Branch.Value);
         return Lf(text.ToString());
     }
@@ -107,7 +110,7 @@ public sealed class TaskMemoryProvider(ITokenEstimator tokens, double memoryShar
         $"Older summary ({Timestamp(summary.At)}, {Who(summary.Author)}, {summary.Outcome}): {OneLine(FirstLine(summary.Body))}";
 
     private static string ReassignmentLine(Reassignment reassignment) =>
-        $"Earlier reassignment ({Timestamp(reassignment.At)}, {Who(reassignment.From)} -> {Who(reassignment.To)}): {OneLine(reassignment.ContextNote)}";
+        $"Earlier reassignment ({Timestamp(reassignment.At)}, {Who(reassignment.From)} -> {Who(reassignment.To)}): {OneLine(reassignment.ContextNote ?? string.Empty)}";
 
     private static string Who(Actor actor) => actor.IsAgent ? "the agent" : "a human";
 

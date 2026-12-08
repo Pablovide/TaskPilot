@@ -31,4 +31,7 @@ public sealed record AgentRunResponse(
     [property: StringLength(200)] string? Model,
     [property: StringLength(100)] string? PromptTemplate,
     DateTimeOffset? CancellationRequestedAt,
-    DateTimeOffset? LastHeartbeatAt);
+    DateTimeOffset? LastHeartbeatAt,
+    AgentRunTrigger Trigger,
+    Guid? RetryOf,
+    [property: StringLength(500)] string? FailureDetail);

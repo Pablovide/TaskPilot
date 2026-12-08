@@ -9,7 +9,7 @@ import type { TaskWithEtag } from "@/lib/api/types";
 import { DiffViewer } from "./DiffViewer";
 import { useWriteFeedback } from "./useWriteFeedback";
 
-const KIND_TONE = { Create: "success", Modify: "neutral", Delete: "danger" } as const;
+const KIND_TONE = { Create: "success", Modify: "neutral", Delete: "danger", ReplaceFile: "neutral" } as const;
 
 /**
  * Proposal view (P10, C21): the plan and steps, the files with their edit kind and +/- counts, the in-house diff viewer, "Download
@@ -59,11 +59,8 @@ export function ProposalView({ task, runId }: { task: TaskWithEtag; runId: strin
   }
 
   return (
-    <section aria-labelledby="proposal-heading" className="flex flex-col gap-3 rounded-md border border-border-agent bg-bg-agent-subtle p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 id="proposal-heading" className="text-body-md-medium text-text-primary">
-          Change proposal
-        </h3>
+    <div className="flex flex-col gap-3 rounded-md border border-border-agent bg-bg-agent-subtle p-4">
+      <div className="flex flex-wrap items-center justify-end gap-2">
         <Button variant="secondary" onClick={() => void download()} disabled={downloading}>
           <DownloadIcon className="size-4" />
           {downloading ? "Downloading…" : "Download patch"}
@@ -89,7 +86,7 @@ export function ProposalView({ task, runId }: { task: TaskWithEtag; runId: strin
       </div>
 
       <div className="flex flex-col gap-1">
-        <h4 className="text-caption-medium text-text-secondary">Plan</h4>
+        <h3 className="text-caption-medium text-text-secondary">Plan</h3>
         <p className="whitespace-pre-wrap text-body-md text-text-primary">{p.plan}</p>
         {p.steps.length > 0 ? (
           <ol className="flex list-decimal flex-col gap-0.5 pl-5 text-body-md text-text-primary">
@@ -101,11 +98,11 @@ export function ProposalView({ task, runId }: { task: TaskWithEtag; runId: strin
       </div>
 
       <div className="flex flex-col gap-1">
-        <h4 className="text-caption-medium text-text-secondary">Files</h4>
+        <h3 className="text-caption-medium text-text-secondary">Files</h3>
         <ul className="flex flex-col gap-1">
           {p.files.map((f, i) => (
             <li key={`${f.path}-${i}`} className="flex flex-wrap items-center gap-2 text-body-md">
-              <Badge tone={KIND_TONE[f.kind]}>{f.kind}</Badge>
+              <Badge tone={KIND_TONE[f.kind]}>{f.kind === "ReplaceFile" ? "Replace file" : f.kind}</Badge>
               <span className="font-mono text-mono-sm text-text-primary">{f.path}</span>
               <span className="text-caption text-text-success">+{f.added}</span>
               <span className="text-caption text-text-danger">-{f.removed}</span>
@@ -115,6 +112,6 @@ export function ProposalView({ task, runId }: { task: TaskWithEtag; runId: strin
       </div>
 
       <DiffViewer diff={p.diff} label={`Diff of the proposal for ${task.key}`} />
-    </section>
+    </div>
   );
 }

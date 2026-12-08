@@ -33,8 +33,11 @@ public static class AgentRunReasons
     /// <summary>No AI provider configuration exists when the run starts: <c>Fail</c>.</summary>
     public const string NoProviderConfigured = "No AI provider is configured.";
 
-    /// <summary>The task left Backlog before the run started (R7): <c>Fail</c>, nothing posted.</summary>
-    public const string TaskNotInBacklog = "Task is no longer in Backlog.";
+    /// <summary>The task left Backlog before the run started or before its effects were written (C11): nothing posted.</summary>
+    public const string TaskNotInBacklog = "Task left Backlog.";
+
+    /// <summary>A stage call ran past its timeout (C15); never reported as invalid output.</summary>
+    public const string ProviderTimeout = "The AI provider did not answer in time.";
 
     /// <summary>The task is blocked when the run starts (R7): <c>Fail</c>, nothing posted.</summary>
     public const string TaskBlocked = "Task is blocked.";

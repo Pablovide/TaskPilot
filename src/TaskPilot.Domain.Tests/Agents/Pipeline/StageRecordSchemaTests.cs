@@ -38,14 +38,14 @@ public sealed class StageRecordSchemaTests
     }
 
     [Fact]
-    public void ImplementerSchemaEditsAreClosedObjectsWithTheThreeKinds()
+    public void ImplementerSchemaEditsAreClosedObjectsWithTheFourKinds()
     {
         using var implementer = JsonDocument.Parse(LlmOutputSchemas.For<ImplementerOutput>().JsonSchema);
         var edit = implementer.RootElement.GetProperty("properties").GetProperty("edits").GetProperty("items");
 
         Assert.Equal(JsonValueKind.False, edit.GetProperty("additionalProperties").ValueKind);
         Assert.Equal(["path", "kind", "search", "replace", "content"], edit.GetProperty("required").EnumerateArray().Select(r => r.GetString()));
-        Assert.Equal(["modify", "create", "delete"], edit.GetProperty("properties").GetProperty("kind").GetProperty("enum").EnumerateArray().Select(v => v.GetString()));
+        Assert.Equal(["modify", "create", "delete", "replaceFile"], edit.GetProperty("properties").GetProperty("kind").GetProperty("enum").EnumerateArray().Select(v => v.GetString()));
     }
 
     [Fact]

@@ -203,6 +203,9 @@ paths:
                   promptTemplate: null
                   cancellationRequestedAt: null
                   lastHeartbeatAt: null
+                  trigger: Normal
+                  retryOf: null
+                  failureDetail: null
         '400':
           $ref: '../components/common.yaml#/components/responses/BadRequest'
         '401':
@@ -285,11 +288,24 @@ paths:
         (messaging.md). Asynchronous (R7): returns `202` with `Location` of the queued run. The Worker's analyst run evaluates
         the open round and either creates the next one or promotes the task (task 3.6, R8; state-machines/refinement-round.md).
 
-        The API runs these pre-checks, in this order, before calling `AgentRun.Queue`, each failing with exactly one 409 code
-        (task 3.6, C11):
+        The body is optional (ADR 0138); no body means `{"mode": "normal"}`.
+
+        Every queue (normal, automatic re-evaluation and retry) answers 409 `Refinement.MaxRoundsReached` once the task has
+        `Agents__Analyst__MaxManualRounds` (default 10) rounds in total. `Agents__Analyst__MaxRounds` (default 3) limits only the
+        current automatic chain: the rounds since, and including, the latest round opened by a retry.
+
+        `mode: retry` ("Run analyst again") is allowed whatever the last outcome and the chain count. An Open round, answered or
+        not, is superseded (`RefinementRound.Supersede`: `NeedsAnotherRound`) in the same unit of work as the queue, and the run is
+        queued with `trigger = Retry` (activity `AgentRunRetried`). A retry on a task without any round is a normal queue. Retry
+        pre-checks in order: 404, 409 `Projects.Archived`, `Agents.ProviderNotConfigured`, `Tasks.InvalidTransition` (not in
+        Backlog, or blocked), `Agents.RunAlreadyActive`, `Refinement.MaxRoundsReached` (total).
+
+        For `mode: normal` the API runs these pre-checks, in this order, before calling `AgentRun.Queue`, each failing with exactly
+        one 409 code (task 3.6, C11):
         1. the project is not archived (`Projects.Archived`);
         2. an AI provider is configured (`Agents.ProviderNotConfigured`, answered 409 here although the admin read answers 404);
-        3. rounds are left: an Open round exists or the task has fewer than `MaxRounds` rounds (`Refinement.MaxRoundsReached`);
+        3. rounds are left: the total is under `MaxManualRounds`, and an Open round exists or the current chain has fewer than
+           `MaxRounds` rounds (`Refinement.MaxRoundsReached`);
         4. the Open round, if any, has no unanswered question (`Refinement.QuestionsUnanswered`);
         5. the task is in Backlog and not blocked (`Tasks.InvalidTransition`);
         6. no Queued or Running run exists for the task, a pending cancellation request included (`Agents.RunAlreadyActive`).
@@ -303,9 +319,21 @@ paths:
       # DECISION: at most one active run per task (ADR 0044): pre-check plus a filtered unique index as the race guard.
       parameters:
         - $ref: '../components/common.yaml#/components/parameters/TaskId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QueueAnalystRunRequest'
+            examples:
+              retry:
+                value:
+                  mode: retry
       responses:
         '202':
           $ref: '#/components/responses/RunAccepted'
+        '400':
+          $ref: '../components/common.yaml#/components/responses/BadRequest'
         '401':
           $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '404':
@@ -366,6 +394,9 @@ paths:
                     promptTemplate: analyst.v1
                     cancellationRequestedAt: null
                     lastHeartbeatAt: '2026-10-22T09:31:05Z'
+                    trigger: Normal
+                    retryOf: null
+                    failureDetail: null
                 nextCursor: null
         '400':
           $ref: '../components/common.yaml#/components/responses/BadRequest'
@@ -449,7 +480,7 @@ paths:
                     findings: []
                     tokens: { input: 6100, output: 1700, total: 7800 }
                     at: '2026-10-22T10:02:10Z'
-                    promptTemplate: implementer.v1
+                    promptTemplate: implementer.v2
                     detail:
                       planner: null
                       implementer:
@@ -462,6 +493,9 @@ paths:
                 promptTemplate: null
                 cancellationRequestedAt: null
                 lastHeartbeatAt: '2026-10-22T10:02:20Z'
+                trigger: Normal
+                retryOf: null
+                failureDetail: null
         '401':
           $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '404':
@@ -490,6 +524,52 @@ paths:
       responses:
         '202':
           $ref: '#/components/responses/RunAccepted'
+        '401':
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
+        '404':
+          $ref: '../components/common.yaml#/components/responses/NotFound'
+        '409':
+          $ref: '../components/common.yaml#/components/responses/Conflict'
+        '429':
+          $ref: '../components/common.yaml#/components/responses/TooManyRequests'
+  /agent-runs/{runId}/retry:
+    post:
+      operationId: RetryAgentRun
+      summary: Retry a finished pipeline run with a fresh run.
+      description: |
+        Queues a NEW pipeline run (`AgentRun.Queue` with `trigger = Retry`, `retryOf = runId`) that starts at the Planner and sees
+        the earlier runs' summaries in the task memory; the old run is not resumed (ADR 0138). Returns `202` with `Location` of the
+        new run. No `If-Match`: the run id and the active-run check are the concurrency guard, as for `CancelAgentRun`.
+
+        The body is optional. `additionalInstruction` (at most 4000 characters after trimming, blank = none) is stored as a human
+        memory entry (`Partial`, "Retry instruction: ..."). A block set by the agent is cleared in the same unit of work; a block set
+        by a human must be cleared first. A task in Review returns to Doing when the retry run starts; ToDo starts Doing as usual.
+
+        Errors, in this order: 404 (as `GetAgentRun`), 400 `Validation.Failed` (instruction too long), 409 `Projects.Archived`,
+        `Agents.RunNotRetryable` (not a Pipeline run, not Failed / Escalated / Cancelled, or not the latest run of the task),
+        `Tasks.AgentNotAssigned`, `Agents.ProviderNotConfigured`, `Projects.RepositoryNotSynced`, `Tasks.InvalidTransition`
+        (status not ToDo, Doing or Review), `Tasks.Blocked` (block set by a human), `Agents.RunAlreadyActive`.
+      tags: [agents]
+      x-moscow: must
+      x-domain-command: AgentRun.Queue
+      x-authz: ProjectAccess
+      parameters:
+        - $ref: '#/components/parameters/RunId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RetryAgentRunRequest'
+            examples:
+              withInstruction:
+                value:
+                  additionalInstruction: Only change styles.css.
+      responses:
+        '202':
+          $ref: '#/components/responses/RunAccepted'
+        '400':
+          $ref: '../components/common.yaml#/components/responses/BadRequest'
         '401':
           $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '404':
@@ -850,6 +930,9 @@ components:
             promptTemplate: null
             cancellationRequestedAt: null
             lastHeartbeatAt: null
+            trigger: Normal
+            retryOf: null
+            failureDetail: null
   schemas:
     # AgentRun and its enums are the single run schema other modules link to.
     AgentRunKind:
@@ -877,7 +960,10 @@ components:
       enum: [Minimal, Full]
     EditKind:
       type: string
-      enum: [Modify, Create, Delete]
+      description: >-
+        Kind of a proposed edit (ADR 0124, ADR 0140). ReplaceFile rewrites an existing file whole and is allowed only for a file
+        no larger than `Agents:Pipeline:WholeFileMaxBytes` (default 8192 bytes).
+      enum: [Modify, Create, Delete, ReplaceFile]
     ReviewFindingKind:
       type: string
       description: Flag members of ReviewFindingKinds, serialized as an array; None is the empty array.
@@ -1030,6 +1116,29 @@ components:
           type: [string, 'null']
         note:
           type: string
+    QueueAnalystRunRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        mode:
+          type: string
+          enum: [normal, retry]
+          default: normal
+      examples:
+        - mode: retry
+    RetryAgentRunRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        additionalInstruction:
+          type: [string, 'null']
+          maxLength: 4000
+      examples:
+        - additionalInstruction: Only change styles.css.
+    AgentRunTrigger:
+      type: string
+      description: Why the run was queued (ADR 0138).
+      enum: [Normal, Retry]
     AgentRun:
       type: object
       description: The agent run resource (AgentRun aggregate). Read-only; changes happen through commands.
@@ -1057,6 +1166,9 @@ components:
         - promptTemplate
         - cancellationRequestedAt
         - lastHeartbeatAt
+        - trigger
+        - retryOf
+        - failureDetail
       properties:
         id:
           $ref: '../components/common.yaml#/components/schemas/Id'
@@ -1079,7 +1191,7 @@ components:
         reason:
           type: [string, 'null']
           maxLength: 2000
-          description: Reason of a Failed or Escalated run (R7; the domain field is `FailureReason`).
+          description: Reason of a Failed or Escalated run, or of a Cancelled run the agent ended itself (for example `Task left Backlog.`, ADR 0139); null for a human cancellation (R7; the domain field is `FailureReason`).
         escalationKind:
           oneOf:
             - $ref: '#/components/schemas/EscalationKind'
@@ -1150,6 +1262,19 @@ components:
           oneOf:
             - $ref: '../components/common.yaml#/components/schemas/Timestamp'
             - type: 'null'
+        trigger:
+          $ref: '#/components/schemas/AgentRunTrigger'
+        retryOf:
+          description: The run this one retries; null for a normal run (and an analyst retry that names none).
+          oneOf:
+            - $ref: '../components/common.yaml#/components/schemas/Id'
+            - type: 'null'
+        failureDetail:
+          type: [string, 'null']
+          maxLength: 500
+          description: >-
+            Sanitized detail of a Failed or Escalated run (for example `Edit #1 (styles.css): SearchNotFound`); never prompt or
+            model output.
       examples:
         - id: 0e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3a4b
           taskId: 3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10
@@ -1173,6 +1298,9 @@ components:
           promptTemplate: null
           cancellationRequestedAt: null
           lastHeartbeatAt: null
+          trigger: Normal
+          retryOf: null
+          failureDetail: null
     AgentRunPage:
       description: Cursor page of runs (R9).
       allOf:

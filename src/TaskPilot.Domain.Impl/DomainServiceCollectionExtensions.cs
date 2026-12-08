@@ -48,6 +48,7 @@ public static class DomainServiceCollectionExtensions
         services.AddSingleton(AnalystOptions.Default);
         services.AddScoped<AnalystRunQueuer>();
         services.AddScoped<AgentRunCommands>();
+        services.AddScoped<TaskPilot.Domain.Agents.Retry.RetryAgentRunService>();
         services.AddScoped<AgentRunQueries>();
         services.AddScoped<RefinementCommands>();
         services.AddScoped<RefinementQueries>();

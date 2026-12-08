@@ -12,6 +12,7 @@ import type { WriteError } from "@/lib/api/problem";
 import { useBranchSuggestions, useProject, useProjectRepository } from "@/lib/api/repository";
 import { useAssignTask } from "@/lib/api/taskMutations";
 import type { ProjectMember, TaskWithEtag } from "@/lib/api/types";
+import { revealElement } from "@/lib/sections";
 import { AGENT_RUN_CANCEL_ID } from "./AgentRunPanel";
 import { Textarea } from "./Textarea";
 import { useWriteFeedback } from "./useWriteFeedback";
@@ -65,14 +66,13 @@ function ReassignForm({ task, currentUserId, onClose }: { task: TaskWithEtag; cu
   const fail = useWriteFeedback();
   const [member, setMember] = useState<ProjectMember | null>(null);
   const [branch, setBranch] = useState(task.workingBranch ?? suggestBranch(task));
-  const [note, setNote] = useState("");
   const [error, setError] = useState<WriteError | null>(null);
   // G6: suggestions only. The field stays free text, because a working branch may not exist in the repository yet.
   const branches = useBranchSuggestions(task.projectId);
   const branchListId = useId();
-  const ready = member !== null && branch.trim() !== "" && note.trim() !== "";
+  const ready = member !== null && branch.trim() !== "";
   const fields = error?.fieldErrors ?? {};
-  const formLevel = error && !fields.assignee && !fields.workingBranch && !fields.contextNote ? error.message : undefined;
+  const formLevel = error && !fields.assignee && !fields.workingBranch ? error.message : undefined;
   return (
     <form
       className="flex flex-col gap-4"
@@ -86,7 +86,6 @@ function ReassignForm({ task, currentUserId, onClose }: { task: TaskWithEtag; cu
             body: {
               assignee: { kind: "Human", userId: member.id },
               workingBranch: branch.trim(),
-              contextNote: note.trim(),
             },
           },
           { onSuccess: onClose, onError: (err) => setError(fail(err)) },
@@ -112,14 +111,6 @@ function ReassignForm({ task, currentUserId, onClose }: { task: TaskWithEtag; cu
           ))}
         </datalist>
       ) : null}
-      <Textarea
-        label="Context note"
-        hint="Required. Tell the next assignee where the work stands."
-        value={note}
-        maxLength={4000}
-        onChange={(e) => setNote(e.target.value)}
-        error={fields.contextNote}
-      />
       <FormMessage message={formLevel} />
       <DialogActions>
         <Button variant="secondary" onClick={onClose}>
@@ -141,8 +132,7 @@ const headline = (body: string) => (body.split("\n").find((l) => l.trim() !== ""
 
 /**
  * Dialog 05 agent step (P10, Figma 2:445): instruction (required, multiline), working branch (prefilled from the task or
- * `tp-<n>-<slug>`, datalist of the synced branches), context note (required for a reassignment; optional for a first assignment,
- * the server defaults it to "First assignment"), the task-memory box, and the P3 pre-checks the page can already tell (archived,
+ * `tp-<n>-<slug>`, datalist of the synced branches), the task-memory box, and the P3 pre-checks the page can already tell (archived,
  * provider, repository sync, status, blocked, active run) shown inline before submit. Submit -> 202 -> the run panel appears.
  */
 function AgentForm({ task, firstAssignment, onClose }: { task: TaskWithEtag; firstAssignment: boolean; onClose: () => void }) {
@@ -159,7 +149,6 @@ function AgentForm({ task, firstAssignment, onClose }: { task: TaskWithEtag; fir
   const blockersId = useId();
   const [instruction, setInstruction] = useState("");
   const [branch, setBranch] = useState(task.workingBranch ?? suggestBranch(task));
-  const [note, setNote] = useState("");
   const [error, setError] = useState<WriteError | null>(null);
 
   // DECISION: the provider check reuses the analyst availability already loaded for the task (its first blocker is the
@@ -173,11 +162,10 @@ function AgentForm({ task, firstAssignment, onClose }: { task: TaskWithEtag; fir
     blocked: task.blocked !== null,
     hasActiveRun: (runs.data ?? []).some((r) => isRunActive(r.status)),
   });
-  const ready = instruction.trim() !== "" && branch.trim() !== "" && (firstAssignment || note.trim() !== "");
+  const ready = instruction.trim() !== "" && branch.trim() !== "";
   const canSubmit = ready && blockers.length === 0 && !handOver.isPending;
   const fields = error?.fieldErrors ?? {};
-  const formLevel =
-    error && !fields.instruction && !fields.workingBranch && !fields.contextNote ? error.message : undefined;
+  const formLevel = error && !fields.instruction && !fields.workingBranch ? error.message : undefined;
   const memory = summaries.data ?? [];
   const lastSummary = memory[0];
 
@@ -195,7 +183,6 @@ function AgentForm({ task, firstAssignment, onClose }: { task: TaskWithEtag; fir
               assignee: { kind: "Agent" },
               instruction: instruction.trim(),
               workingBranch: branch.trim(),
-              ...(note.trim() !== "" ? { contextNote: note.trim() } : {}),
             },
           },
           { onSuccess: onClose, onError: (err) => setError(fail(err)) },
@@ -255,19 +242,6 @@ function AgentForm({ task, firstAssignment, onClose }: { task: TaskWithEtag; fir
           ))}
         </datalist>
       ) : null}
-      <Textarea
-        label="Context note"
-        hint={
-          firstAssignment
-            ? "Optional for a first assignment. Where the work stands."
-            : "Required. Tell the agent where the work stands."
-        }
-        rows={3}
-        value={note}
-        maxLength={4000}
-        onChange={(e) => setNote(e.target.value)}
-        error={fields.contextNote}
-      />
       <FormMessage message={formLevel} />
       <DialogActions>
         <Button variant="secondary" onClick={onClose}>
@@ -324,10 +298,10 @@ function TargetSwitch({ value, onChange }: { value: Target; onChange: (t: Target
 /**
  * F6 / C10 / P10 assignee area: current assignee plus one action button.
  * Unassigned -> "Assign" (Human: picker; AI Agent: the agent step, a first assignment); human -> "Reassign" (Human: picker,
- * working branch, context note; AI Agent: the agent step); agent -> "Reassign" to a human, disabled while a run is active with
+ * working branch; AI Agent: the agent step); agent -> "Reassign" to a human, disabled while a run is active with
  * "Cancel the agent run first" and a link that focuses the run panel's Cancel button (P3: no run is cancelled implicitly).
  */
-export function AssigneeControl({ task, person }: { task: TaskWithEtag; person: ReactNode; laterNoteId?: string }) {
+export function AssigneeControl({ task, person }: { task: TaskWithEtag; person: ReactNode }) {
   // DECISION (lead, WS3 assign-dialog-stays-open): the dialog's mode is fixed when it opens. Deriving it from the live task swapped
   // AssignForm for ReassignForm as soon as the assign response landed in the cache, which unmounted the form and dropped its
   // mutate-level onSuccess, so the dialog stayed open as "Reassign".
@@ -373,11 +347,8 @@ export function AssigneeControl({ task, person }: { task: TaskWithEtag; person: 
             href={`#${AGENT_RUN_CANCEL_ID}`}
             className="focus-ring text-text-brand underline"
             onClick={(e) => {
-              const button = document.getElementById(AGENT_RUN_CANCEL_ID);
-              if (!button) return;
               e.preventDefault();
-              button.scrollIntoView({ block: "center" });
-              button.focus();
+              revealElement("agent-run", AGENT_RUN_CANCEL_ID); // expands the section first (F1)
             }}
           >
             Go to Cancel run

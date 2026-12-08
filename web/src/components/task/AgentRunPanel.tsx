@@ -1,13 +1,17 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { CollapsibleSection } from "@/components/common/CollapsibleSection";
 import { FormMessage } from "@/components/common/FormMessage";
 import { Badge, Button, PipelineStage } from "@/components/ui";
 import { useAgentRun, useCancelAgentRun, useTaskAgentRuns } from "@/lib/api/agents";
 import { formatElapsed, formatTokens, isRunActive } from "@/lib/api/analyst";
-import { describePipelineStages, missingContextQuestion, reviewLabel } from "@/lib/api/pipeline";
+import { describePipelineStages, missingContextQuestion, reviewLabel, stageChipLabel } from "@/lib/api/pipeline";
 import type { AgentRun, AgentRunStage, TaskWithEtag } from "@/lib/api/types";
+import { isRetryableRun } from "@/lib/api/retry";
+import { sectionDefaults } from "@/lib/sections";
 import { ProposalView } from "./ProposalView";
+import { RetryRun } from "./RetryRun";
 import { useWriteFeedback } from "./useWriteFeedback";
 
 /** DOM id of the run panel's Cancel button: the assignee control's "Cancel the agent run first" link focuses it (P10). */
@@ -136,7 +140,8 @@ function announce(run: AgentRun) {
  * Agent run panel (P10, Figma 2:257 "Agent run" block): the latest pipeline run of the task with the Planner / Implementer /
  * Reviewer chips, "Review n/3", elapsed time, tokens vs budget and Cancel; polled every 2 s while active (C27, `useAgentRun`), the
  * page's task / summaries / proposal / activity / board queries are refreshed once when it ends. Expandable stage outputs, the
- * escalation or failure reason, and the proposal view when the run has one.
+ * escalation or failure reason with its detail, "Retry" (F4) and, in its own section, the proposal when the run has one. The
+ * polling hook lives here, outside the collapsible content, so it runs while the section is collapsed (F1).
  */
 export function AgentRunPanel({ task }: { task: TaskWithEtag }) {
   const runs = useTaskAgentRuns(task.id);
@@ -156,28 +161,35 @@ export function AgentRunPanel({ task }: { task: TaskWithEtag }) {
   const escalation = run.status === "Escalated" && run.escalationKind ? ESCALATION_TEXT[run.escalationKind] : undefined;
   const reason = typeof run.reason === "string" && run.reason.trim() !== "" ? run.reason.trim() : undefined;
   const recorded = Array.isArray(run.stages) ? run.stages : [];
+  const detail = !active ? run.failureDetail?.trim() : undefined;
+  const showReason = !!reason && (run.status === "Failed" || run.status === "Escalated" || run.status === "Cancelled");
 
   return (
-    <section aria-labelledby="agent-run-heading" className="flex flex-col gap-4 rounded-lg border border-border-default p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <h2 id="agent-run-heading" className="text-heading-sm text-text-primary">
-            Agent run
-          </h2>
+    <>
+    <CollapsibleSection
+      sectionId="agent-run"
+      title="Agent run"
+      hint={`· ${stageChipLabel(run) ?? run.status}`}
+      defaultOpen={sectionDefaults("agent-run", { runActive: active })}
+      className="rounded-lg border border-border-default p-4"
+      aside={
+        <>
           <Badge tone={STATUS_TONE[run.status]}>{cancelling ? "Cancelling" : run.status}</Badge>
-          {run.nextStage === "Reviewer" || run.stages.some((s) => s.stage === "Reviewer") ? (
-            <span className="text-caption text-text-muted">{reviewLabel(run.reviewCycles, run.limits?.maxReviewCycles)}</span>
-          ) : null}
-        </div>
-        <span className="text-caption text-text-muted">
-          Tokens {formatTokens(run.tokenUsage.total)} / {formatTokens(run.tokenBudget)} budget · {elapsedOf(run, now)} · attempt{" "}
-          {Math.max(run.attempt, 1)}/{run.limits.maxAttempts}
-          {run.model ? ` · ${run.model}` : ""}
-        </span>
-      </div>
-      <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
-        {announce(run)}
-      </div>
+          <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+            {announce(run)}
+          </div>
+        </>
+      }
+    >
+      <p className="text-caption text-text-muted">
+        {run.nextStage === "Reviewer" || run.stages.some((s) => s.stage === "Reviewer")
+          ? `${reviewLabel(run.reviewCycles, run.limits?.maxReviewCycles)} · `
+          : null}
+        Tokens {formatTokens(run.tokenUsage.total)} / {formatTokens(run.tokenBudget)} budget · {elapsedOf(run, now)} · attempt{" "}
+        {Math.max(run.attempt, 1)}/{run.limits.maxAttempts}
+        {run.model ? ` · ${run.model}` : ""}
+        {run.trigger === "Retry" ? " · manual retry" : ""}
+      </p>
 
       <ol aria-label="Pipeline stages" className="flex flex-wrap items-center gap-2">
         {chips.map((chip, i) => (
@@ -192,10 +204,14 @@ export function AgentRunPanel({ task }: { task: TaskWithEtag }) {
         ))}
       </ol>
 
-      {escalation || (reason && (run.status === "Failed" || run.status === "Escalated")) ? (
+      {escalation || showReason || detail ? (
         <div className="flex flex-col gap-1 rounded-md bg-bg-warning-subtle px-3 py-2 text-body-md text-text-warning">
+          {run.status === "Escalated" && run.escalationKind ? (
+            <p className="text-body-md-medium">Escalated: {run.escalationKind}</p>
+          ) : null}
           {escalation ? <p>{escalation}</p> : null}
-          {reason ? <p>Reason: {reason}</p> : null}
+          {showReason ? <p>Reason: {reason}</p> : null}
+          {detail ? <p className="break-words">Detail: {detail}</p> : null}
         </div>
       ) : null}
       {question ? <Question text={question} /> : null}
@@ -218,6 +234,7 @@ export function AgentRunPanel({ task }: { task: TaskWithEtag }) {
         ) : null}
       </div>
       <FormMessage message={error} />
+      {isRetryableRun(run) ? <RetryRun key={run.id} task={task} run={run} /> : null}
 
       {recorded.length > 0 ? (
         <div className="flex flex-col gap-2">
@@ -228,8 +245,17 @@ export function AgentRunPanel({ task }: { task: TaskWithEtag }) {
         </div>
       ) : null}
 
-      {run.hasProposal ? <ProposalView task={task} runId={run.id} /> : null}
-    </section>
+    </CollapsibleSection>
+      {run.hasProposal ? (
+        <CollapsibleSection
+          sectionId="proposal"
+          title="Change proposal"
+          defaultOpen={sectionDefaults("proposal", { taskStatus: task.status, runSucceeded: run.status === "Succeeded" })}
+        >
+          <ProposalView task={task} runId={run.id} />
+        </CollapsibleSection>
+      ) : null}
+    </>
   );
 }
 

@@ -6,7 +6,7 @@ using TaskPilot.Domain.Tasks.TaskItems;
 namespace TaskPilot.Domain.Tests.Tasks.Activity;
 
 /// <summary>
-/// A4: the twelve task events have exactly one handler each in Domain.Impl. 3.6 (R6, C16) adds the agent-run handlers:
+/// A4: task activity events have exactly one handler each in Domain.Impl. 3.6 (R6, C16) adds the agent-run handlers:
 /// AgentRunQueued has one, AgentRunStatusChanged two (Started and Finished, each ignoring the other transitions).
 /// </summary>
 public class ActivityHandlerScanTests
@@ -14,7 +14,7 @@ public class ActivityHandlerScanTests
     private static readonly Type[] ActivityEvents =
     [
         typeof(TaskCreated), typeof(TaskStatusChanged), typeof(TaskAssigned), typeof(TaskReassigned), typeof(TaskBlocked),
-        typeof(TaskUnblocked), typeof(CommentAdded), typeof(CommentEdited), typeof(TaskDetailsEdited), typeof(AttachmentAdded),
+        typeof(TaskUnblocked), typeof(CommentAdded), typeof(CommentEdited), typeof(TaskDetailsEdited), typeof(AttachmentAdded), typeof(AttachmentRemoved),
         typeof(TaskLinkAdded), typeof(TaskLinkRemoved),
     ];
 
@@ -60,7 +60,7 @@ public class ActivityHandlerScanTests
     }
 
     [Fact]
-    public void ActivityHandlersExistOnlyForTheTwelveEvents()
+    public void ActivityHandlersExistOnlyForKnownEvents()
     {
         var inActivityNamespace = Handlers().Where(h => h.Handler.Namespace == typeof(TaskCreatedActivityHandler).Namespace
             && !h.Event.Namespace!.StartsWith("TaskPilot.Domain.Agents", StringComparison.Ordinal));

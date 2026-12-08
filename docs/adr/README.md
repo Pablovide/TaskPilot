@@ -36,7 +36,7 @@ Status is `Accepted`, `Proposed` (awaiting confirmation by Pablo) or `Superseded
 | [0013](0013-cooperative-cancel.md) | Cancel while Running is cooperative | Accepted |
 | [0014](0014-agent-run-final-state-machine.md) | Final AgentRun state machine | Accepted |
 | [0015](0015-board-drag-policy-task-transitions.md) | Board drag maps to commands through TaskTransitions (no human Backlog -> ToDo) | Superseded by [0069](0069-manual-backlog-to-todo-promotion.md) |
-| [0016](0016-done-is-terminal.md) | Done is a terminal task status | Accepted |
+| [0016](0016-done-is-terminal.md) | Done is a terminal task status | Superseded by [0135](0135-move-back-from-any-status.md) |
 | [0017](0017-blocked-tasks-go-back-only.md) | A blocked task may move backwards but not forwards | Accepted |
 | [0018](0018-domain-events-then-in-process-handlers.md) | Domain events then in-process handlers | Accepted |
 | [0019](0019-refinement-round-lifecycle.md) | Refinement round lifecycle and promotion | Accepted |
@@ -60,7 +60,7 @@ Status is `Accepted`, `Proposed` (awaiting confirmation by Pablo) or `Superseded
 | [0037](0037-project-archival-and-access-as-sub-resources.md) | Archival and access grants are sub-resources of the project | Accepted |
 | [0038](0038-commands-not-crud-single-move-endpoint.md) | Commands, not generic CRUD; one move endpoint | Accepted |
 | [0039](0039-optimistic-concurrency-etag-if-match.md) | Optimistic concurrency with ETag and If-Match | Accepted (implemented by 0070) |
-| [0040](0040-assignee-resource-and-agent-handover.md) | Assignee as a resource; human to agent hand-over returns 202 | Accepted |
+| [0040](0040-assignee-resource-and-agent-handover.md) | Assignee as a resource; human to agent hand-over returns 202 | Accepted (context-note rule superseded by [0137](0137-assignment-without-context-note.md)) |
 | [0041](0041-board-projection-and-attachment-limits.md) | Board as one unpaginated projection; attachment limits | Accepted |
 | [0042](0042-async-agent-work-202-polling.md) | Agent work is asynchronous: 202 Accepted and polling | Accepted |
 | [0043](0043-refinement-answers-as-comments.md) | Refinement answers are posted as text and linked atomically | Accepted |
@@ -89,7 +89,7 @@ Status is `Accepted`, `Proposed` (awaiting confirmation by Pablo) or `Superseded
 | [0066](0066-contracts-and-impl-project-split.md) | Split Domain and Infrastructure into Contracts and Impl projects | **Proposed** |
 | [0067](0067-task-detail-read-model.md) | Task detail read model and cursor paging | **Proposed** |
 | [0068](0068-task-detail-page.md) | Read-only task detail page | **Proposed** |
-| [0069](0069-manual-backlog-to-todo-promotion.md) | Manual Backlog to ToDo promotion | Accepted |
+| [0069](0069-manual-backlog-to-todo-promotion.md) | Manual Backlog to ToDo promotion | Accepted (table and score rule amended by [0135](0135-move-back-from-any-status.md)) |
 | [0070](0070-atomic-optimistic-concurrency-port.md) | Atomic optimistic concurrency port | Accepted |
 | [0071](0071-task-details-merge-patch-and-validation-problem.md) | Task details editing as merge patch and one validation problem factory | Accepted |
 | [0072](0072-authorization-levels-and-parity-test.md) | Authorization levels and the parity test | Accepted |
@@ -144,7 +144,7 @@ Status is `Accepted`, `Proposed` (awaiting confirmation by Pablo) or `Superseded
 | [0124](0124-stage-records-edits-and-proposal-shape.md) | Stage records, structured edits and the proposal shape | Accepted |
 | [0125](0125-task-memory-domain-and-summaries.md) | Task memory domain: run summaries and the summary event | Accepted |
 | [0126](0126-ports-for-the-pipeline-and-the-hand-over.md) | Ports for the pipeline and the hand-over | Accepted |
-| [0127](0127-agent-handover-service.md) | Agent hand-over service: pre-check order, first assignment, agent -> human refusal | Accepted |
+| [0127](0127-agent-handover-service.md) | Agent hand-over service: pre-check order, first assignment, agent -> human refusal | Accepted (context-note checks removed by [0137](0137-assignment-without-context-note.md)) |
 | [0128](0128-task-memory-summary-writer-composer-provider.md) | Task memory: summary writer, composer and memory provider | Accepted |
 | [0129](0129-pipeline-handler-stage-flow-and-resume.md) | Pipeline handler: stage flow, budgets and resume | Accepted |
 | [0130](0130-edit-model-validation-and-diff.md) | Edit model, validation and unified diff | Accepted |
@@ -152,3 +152,13 @@ Status is `Accepted`, `Proposed` (awaiting confirmation by Pablo) or `Superseded
 | [0132](0132-read-only-agent-file-reader.md) | Read-only agent file access and review APIs | Accepted |
 | [0133](0133-web-agent-handover-run-panel-proposal-and-memory.md) | Web: agent hand-over, run panel, proposal diff and task memory | Accepted |
 | [0134](0134-deterministic-ollama-stub-for-agent-pipeline.md) | Deterministic Ollama stub for agent pipeline | Accepted |
+| [0135](0135-move-back-from-any-status.md) | Tasks move back to ToDo or Backlog from any status; Done can be reopened | Accepted |
+| [0136](0136-attachment-removal-and-file-lifecycle.md) | Attachment removal and stored-file lifecycle | Accepted |
+| [0137](0137-assignment-without-context-note.md) | Assignment without a context note | Accepted |
+| [0138](0138-manual-agent-retries.md) | Manual agent retries: run trigger, round caps, supersede and block author | Accepted |
+| [0139](0139-refinement-rounds-backlog-only-and-analyst-retry.md) | Refinement rounds only from Analyst runs on Backlog tasks; analyst manual retry | Accepted |
+| [0140](0140-tolerant-edit-matching-and-retry-feedback.md) | Tolerant edit matching, whole-file edits and retry feedback | Accepted |
+| [0141](0141-pipeline-retry.md) | Pipeline retry: fresh run, block author rule, ReturnToDoingOnRetry | Accepted |
+| [0142](0142-attachment-removal-and-active-run-moves.md) | Attachment file deleted after commit, orphan cleanup on start; Move refused while an agent run is active | Accepted |
+| [0143](0143-collapsible-task-sections-and-attachments-main-column.md) | Collapsible task detail sections and attachments in the main column | Accepted |
+| [0144](0144-llm-stub-scenarios-for-agent-retries-late-analyst-and-whole-file-edits.md) | LLM stub scenarios for agent retries, late analyst and whole-file edits | Accepted |

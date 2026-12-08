@@ -51,7 +51,7 @@ public sealed partial class MeaiLlmClient(
 
         ChatResponse response;
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        linked.CancelAfter(requestTimeout);
+        linked.CancelAfter(request.Timeout ?? requestTimeout);
         try
         {
             response = await chatClient.GetResponseAsync(messages, options, linked.Token);
@@ -64,6 +64,14 @@ public sealed partial class MeaiLlmClient(
         {
             // Not the caller's token: our timeout, an HttpClient cancellation, or a provider fault.
             var timedOut = exception is OperationCanceledException;
+
+            // Only our own timer is a timeout of the call (C15); a connect timeout of the handler stays "unavailable".
+            if (timedOut && linked.IsCancellationRequested)
+            {
+                LogWarning("Llm.ProviderTimeout", kind, configuredModel);
+                return LlmResult.Fail<T>(LlmFailure.TimedOut());
+            }
+
             var mapping = LlmExceptionMapper.Map(exception, timedOut);
             if (!mapping.Recognized)
             {

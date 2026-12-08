@@ -6,8 +6,6 @@ import { useProjectMembers } from "@/lib/api/tasks";
 import type { ProjectMember } from "@/lib/api/types";
 import { initialsOf } from "@/lib/auth/AuthProvider";
 
-export const AGENT_LATER_NOTE = "Available in a later iteration";
-
 export interface AssigneePickerProps {
   projectId: string;
   /** Selected member's user id; null = none. */
@@ -22,7 +20,7 @@ export interface AssigneePickerProps {
 }
 
 /**
- * Searchable list of the ACTIVE members of a project (F6) with Avatar and name, plus the AI Agent as a visible but disabled option.
+ * Searchable list of the ACTIVE members of a project (F6) with Avatar and name. Humans only: the agent is chosen in dialog 05 (F5).
  * Combobox pattern: focus stays in the search field, ArrowUp/ArrowDown/Home/End move the highlight, Enter selects, click selects.
  */
 export function AssigneePicker({ projectId, value, onChange, excludeUserId, label = "Assignee", disabled, className }: AssigneePickerProps) {
@@ -40,9 +38,6 @@ export function AssigneePicker({ projectId, value, onChange, excludeUserId, labe
 
   const activeIndex = Math.min(active, Math.max(filtered.length - 1, 0));
   const activeMember = filtered[activeIndex];
-  // The agent row is shown while the search could match it ("AI Agent").
-  const showAgent = !query.trim() || "ai agent".includes(query.trim().toLowerCase());
-
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (filtered.length === 0) return;
     const last = filtered.length - 1;
@@ -135,20 +130,6 @@ export function AssigneePicker({ projectId, value, onChange, excludeUserId, labe
           {filtered.length === 0 ? (
             <li role="presentation" className="px-3 py-2 text-body-md text-text-muted">
               No members match
-            </li>
-          ) : null}
-          {showAgent ? (
-            <li
-              role="option"
-              aria-selected={false}
-              aria-disabled="true"
-              className="flex cursor-not-allowed items-center gap-3 border-t border-border-default px-3 py-2 text-body-md text-text-disabled"
-            >
-              <Avatar kind="agent" size="md" />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate">AI Agent</span>
-                <span className="block text-caption">{AGENT_LATER_NOTE}</span>
-              </span>
             </li>
           ) : null}
         </ul>

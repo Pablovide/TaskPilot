@@ -2,6 +2,8 @@
 
 Source: `TaskPilot.Domain.Contracts/Tasks/TaskItems/TaskItem.cs`, `TaskTransitions.cs`. Closes domain-model A-6 (Done), A-11.6, A-11.7, A-11.8 as
 implemented. Task 3.1 added the manual Backlog -> ToDo promotion (`PromoteManually`, ADR 0069, which supersedes decision D4 / ADR 0015).
+The post-3.8 batch added the backward moves to ToDo and Backlog, Done included (ADR 0135, which supersedes ADR 0016), and made the
+reassignment context note optional (ADR 0137).
 
 ## States
 
@@ -9,7 +11,7 @@ implemented. Task 3.1 added the manual Backlog -> ToDo promotion (`PromoteManual
 stateDiagram-v2
     [*] --> Backlog : Create
     Backlog --> ToDo : PromoteToToDo(ReadyRefinement)
-    Backlog --> ToDo : PromoteManually(Score)
+    Backlog --> ToDo : PromoteManually(Score?)
     ToDo --> Doing : StartDoing
     Doing --> Review : SendToReview
     Review --> Doing : ReturnToDoing
@@ -17,7 +19,10 @@ stateDiagram-v2
     ToDo --> Backlog : ReturnToBacklog / EscalateForMissingContext
     Doing --> Backlog : ReturnToBacklog / EscalateForMissingContext
     Review --> Backlog : ReturnToBacklog / EscalateForMissingContext
-    Done --> [*]
+    Doing --> ToDo : ReturnToToDo
+    Review --> ToDo : ReturnToToDo
+    Done --> ToDo : ReturnToToDo (reopen)
+    Done --> Backlog : ReturnToBacklog (reopen)
 ```
 
 `Blocked` is not a status: it is the orthogonal `TaskItem.Blocked` (`BlockReason?`) set by `FlagBlocked` and cleared by `ClearBlock`.
@@ -30,23 +35,30 @@ nothing. Errors are `TaskErrors` values.
 | From -> To | Command | Guards (in order) | Side effects |
 |---|---|---|---|
 | Backlog -> ToDo | `PromoteToToDo(ready, by, now)` | status is Backlog (`InvalidTransition`); `ready.TaskItemId == Id` (`RoundMismatch`); not blocked (`Blocked`) | `Score = ready.ConfirmedScore` |
-| Backlog -> ToDo | `PromoteManually(score, by, now)` (board drag, ADR 0069) | status is Backlog (`InvalidTransition`); actor is human (`ManualPromotionRequiresHuman`); not blocked (`Blocked`) | `Score = score` (a valid `Score`, chosen by the human) |
+| Backlog -> ToDo | `PromoteManually(score, by, now)` (board drag, ADR 0069) | status is Backlog (`InvalidTransition`); actor is human (`ManualPromotionRequiresHuman`); not blocked (`Blocked`); `score` or an existing score (`ScoreRequired`) | `Score = score`, or the existing one is kept when `score` is null |
 | ToDo -> Doing | `StartDoing(by, now)` | status ToDo (`InvalidTransition`); `Assignee` set (`AssigneeRequired`); not blocked (`Blocked`) | - |
 | Doing -> Review | `SendToReview(by, now)` | status Doing; not blocked | - |
 | Review -> Doing | `ReturnToDoing(by, now)` | status Review | allowed while blocked (rework is backwards) |
 | Review -> Done | `Complete(by, now)` | status Review; not blocked | `ResolvedAt = now` |
-| ToDo/Doing/Review -> Backlog | `ReturnToBacklog(by, now)` | status not Backlog/Done | block, Assignee, Score kept |
+| Doing/Review/Done -> ToDo | `ReturnToToDo(by, now)` | status Doing, Review or Done (`InvalidTransition`) | block, Assignee, Score, branch kept; from Done `ResolvedAt = null` |
+| ToDo/Doing/Review/Done -> Backlog | `ReturnToBacklog(by, now)` | status not Backlog | block, Assignee, Score, branch kept; from Done `ResolvedAt = null` |
 | ToDo/Doing/Review -> Backlog | `EscalateForMissingContext(by, now)` | status ToDo, Doing or Review | block, Assignee, Score kept (A-11.7) |
 
 Other rules:
 
 - **Blocked tasks cannot move forward but can go back (A-11.6):** `PromoteToToDo`, `StartDoing`, `SendToReview`, `Complete` fail with
-  `Blocked`; `ReturnToDoing`, `ReturnToBacklog`, `EscalateForMissingContext` succeed and keep the block. `FlagBlocked` raises `TaskBlocked`
-  (Assignee untouched), `ClearBlock` raises `TaskUnblocked`; `AlreadyBlocked` / `NotBlocked` guard double calls.
-- **Done is terminal (A-11.8):** every move fails with `InvalidTransition`; `Move`, `Assign`, `Reassign`, `FlagBlocked` fail with
-  `TaskClosed`. There is no reopen.
+  `Blocked`; `ReturnToDoing`, `ReturnToToDo`, `ReturnToBacklog`, `EscalateForMissingContext` succeed and keep the block. `FlagBlocked` raises `TaskBlocked`
+  (Assignee untouched; the block records whether the agent set it, `BlockReason.SetByAgent`, ADR 0138), `ClearBlock` raises `TaskUnblocked`; `AlreadyBlocked` / `NotBlocked` guard double calls.
+- **Done is closed until reopened (ADR 0135):** only `ReturnToToDo` and `ReturnToBacklog` leave it. Every forward move and the
+  escalation fail with `InvalidTransition`; `Move`, `EditDetails`, `Assign`, `Reassign`, `FlagBlocked` fail with `TaskClosed`.
+  Done is reached only from Review.
+- **Active agent run (ADR 0135):** the human move (`MoveTask`) of a task with a Queued or Running run of any kind is refused with
+  409 `Tasks.AgentRunActive` by the application, after `Projects.Archived`. The pipeline's own moves are not affected.
 - **Escalation (A-11.7):** only from ToDo/Doing/Review; Backlog or Done gives `InvalidTransition`.
 - `Assign` (first assignment, no event) and `Reassign` (raises `TaskReassigned`) do not change status; both are refused in Done.
+  `Reassign` takes an optional context note (blank is stored as null, ADR 0137); it still needs a working branch and, for human to
+  agent, an instruction.
+- `RemoveAttachment(id, by, now)` (ADR 0136) is allowed in every status, Done included, and raises `AttachmentRemoved`.
 - `Move(position)` changes only the fractional `Position` (A-11.5); refused in Done.
 - `EditDetails(title, description, now)` (task 3.1, ADR 0071) changes only `Title`/`Description` and `UpdatedAt`; refused in Done
   (`TaskClosed`); title required and trimmed (`TitleRequired`), at most 200 characters (`TitleTooLong`); description trimmed, `null` becomes
@@ -56,16 +68,16 @@ Other rules:
 
 Pure and static; returns `Result<BoardDragCommand>` or `TaskErrors.InvalidTransition`. The API calls it once per drop and then invokes the
 named command on the aggregate (the aggregate still enforces its own guards, e.g. blocked, assignee). `MoveTask` adds the score rule
-on top (the API, not the policy): `score` is required for Backlog -> ToDo (`Tasks.ScoreRequired`) and rejected on every other move
-(`Tasks.ScoreNotAllowed`).
+on top: `score` is needed for Backlog -> ToDo only when the task has none (`Tasks.ScoreRequired`, raised by the aggregate) and
+rejected on every other move (`Tasks.ScoreNotAllowed`, API).
 
 | from \ to | Backlog | ToDo | Doing | Review | Done |
 |---|---|---|---|---|---|
 | **Backlog** | invalid | **`PromoteManually`** (ADR 0069) | invalid | invalid | invalid |
 | **ToDo** | `ReturnToBacklog` | invalid | `StartDoing` | invalid | invalid |
-| **Doing** | `ReturnToBacklog` | invalid | invalid | `SendToReview` | invalid |
-| **Review** | `ReturnToBacklog` | invalid | `ReturnToDoing` | invalid | `Complete` |
-| **Done** | invalid | invalid | invalid | invalid | invalid |
+| **Doing** | `ReturnToBacklog` | `ReturnToToDo` | invalid | `SendToReview` | invalid |
+| **Review** | `ReturnToBacklog` | `ReturnToToDo` | `ReturnToDoing` | invalid | `Complete` |
+| **Done** | `ReturnToBacklog` (reopen) | `ReturnToToDo` (reopen) | invalid | invalid | invalid |
 
 DECISIONs: (1) input is `(from, to)` only; no actor, since who may drag is authorization (API); `PromoteManually` itself refuses an
 agent actor. (2) A human drag Backlog -> ToDo is **allowed** since ADR 0069 (it supersedes ADR 0015): the analyst agent is an aid, not a
@@ -98,6 +110,7 @@ Pipeline run (C15, ADR 0128).
 | 9 | `RefinementRoundEvaluated` | `RecordActivity` | `ActivityEntry` (`RefinementEvaluated`) | Raised only by `Evaluate`. |
 | 10 | `AgentRunStatusChanged` (every change) | `RecordActivity` | `ActivityEntry` (`AgentRunStarted` on Running, `AgentRunFinished` on a terminal status) with the run `TokenUsage` | Queued and Interrupt have no `ActivityType`. |
 | 11 | `CommentEdited`, `TaskDetailsEdited`, `AttachmentAdded`, `TaskLinkAdded`, `TaskLinkRemoved` (TaskItem, no status effect) | `CommentEditedActivityHandler`, `TaskDetailsEditedActivityHandler`, `AttachmentAddedActivityHandler`, `TaskLinkAddedActivityHandler`, `TaskLinkRemovedActivityHandler` (built, 3.4) | `ActivityEntry.Create(...)` | Types `CommentEdited`, `DetailsEdited`, `AttachmentAdded`, `LinkAdded`, `LinkRemoved`. No follow-up command: none changes status, the assignee or the blocked flag (links are informative, ADR 0017). |
+| 12 | `AgentRunStatusChanged` To=Running, Pipeline run with `Trigger = Retry` (post-3.8) | `ReturnToDoingOnRetry` | `TaskItem.ReturnToDoing(Agent)` when the task is in Review | Built (ADR 0141). On ToDo the StartDoing rule applies; on Doing nothing moves. |
 
 Gaps found against the code (DECISION / request; none change a domain rule):
 
@@ -109,7 +122,7 @@ Gaps found against the code (DECISION / request; none change a domain rule):
   Backlog, Review or Done), so row 1 always finds ToDo (moved to Doing) or Doing (no-op).
 - **G3** `TaskUnblocked` has no follow-up: a cancelled run is not re-queued. DECISION: no auto-resume; a human reassigns.
 - **G4** RESOLVED (P3, ADR 0127): a first assignment to the agent is the API doing `Assign(caller)` then `Reassign(Agent)` in
-  the hand-over's unit of work (context note defaults to "First assignment"), so the timeline shows `Assigned` then
+  the hand-over's unit of work (no context note is needed, ADR 0137), so the timeline shows `Assigned` then
   `AgentHandover` and it runs the same pre-checks and queues the same run as any hand-over. No handler on `TaskAssigned`.
 - **G5** Rows 1 and 2 apply to `Kind=Pipeline` only; Analyst runs touch task status only through rows 3 and 4.
 - **G6** `ActivityType` lacks values for run queued / interrupted (see G1 and the WS2 `Interrupt`). Per stage, the timeline now has

@@ -16,6 +16,10 @@ public class TaskTransitionsTests
         [(TaskStatus.ToDo, TaskStatus.Backlog)] = BoardDragCommand.ReturnToBacklog,
         [(TaskStatus.Doing, TaskStatus.Backlog)] = BoardDragCommand.ReturnToBacklog,
         [(TaskStatus.Review, TaskStatus.Backlog)] = BoardDragCommand.ReturnToBacklog,
+        [(TaskStatus.Done, TaskStatus.Backlog)] = BoardDragCommand.ReturnToBacklog,
+        [(TaskStatus.Doing, TaskStatus.ToDo)] = BoardDragCommand.ReturnToToDo,
+        [(TaskStatus.Review, TaskStatus.ToDo)] = BoardDragCommand.ReturnToToDo,
+        [(TaskStatus.Done, TaskStatus.ToDo)] = BoardDragCommand.ReturnToToDo,
     };
 
     public static TheoryData<TaskStatus, TaskStatus> AllPairs()
@@ -34,7 +38,7 @@ public class TaskTransitionsTests
 
     [Theory]
     [MemberData(nameof(AllPairs))]
-    public void ForDragMatchesTheTableForEveryPair(TaskStatus from, TaskStatus to)
+    public void ForDragCoversEveryPairOfTheC2Table(TaskStatus from, TaskStatus to)
     {
         var result = TaskTransitions.ForDrag(from, to);
 
@@ -73,9 +77,8 @@ public class TaskTransitionsTests
     [InlineData(TaskStatus.Doing)]
     [InlineData(TaskStatus.Review)]
     [InlineData(TaskStatus.Done)]
-    public void DoneIsTerminalAndSameColumnIsNotATransition(TaskStatus status)
+    public void SameColumnIsNotATransition(TaskStatus status)
     {
-        Assert.Equal(TaskErrors.InvalidTransition, TaskTransitions.ForDrag(TaskStatus.Done, status).Error);
         Assert.Equal(TaskErrors.InvalidTransition, TaskTransitions.ForDrag(status, status).Error);
     }
 

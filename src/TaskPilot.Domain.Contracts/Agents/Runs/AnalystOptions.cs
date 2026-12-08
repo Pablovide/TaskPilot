@@ -14,6 +14,11 @@ public sealed record AnalystOptions
     public const int DefaultMaxRounds = RefinementRound.DefaultMaxRounds;
     public const double DefaultRepositoryContextShare = 0.4;
 
+    public const int DefaultMaxManualRounds = 10;
+
+    /// <summary>Upper bound of <see cref="MaxManualRounds"/>.</summary>
+    public const int MaxManualRoundsLimit = 50;
+
     /// <summary>Upper bound of <see cref="MaxRounds"/>.</summary>
     public const int MaxRoundsLimit = 10;
 
@@ -29,6 +34,9 @@ public sealed record AnalystOptions
     public int MaxQuestionsPerRound { get; init; } = DefaultMaxQuestionsPerRound;
 
     public int MaxRounds { get; init; } = DefaultMaxRounds;
+
+    /// <summary>Total rounds a task may have, manual retries included (ADR 0138); at least <see cref="MaxRounds"/>.</summary>
+    public int MaxManualRounds { get; init; } = DefaultMaxManualRounds;
 
     /// <summary>Share of the call budget given to the repository-context section, strictly between 0 and 1.</summary>
     public double RepositoryContextShare { get; init; } = DefaultRepositoryContextShare;
@@ -57,6 +65,11 @@ public sealed record AnalystOptions
         if (MaxRounds is < 1 or > MaxRoundsLimit)
         {
             problems.Add($"{nameof(MaxRounds)} must be between 1 and {MaxRoundsLimit}.");
+        }
+
+        if (MaxManualRounds < MaxRounds || MaxManualRounds > MaxManualRoundsLimit)
+        {
+            problems.Add($"{nameof(MaxManualRounds)} must be between {nameof(MaxRounds)} and {MaxManualRoundsLimit}.");
         }
 
         if (double.IsNaN(RepositoryContextShare) || RepositoryContextShare <= 0 || RepositoryContextShare >= 1)

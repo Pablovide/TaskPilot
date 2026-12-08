@@ -37,7 +37,14 @@ export const confirmRefinementScore = (roundId: string, score: TaskScore) =>
     body: JSON.stringify({ score }),
   }); // ConfirmRefinementScore
 /** 202 + Location; the body is the Queued run. */
-export const queueAnalystRun = (taskId: string) => request<AgentRun>(`/tasks/${enc(taskId)}/analyst-runs`, { method: "POST" }); // QueueAnalystRun
+export const queueAnalystRun = (taskId: string, mode?: "retry") =>
+  request<AgentRun>(`/tasks/${enc(taskId)}/analyst-runs`, { method: "POST", ...(mode ? { body: JSON.stringify({ mode }) } : {}) }); // QueueAnalystRun
+/** 202 with the NEW run (C10). */
+export const retryAgentRun = (runId: string, additionalInstruction: string) =>
+  request<AgentRun>(`/agent-runs/${enc(runId)}/retry`, {
+    method: "POST",
+    ...(additionalInstruction ? { body: JSON.stringify({ additionalInstruction }) } : {}),
+  }); // RetryAgentRun
 /** Newest first. DECISION: the UI needs only the latest runs, so one page of 20 (no cursor walk). */
 export const listTaskAgentRuns = (taskId: string, limit = 20) =>
   request<AgentRunPage>(`/tasks/${enc(taskId)}/agent-runs?limit=${limit}`); // ListTaskAgentRuns
@@ -201,7 +208,7 @@ function storeRun(qc: QueryClient, run: AgentRun | null | undefined) {
 export function useQueueAnalystRun(taskId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: () => queueAnalystRun(taskId),
+    mutationFn: (mode?: "retry") => queueAnalystRun(taskId, mode),
     onSuccess: (run) => {
       storeRun(qc, run);
       return Promise.all([
@@ -267,5 +274,18 @@ export function useConfirmRefinementScore(taskId: string) {
       ]);
     },
     onError: () => qc.invalidateQueries({ queryKey: taskKeys.detail(taskId) }),
+  });
+}
+
+/** RetryAgentRun (F4): caches the new run (polling starts at once) and refreshes the task, its runs, memory, activity and board. */
+export function useRetryAgentRun(projectId: string, taskId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { runId: string; additionalInstruction: string }) => retryAgentRun(v.runId, v.additionalInstruction),
+    onSuccess: (run) => {
+      storeRun(qc, run);
+      return invalidateAfterRun(qc, projectId, taskId);
+    },
+    onError: () => invalidateAfterRun(qc, projectId, taskId),
   });
 }

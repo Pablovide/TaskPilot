@@ -148,6 +148,14 @@ namespace TaskPilot.Infrastructure.Persistence.Migrations
                     b.Property<int>("RoundNumber")
                         .HasColumnType("int");
 
+                    b.Property<bool>("StartedByRetry")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
+                    b.Property<DateTimeOffset?>("SupersededAt")
+                        .HasColumnType("datetimeoffset(3)");
+
                     b.Property<Guid>("TaskItemId")
                         .HasColumnType("uniqueidentifier");
 
@@ -200,6 +208,10 @@ namespace TaskPilot.Infrastructure.Persistence.Migrations
                     b.Property<byte?>("EscalationKind")
                         .HasColumnType("tinyint");
 
+                    b.Property<string>("FailureDetail")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
                     b.Property<string>("FailureReason")
                         .HasMaxLength(2000)
                         .HasColumnType("nvarchar(2000)");
@@ -227,6 +239,9 @@ namespace TaskPilot.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("QueuedAt")
                         .HasColumnType("datetimeoffset(3)");
 
+                    b.Property<Guid?>("RetryOf")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<int>("ReviewCycles")
                         .HasColumnType("int");
 
@@ -244,6 +259,11 @@ namespace TaskPilot.Infrastructure.Persistence.Migrations
 
                     b.Property<int>("TokenBudget")
                         .HasColumnType("int");
+
+                    b.Property<int>("Trigger")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0);
 
                     b.Property<byte[]>("Version")
                         .IsConcurrencyToken()
@@ -321,6 +341,8 @@ namespace TaskPilot.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("CK_AgentRuns_NextStage", "[NextStage] IN (0, 1, 2, 3, 4)");
 
                             t.HasCheckConstraint("CK_AgentRuns_Status", "[Status] IN (0, 1, 2, 3, 4, 5)");
+
+                            t.HasCheckConstraint("CK_AgentRuns_Trigger", "[Trigger] IN (0, 1)");
                         });
                 });
 
@@ -837,7 +859,7 @@ namespace TaskPilot.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_ActivityEntries_Tokens", "([TokensIn] IS NULL AND [TokensOut] IS NULL) OR ([TokensIn] IS NOT NULL AND [TokensOut] IS NOT NULL)");
 
-                            t.HasCheckConstraint("CK_ActivityEntries_Type", "[Type] IN (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18)");
+                            t.HasCheckConstraint("CK_ActivityEntries_Type", "[Type] IN (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20)");
                         });
                 });
 
@@ -1005,7 +1027,6 @@ namespace TaskPilot.Infrastructure.Persistence.Migrations
                         .HasColumnName("ByUserId");
 
                     b.Property<string>("ContextNote")
-                        .IsRequired()
                         .HasMaxLength(4000)
                         .HasColumnType("nvarchar(4000)");
 
@@ -1165,6 +1186,10 @@ namespace TaskPilot.Infrastructure.Persistence.Migrations
                             b1.Property<DateTimeOffset>("At")
                                 .HasColumnType("datetimeoffset(3)")
                                 .HasColumnName("BlockedAt");
+
+                            b1.Property<bool>("SetByAgent")
+                                .HasColumnType("bit")
+                                .HasColumnName("BlockedByAgent");
 
                             b1.Property<string>("Text")
                                 .IsRequired()

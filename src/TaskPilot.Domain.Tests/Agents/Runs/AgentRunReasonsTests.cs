@@ -14,8 +14,9 @@ public sealed class AgentRunReasonsTests
     [InlineData(AgentRunReasons.ProviderCannotRun, "The AI provider cannot run this request.")]
     [InlineData(AgentRunReasons.TokenBudgetExceeded, "The run would exceed its token budget.")]
     [InlineData(AgentRunReasons.TimedOut, "The run timed out.")]
+    [InlineData(AgentRunReasons.ProviderTimeout, "The AI provider did not answer in time.")]
     [InlineData(AgentRunReasons.NoProviderConfigured, "No AI provider is configured.")]
-    [InlineData(AgentRunReasons.TaskNotInBacklog, "Task is no longer in Backlog.")]
+    [InlineData(AgentRunReasons.TaskNotInBacklog, "Task left Backlog.")]
     [InlineData(AgentRunReasons.TaskBlocked, "Task is blocked.")]
     [InlineData(AgentRunReasons.ProjectArchived, "The project is archived.")]
     [InlineData(AgentRunReasons.PipelineNotAvailable, "Pipeline arrives with task 3.8.")]
@@ -37,7 +38,7 @@ public sealed class AgentRunReasonsTests
             .Select(f => (string)f.GetRawConstantValue()!)
             .ToList();
 
-        Assert.Equal(19, reasons.Count);
+        Assert.Equal(20, reasons.Count);
         Assert.Equal(reasons.Count, reasons.Distinct(StringComparer.Ordinal).Count());
         Assert.All(reasons, r => Assert.InRange(r.Length, 1, 2000));
     }

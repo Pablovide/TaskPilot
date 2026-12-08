@@ -335,4 +335,104 @@ test.describe("agent pipeline API (repository network required)", () => {
     expect(activity.map((entry) => entry.type)).not.toContain("Reassigned");
     expect((await cancelRun(request, queued.id as string)).status).toBe("Cancelled");
   });
+
+  const retryRun = (request: APIRequestContext, runId: string, data?: Json) =>
+    request.post(`${API}/agent-runs/${runId}/retry`, { headers: as(sessions.ada), data });
+  async function finished(request: APIRequestContext, marker: string, status: string) {
+    const { task } = await readyTask(request, marker);
+    const queued = await handOver(request, task.id, marker);
+    const run = await waitAgentRun(request, sessions.ada, queued.id as string, 180_000);
+    expect(run, JSON.stringify(run)).toMatchObject({ status });
+    return { task, run };
+  }
+  async function blockAction(request: APIRequestContext, taskId: string, action: "block" | "unblock") {
+    const res = await request.post(`${API}/tasks/${taskId}/${action}`, {
+      headers: as(sessions.ada, { "If-Match": await etagNow(request, taskId) }),
+      data: action === "block" ? { reason: "A person says wait." } : undefined,
+    });
+    expect(res.status(), await res.text()).toBe(200);
+  }
+
+  test("pipeline retry after escalation clears agent-set block and passes", async ({ request }) => {
+    test.setTimeout(300_000);
+    const { task, run } = await finished(request, "pipeline-retry-pass", "Escalated");
+    expect((await apiGetTask(request, sessions.ada, task.id)).task.blocked).toMatchObject({ setByAgent: true });
+    const response = await retryRun(request, run.id);
+    expect(response.status(), await response.text()).toBe(202);
+    const retried = (await response.json()) as Json;
+    expect(retried).toMatchObject({ kind: "Pipeline", trigger: "Retry", retryOf: run.id });
+    expect((await apiGetTask(request, sessions.ada, task.id)).task.blocked).toBeNull();
+    const passed = await waitAgentRun(request, sessions.ada, retried.id as string, 180_000);
+    expect(passed, JSON.stringify(passed)).toMatchObject({ status: "Succeeded", hasProposal: true });
+    expect(stageTrail(passed)[0]).toEqual(["Planner", "Pass"]);
+    expect((await apiGetTask(request, sessions.ada, task.id)).task.status).toBe("Review");
+    expect((await apiActivity(request, sessions.ada, task.id)).filter((e) => e.type === "AgentRunRetried")).toHaveLength(1);
+  });
+
+  test("pipeline retry refused with human-set block", async ({ request }) => {
+    test.setTimeout(240_000);
+    const { task, run } = await finished(request, "pipeline-bad-edit", "Escalated");
+    await blockAction(request, task.id, "unblock");
+    await blockAction(request, task.id, "block");
+    await problem(await retryRun(request, run.id), 409, "Tasks.Blocked");
+    expect((await apiGetTask(request, sessions.ada, task.id)).task.blocked).toMatchObject({ setByAgent: false });
+  });
+
+  test("pipeline retry refused for a non-latest run", async ({ request }) => {
+    test.setTimeout(300_000);
+    const { run } = await finished(request, "pipeline-bad-edit", "Escalated");
+    const second = await retryRun(request, run.id);
+    expect(second.status(), await second.text()).toBe(202);
+    await waitAgentRun(request, sessions.ada, (await second.json()).id, 180_000);
+    await problem(await retryRun(request, run.id), 409, "Agents.RunNotRetryable");
+  });
+
+  test("retry instruction is in task memory", async ({ request }) => {
+    test.setTimeout(300_000);
+    const { task, run } = await finished(request, "pipeline-retry-pass", "Escalated");
+    const response = await retryRun(request, run.id, { additionalInstruction: "  Match the greeting exactly.  " });
+    expect(response.status(), await response.text()).toBe(202);
+    await waitAgentRun(request, sessions.ada, (await response.json()).id, 180_000);
+    const note = (await summaries(request, task.id)).find((s) => String(s.body).startsWith("Retry instruction:"));
+    expect(note).toMatchObject({ body: "Retry instruction: Match the greeting exactly.", outcome: "Partial", author: { kind: "Human", userId: sessions.ada.userId } });
+  });
+
+  test("failed run exposes failureDetail", async ({ request }) => {
+    test.setTimeout(240_000);
+    const { run } = await finished(request, "pipeline-bad-edit", "Escalated");
+    expect(run.failureDetail).toMatch(/^Edit #\d+ \(README\): /);
+    expect(String(run.failureDetail).length).toBeLessThanOrEqual(500);
+    expect(run.reason).toEqual(expect.any(String));
+  });
+
+  test("whole-file edit passes", async ({ request }) => {
+    test.setTimeout(240_000);
+    const { run } = await finished(request, "pipeline-whole-file", "Succeeded");
+    const proposal = (await (await request.get(`${API}/agent-runs/${run.id}/proposal`, { headers: as(sessions.ada) })).json()) as Json;
+    expect((proposal.files as Json[]).map((file) => file.path)).toEqual(["README"]);
+    expect(proposal.diff).toContain("+TaskPilot end-to-end fixture note.");
+    expect(proposal.diff).toContain("-Hello World!");
+  });
+
+  test("assign to agent without context note", async ({ request }) => {
+    test.setTimeout(180_000);
+    const { task } = await readyTask(request, "pipeline-slow", false);
+    const response = await putAssignee(request, task.id, as(sessions.ada, { "If-Match": await etagNow(request, task.id) }),
+      { assignee: { kind: "Agent" }, workingBranch: "e2e/pipeline", instruction: "Implement it [stub:pipeline-slow]." });
+    expect(response.status(), await response.text()).toBe(202);
+    const run = (await response.json()) as Json;
+    const history = (await apiGetTask(request, sessions.ada, task.id)).task.reassignments as Json[];
+    for (const entry of history) expect(entry.contextNote).toBeNull();
+    await waitAgentRun(request, sessions.ada, run.id as string, 30_000, (r) => r.status === "Running");
+    expect((await cancelRun(request, run.id as string)).status).toBe("Cancelled");
+  });
+
+  test("human reassign without context note", async ({ request }) => {
+    const project = await throwaway(request);
+    const created = await apiCreateTask(request, sessions.ada, project.id, `Reassign without note ${Date.now()}`);
+    const first = await apiAssign(request, sessions.ada, created.task.id, created.etag, sessions.ada.userId, { workingBranch: "e2e/pipeline" });
+    const second = await apiAssign(request, sessions.ada, created.task.id, first.etag, sessions.grace.userId, { workingBranch: "e2e/pipeline" });
+    expect(second.task.assignee).toMatchObject({ userId: sessions.grace.userId });
+    expect((second.task.reassignments as Json[]).at(-1)).toMatchObject({ contextNote: null });
+  });
 });

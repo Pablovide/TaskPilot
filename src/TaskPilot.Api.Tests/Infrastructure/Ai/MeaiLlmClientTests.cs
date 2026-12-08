@@ -197,6 +197,22 @@ public class MeaiLlmClientTests
     }
 
     [Fact]
+    public async Task RequestTimeoutOfTheCallWinsAndIsReportedAsTimeout()
+    {
+        var chat = new FakeChatClient(async (_, _, token) =>
+        {
+            await Task.Delay(Timeout.Infinite, token);
+            return AiTestSupport.Reply("{\"ok\":true}");
+        });
+
+        var result = await Client(chat).CompleteAsync<ConnectionProbeOutput>(
+            AiTestSupport.ProbeRequest() with { Timeout = TimeSpan.FromMilliseconds(50) }, CancellationToken.None);
+
+        Assert.True(result.Failure.IsTimeout);
+        Assert.Equal(LlmErrors.ProviderUnavailable, result.Error);
+    }
+
+    [Fact]
     public async Task HttpClientTimeoutCancellationNotFromCallerMapsToProviderUnavailable()
     {
         var chat = Throwing(new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout"));
@@ -204,6 +220,7 @@ public class MeaiLlmClientTests
         var result = await Client(chat).CompleteAsync<ConnectionProbeOutput>(AiTestSupport.ProbeRequest(), CancellationToken.None);
 
         Assert.Equal(LlmErrors.ProviderUnavailable, result.Error);
+        Assert.False(result.Failure.IsTimeout);
     }
 
     [Theory]

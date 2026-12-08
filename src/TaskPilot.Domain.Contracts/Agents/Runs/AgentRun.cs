@@ -16,6 +16,9 @@ public sealed class AgentRun : AggregateRoot<AgentRunId>
     /// <summary>Length of <see cref="BaseCommit"/>: a full SHA-1 object id in lowercase hex (C10).</summary>
     public const int BaseCommitLength = 40;
 
+    /// <summary>Maximum length of <see cref="FailureDetail"/>; longer text is cut.</summary>
+    public const int FailureDetailMaxLength = 500;
+
     private const ReviewFindingKinds AllFindingKinds =
         ReviewFindingKinds.Design | ReviewFindingKinds.Pattern | ReviewFindingKinds.Other;
 
@@ -56,6 +59,14 @@ public sealed class AgentRun : AggregateRoot<AgentRunId>
     public TokenUsage TokenUsage { get; private set; }
 
     public int TokenBudget { get; private set; }
+
+    public AgentRunTrigger Trigger { get; private set; }
+
+    /// <summary>The run this one retries; null for a normal run and for an analyst retry that names none.</summary>
+    public AgentRunId? RetryOf { get; private set; }
+
+    /// <summary>Sanitized detail of why the run ended (edit index, path, rule); never prompt or model output.</summary>
+    public string? FailureDetail { get; private set; }
 
     public DateTimeOffset? StartedAt { get; private set; }
 
@@ -125,7 +136,9 @@ public sealed class AgentRun : AggregateRoot<AgentRunId>
         int tokenBudget,
         RunLimits limits,
         Actor queuedBy,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        AgentRunTrigger trigger = AgentRunTrigger.Normal,
+        AgentRunId? retryOf = null)
     {
         ArgumentNullException.ThrowIfNull(limits);
         ArgumentNullException.ThrowIfNull(queuedBy);
@@ -133,6 +146,20 @@ public sealed class AgentRun : AggregateRoot<AgentRunId>
         if (!Enum.IsDefined(kind))
         {
             throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown run kind.");
+        }
+
+        if (!Enum.IsDefined(trigger))
+        {
+            throw new ArgumentOutOfRangeException(nameof(trigger), trigger, "Unknown run trigger.");
+        }
+
+        // DECISION (ADR 0138): an inconsistent retry link reuses RunNotRetryable instead of adding a code outside C18. An
+        // analyst retry may name no previous run; a pipeline retry must; a normal run never does.
+        if (retryOf is { } previous
+            ? trigger != AgentRunTrigger.Retry || previous.Value == Guid.Empty
+            : trigger == AgentRunTrigger.Retry && kind == AgentRunKind.Pipeline)
+        {
+            return Result.Failure<AgentRun>(AgentErrors.RunNotRetryable);
         }
 
         if (taskItemId.Value == Guid.Empty)
@@ -145,8 +172,8 @@ public sealed class AgentRun : AggregateRoot<AgentRunId>
             return Result.Failure<AgentRun>(AgentErrors.TokenBudgetInvalid);
         }
 
-        var run = new AgentRun(taskItemId, kind, tokenBudget, limits, now);
-        run.Raise(new AgentRunQueued(run.Id, taskItemId, kind, queuedBy, tokenBudget, now));
+        var run = new AgentRun(taskItemId, kind, tokenBudget, limits, now) { Trigger = trigger, RetryOf = retryOf };
+        run.Raise(new AgentRunQueued(run.Id, taskItemId, kind, queuedBy, tokenBudget, now, trigger, retryOf));
         return run;
     }
 
@@ -160,6 +187,7 @@ public sealed class AgentRun : AggregateRoot<AgentRunId>
         }
 
         Attempt++;
+        FailureDetail = null;
         StartedAt = now;
         LastHeartbeatAt = now;
         ChangeStatus(AgentRunStatus.Running, Actor.Agent(), now);
@@ -434,7 +462,27 @@ public sealed class AgentRun : AggregateRoot<AgentRunId>
         return Result.Success();
     }
 
-    public Result Cancel(Actor by, DateTimeOffset now)
+    /// <summary>
+    /// Records the sanitized detail shown with the terminal reason (C15), cut to <see cref="FailureDetailMaxLength"/>. Valid while
+    /// Running, Failed or Escalated (a stage outcome escalates the run before the caller can add it).
+    /// </summary>
+    public Result RecordFailureDetail(string detail)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(detail);
+
+        if (Status is not (AgentRunStatus.Running or AgentRunStatus.Failed or AgentRunStatus.Escalated))
+        {
+            return Result.Failure(AgentErrors.NotRunning);
+        }
+
+        var trimmed = detail.Trim();
+        FailureDetail = trimmed.Length > FailureDetailMaxLength ? trimmed[..FailureDetailMaxLength] : trimmed;
+        return Result.Success();
+    }
+
+    // DECISION (ADR 0139): a run the agent gives up itself (the task left Backlog) keeps its sanitized reason in FailureReason;
+    // a human cancellation passes none. Rejected: a new column, and ending such a run Failed (C11 asks for Cancelled).
+    public Result Cancel(Actor by, DateTimeOffset now, string? reason = null)
     {
         ArgumentNullException.ThrowIfNull(by);
 
@@ -443,6 +491,7 @@ public sealed class AgentRun : AggregateRoot<AgentRunId>
             return Result.Failure(AgentErrors.InvalidTransition);
         }
 
+        FailureReason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
         Finish(AgentRunStatus.Cancelled, by, now);
         return Result.Success();
     }

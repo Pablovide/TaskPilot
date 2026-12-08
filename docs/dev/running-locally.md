@@ -53,6 +53,8 @@ If Ollama is stopped or unreachable, the API and worker continue running. `TestA
 
 The agent pipeline (tasks 3.7/3.8: hand a ToDo or Doing task to the AI Agent) needs a configured provider and a project repository that has synced successfully; it produces a downloadable patch and never writes to Git. Its settings are `Agents__Pipeline__*` and `Agents__Memory__Share` (commented in `.env.example` with their defaults; compose passes them to the Worker, and `Agents__Pipeline__Profile` to the API too). `Agents__Pipeline__Profile` must stay `Minimal`: `Full` stops the API and the Worker at startup until the architect and tester stages exist.
 
+Post-3.8 keys: `Agents__Analyst__MaxRounds` (default 3) now caps only the automatic re-evaluation chain; `Agents__Analyst__MaxManualRounds` (default 10, at least `MaxRounds`) caps the total rounds of a task, including manual "Run analyst again" retries (API and Worker, keep them equal). `Agents__Pipeline__WholeFileMaxBytes` (default 8192) is the largest existing file the implementer may rewrite whole (`replaceFile` edits); `Agents__Pipeline__ImplementerTimeoutSeconds` (default 600) is the per-call timeout of the implementer, sized for CPU inference; a timeout ends the run with "The AI provider did not answer in time." instead of an invalid-output error (Worker).
+
 | Service | URL |
 | --- | --- |
 | Web app | http://localhost:3000 |

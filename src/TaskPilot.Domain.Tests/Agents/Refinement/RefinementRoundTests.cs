@@ -13,7 +13,7 @@ public sealed class RefinementRoundTests
     {
         var taskId = TaskItemId.New();
 
-        var result = RefinementRound.Create(taskId, 1, 3, ScoreOf(8), [Draft("a"), Draft("b")], Rationale, AgentRunId.New(), Now);
+        var result = RefinementRound.Create(taskId, 1, 3, 1, TaskPilot.Domain.Agents.Runs.AnalystOptions.DefaultMaxManualRounds, false, ScoreOf(8), [Draft("a"), Draft("b")], Rationale, AgentRunId.New(), Now);
 
         Assert.True(result.IsSuccess);
         var round = result.Value;
@@ -29,7 +29,7 @@ public sealed class RefinementRoundTests
     [Fact]
     public void CreateFailsWhenMaxRoundsAlreadyReached()
     {
-        var result = RefinementRound.Create(TaskItemId.New(), 3, 3, ScoreOf(5), [], Rationale, AgentRunId.New(), Now);
+        var result = RefinementRound.Create(TaskItemId.New(), 3, 3, 3, TaskPilot.Domain.Agents.Runs.AnalystOptions.DefaultMaxManualRounds, false, ScoreOf(5), [], Rationale, AgentRunId.New(), Now);
 
         Assert.Equal(RefinementErrors.MaxRoundsReached, result.Error);
     }
@@ -37,7 +37,7 @@ public sealed class RefinementRoundTests
     [Fact]
     public void CreateAllowsLastRoundBelowCustomMax()
     {
-        var result = RefinementRound.Create(TaskItemId.New(), 4, 5, ScoreOf(5), [], Rationale, AgentRunId.New(), Now);
+        var result = RefinementRound.Create(TaskItemId.New(), 4, 5, 4, TaskPilot.Domain.Agents.Runs.AnalystOptions.DefaultMaxManualRounds, false, ScoreOf(5), [], Rationale, AgentRunId.New(), Now);
 
         Assert.True(result.IsSuccess);
         Assert.Equal(5, result.Value.RoundNumber);
@@ -46,7 +46,7 @@ public sealed class RefinementRoundTests
     [Fact]
     public void CreateFailsWhenCustomMaxIsReached()
     {
-        var result = RefinementRound.Create(TaskItemId.New(), 1, 1, ScoreOf(5), [], Rationale, AgentRunId.New(), Now);
+        var result = RefinementRound.Create(TaskItemId.New(), 1, 1, 1, TaskPilot.Domain.Agents.Runs.AnalystOptions.DefaultMaxManualRounds, false, ScoreOf(5), [], Rationale, AgentRunId.New(), Now);
 
         Assert.Equal(RefinementErrors.MaxRoundsReached, result.Error);
     }
@@ -54,7 +54,7 @@ public sealed class RefinementRoundTests
     [Fact]
     public void CreateFailsWithoutTask()
     {
-        var result = RefinementRound.Create(default, 0, 3, ScoreOf(5), [], Rationale, AgentRunId.New(), Now);
+        var result = RefinementRound.Create(default, 0, 3, 0, TaskPilot.Domain.Agents.Runs.AnalystOptions.DefaultMaxManualRounds, false, ScoreOf(5), [], Rationale, AgentRunId.New(), Now);
 
         Assert.Equal(RefinementErrors.TaskRequired, result.Error);
     }
@@ -62,7 +62,7 @@ public sealed class RefinementRoundTests
     [Fact]
     public void CreateFailsWithoutProposedScore()
     {
-        var result = RefinementRound.Create(TaskItemId.New(), 0, 3, default, [], Rationale, AgentRunId.New(), Now);
+        var result = RefinementRound.Create(TaskItemId.New(), 0, 3, 0, TaskPilot.Domain.Agents.Runs.AnalystOptions.DefaultMaxManualRounds, false, default, [], Rationale, AgentRunId.New(), Now);
 
         Assert.Equal(RefinementErrors.ScoreRequired, result.Error);
     }
@@ -70,7 +70,7 @@ public sealed class RefinementRoundTests
     [Fact]
     public void CreateFailsWhenQuestionTextIsBlank()
     {
-        var result = RefinementRound.Create(TaskItemId.New(), 0, 3, ScoreOf(5), [Draft(" ")], Rationale, AgentRunId.New(), Now);
+        var result = RefinementRound.Create(TaskItemId.New(), 0, 3, 0, TaskPilot.Domain.Agents.Runs.AnalystOptions.DefaultMaxManualRounds, false, ScoreOf(5), [Draft(" ")], Rationale, AgentRunId.New(), Now);
 
         Assert.Equal(RefinementErrors.QuestionTextRequired, result.Error);
     }
@@ -78,7 +78,7 @@ public sealed class RefinementRoundTests
     [Fact]
     public void CreateFailsWhenQuestionCommentIsMissing()
     {
-        var result = RefinementRound.Create(TaskItemId.New(), 0, 3, ScoreOf(5), [new QuestionDraft("text", default)], Rationale, AgentRunId.New(), Now);
+        var result = RefinementRound.Create(TaskItemId.New(), 0, 3, 0, TaskPilot.Domain.Agents.Runs.AnalystOptions.DefaultMaxManualRounds, false, ScoreOf(5), [new QuestionDraft("text", default)], Rationale, AgentRunId.New(), Now);
 
         Assert.Equal(RefinementErrors.CommentRequired, result.Error);
     }
@@ -86,9 +86,9 @@ public sealed class RefinementRoundTests
     [Fact]
     public void CreateThrowsForInvalidCounters()
     {
-        Assert.Throws<ArgumentOutOfRangeException>(() => RefinementRound.Create(TaskItemId.New(), -1, 3, ScoreOf(5), [], Rationale, AgentRunId.New(), Now));
-        Assert.Throws<ArgumentOutOfRangeException>(() => RefinementRound.Create(TaskItemId.New(), 0, 0, ScoreOf(5), [], Rationale, AgentRunId.New(), Now));
-        Assert.Throws<ArgumentNullException>(() => RefinementRound.Create(TaskItemId.New(), 0, 3, ScoreOf(5), null!, Rationale, AgentRunId.New(), Now));
+        Assert.Throws<ArgumentOutOfRangeException>(() => RefinementRound.Create(TaskItemId.New(), -1, 3, -1, TaskPilot.Domain.Agents.Runs.AnalystOptions.DefaultMaxManualRounds, false, ScoreOf(5), [], Rationale, AgentRunId.New(), Now));
+        Assert.Throws<ArgumentOutOfRangeException>(() => RefinementRound.Create(TaskItemId.New(), 0, 0, 0, TaskPilot.Domain.Agents.Runs.AnalystOptions.DefaultMaxManualRounds, false, ScoreOf(5), [], Rationale, AgentRunId.New(), Now));
+        Assert.Throws<ArgumentNullException>(() => RefinementRound.Create(TaskItemId.New(), 0, 3, 0, TaskPilot.Domain.Agents.Runs.AnalystOptions.DefaultMaxManualRounds, false, ScoreOf(5), null!, Rationale, AgentRunId.New(), Now));
     }
 
     [Fact]

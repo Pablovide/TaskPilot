@@ -33,6 +33,7 @@ internal sealed class TaskItemConfiguration : IEntityTypeConfiguration<TaskItem>
             c.IsRequired(false);
             c.Property(b => b!.Text).HasColumnName("BlockedText").HasMaxLength(1000);
             c.Property(b => b!.At).HasColumnName("BlockedAt");
+            c.Property(b => b!.SetByAgent).HasColumnName("BlockedByAgent");
         });
 
         builder.HasActor(t => t.Reporter, "Reporter");

@@ -21,7 +21,7 @@ internal static class AgentMappings
         run.Stages.Select(s => new AgentRunStageDto(s.Stage, s.Cycle, s.Outcome, ToKinds(s.Findings),
             new TokenUsageDto(s.TokenUsage.Input, s.TokenUsage.Output, s.TokenUsage.Input + s.TokenUsage.Output), s.At,
             s.PromptTemplate, includeStageDetails ? StageDetail(s) : null)).ToList(), run.Proposal is not null, run.Model, run.PromptTemplate,
-        run.CancellationRequestedAt, run.LastHeartbeatAt);
+        run.CancellationRequestedAt, run.LastHeartbeatAt, run.Trigger, run.RetryOf?.Value, run.FailureDetail);
 
     private static AgentRunStageDetailDto? StageDetail(StageExecution stage)
     {

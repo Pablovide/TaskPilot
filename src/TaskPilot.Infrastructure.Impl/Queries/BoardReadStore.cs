@@ -40,6 +40,7 @@ internal sealed class BoardReadStore(TaskPilotDbContext db) : IBoardReadStore
                               IsBlocked = task.Blocked != null,
                               BlockedReason = task.Blocked!.Text,
                               BlockedAt = (DateTimeOffset?)task.Blocked!.At,
+                              BlockedByAgent = (bool?)task.Blocked!.SetByAgent,
                               task.UpdatedAt,
                               task.Position,
                               // DECISION: expose the schema's shadow rowversion as the numeric contract version.
@@ -83,7 +84,7 @@ internal sealed class BoardReadStore(TaskPilotDbContext db) : IBoardReadStore
                     row.AssigneeKind, row.AssigneeUserId?.Value, row.AssigneeKind == ActorKind.Agent ? "AI Agent" : row.AssigneeUserId is null ? null : names.GetValueOrDefault(row.AssigneeUserId.Value.Value), row.ReporterKind, row.ReporterUserId?.Value, row.Status,
                     row.IsBlocked, row.BlockedReason, row.BlockedAt, row.UpdatedAt, row.Position,
                     System.Buffers.Binary.BinaryPrimitives.ReadInt64BigEndian(row.VersionBytes), row.CommentCount, row.AttachmentCount,
-                    linkCounts.GetValueOrDefault(row.Id), blockedByOpen.GetValueOrDefault(row.Id), activeRuns.GetValueOrDefault(row.Id))).ToList()))
+                    linkCounts.GetValueOrDefault(row.Id), blockedByOpen.GetValueOrDefault(row.Id), activeRuns.GetValueOrDefault(row.Id), row.BlockedByAgent ?? false)).ToList()))
             .ToList();
         return new BoardReadModel(project.Id, project.Name, project.Key, columns);
     }

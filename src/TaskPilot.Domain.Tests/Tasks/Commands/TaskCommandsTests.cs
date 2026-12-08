@@ -1,5 +1,6 @@
 using TaskPilot.Domain.Agents;
 using TaskPilot.Domain.Agents.Refinement;
+using TaskPilot.Domain.Agents.Runs;
 using TaskPilot.Domain.Common;
 using TaskPilot.Domain.Common.Ids;
 using TaskPilot.Domain.Common.Results;
@@ -101,6 +102,7 @@ public class TaskCommandsTests
     private readonly RepositoryBackedReadStore _readStore;
     private readonly AssigneeAccessGate _assigneeAccess;
     private readonly RecordingAgentAssignment _agentAssignment = new();
+    private readonly FakeCommandAgentRunRepository _runs = new();
     private readonly TaskCommands _commands;
     private int _nextNumber = 1;
 
@@ -110,7 +112,7 @@ public class TaskCommandsTests
         _readStore = new RepositoryBackedReadStore(_tasks, _unitOfWork);
         _assigneeAccess = new AssigneeAccessGate(_access);
         var guard = new TaskWriteGuard(new ProjectAccessGuard(_projects, _tasks, _assigneeAccess), _unitOfWork);
-        _commands = new TaskCommands(guard, _tasks, _projects, _rounds, _assigneeAccess, _unitOfWork, _readStore, _agentAssignment);
+        _commands = new TaskCommands(guard, _tasks, _projects, _rounds, _assigneeAccess, _unitOfWork, _readStore, _agentAssignment, _runs);
     }
 
     private TaskItem AddTask(TaskStatus status = TaskStatus.Backlog, Actor? assignee = null, decimal position = 1m)
@@ -488,6 +490,76 @@ public class TaskCommandsTests
     }
 
     [Fact]
+    public async Task MoveBacklogToToDoWithoutScoreTaskHasScoreSucceeds()
+    {
+        var task = AddTask();
+        TaskTestData.AssertSuccess(task.PromoteManually(Score.Create(5).Value, _user.Actor, Now));
+        TaskTestData.AssertSuccess(task.ReturnToBacklog(_user.Actor, Now));
+        var result = await _commands.MoveAsync(task.Id, 1, new MoveTaskInput(TaskStatus.ToDo, null, null), _user, Now);
+        Assert.True(result.IsSuccess);
+        Assert.Equal(5, task.Score!.Value.Value);
+    }
+
+    [Fact]
+    public async Task MoveBacklogToToDoWithoutScoreNoScoreReturnsScoreRequired() =>
+        AssertFailed(TaskErrors.ScoreRequired, await _commands.MoveAsync(AddTask().Id, 1,
+            new MoveTaskInput(TaskStatus.ToDo, null, null), _user, Now));
+
+    [Theory]
+    [InlineData(AgentRunStatus.Queued, AgentRunKind.Analyst)]
+    [InlineData(AgentRunStatus.Queued, AgentRunKind.Pipeline)]
+    [InlineData(AgentRunStatus.Running, AgentRunKind.Analyst)]
+    [InlineData(AgentRunStatus.Running, AgentRunKind.Pipeline)]
+    public async Task MoveStatusChangeWithActiveRunReturnsAgentRunActive(AgentRunStatus status, AgentRunKind kind)
+    {
+        var task = AddTask();
+        var run = AgentRun.Queue(task.Id, kind, 1000, RunLimits.Default, _user.Actor, Now).Value;
+        if (status == AgentRunStatus.Running) run.Start(Now);
+        _runs.Active = [run];
+        AssertFailed(TaskErrors.AgentRunActive, await _commands.MoveAsync(task.Id, 1,
+            new MoveTaskInput(TaskStatus.ToDo, null, 3), _user, Now));
+    }
+
+    [Fact]
+    public async Task MoveReorderWithActiveRunIsAllowed()
+    {
+        var task = AddTask(TaskStatus.ToDo);
+        _runs.Active = [AgentRun.Queue(task.Id, AgentRunKind.Pipeline, 1000, RunLimits.Default, _user.Actor, Now).Value];
+        var result = await _commands.MoveAsync(task.Id, 1, new MoveTaskInput(TaskStatus.ToDo, 4m, null), _user, Now);
+        Assert.True(result.IsSuccess);
+        Assert.Equal(4m, task.Position);
+    }
+
+    [Fact]
+    public async Task MoveDoingToToDoCallsReturnToToDo()
+    {
+        var task = AddTask(TaskStatus.Doing);
+        var result = await _commands.MoveAsync(task.Id, 1, new MoveTaskInput(TaskStatus.ToDo, null, null), _user, Now);
+        Assert.True(result.IsSuccess);
+        Assert.Equal(TaskStatus.ToDo, task.Status);
+    }
+
+    [Fact]
+    public async Task MoveDoneToBacklogReopens()
+    {
+        var task = AddTask(TaskStatus.Done);
+        var result = await _commands.MoveAsync(task.Id, 1, new MoveTaskInput(TaskStatus.Backlog, null, null), _user, Now);
+        Assert.True(result.IsSuccess);
+        Assert.Null(task.ResolvedAt);
+    }
+
+    [Fact]
+    public async Task MovePreCheckOrderArchivedBeforeAgentRunActive()
+    {
+        var task = AddTask();
+        _project.Archive();
+        _runs.Active = [AgentRun.Queue(task.Id, AgentRunKind.Pipeline, 1000, RunLimits.Default, _user.Actor, Now).Value];
+        AssertFailed(ProjectErrors.Archived, await _commands.MoveAsync(task.Id, 1,
+            new MoveTaskInput(TaskStatus.ToDo, null, 3), _user, Now));
+        Assert.Equal(0, _runs.ActiveLookups);
+    }
+
+    [Fact]
     public async Task MoveWithAnExplicitPositionUsesIt()
     {
         var task = AddTask();
@@ -521,23 +593,34 @@ public class TaskCommandsTests
     }
 
     [Fact]
-    public async Task MoveToTheSameColumnIsInvalid()
+    public async Task MoveToTheSameColumnWithPositionReorders()
     {
         var task = AddTask(TaskStatus.ToDo);
 
-        AssertFailed(TaskErrors.InvalidTransition, await _commands.MoveAsync(task.Id, 1, new MoveTaskInput(TaskStatus.ToDo, 2m, null), _user, Now));
+        Assert.True((await _commands.MoveAsync(task.Id, 1, new MoveTaskInput(TaskStatus.ToDo, 2m, null), _user, Now)).IsSuccess);
+        Assert.Equal(2m, task.Position);
+    }
+
+    [Theory]
+    [InlineData(TaskStatus.Doing)]
+    [InlineData(TaskStatus.Review)]
+    public async Task DoneCannotMoveForwardOrBackIntoDoing(TaskStatus to)
+    {
+        var task = AddTask(TaskStatus.Done);
+
+        AssertFailed(TaskErrors.InvalidTransition, await _commands.MoveAsync(task.Id, 1, new MoveTaskInput(to, null, null), _user, Now));
     }
 
     [Theory]
     [InlineData(TaskStatus.Backlog)]
     [InlineData(TaskStatus.ToDo)]
-    [InlineData(TaskStatus.Doing)]
-    [InlineData(TaskStatus.Review)]
-    public async Task DoneIsTerminal(TaskStatus to)
+    public async Task DoneReopenThroughMoveWorks(TaskStatus to)
     {
         var task = AddTask(TaskStatus.Done);
 
-        AssertFailed(TaskErrors.InvalidTransition, await _commands.MoveAsync(task.Id, 1, new MoveTaskInput(to, null, null), _user, Now));
+        var result = await _commands.MoveAsync(task.Id, 1, new MoveTaskInput(to, null, null), _user, Now);
+        Assert.True(result.IsSuccess, result.IsFailure ? result.Error.Code : null);
+        Assert.Equal(to, task.Status);
     }
 
     [Fact]
@@ -646,7 +729,7 @@ public class TaskCommandsTests
     public async Task PromoteWithAnOpenRoundIsNotReady()
     {
         var task = AddTask();
-        var round = RefinementRound.Create(task.Id, 0, 3, Score.Create(5).Value, [], "Rationale.", AgentRunId.New(), TaskTestData.Now).Value;
+        var round = RefinementRound.Create(task.Id, 0, 3, 0, TaskPilot.Domain.Agents.Runs.AnalystOptions.DefaultMaxManualRounds, false, Score.Create(5).Value, [], "Rationale.", AgentRunId.New(), TaskTestData.Now).Value;
         _rounds.Items.Add(round);
 
         AssertFailed(RefinementErrors.NotReady, await _commands.PromoteAsync(task.Id, 1, round.Id, _user, Now));
@@ -663,7 +746,7 @@ public class TaskCommandsTests
 
     private RefinementRound ReadyRound(TaskItem task)
     {
-        var round = RefinementRound.Create(task.Id, 0, 3, Score.Create(8).Value, [], "Rationale.", AgentRunId.New(), TaskTestData.Now).Value;
+        var round = RefinementRound.Create(task.Id, 0, 3, 0, TaskPilot.Domain.Agents.Runs.AnalystOptions.DefaultMaxManualRounds, false, Score.Create(8).Value, [], "Rationale.", AgentRunId.New(), TaskTestData.Now).Value;
         TaskTestData.AssertSuccess(round.Evaluate(RefinementOutcome.Ready, round.ProposedScore, "Rationale.", AgentRunId.New(), TaskTestData.Now));
         _rounds.Items.Add(round);
         return round;
@@ -806,14 +889,15 @@ public class TaskCommandsTests
     }
 
     [Fact]
-    public async Task ReassignNeedsAContextNote()
+    public async Task ReassignHumanToHumanWithoutNoteSucceeds()
     {
         var task = AddTask(TaskStatus.ToDo);
         TaskTestData.AssertSuccess(task.Assign(Actor.Human(UserId.New()), Actor.Human(UserId.New()), TaskTestData.Now));
 
-        AssertFailed(
-            TaskErrors.ContextNoteRequired,
-            await _commands.AssignAsync(task.Id, 1, new AssignTaskInput(Actor.Human(UserId.New()), null, "feature/x"), _user, Now));
+        var result = await _commands.AssignAsync(task.Id, 1, new AssignTaskInput(Actor.Human(UserId.New()), null, "feature/x"), _user, Now);
+
+        Assert.True(result.IsSuccess);
+        Assert.Null(Assert.Single(task.Reassignments).ContextNote);
     }
 
     [Fact]

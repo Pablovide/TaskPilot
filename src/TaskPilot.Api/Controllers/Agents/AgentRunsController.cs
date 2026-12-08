@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using TaskPilot.Api.Contracts.Agents;
 using TaskPilot.Api.Contracts.Common;
 using TaskPilot.Domain.Agents.Runs;
@@ -9,6 +10,7 @@ using TaskPilot.Domain.Identity.Auth;
 using TaskPilot.Domain.Tasks;
 using TaskPilot.Api.Http;
 using TaskPilot.Domain.Agents.Llm;
+using TaskPilot.Domain.Agents.Retry;
 using System.Text.Json;
 using TaskPilot.Domain.Agents.Llm.Schemas;
 
@@ -16,7 +18,7 @@ namespace TaskPilot.Api.Controllers.Agents;
 
 [Produces("application/json")]
 public sealed class AgentRunsController(AgentRunCommands commands, AgentRunQueries queries, ICurrentUser currentUser,
-    TimeProvider clock) : ApiControllerBase
+    TimeProvider clock, RetryAgentRunService retries) : ApiControllerBase
 {
     /// <summary>Trigger the analyst for a task.</summary>
     /// <remarks>
@@ -25,13 +27,28 @@ public sealed class AgentRunsController(AgentRunCommands commands, AgentRunQueri
     /// </remarks>
     [HttpPost("tasks/{taskId:guid}/analyst-runs", Name = "QueueAnalystRun")]
     [ProducesResponseType<AgentRunResponse>(StatusCodes.Status202Accepted)]
+    [ValidationProblemResponse]
     [ProblemResponse(StatusCodes.Status401Unauthorized)]
     [ProblemResponse(StatusCodes.Status404NotFound)]
     [ProblemResponse(StatusCodes.Status409Conflict)]
     [ProblemResponse(StatusCodes.Status429TooManyRequests)]
-    public async Task<IActionResult> QueueAnalystRun(Guid taskId, CancellationToken cancellationToken)
+    public async Task<IActionResult> QueueAnalystRun(
+        Guid taskId,
+        [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] QueueAnalystRunRequest? request = null,
+        CancellationToken cancellationToken = default)
     {
-        var result = await commands.QueueAnalystAsync(TaskItemId.From(taskId), currentUser.UserId, clock.GetUtcNow(), cancellationToken);
+        // A number outside the enum binds, so it is refused here like an unknown name.
+        var mode = request?.Mode ?? AnalystRunMode.Normal;
+        if (!Enum.IsDefined(mode))
+        {
+            ModelState.AddModelError("mode", "Mode must be normal or retry.");
+            return ValidationProblemFactory.Create(ControllerContext);
+        }
+
+        var result = await commands.QueueAnalystAsync(
+            TaskItemId.From(taskId), currentUser.UserId,
+            mode == AnalystRunMode.Retry ? AgentRunTrigger.Retry : AgentRunTrigger.Normal,
+            clock.GetUtcNow(), cancellationToken);
         if (result.IsFailure) return result.Error.ToProblem(HttpContext);
         Response.Headers.Location = $"/api/v1/agent-runs/{result.Value.Id.Value}";
         Response.Headers.RetryAfter = "2";
@@ -90,6 +107,31 @@ public sealed class AgentRunsController(AgentRunCommands commands, AgentRunQueri
         var result = await commands.CancelAsync(AgentRunId.From(runId), currentUser.UserId, clock.GetUtcNow(), cancellationToken);
         if (result.IsFailure) return result.Error.ToProblem(HttpContext);
         Response.Headers.Location = $"/api/v1/agent-runs/{runId}";
+        Response.Headers.RetryAfter = "2";
+        return Accepted(Response.Headers.Location.ToString(), result.Value.ToResponse());
+    }
+
+    /// <summary>Retry a finished pipeline run with a fresh run.</summary>
+    /// <remarks>
+    /// moscow: must; command: AgentRun.Queue; authz: ProjectAccess.
+    /// Response headers: Location (the new run), Retry-After (seconds).
+    /// </remarks>
+    [HttpPost("agent-runs/{runId:guid}/retry", Name = "RetryAgentRun")]
+    [ProducesResponseType<AgentRunResponse>(StatusCodes.Status202Accepted)]
+    [ValidationProblemResponse]
+    [ProblemResponse(StatusCodes.Status401Unauthorized)]
+    [ProblemResponse(StatusCodes.Status404NotFound)]
+    [ProblemResponse(StatusCodes.Status409Conflict)]
+    [ProblemResponse(StatusCodes.Status429TooManyRequests)]
+    public async Task<IActionResult> RetryAgentRun(
+        Guid runId,
+        [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] RetryAgentRunRequest? request = null,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await retries.RetryAsync(
+            AgentRunId.From(runId), request?.AdditionalInstruction, currentUser.UserId, clock.GetUtcNow(), cancellationToken);
+        if (result.IsFailure) return result.Error.ToProblem(HttpContext);
+        Response.Headers.Location = $"/api/v1/agent-runs/{result.Value.Id.Value}";
         Response.Headers.RetryAfter = "2";
         return Accepted(Response.Headers.Location.ToString(), result.Value.ToResponse());
     }

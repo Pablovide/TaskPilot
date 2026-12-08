@@ -91,6 +91,24 @@ public sealed class TaskMemoryProviderTests
     }
 
     [Fact]
+    public void MemoryHandoverBlockWithoutNoteOmitsNoteLine()
+    {
+        var task = NewTask();
+        TaskTestData.AssertSuccess(task.Reassign(Actor.Agent(), _ada, null, "Implement", TaskTestData.Branch("tp-7-fix-login"), T0));
+        var content = Provider.Build(task, 10_000)!.Content;
+        Assert.Contains("Instruction: Implement", content, StringComparison.Ordinal);
+        Assert.DoesNotContain("Context note:", content, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void MemoryHandoverBlockWithNotePrintsNote()
+    {
+        var task = NewTask();
+        TaskTestData.AssertSuccess(task.Reassign(Actor.Agent(), _ada, "Context here", "Implement", TaskTestData.Branch("tp-7-fix-login"), T0));
+        Assert.Contains("Context note: Context here", Provider.Build(task, 10_000)!.Content, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void MemoryLatestHandoverByTimeNotListPosition()
     {
         var task = History();

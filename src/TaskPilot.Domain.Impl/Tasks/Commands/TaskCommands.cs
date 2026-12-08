@@ -1,4 +1,5 @@
 using TaskPilot.Domain.Agents.Refinement;
+using TaskPilot.Domain.Agents.Runs;
 using TaskPilot.Domain.Common.Ids;
 using TaskPilot.Domain.Common.Primitives;
 using TaskPilot.Domain.Common.Results;
@@ -26,7 +27,8 @@ public sealed class TaskCommands(
     IProjectAccessService access,
     IOptimisticUnitOfWork unitOfWork,
     ITaskReadStore readStore,
-    IAgentAssignment agentAssignment)
+    IAgentAssignment agentAssignment,
+    IAgentRunRepository runs)
 {
     public async Task<Result<TaskDetailReadModel>> CreateAsync(
         ProjectId projectId, string? title, string? description, CommandUser user, DateTimeOffset now, CancellationToken ct = default)
@@ -110,6 +112,14 @@ public sealed class TaskCommands(
         {
             var task = g.Task;
 
+            if (input.To == task.Status)
+            {
+                if (input.Score is not null) return Result.Failure(TaskErrors.ScoreNotAllowed);
+                return input.Position is { } reorderPosition
+                    ? task.Move(reorderPosition, now)
+                    : Result.Failure(TaskErrors.InvalidTransition);
+            }
+
             var drag = TaskTransitions.ForDrag(task.Status, input.To);
             if (drag.IsFailure)
             {
@@ -119,50 +129,48 @@ public sealed class TaskCommands(
             Score? score = null;
             if (drag.Value == BoardDragCommand.PromoteManually)
             {
-                if (input.Score is not { } raw)
+                if (input.Score is { } raw)
                 {
-                    return Result.Failure(TaskErrors.ScoreRequired);
+                    var parsed = Score.Create(raw);
+                    if (parsed.IsFailure)
+                    {
+                        return Result.Failure(parsed.Error);
+                    }
+                    score = parsed.Value;
                 }
-
-                var parsed = Score.Create(raw);
-                if (parsed.IsFailure)
-                {
-                    return Result.Failure(parsed.Error);
-                }
-
-                score = parsed.Value;
             }
             else if (input.Score is not null)
             {
                 return Result.Failure(TaskErrors.ScoreNotAllowed);
             }
 
-            // DECISION (review 1 #2): a move to Done ignores `position` and keeps the card's position, as tasks.yaml documents.
-            if (input.To != TaskStatus.Done)
+            var statusChanges = input.To != task.Status;
+            if (statusChanges && (await runs.GetActiveByTaskAsync(task.Id, ct)).Count > 0)
             {
-                // K5: explicit position, or the end of the target column. Computed before the move so the task is not counted.
-                var position = input.Position
-                    ?? ((await tasks.GetMaxPositionAsync(task.ProjectId, input.To, ct)) ?? 0m) + 1m;
-
-                // DECISION: the position is applied BEFORE the column command; nothing is saved when the command fails, so
-                // the order is not observable.
-                var moved = task.Move(position, now);
-                if (moved.IsFailure)
-                {
-                    return moved;
-                }
+                return Result.Failure(TaskErrors.AgentRunActive);
             }
 
-            return drag.Value switch
+            var targetPosition = input.To == TaskStatus.Done ? (decimal?)null : input.Position
+                ?? ((await tasks.GetMaxPositionAsync(task.ProjectId, input.To, ct)) ?? 0m) + 1m;
+
+            // DECISION: apply the column command before the position. Reopening Done is a domain transition which rejects a
+            // preliminary Move while the aggregate still has Done status.
+            var changed = drag.Value switch
             {
-                BoardDragCommand.PromoteManually => task.PromoteManually(score!.Value, user.Actor, now),
+                BoardDragCommand.PromoteManually => task.PromoteManually(score, user.Actor, now),
                 BoardDragCommand.StartDoing => task.StartDoing(user.Actor, now),
                 BoardDragCommand.SendToReview => task.SendToReview(user.Actor, now),
                 BoardDragCommand.ReturnToDoing => task.ReturnToDoing(user.Actor, now),
                 BoardDragCommand.Complete => task.Complete(user.Actor, now),
                 BoardDragCommand.ReturnToBacklog => task.ReturnToBacklog(user.Actor, now),
+                BoardDragCommand.ReturnToToDo => task.ReturnToToDo(user.Actor, now),
                 _ => Result.Failure(TaskErrors.InvalidTransition),
             };
+            if (changed.IsFailure || targetPosition is null)
+            {
+                return changed;
+            }
+            return task.Move(targetPosition.Value, now);
         }, ct);
 
     public Task<Result<TaskDetailReadModel>> PromoteAsync(

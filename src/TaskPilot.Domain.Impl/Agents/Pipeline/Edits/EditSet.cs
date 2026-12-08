@@ -1,13 +1,15 @@
 using System.Globalization;
 using System.Text;
 using TaskPilot.Domain.Agents.Llm;
+using TaskPilot.Domain.Agents.Runs;
 
 namespace TaskPilot.Domain.Agents.Pipeline.Edits;
 
 /// <summary>
 /// Validates the implementer's structured edits against the files read at the run's base commit and applies them in memory (P6, P7,
-/// ADR 0130). Pure: strings in, strings out; it never touches Git, the clone or the file system (ADR 0009). Rules: Modify needs
-/// <c>Search</c> exactly once in the current content and a non-null <c>Replace</c> (may be empty); Create needs an absent path and
+/// ADR 0130, 0140). Pure: strings in, strings out; it never touches Git, the clone or the file system (ADR 0009). Rules: Modify needs
+/// <c>Search</c> to match one place of the current content (tolerant, ADR 0140) and a non-null <c>Replace</c> (may be
+/// empty); ReplaceFile needs a present file of at most <c>wholeFileMaxBytes</c> and non-empty <c>Content</c>; Create needs an absent path and
 /// non-empty <c>Content</c>; Delete needs a present path; the path rules of <see cref="EditPaths"/>; reader statuses Excluded,
 /// TooLarge, Binary and Invalid are refused; the edited content (<c>Search</c> + <c>Replace</c> + <c>Content</c>, UTF-8 bytes) is
 /// at most <c>maxEditBytes</c>. Two edits of one path apply in order on the evolving content.
@@ -19,7 +21,11 @@ public static class EditSet
     /// <param name="files">The state of every path an edit may touch, read at the base commit. A path without a state is refused
     /// (the handler reads the plan's files to change only).</param>
     /// <param name="maxEditBytes">The cap of <c>PipelineOptions.MaxEditBytes</c>.</param>
-    public static EditSetResult Apply(IReadOnlyList<ProposedEdit?> edits, IReadOnlyList<RepositoryFileState> files, int maxEditBytes)
+    public static EditSetResult Apply(
+        IReadOnlyList<ProposedEdit?> edits,
+        IReadOnlyList<RepositoryFileState> files,
+        int maxEditBytes,
+        int wholeFileMaxBytes = PipelineOptions.DefaultWholeFileMaxBytes)
     {
         ArgumentNullException.ThrowIfNull(edits);
         ArgumentNullException.ThrowIfNull(files);
@@ -76,10 +82,10 @@ public static class EditSet
                     CultureInfo.InvariantCulture, $"the total edited content exceeds {maxEditBytes} bytes"));
             }
 
-            var applied = ApplyOne(edit, entry.Current);
+            var applied = ApplyOne(edit, entry.Current, entry.Original, wholeFileMaxBytes);
             if (applied.Error is not null)
             {
-                return Fail(number, edit.Path, applied.Error);
+                return Fail(number, edit.Path, applied.Error.Rule, applied.Error.Hint);
             }
 
             current[edit.Path] = (entry.Original, applied.Content, entry.Edits + 1);
@@ -101,7 +107,7 @@ public static class EditSet
 
         // DECISION: an edit set whose net effect is empty is refused (an empty patch is no proposal). Rejected: succeeding with an
         // empty diff, which ChangeProposal refuses anyway.
-        return changes.Count == 0 ? EditSetResult.Invalid("edits: the edits change nothing") : EditSetResult.Valid(changes);
+        return changes.Count == 0 ? EditSetResult.Invalid("edits: the edits change nothing", null) : EditSetResult.Valid(changes);
     }
 
     private static string? StatusRule(RepositoryFileState state) => state.Status switch
@@ -113,105 +119,108 @@ public static class EditSet
         _ => "the path is invalid",
     };
 
-    private static (string? Content, string? Error) ApplyOne(ProposedEdit edit, string? content)
+    private static (string? Content, Violation? Error) ApplyOne(
+        ProposedEdit edit, string? content, string? original, int wholeFileMaxBytes)
     {
         switch (edit.Kind)
         {
             case EditKind.Modify:
                 if (content is null)
                 {
-                    return (null, "the file does not exist (use create)");
+                    return (null, new Violation("the file does not exist (use create)"));
                 }
 
                 if (string.IsNullOrEmpty(edit.Search))
                 {
-                    return (null, "search is required for modify");
+                    return (null, new Violation("search is required for modify"));
                 }
 
                 if (edit.Replace is null)
                 {
-                    return (null, "replace is required for modify (an empty string deletes the text)");
+                    return (null, new Violation("replace is required for modify (an empty string deletes the text)"));
                 }
 
-                return Replace(content, edit.Search, edit.Replace);
+                return Modify(content, edit.Search, edit.Replace);
             case EditKind.Create:
                 if (content is not null)
                 {
-                    return (null, "the file already exists (use modify)");
+                    return (null, new Violation("the file already exists (use modify)"));
                 }
 
                 // DECISION: an empty new file is refused: a unified diff cannot carry it portably. Rejected: git-only headers.
-                return string.IsNullOrEmpty(edit.Content) ? (null, "content is required for create") : (edit.Content, null);
+                return string.IsNullOrEmpty(edit.Content) ? (null, new Violation("content is required for create")) : (edit.Content, null);
             case EditKind.Delete:
-                return content is null ? (null, "the file does not exist") : (null, null);
+                return content is null ? (null, new Violation("the file does not exist")) : (null, null);
+            case EditKind.ReplaceFile:
+                return ReplaceWholeFile(edit, content, original, wholeFileMaxBytes);
             default:
-                return (null, "unknown edit kind");
+                return (null, new Violation("unknown edit kind"));
         }
     }
 
-    // DECISION: a search written with LF that is not found literally in a CRLF file is matched once more with CRLF line ends (the
-    // replacement converted the same way), so the file keeps its line ends. Rejected: normalising the whole file, which would turn
-    // every line into a change.
-    private static (string? Content, string? Error) Replace(string content, string search, string replace)
+    // C12: the whole new content of a small existing file. DECISION: what a small model gets wrong around the content is repaired
+    // (copied line numbers starting at 1, escaped markup of an unescaped file, line ends, the final line end). Rejected: taking
+    // the text as sent, which would put the numbers or `&lt;` into the file.
+    private static (string? Content, Violation? Error) ReplaceWholeFile(
+        ProposedEdit edit, string? content, string? original, int wholeFileMaxBytes)
     {
-        var count = Occurrences(content, search);
-        if (count == 0 && content.Contains("\r\n", StringComparison.Ordinal) && search.Contains('\n', StringComparison.Ordinal)
-            && !search.Contains('\r', StringComparison.Ordinal))
+        if (content is null || original is null)
         {
-            search = search.Replace("\n", "\r\n", StringComparison.Ordinal);
-            replace = replace.Replace("\r\n", "\n", StringComparison.Ordinal).Replace("\n", "\r\n", StringComparison.Ordinal);
-            count = Occurrences(content, search);
+            return (null, new Violation("the file does not exist (use create)"));
         }
 
-        // DECISION (3.8 review 1, R1-01): untrusted sections reach the model HTML-escaped (the delimiter defence), so a model may copy
-        // `&lt;` instead of `<`. A search that is not found literally but whose decoded form is, is applied decoded, replacement
-        // included. Rejected: dropping the escaping of the files section (it is the injection defence).
-        if (count == 0 && LooksEscaped(search))
+        if (Utf8(original) > wholeFileMaxBytes)
         {
-            var decoded = Unescape(search);
-            if (Occurrences(content, decoded) > 0)
-            {
-                return Replace(content, decoded, Unescape(replace));
-            }
+            return (null, new Violation("WholeFileTooLarge", string.Create(
+                CultureInfo.InvariantCulture, $"The file is larger than {wholeFileMaxBytes} bytes: use modify.")));
         }
 
-        if (count == 0)
+        if (string.IsNullOrEmpty(edit.Content))
         {
-            return (null, "the search text was not found");
+            return (null, new Violation("content is required for replaceFile"));
         }
 
-        if (count > 1)
+        var text = edit.Content;
+        if (text.StartsWith("1| ", StringComparison.Ordinal) && SearchMatcher.AllNumbered(text)
+            && !SearchMatcher.HasNumberedLines(original))
         {
-            return (null, "the search text appears more than once (add surrounding lines to make it unique)");
+            text = SearchMatcher.StripNumbers(text);
         }
 
-        var index = content.IndexOf(search, StringComparison.Ordinal);
-        return (string.Concat(content.AsSpan(0, index), replace, content.AsSpan(index + search.Length)), null);
+        if (!text.Contains('<', StringComparison.Ordinal) && original.Contains('<', StringComparison.Ordinal)
+            && text.Contains("&lt;", StringComparison.Ordinal) && !original.Contains("&lt;", StringComparison.Ordinal))
+        {
+            text = Unescape(text);
+        }
+
+        var eol = original.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+        text = SearchMatcher.WithLineEnds(text, eol);
+        return (original.EndsWith('\n') && !text.EndsWith('\n') ? text + eol : text, null);
     }
 
-    private static bool LooksEscaped(string text) =>
-        text.Contains("&lt;", StringComparison.Ordinal) || text.Contains("&gt;", StringComparison.Ordinal) || text.Contains("&amp;", StringComparison.Ordinal);
+    private static (string? Content, Violation? Error) Modify(string content, string search, string replace)
+    {
+        var match = SearchMatcher.Replace(content, search, replace);
+        return match.Status switch
+        {
+            SearchMatcher.Status.Applied => (match.Content, null),
+            SearchMatcher.Status.Ambiguous => (null, new Violation(
+                "SearchAmbiguous", "The search text appears more than once: add surrounding lines to make it unique.")),
+            _ => (null, new Violation(
+                "SearchNotFound",
+                "The search text was not found. Copy it from the file, without the line numbers.\nClosest lines:"
+                    + SearchMatcher.ClosestLines(content, search))),
+        };
+    }
 
     /// <summary>The inverse of <c>PromptBuilder.Escape</c>; <c>&amp;amp;</c> last so <c>&amp;amp;lt;</c> becomes <c>&amp;lt;</c>.</summary>
     internal static string Unescape(string text) =>
         text.Replace("&lt;", "<", StringComparison.Ordinal).Replace("&gt;", ">", StringComparison.Ordinal).Replace("&amp;", "&", StringComparison.Ordinal);
 
-    // Overlapping occurrences count too ("aa" in "aaa" is ambiguous); stops at 2.
-    private static int Occurrences(string content, string search)
-    {
-        var count = 0;
-        var index = content.IndexOf(search, StringComparison.Ordinal);
-        while (index >= 0 && count < 2)
-        {
-            count++;
-            index = index + 1 < content.Length ? content.IndexOf(search, index + 1, StringComparison.Ordinal) : -1;
-        }
-
-        return count;
-    }
-
     private static long Utf8(string? text) => text is null ? 0 : Encoding.UTF8.GetByteCount(text);
 
-    private static EditSetResult Fail(int number, string? path, string rule) =>
-        EditSetResult.Invalid(string.Create(CultureInfo.InvariantCulture, $"edit {number} ({EditPaths.Display(path)}): {rule}"));
+    private static EditSetResult Fail(int number, string? path, string rule, string? hint = null) => EditSetResult.Invalid(
+        string.Create(CultureInfo.InvariantCulture, $"Edit #{number} ({EditPaths.Display(path)}): {rule}"), hint);
+
+    private sealed record Violation(string Rule, string? Hint = null);
 }

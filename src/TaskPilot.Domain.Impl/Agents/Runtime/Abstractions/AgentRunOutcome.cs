@@ -25,7 +25,7 @@ public sealed record AgentRunOutcome
 
     public AgentRunOutcomeKind Kind { get; }
 
-    /// <summary>Set for Failed and Escalated; null otherwise.</summary>
+    /// <summary>Set for Failed and Escalated, and for a Cancelled the agent decided itself; null otherwise.</summary>
     public string? Reason { get; }
 
     /// <summary>Set only for Escalated.</summary>
@@ -40,7 +40,13 @@ public sealed record AgentRunOutcome
     /// </summary>
     public IAgentRunEffects? Effects { get; }
 
+    /// <summary>The sanitized detail stored with the terminal reason (C15); never prompt or model output beyond it.</summary>
+    public string? Detail { get; private init; }
+
     public bool IsSuccess => Kind == AgentRunOutcomeKind.Succeeded;
+
+    /// <summary>The same outcome with <see cref="Detail"/>.</summary>
+    public AgentRunOutcome WithDetail(string? detail) => this with { Detail = detail };
 
     /// <summary>The run succeeds; see <see cref="Proposal"/> and <see cref="Effects"/>.</summary>
     public static AgentRunOutcome Succeeded(ChangeProposal? proposal = null, IAgentRunEffects? effects = null) =>
@@ -63,6 +69,9 @@ public sealed record AgentRunOutcome
         return new(AgentRunOutcomeKind.Escalated, reason, kind);
     }
 
-    /// <summary>The run ends Cancelled by the human who requested it; partial results are discarded (R5).</summary>
-    public static AgentRunOutcome Cancelled() => new(AgentRunOutcomeKind.Cancelled, null, null);
+    /// <summary>
+    /// The run ends Cancelled and partial results are discarded (R5): by the human who requested it (no reason), or by the agent
+    /// itself with a sanitized <paramref name="reason"/> (ADR 0139).
+    /// </summary>
+    public static AgentRunOutcome Cancelled(string? reason = null) => new(AgentRunOutcomeKind.Cancelled, reason, null);
 }

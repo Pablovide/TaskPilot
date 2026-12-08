@@ -4,6 +4,7 @@ using Microsoft.OpenApi;
 using TaskPilot.Api.Auth;
 using TaskPilot.Api;
 using TaskPilot.Api.Health;
+using TaskPilot.Api.Hosting;
 using TaskPilot.Api.Http;
 using Microsoft.Extensions.Options;
 using TaskPilot.Domain;
@@ -16,6 +17,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddControllers()
     .ConfigureApiBehaviorOptions(options => options.InvalidModelStateResponseFactory = ValidationProblemFactory.Create)
     .AddJsonOptions(options => options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+builder.Services.AddHostedService<AttachmentOrphanCleanup>();
 builder.Services.AddOpenApi(options =>
     options.AddDocumentTransformer((document, _, _) =>
     {

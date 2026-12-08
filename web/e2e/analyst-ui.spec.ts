@@ -124,4 +124,17 @@ test.describe("analyst refinement UI (R11/R12)", () => {
     await expect(refinement(page).getByText("Rounds 3/3")).toBeVisible();
     await screenshot(page, "max-rounds");
   });
+
+  test("run analyst again button", async ({ page, request }) => {
+    const task = await seed(request, "[stub:ask1]");
+    await open(page, task.id, task.title);
+    const again = refinement(page).getByRole("button", { name: "Run analyst again" });
+    await expect(again).toHaveCount(0);
+    await askButton(page).click();
+    await expect(page.getByLabel("Answer to question 1")).toBeVisible({ timeout: 60_000 });
+    await expect(again).not.toHaveAttribute("aria-disabled", "true");
+    await again.click();
+    await expect(refinement(page).getByRole("heading", { level: 3, name: "Round 2" })).toBeVisible({ timeout: 60_000 });
+    await expect.poll(async () => (await apiRounds(request, admin, task.id)).items.map((r) => r.outcome)).toEqual(["NeedsAnotherRound", "Open"]);
+  });
 });
