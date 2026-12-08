@@ -93,3 +93,9 @@ DECISION line below. Contract: `contract.md` (section 2 verbatim + lead amendmen
 - WS4 done (Claude Code, 4be8204): 3 named logic tests present, ADR 0152, components.md rows; raw-colour grep zero. Held (merges
   last). Its findings: `admin-ai-provider.spec.ts` asserts the old "Commercial (Available in a later iteration)" label (lead fixes
   it at the WS4 merge); the success-message contract gap was already fixed in 271b239.
+- WS5a done (Claude Code, e123966): 13 named node tests present (fake 16/16), llm-stub 30/30, ADR 0153; wrapper committed 100755
+  with LF; the worker image prints 2.1.339 through the fake and answers a scenario. Accepted DECISIONs: scenarios come from the
+  running llm-stub over HTTP (stateful bounce/retry scenarios across processes; in-process fallback kept for its unit tests);
+  the connection probe schema is answered by the fake itself; `cc-*` markers are also read from `--model` (the TestAiProvider
+  prompt is fixed); the `cc-budget` shape (`subtype` error_max_budget_usd, exit 1, "Reached maximum budget") is an assumption,
+  forwarded to WS1 (send to ctx_fc1075790d6b) so the parser maps it to BudgetExceeded. Held for the merge order (after WS1, WS3).
