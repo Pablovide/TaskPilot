@@ -41,7 +41,7 @@ DECISION line below. Contract: `contract.md` (section 2 verbatim + lead amendmen
 | 4 | Lead changes (ADR index, coverage, parity, greps) | done (M3) |
 | 5 | WS5b specs on the e2e stack; live tests + G6 smoke if credential | done: WS5b merged f50ee4c; live tests and G6 smoke NOT RUN (no credential) |
 | 6 | Cross-review (max 2 cycles) | done: review 1 (2 high, 7 low), review 2 (3 low): all fixed |
-| 7 | Verification + final summary | pending |
+| 7 | Verification + final summary | done (summary below) |
 
 ## Dispatch
 
@@ -186,3 +186,77 @@ DECISION line below. Contract: `contract.md` (section 2 verbatim + lead amendmen
 - Phase 7 static (at caeeec7): build 0 warnings, format clean, Domain 2402 + Api 885 (19 skipped: 14 Ollama live + 5 Claude Code
   live); redocly lint valid, bundle + JSON fixture regenerated with no diff, 69 operations; web lint/typecheck/build green;
   llm-stub 30/30; fake CLI 18/18; raw-colour / arbitrary-value grep over added web/src lines since cbdaeba: 0.
+- Phase 7 stack runs:
+  - `down -v`, fresh e2e override stack (at caeeec7, rebuilt): **325 passed, 31 skipped, 1 failed**: smoke "wrong password shows
+    an error" (the login rate limit: the helper waits out each 429 with Retry-After and can pass the 150 s test timeout; same
+    flake in post-38 phase 7 and WS5b's run; not this batch). Rerun: 1 of 3 repeats failed again, then passed alone (1.0 min of
+    rate-limit wait). Recorded as a known flake, not fixed (it is the auth limiter, out of scope).
+  - Same stack + `--profile ai` (`E2E_AI=1`, `OLLAMA_MODEL=qwen2.5:3b`): **335 passed, 13 skipped, 1 failed**:
+    `api-ai-provider.spec.ts` expected the GET property list of before this batch (no `credentialKind` / `maxUsdPerCall`), a
+    stale assertion in a spec that only runs with `E2E_AI=1`. FIXED fbebe18 (list updated); the spec reran green (11 passed,
+    1 skipped). No product defect.
+  - Image sizes: api 349 -> 644 MB, worker 347 -> 642 MB (+295 MB each, the CLI binary), web 211 MB unchanged.
+  - Teardown: `down -v` (e2e override), then `--profile ai down` without `-v`: only `taskpilot_taskpilot-ollama-data` remains
+    (models kept); scratch probe image `taskpilot-ccprobe:scratch` removed; every worker worktree removed with `orca worktree rm`;
+    every branch kept; nothing pushed.
+
+## Final summary
+
+Branch `feat/claude-code-provider` (from `main` @ cbdaeba), not pushed. Ready to merge into `main`.
+
+**What works end to end (verified with the fake CLI on the stack):** the admin chooses "Claude Code (CLI)" in Admin, AI provider,
+enters a model (`sonnet`, `opus`, `haiku` or a full name), a credential (subscription token from `claude setup-token`, or a
+Console API key) and an optional max USD per call; the credential is encrypted before the domain and never returned; Test
+connection runs the real client and answers "Connection OK (Claude Code CLI 2.1.339)." or a specific failure; analyst and
+pipeline runs go through the CLI with the same prompts, schemas, validation, retries, budgets and cancellation, and the activity
+shows model, tokens and the CLI's reported cost. Switching back to Ollama works; Ollama behaviour is unchanged.
+
+**CLI pinned:** Claude Code **2.1.339**, native installer in a separate build stage, one binary at `/usr/local/bin/claude` in the
+api and worker images, auto-update off. Probe: every C3 flag present (`--max-turns` hidden but accepted, `--setting-sources ""`
+accepted); no-credential call -> exit 1, `is_error` true, `api_error` "no_credential", and `subtype` "success" (so the parser
+never trusts `subtype`).
+
+**Agents:** Claude Code for WS0, WS1, WS4, WS5b and both reviews; WS2, WS3, WS5a planned for Codex (probe passed) but Codex hit its
+usage limit at the first turn (until 02/01/2027), so they ran on Claude Code (B6).
+
+**Security fix found by review 1 (high):** the CLI expands `@<path>` in its input and sends the file to Anthropic even with no
+tools (OAuth mode). Reproduced on Linux by the lead with a canary file; fixed with `CLAUDE_CODE_DISABLE_ATTACHMENTS=1` plus a
+`--settings` rule denying every file read; review 2 tried 10 more variants with no bypass. ADR 0148 asks to re-run the canary probe
+on every CLI upgrade.
+
+**Live tests (per output contract, model `haiku`) and the G6 smoke (model `sonnet`):** written (`LiveClaudeCode` tests:
+AnalystOutput, PlannerOutput, ImplementerOutput, ReviewerOutput, ConnectionProbe; `web/e2e/claude-code-live.spec.ts`: three analyst
+samples of 3.6 and the Spoon-Knife pipeline sample) and **NOT RUN**: `TASKPILOT_CLAUDE_CODE_TOKEN` was not set. Their skip paths
+were verified. The G6 comparison table (Claude vs the Ollama results of 3.6, 3.8 and post-38) is therefore empty; the Ollama side is
+in `docs/orchestration/post-38-fixes/status.md` (live smokes 1 and 2).
+
+**ADRs:** 0145 provider kind and configuration, 0146 child processes only through IProcessRunner (amends the "no Process.Start"
+review rule; git still never executed; ADR 0009 unchanged), 0147 provider-reported cost, 0148 invocation and isolation (+ R1-01
+amendment), 0149 output and error mapping, 0150 admin backend, 0151 CLI in the images, 0152 admin form, 0153 fake CLI for E2E.
+
+**DECISIONs:** B1-B6, M1-M3, W1 and the accepted worker decisions above; the main ones: cost plumbing through the run (B4, ADR 0147);
+fixtures not from a live probe for success (B3); Codex workstreams moved to Claude Code (B6); a fixed test-only secrets key in the
+e2e override (W1); `MaxOutputTokens` / `Temperature` not enforced by the CLI; the credential is kept on update only for the same
+kind and credential kind (ADR 0150); specific run reasons for the three new errors (lead, after WS5b).
+
+**Test counts, before -> after:** Domain 2358 -> 2402; Api 817 (14 skipped) -> 885 (19 skipped: + 5 Claude Code live); llm-stub
+30 -> 30; fake CLI 0 -> 18; Playwright e2e override 305 / 27 / 1 (post-38) -> 325 passed / 31 skipped / 1 known flake; `--profile
+ai` 324 / 9 / 0 -> 335 / 13 / 1 stale assertion fixed and rerun green. Operations 69 (unchanged). Build 0 warnings, format clean.
+
+**Deviations from the TFG report:**
+- Table 1 module 5 and Table 2 "AI integration" row: the commercial provider is reached through the Claude Code CLI in headless
+  mode (a child process in the api and worker), not through the Anthropic API SDK; the direct API adapter (`Commercial`) is still
+  "phase 2".
+- Section 1.3 privacy: while this provider is active, task text, comments, memory and repository context are sent to Anthropic;
+  the admin form says so, and the provider stays installation-wide (admin only).
+
+**For Pablo to review afterwards:**
+- Set `Secrets__EncryptionKey` in your `.env` before using this provider (your `.env` has none: api and worker would use different
+  ephemeral keys and every agent run would fail with "The AI provider rejected the credential.").
+- Run the live tests and the G6 smoke with a credential: `TASKPILOT_CLAUDE_CODE_TOKEN` (+ `TASKPILOT_CLAUDE_CODE_CREDENTIAL=oauth|
+  apikey`), commands in `docs/dev/running-locally.md`; the smoke needs `E2E_CLAUDE_CODE_LIVE=1` and a stack without the e2e
+  override. Check that a subscription token fits Anthropic's terms; use a Console API key for an installation that serves others.
+- `--max-turns` stays 3 (minimum not measured without a credential); the fake's `cc-budget` error shape is an assumption.
+- The images grew by about 295 MB each.
+- Known flake: smoke "wrong password" vs the login rate limit.
+- Branches to merge: `feat/claude-code-provider` into `main` (not pushed).
