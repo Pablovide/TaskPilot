@@ -36,6 +36,9 @@ public static class ClaudeCodeEnvironmentBuilder
             // A16, names checked against code.claude.com/docs/en/env-vars (CLI 2.1.339).
             ["DISABLE_AUTOUPDATER"] = "1",
             ["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "1",
+            // Review 1 R1-01: without it the CLI expands "@<path>" found in stdin (task text, comments, repository files) and sends
+            // that file to the provider even with no tools. Reproduced on Linux with the image's CLI 2.1.339; this variable stops it.
+            ["CLAUDE_CODE_DISABLE_ATTACHMENTS"] = "1",
         };
 
         if (credential is not null)

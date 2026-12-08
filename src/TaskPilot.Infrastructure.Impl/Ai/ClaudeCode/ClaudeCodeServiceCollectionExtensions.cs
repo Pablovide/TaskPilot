@@ -20,8 +20,8 @@ public static class ClaudeCodeServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configuration);
 
-        var environment = configuration["DOTNET_ENVIRONMENT"] ?? configuration["ASPNETCORE_ENVIRONMENT"] ?? configuration["environment"];
-        var isDevelopment = string.Equals(environment, "Development", StringComparison.OrdinalIgnoreCase);
+        // Review 1 R1-06: the same Development check as the secrets protector.
+        var isDevelopment = Secrets.SecretsServiceCollectionExtensions.IsDevelopment(configuration);
 
         services.Configure<ClaudeCodeOptions>(configuration.GetSection(ClaudeCodeOptions.SectionName));
         services.TryAddSingleton<IProcessRunner, ProcessRunner>();

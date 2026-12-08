@@ -64,7 +64,7 @@ Get **one** credential:
 - **Subscription token** (Claude subscription): on a machine with Claude Code installed, run `claude setup-token`, sign in and copy the token it prints.
 - **Console API key** (pay per use): create a key in the Anthropic Console (https://console.anthropic.com).
 
-**Set `Secrets__EncryptionKey` in `.env` first.** The credential is stored encrypted by the api and decrypted by the worker, so both must use the same key. Without it each service makes its own ephemeral key (Development only) and every agent run fails with "The AI provider cannot run this request." although Test connection passes. Generate one as described under *Secrets* below. The E2E override sets a fixed test-only key for both services.
+**Set `Secrets__EncryptionKey` in `.env` first.** The credential is stored encrypted by the api and decrypted by the worker, so both must use the same key. Without it each service makes its own ephemeral key (Development only) and every agent run in the worker fails with "The AI provider rejected the credential." (the worker logs "could not be decrypted") although Test connection in the api passes. Generate one as described under *Secrets* below. The E2E override sets a fixed test-only key for both services.
 
 Configure it: sign in as administrator, open Admin, **AI provider**, and choose **Claude Code (CLI)**. Enter the model (`sonnet`, `opus`, `haiku` or a full model name), pick the credential type, paste the credential, and optionally set **Max USD per call** and the maximum tokens per run. There is no endpoint. Save, then **Test connection**. The credential is stored encrypted and never shown again; leaving the field empty on a later save keeps the stored one. It cannot be seeded and does not belong in `.env`.
 

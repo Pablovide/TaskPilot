@@ -3,7 +3,7 @@ import { once } from 'node:events';
 
 const VERSION = '2.1.339 (Claude Code)';
 const VALUE_FLAGS = new Set(['--output-format', '--json-schema', '--model', '--system-prompt', '--tools', '--disallowedTools',
-  '--permission-mode', '--max-turns', '--max-budget-usd', '--setting-sources']);
+  '--permission-mode', '--max-turns', '--max-budget-usd', '--setting-sources', '--settings']);
 const BOOLEAN_FLAGS = new Set(['-p', '--print', '--strict-mcp-config', '--no-session-persistence', '--bare', '--version', '-v']);
 const NIL_ID = '00000000-0000-0000-0000-000000000000';
 
@@ -28,11 +28,19 @@ function parseArguments(argv) {
   return flags;
 }
 
+const DENY_FILE_READS = '{"permissions":{"deny":["Read(//**)","Read(~/**)"]}}';
+
 function checkIsolation(flags) {
   const refuse = (reason) => { throw new CliExit(2, `fake-claude refused: ${reason}`); };
   if (flags.get('--tools') !== '') refuse('--tools must be ""');
   if (flags.get('--disallowedTools') !== 'mcp__*') refuse('--disallowedTools must be "mcp__*"');
   if (!flags.has('--strict-mcp-config')) refuse('--strict-mcp-config is required');
+  // Review 1 R1-01 / R1-09: the rest of the isolation of ADR 0148 is enforced too, so an E2E run fails if the adapter drops it.
+  if (flags.get('--setting-sources') !== '') refuse('--setting-sources must be ""');
+  if (flags.get('--permission-mode') !== 'dontAsk') refuse('--permission-mode must be "dontAsk"');
+  if (!flags.has('--no-session-persistence')) refuse('--no-session-persistence is required');
+  if (flags.get('--settings') !== DENY_FILE_READS) refuse('--settings must deny every file read');
+  if (process.env.CLAUDE_CODE_DISABLE_ATTACHMENTS !== '1') refuse('CLAUDE_CODE_DISABLE_ATTACHMENTS=1 is required');
   const oauth = Boolean(process.env.CLAUDE_CODE_OAUTH_TOKEN);
   if (oauth === Boolean(process.env.ANTHROPIC_API_KEY)) refuse('exactly one credential variable must be set');
   if (oauth && flags.has('--bare')) refuse('--bare cannot be used with CLAUDE_CODE_OAUTH_TOKEN');

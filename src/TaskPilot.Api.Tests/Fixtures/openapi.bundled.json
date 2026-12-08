@@ -5294,7 +5294,7 @@
             "minLength": 1,
             "maxLength": 2000,
             "pattern": "^[!-~]+$",
-            "description": "API key or OAuth token, depending on credentialKind. Printable ASCII only, without spaces, encrypted at rest (ADR 0022). Required for `Commercial` and `ClaudeCodeCli` on first configuration; omitted on update keeps the stored one. Never returned."
+            "description": "API key or OAuth token, depending on credentialKind. Printable ASCII only, without spaces, encrypted at rest (ADR 0022). Required for `Commercial` and `ClaudeCodeCli` on first configuration, and for `ClaudeCodeCli` again when the stored config was another kind or another `credentialKind` (ADR 0150: `Agents.ApiKeyRequired`); otherwise omitted on update keeps the stored one. Never returned."
           },
           "maxTokensPerRun": {
             "type": "integer",
