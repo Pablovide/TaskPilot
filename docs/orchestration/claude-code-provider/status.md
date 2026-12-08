@@ -183,3 +183,6 @@ DECISION line below. Contract: `contract.md` (section 2 verbatim + lead amendmen
   running-locally.md says what to do if the run is killed before cleanup; R2-02 ai-claude-code-cli.md flag list names
   `--settings`; R2-03 test FactoryUndecryptableCredentialLogsWarningWithCodeOnlyAndFailsAuthentication (warning, error code
   only, no credential, AuthenticationFailed). Phase 6 closed after 2 cycles; review files merged.
+- Phase 7 static (at caeeec7): build 0 warnings, format clean, Domain 2402 + Api 885 (19 skipped: 14 Ollama live + 5 Claude Code
+  live); redocly lint valid, bundle + JSON fixture regenerated with no diff, 69 operations; web lint/typecheck/build green;
+  llm-stub 30/30; fake CLI 18/18; raw-colour / arbitrary-value grep over added web/src lines since cbdaeba: 0.
