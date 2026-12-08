@@ -82,6 +82,15 @@ cd src
 dotnet test TaskPilot.slnx -c Release --filter Category=LiveClaudeCode
 ```
 
+The live smoke drives the running application instead: the analyst on three sample tasks and one pipeline hand-over on octocat/Spoon-Knife, model `sonnet`. Start the stack **without** `docker-compose.e2e.yml` (that override replaces the CLI with a fake; the smoke skips if it sees it), with `Secrets__EncryptionKey` set and the provider either unconfigured or Ollama. Export `TASKPILOT_CLAUDE_CODE_TOKEN` as above, then:
+
+```bash
+cd web
+E2E_CLAUDE_CODE_LIVE=1 E2E_MEMBER_PASSWORD="<Seed__DemoPassword from .env>" npx playwright test e2e/claude-code-live.spec.ts
+```
+
+It prints one JSON line per run (outcome, questions and score or stages and loops, diff, tokens, latency, reported cost, retries, escalation reason). The model's verdicts never fail it. Afterwards it puts the Ollama configuration back and replaces the stored credential with a dummy.
+
 | Service | URL |
 | --- | --- |
 | Web app | http://localhost:3000 |
