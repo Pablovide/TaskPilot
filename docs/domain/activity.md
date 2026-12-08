@@ -96,8 +96,11 @@ Decisions behind the rows:
 - **Actors.** `AgentRunQueued`: the human who asked for the run (QueueAnalystRun, or the answer that triggered the re-evaluation).
   `AgentRunStarted`: the agent. `AgentRunFinished`: the agent, or the human who cancelled (the event's actor).
 - **Columns.** Only `AgentRunFinished` fills `TokenUsage` (the run total), `Model` (the run's last model; null when no call was
-  made) and `EstimatedCostUsd` (`ILlmPricing` with the configured provider kind; always 0 for Ollama; null when no provider is
-  configured or the price of the model is unknown). `AgentRunQueued` and `AgentRunStarted` leave all three null.
+  made) and `EstimatedCostUsd`. `AgentRunQueued` and `AgentRunStarted` leave all three null.
+- **Cost.** When the provider reported a cost for the run (`AgentRuns.ReportedCostUsd`, summed over its calls, failed attempts
+  included; the Claude Code CLI does), `EstimatedCostUsd` is that figure (ADR 0147). Otherwise it comes from `ILlmPricing` with
+  the configured provider kind: always 0 for Ollama, null when no provider is configured or the price of the model is unknown.
+  The CLI figure is its own client-side estimate; with a subscription token it is not an invoice.
 - **Reason.** `reason` is the run's `FailureReason`, which is always one of the fixed sanitized texts of `AgentRunReasons` (C4) or
   a fixed pipeline text; it never contains model output, prompts, exception messages or secrets.
 - DECISION: an interruption (Running back to Queued, by the sweeper or a redelivery) writes no entry; the following start writes

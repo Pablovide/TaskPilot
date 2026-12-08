@@ -55,6 +55,31 @@ The agent pipeline (tasks 3.7/3.8: hand a ToDo or Doing task to the AI Agent) ne
 
 Post-3.8 keys: `Agents__Analyst__MaxRounds` (default 3) now caps only the automatic re-evaluation chain; `Agents__Analyst__MaxManualRounds` (default 10, at least `MaxRounds`) caps the total rounds of a task, including manual "Run analyst again" retries (API and Worker, keep them equal). `Agents__Pipeline__WholeFileMaxBytes` (default 8192) is the largest existing file the implementer may rewrite whole (`replaceFile` edits); `Agents__Pipeline__ImplementerTimeoutSeconds` (default 600) is the per-call timeout of the implementer, sized for CPU inference; a timeout ends the run with "The AI provider did not answer in time." instead of an invalid-output error (Worker).
 
+### Claude Code (CLI) provider
+
+This provider runs the Claude Code CLI inside the `api` (Test connection) and `worker` (agent runs) containers; both images ship it at a pinned version ([ADR 0151](../adr/0151-claude-code-cli-in-the-images.md)). It needs outbound HTTPS to Anthropic, no Compose profile and no Ollama. How it is isolated: [ai-claude-code-cli.md](../architecture/ai-claude-code-cli.md).
+
+Get **one** credential:
+
+- **Subscription token** (Claude subscription): on a machine with Claude Code installed, run `claude setup-token`, sign in and copy the token it prints.
+- **Console API key** (pay per use): create a key in the Anthropic Console (https://console.anthropic.com).
+
+Configure it: sign in as administrator, open Admin, **AI provider**, and choose **Claude Code (CLI)**. Enter the model (`sonnet`, `opus`, `haiku` or a full model name), pick the credential type, paste the credential, and optionally set **Max USD per call** and the maximum tokens per run. There is no endpoint. Save, then **Test connection**. The credential is stored encrypted and never shown again; leaving the field empty on a later save keeps the stored one. It cannot be seeded and does not belong in `.env`.
+
+To switch back to Ollama, choose **Ollama** in the same tab, set the endpoint `http://ollama:11434` and the model, save, and make sure the stack runs with `--profile ai`.
+
+- **Costs and limits.** Calls count against your subscription limits or are billed to your Console account. The cost on the task timeline is the CLI's own estimate; with a subscription token it is not an invoice. **Max USD per call** caps one call, not a run; the run is bounded by its token budget. The CLI has no temperature or maximum-output setting.
+- **Privacy.** While this provider is active, task text, comments and repository context are sent to Anthropic. Use Ollama when that content must stay on your machine.
+- **Settings.** `Ai__ClaudeCode__*` (listed with their defaults in `.env.example`). To build the images with another CLI version: `docker compose build --build-arg CLAUDE_CODE_VERSION=<version> api worker`.
+- **Without Docker.** Install Claude Code on the host, make `claude` reachable on `PATH` (or set `Ai__ClaudeCode__ExecutablePath`) and set `Ai__ClaudeCode__WorkRoot` to a writable folder.
+
+Live tests call the real service and cost money, so they are skipped unless a credential is in the environment. `TASKPILOT_CLAUDE_CODE_TOKEN` holds the credential and `TASKPILOT_CLAUDE_CODE_CREDENTIAL` says what it is: `oauth` (default) or `apikey`. Set them in your shell only, never in a file of the repository. The tests need a `claude` executable on the host and use the model `haiku`:
+
+```bash
+cd src
+dotnet test TaskPilot.slnx -c Release --filter Category=LiveClaudeCode
+```
+
 | Service | URL |
 | --- | --- |
 | Web app | http://localhost:3000 |

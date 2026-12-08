@@ -35,11 +35,17 @@ flowchart LR
   Worker --> MQ
   Api --> Ollama[Ollama]
   Worker --> Ollama
-  Worker --> LLM[Commercial LLM provider, phase 2]
+  Api -->|child process| CliA[Claude Code CLI in the api image]
+  Worker -->|child process| CliW[Claude Code CLI in the worker image]
+  CliA -->|HTTPS| Anthropic[Anthropic]
+  CliW -->|HTTPS| Anthropic
+  Worker --> LLM[Commercial API provider, phase 2]
   Worker --> Git[Git remote]
 ```
 
 The RabbitMQ adapter (dispatcher, topology, Worker consumer) exists since task 2.7. Since task 3.5a phase 1 the LLM layer is real (ADRs 0094-0100): `ILlmClient` is implemented over Microsoft.Extensions.AI `IChatClient` in Infrastructure.Impl, the factory picks the provider from the singleton `AiProviderConfig`, Ollama is served by OllamaSharp, and secrets are protected with AES-GCM; the Api calls it today only for `TestAiProvider`, the Worker's agent stages call it from 3.6/3.7. The commercial provider (Anthropic API) arrives in phase 2 of 3.5a. Since task 3.5b the Git adapter is real (ADRs 0103-0111, [git.md](git.md)): the Api links a repository and publishes `SyncRepository` / `DeleteRepositoryClone` on the `repository-sync` queue after commit; the Worker's `RepositorySyncConsumer` runs `RepositorySyncHandler` (Domain.Impl), which drives the LibGit2Sharp clone store (shallow bare clone over a pinned HTTPS subtransport with the address filter) and persists the sync state and branch snapshot; `IRepositoryContextProvider` (Worker only) builds the bounded context for the agents from the clone. Since task 3.6 the Worker executes agent runs (ADRs 0113-0122, [agents/analyst.md](agents/analyst.md)): `AgentRunConsumer` delegates each `RunAgentRun` to the generic `AgentRunExecutor` (Domain.Impl: attempt check, Start committed before any call, heartbeat, cancellation watcher, run timeout, outcome mapping), which resolves an `IAgentRunHandler` by run kind (the `AnalystRunHandler` today; 3.8 adds the pipeline handler) and gives it the `PromptBuilder` (delimited sections with budgets, a reserved `memory` section for 3.7) and the `StructuredCallHelper` (retries, backoff, per-attempt usage); the hosted `AgentRunSweeper` re-publishes stale Queued runs and interrupts Running runs whose heartbeat is stale. The runtime logs through the `IAgentRunLog` port (Infrastructure, ILogger). Microsoft.Extensions.AI, OllamaSharp and LibGit2Sharp types stay outside Domain (a convention test checks it). Since tasks 3.7/3.8 the Worker also runs the minimal agent pipeline (ADRs 0123-0134, [agents/pipeline.md](agents/pipeline.md)): `PipelineRunHandler` (planner -> implementer -> reviewer, review loop of 3) reads the task, its memory (`ITaskMemoryProvider`: hand-overs and run summaries) and the clone through the read-only `IRepositoryFileReader` (LibGit2Sharp, Worker only), validates structured edits in memory (`EditSet`) and stores a unified diff as the run's change proposal; each stage is committed in a side scope (`RecordStageAsync`). Nothing is written to Git: a human downloads the patch (`DownloadAgentRunProposalPatch`) and applies it.
+
+The `ClaudeCodeCli` provider (ADRs 0145-0151, [ai-claude-code-cli.md](ai-claude-code-cli.md)) is a second `ILlmClient`: the Api (TestAiProvider) and the Worker (agent runs) run the Claude Code CLI as a child process without tools, and the CLI calls Anthropic. It is used only when an administrator selects it; task text, comments and repository context then leave the installation.
 
 ## Deployment
 
@@ -57,6 +63,8 @@ flowchart TB
   Worker -.profile ai.-> Ollama
   Pull[ollama-pull one-shot] -.profile ai.-> Ollama
 ```
+
+The api and worker images carry the Claude Code CLI at a pinned version (`/usr/local/bin/claude`, auto-update off, run by the non-root user; ADR 0151). With the `ClaudeCodeCli` provider both containers need outbound HTTPS to Anthropic.
 
 SQL Server uses a persistent `taskpilot-sql-data` volume. db-init waits for SQL Server health and applies scripts from `db/init`.
 
