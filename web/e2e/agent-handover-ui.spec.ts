@@ -209,7 +209,7 @@ test.describe("agent hand-over UI (P10, C20-C27)", () => {
     await gotoApp(page, `/projects/${project.id}/tasks/${task.id}`);
     await page.getByRole("button", { name: "Reassign", exact: true }).click();
     const dialog = page.getByRole("dialog");
-    await expect(dialog.getByRole("textbox", { name: "Working branch" })).toBeVisible();
+    await expect(dialog.getByLabel("Working branch")).toBeVisible();
     await expect(dialog.getByRole("textbox", { name: /context note/i })).toHaveCount(0);
     await dialog.getByRole("group", { name: "New assignee" }).getByText("AI Agent", { exact: true }).click();
     await expect(dialog.getByLabel("Instruction for the AI Agent")).toBeVisible();
