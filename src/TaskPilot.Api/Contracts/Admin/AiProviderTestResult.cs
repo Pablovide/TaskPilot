@@ -15,7 +15,7 @@ public sealed record AiProviderTestResult
     [Range(0, int.MaxValue)]
     public required int LatencyMs { get; init; }
 
-    // The contract types message as a string present only when ok is false, so a null is omitted, not written.
+    // The contract types message as a non-nullable string, so a null is omitted, not written.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Message { get; init; }
 }
