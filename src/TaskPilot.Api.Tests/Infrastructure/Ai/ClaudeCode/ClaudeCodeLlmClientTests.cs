@@ -1,9 +1,12 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using TaskPilot.Domain.Agents.Llm;
 using TaskPilot.Domain.Agents.Providers;
+using TaskPilot.Domain.Common.Results;
+using TaskPilot.Domain.Common.ValueObjects;
 using TaskPilot.Infrastructure.Ai;
 using TaskPilot.Infrastructure.Ai.ClaudeCode;
 using TaskPilot.Infrastructure.Processes;
@@ -184,6 +187,45 @@ public class ClaudeCodeLlmClientTests
         return new LlmClientFactory(
             new FakeHttpClientFactory(_ => throw new InvalidOperationException("no network")),
             Options.Create(new AiOllamaOptions()), NullLoggerFactory.Instance, claudeCode);
+    }
+
+    [Fact]
+    public async Task FactoryUndecryptableCredentialLogsWarningWithCodeOnlyAndFailsAuthentication()
+    {
+        var logger = new CapturingLogger<ClaudeCodeClientFactory>();
+        var claudeCode = new ClaudeCodeClientFactory(
+            Options.Create(new ClaudeCodeOptions()), Returns(Success()), new UndecryptableProtector(), new SingleLoggerFactory(logger),
+            false);
+
+        var client = claudeCode.Create(ClaudeCodeTestSupport.Config());
+        var result = await client.CompleteAsync<ConnectionProbeOutput>(AiTestSupport.ProbeRequest(), CancellationToken.None);
+
+        Assert.Equal(LlmErrors.AuthenticationFailed, result.Failure!.Error);
+        var entry = Assert.Single(logger.Entries);
+        Assert.Equal(LogLevel.Warning, entry.Level);
+        Assert.Contains("Secrets.TestUndecryptable", entry.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(ClaudeCodeTestSupport.Credential, entry.Message, StringComparison.Ordinal);
+    }
+
+    private sealed class UndecryptableProtector : ISecretProtector
+    {
+        public Result<EncryptedSecret> Protect(string plaintext) => EncryptedSecret.Create(plaintext);
+
+        public Result<string> Unprotect(EncryptedSecret secret) =>
+            Result.Failure<string>(DomainError.Failure("Secrets.TestUndecryptable", "cannot decrypt"));
+    }
+
+    private sealed class SingleLoggerFactory(ILogger logger) : ILoggerFactory
+    {
+        public void AddProvider(ILoggerProvider provider)
+        {
+        }
+
+        public ILogger CreateLogger(string categoryName) => logger;
+
+        public void Dispose()
+        {
+        }
     }
 
     [Fact]

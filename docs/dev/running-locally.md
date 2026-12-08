@@ -88,6 +88,8 @@ The live smoke drives the running application instead: the analyst on three samp
 cd web
 E2E_CLAUDE_CODE_LIVE=1 E2E_MEMBER_PASSWORD="<Seed__DemoPassword from .env>" npx playwright test e2e/claude-code-live.spec.ts
 ```
+If the run is killed before its cleanup, the real credential stays stored: open Admin, AI provider, and enter a dummy credential
+or switch the provider back to Ollama after saving a dummy for Claude Code.
 
 It prints one JSON line per run (outcome, questions and score or stages and loops, diff, tokens, latency, reported cost, retries, escalation reason). The model's verdicts never fail it. Afterwards it puts the Ollama configuration back and replaces the stored credential with a dummy.
 

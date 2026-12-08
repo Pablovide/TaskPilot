@@ -12,7 +12,7 @@ One `ILlmClient.CompleteAsync<T>` call is one CLI process and one provider attem
 
 - Flags: `-p`, `--output-format json`, `--json-schema`, `--model`, `--system-prompt`, `--tools ""`,
   `--disallowedTools "mcp__*"`, `--strict-mcp-config`, `--permission-mode dontAsk`, `--no-session-persistence`,
-  `--max-turns`, `--setting-sources ""`, `--max-budget-usd` when `MaxUsdPerCall` is set, `--bare` only for an API key.
+  `--max-turns`, `--setting-sources ""`, `--settings` denying every `Read` (ADR 0148 amendment), `--max-budget-usd` when `MaxUsdPerCall` is set, `--bare` only for an API key.
 - The conversation goes to stdin, never into an argument: `<<<USER>>>` / `<<<ASSISTANT>>>` blocks and a closing line.
 - Environment: `PATH`, `HOME`, `CLAUDE_CONFIG_DIR`, `DISABLE_AUTOUPDATER`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, `CLAUDE_CODE_DISABLE_ATTACHMENTS` (no `@path` expansion, ADR 0148 amendment), the
   one credential variable and the host's proxy variables if any. HOME, config and working directory are per call and

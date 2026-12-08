@@ -40,7 +40,7 @@ DECISION line below. Contract: `contract.md` (section 2 verbatim + lead amendmen
 | 3 | WS1-WS4 + WS5a in parallel; integrate WS1, WS2, WS3, WS5a, WS4 | done (M2) |
 | 4 | Lead changes (ADR index, coverage, parity, greps) | done (M3) |
 | 5 | WS5b specs on the e2e stack; live tests + G6 smoke if credential | done: WS5b merged f50ee4c; live tests and G6 smoke NOT RUN (no credential) |
-| 6 | Cross-review (max 2 cycles) | in progress: review 1 (task_42413dbcc3f1, ctx_8138ec2bc96a, from 8834a54) |
+| 6 | Cross-review (max 2 cycles) | done: review 1 (2 high, 7 low), review 2 (3 low): all fixed |
 | 7 | Verification + final summary | pending |
 
 ## Dispatch
@@ -176,3 +176,10 @@ DECISION line below. Contract: `contract.md` (section 2 verbatim + lead amendmen
   rebuilt stack: a `[stub:cc-slow]` analyst run cancelled through the API ended Cancelled; `ps` in the worker shows no
   `claude`/`node` process and no zombie; `/tmp/taskpilot-claude` empty; provider restored; the 17 Claude Code specs pass.
 - Review 2 dispatched (task_54eadc337075, ctx_acb999878182, from 723f337): confirm R1-01..R1-09 and try new `@` bypasses.
+- Review 2 (Claude Code, ctx_acb999878182, last cycle): R1-01..R1-09 confirmed (R1-02 written, live NOT RUN; R1-07 from WS5b's
+  stack evidence). New canary probes on CLI 2.1.339 with the adapter's exact flags and environment found NO bypass: relative path,
+  `~/`, `@file://`, fenced block, after a role marker, `/proc/self/environ`, quoted, directory, symlink, line range. 3 new low,
+  all FIXED: R2-01 the live smoke's cleanup now restores the provider even if the dummy-credential step fails, and
+  running-locally.md says what to do if the run is killed before cleanup; R2-02 ai-claude-code-cli.md flag list names
+  `--settings`; R2-03 test FactoryUndecryptableCredentialLogsWarningWithCodeOnlyAndFailsAuthentication (warning, error code
+  only, no credential, AuthenticationFailed). Phase 6 closed after 2 cycles; review files merged.

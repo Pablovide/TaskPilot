@@ -82,9 +82,13 @@ test.describe("Claude Code CLI live smoke (observations, not assertions)", () =>
     const request = await playwright.request.newContext({ baseURL });
     try {
       const admin = await sharedSession(request, "admin");
-      // Ollama keeps a stored credential, so the real one is first replaced by a dummy.
-      await putAiProvider(request, admin, claude("removed-after-live-smoke"));
-      await putAiProvider(request, admin, restore);
+      // Ollama keeps a stored credential, so the real one is first replaced by a dummy. Review 2 R2-01: the restore runs even
+      // if that step fails, and a failure of either is reported (a killed run cannot clean up: see running-locally.md).
+      try {
+        await putAiProvider(request, admin, claude("removed-after-live-smoke"));
+      } finally {
+        await putAiProvider(request, admin, restore);
+      }
     } finally {
       await request.dispose();
     }
