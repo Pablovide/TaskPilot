@@ -48,6 +48,23 @@ public sealed class LlmErrorsTests
     }
 
     [Fact]
+    public void LlmErrorsNewCodesHaveFailureTypeAndStableCodes()
+    {
+        DomainError[] errors = [LlmErrors.AuthenticationFailed, LlmErrors.ProviderNotInstalled, LlmErrors.BudgetExceeded];
+
+        Assert.Equal(["Llm.AuthenticationFailed", "Llm.ProviderNotInstalled", "Llm.BudgetExceeded"], errors.Select(e => e.Code));
+        Assert.All(errors, e => Assert.Equal(ErrorType.Failure, e.Type));
+    }
+
+    [Fact]
+    public void AiProviderTestMessagesNewConstantsMatchContract()
+    {
+        Assert.Equal("The AI provider rejected the credential. Check it or create a new one.", AiProviderTestMessages.AuthenticationFailed);
+        Assert.Equal("The Claude Code CLI is not installed or cannot run on this server.", AiProviderTestMessages.ProviderNotInstalled);
+        Assert.Equal("The call reached the configured maximum USD per call.", AiProviderTestMessages.BudgetExceeded);
+    }
+
+    [Fact]
     public void TestMessagesAreDistinctAndSanitized()
     {
         var messages = typeof(AiProviderTestMessages).GetFields()
@@ -55,7 +72,7 @@ public sealed class LlmErrorsTests
             .Select(f => (string)f.GetRawConstantValue()!)
             .ToList();
 
-        Assert.Equal(6, messages.Count);
+        Assert.Equal(9, messages.Count);
         Assert.Equal(messages.Count, messages.Distinct().Count());
         Assert.All(messages, m => Assert.DoesNotContain("http", m, StringComparison.OrdinalIgnoreCase));
         Assert.Equal(AiProviderTestMessages.NotSupportedYet, LlmErrors.ProviderNotSupportedYet.Description);

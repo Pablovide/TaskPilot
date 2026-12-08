@@ -802,6 +802,8 @@
                       "endpoint": null,
                       "hasApiKey": true,
                       "maxTokensPerRun": 200000,
+                      "credentialKind": null,
+                      "maxUsdPerCall": null,
                       "updatedBy": "3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10",
                       "updatedAt": "2026-10-22T10:00:00Z"
                     }
@@ -813,6 +815,8 @@
                       "endpoint": "http://ollama:11434",
                       "hasApiKey": false,
                       "maxTokensPerRun": 100000,
+                      "credentialKind": null,
+                      "maxUsdPerCall": null,
                       "updatedBy": "3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10",
                       "updatedAt": "2026-10-22T10:05:00Z"
                     }
@@ -841,7 +845,7 @@
           "admin"
         ],
         "summary": "Create or replace the AI provider configuration",
-        "description": "Idempotent upsert of the singleton: `AiProviderConfig.Configure` the first time (201 with `Location` of `GetAiProvider`), `AiProviderConfig.Update` after that (200). Rules (a non-administrator is rejected earlier with 403 `Auth.AdminRequired`, so `Agents.NotAdmin` is unreachable), all 400: `Agents.ModelRequired`, `Agents.ModelInvalid` (control characters), `Agents.MaxTokensInvalid` (greater than zero), `Agents.EndpointInvalid` (absolute http/https without user-info, query, fragment or control characters), `Agents.ApiKeyRequired` (Commercial without a stored or given key), `Agents.EndpointRequired` (Ollama without endpoint). `Commercial` is accepted and stored, but until phase 2 of task 3.5a has an adapter `TestAiProvider` answers `ok: false` with the \"not supported yet\" message. `apiKey` is write-only: when omitted on an update the stored key is kept (the application resolves the final value, domain DECISION A-8); on the first configuration of a Commercial provider it is required. A key cannot be cleared through the API (DECISION: the domain allows a null key only for Ollama; switching to Ollama keeps the stored key unused). Raises `AiProviderConfigChanged`. 409 `Concurrency.Conflict` when two administrators save at the same instant and this save still loses after 3 attempts.",
+        "description": "Idempotent upsert of the singleton: `AiProviderConfig.Configure` the first time (201 with `Location` of `GetAiProvider`), `AiProviderConfig.Update` after that (200). Rules (a non-administrator is rejected earlier with 403 `Auth.AdminRequired`, so `Agents.NotAdmin` is unreachable), all 400: `Agents.ModelRequired`, `Agents.ModelInvalid` (control characters or over 200 characters), `Agents.MaxTokensInvalid` (greater than zero), `Agents.EndpointInvalid` (absolute http/https without user-info, query, fragment or control characters), `Agents.ApiKeyRequired` (Commercial without a stored or given key), `Agents.EndpointRequired` (Ollama without endpoint), `Agents.EndpointNotAllowed` (ClaudeCodeCli with an endpoint), `Agents.CredentialKindRequired` (ClaudeCodeCli without `credentialKind`), `Agents.MaxUsdInvalid` (`maxUsdPerCall` not greater than zero). `ClaudeCodeCli` requires a credential like `Commercial` (`Agents.ApiKeyRequired`). `Commercial` is accepted and stored, but until phase 2 of task 3.5a has an adapter `TestAiProvider` answers `ok: false` with the \"not supported yet\" message. `apiKey` is write-only: when omitted on an update the stored key is kept (the application resolves the final value, domain DECISION A-8); on the first configuration of a Commercial provider it is required. A key cannot be cleared through the API (DECISION: the domain allows a null key only for Ollama; switching to Ollama keeps the stored key unused). Raises `AiProviderConfigChanged`. 409 `Concurrency.Conflict` when two administrators save at the same instant and this save still loses after 3 attempts.",
         "x-authz": "Administrator",
         "x-moscow": "must",
         "x-domain-command": "AiProviderConfig.Configure | AiProviderConfig.Update",
@@ -868,6 +872,16 @@
                     "endpoint": "http://ollama.internal:11434",
                     "maxTokensPerRun": 100000
                   }
+                },
+                "claudeCodeCli": {
+                  "value": {
+                    "kind": "ClaudeCodeCli",
+                    "model": "sonnet",
+                    "apiKey": "example-not-a-real-token",
+                    "credentialKind": "OAuthToken",
+                    "maxUsdPerCall": 0.5,
+                    "maxTokensPerRun": 200000
+                  }
                 }
               }
             }
@@ -889,6 +903,8 @@
                       "endpoint": "http://ollama.internal:11434",
                       "hasApiKey": false,
                       "maxTokensPerRun": 100000,
+                      "credentialKind": null,
+                      "maxUsdPerCall": null,
                       "updatedBy": "3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10",
                       "updatedAt": "2026-10-22T10:05:00Z"
                     }
@@ -917,6 +933,8 @@
                       "endpoint": null,
                       "hasApiKey": true,
                       "maxTokensPerRun": 200000,
+                      "credentialKind": null,
+                      "maxUsdPerCall": null,
                       "updatedBy": "3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10",
                       "updatedAt": "2026-10-22T10:00:00Z"
                     }
@@ -5151,7 +5169,16 @@
         "description": "AI provider kind (`ProviderKind` enum).",
         "enum": [
           "Commercial",
-          "Ollama"
+          "Ollama",
+          "ClaudeCodeCli"
+        ]
+      },
+      "CredentialKind": {
+        "type": "string",
+        "description": "What the stored credential of a `ClaudeCodeCli` configuration is (`CredentialKind` enum).",
+        "enum": [
+          "ApiKey",
+          "OAuthToken"
         ]
       },
       "AiProvider": {
@@ -5164,6 +5191,8 @@
           "endpoint",
           "hasApiKey",
           "maxTokensPerRun",
+          "credentialKind",
+          "maxUsdPerCall",
           "updatedBy",
           "updatedAt"
         ],
@@ -5192,6 +5221,25 @@
             "type": "integer",
             "minimum": 1
           },
+          "credentialKind": {
+            "description": "Set only for `ClaudeCodeCli`; null for the other kinds.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CredentialKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "maxUsdPerCall": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "exclusiveMinimum": 0,
+            "description": "Money cap of one call in USD, used only by `ClaudeCodeCli`; null when not set."
+          },
           "updatedBy": {
             "$ref": "#/components/schemas/Id"
           },
@@ -5206,6 +5254,8 @@
             "endpoint": null,
             "hasApiKey": true,
             "maxTokensPerRun": 200000,
+            "credentialKind": null,
+            "maxUsdPerCall": null,
             "updatedBy": "3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10",
             "updatedAt": "2026-10-22T10:00:00Z"
           }
@@ -5236,7 +5286,7 @@
             ],
             "format": "uri",
             "maxLength": 2048,
-            "description": "Absolute http or https URL. Required for `Ollama`. User-info, query string, fragment and control characters are refused (`Agents.EndpointInvalid`). Stored and returned as typed, apart from surrounding whitespace."
+            "description": "Absolute http or https URL. Required for `Ollama`; refused for `ClaudeCodeCli` (`Agents.EndpointNotAllowed`). User-info, query string, fragment and control characters are refused (`Agents.EndpointInvalid`). Stored and returned as typed, apart from surrounding whitespace."
           },
           "apiKey": {
             "type": "string",
@@ -5244,12 +5294,31 @@
             "minLength": 1,
             "maxLength": 2000,
             "pattern": "^[!-~]+$",
-            "description": "Printable ASCII only, without spaces. Provider API key, encrypted at rest (ADR 0022). Required for `Commercial` on first configuration; omitted on update keeps the stored key. Never returned."
+            "description": "API key or OAuth token, depending on credentialKind. Printable ASCII only, without spaces, encrypted at rest (ADR 0022). Required for `Commercial` and `ClaudeCodeCli` on first configuration; omitted on update keeps the stored one. Never returned."
           },
           "maxTokensPerRun": {
             "type": "integer",
             "minimum": 1,
             "description": "Token budget of a single agent run (`Agents.MaxTokensInvalid` when not greater than zero)."
+          },
+          "credentialKind": {
+            "description": "Required for `ClaudeCodeCli` (`Agents.CredentialKindRequired`); ignored and stored as null for the other kinds.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CredentialKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "maxUsdPerCall": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "exclusiveMinimum": 0,
+            "description": "Optional money cap of one call in USD, kept to 6 decimals (`Agents.MaxUsdInvalid` when not greater than zero or too large). Stored for any kind, used only by `ClaudeCodeCli`."
           }
         },
         "examples": [
@@ -5286,13 +5355,16 @@
           },
           "message": {
             "type": "string",
-            "description": "Sanitized failure reason; present only when `ok` is false. Always exactly one of these fixed strings (never a response body, address or exception text), one per failure class: `The AI provider could not be reached. Check the endpoint and that the server is running.` (connection refused, DNS, timeout, 5xx); `The configured model is not available on the AI provider.` (the server does not have the model); `The AI provider answered, but not in the expected format.` (output that does not match the probe contract); `The AI provider is rate limiting requests. Try again later.` (provider answered 429); `The commercial provider arrives in phase 2 of task 3.5a` (kind Commercial, no adapter yet); `The connection test failed.` (any other failure). Mirrored by `AiProviderTestMessages` in Domain.Contracts.",
+            "description": "Sanitized failure reason; present only when `ok` is false. Always exactly one of these fixed strings (never a response body, address or exception text), one per failure class: `The AI provider could not be reached. Check the endpoint and that the server is running.` (connection refused, DNS, timeout, 5xx); `The configured model is not available on the AI provider.` (the server does not have the model); `The AI provider answered, but not in the expected format.` (output that does not match the probe contract); `The AI provider is rate limiting requests. Try again later.` (provider answered 429); `The commercial provider arrives in phase 2 of task 3.5a` (kind Commercial, no adapter yet); `The AI provider rejected the credential. Check it or create a new one.` (credential rejected or expired); `The Claude Code CLI is not installed or cannot run on this server.` (CLI missing or unusable); `The call reached the configured maximum USD per call.` (per-call money cap); `The connection test failed.` (any other failure). Mirrored by `AiProviderTestMessages` in Domain.Contracts.",
             "enum": [
               "The AI provider could not be reached. Check the endpoint and that the server is running.",
               "The configured model is not available on the AI provider.",
               "The AI provider answered, but not in the expected format.",
               "The AI provider is rate limiting requests. Try again later.",
               "The commercial provider arrives in phase 2 of task 3.5a",
+              "The AI provider rejected the credential. Check it or create a new one.",
+              "The Claude Code CLI is not installed or cannot run on this server.",
+              "The call reached the configured maximum USD per call.",
               "The connection test failed."
             ]
           }

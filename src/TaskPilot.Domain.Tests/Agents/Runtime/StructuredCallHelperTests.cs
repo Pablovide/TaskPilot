@@ -58,6 +58,20 @@ public class StructuredCallHelperTests
     }
 
     [Fact]
+    public async Task StructuredCallHelperPassesReportedCostOfEveryAttempt()
+    {
+        var usage = TaskPilot.Domain.Common.ValueObjects.TokenUsage.Create(10, 5).Value;
+        _h.Client
+            .ThenReturn(LlmResult.Fail<TestOutput>(LlmFailure.InvalidOutput("x", "$.answer", usage, "m", reportedCostUsd: 0.02m)))
+            .ThenReturn(LlmResult.Success(new LlmCompletion<TestOutput>(new TestOutput("ok"), "{}", usage, "m", ReportedCostUsd: 0.03m)));
+
+        var result = await CallAsync();
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(0.05m, _run.ReportedCostUsd);
+    }
+
+    [Fact]
     public async Task ThirdInvalidOutputEscalatesBlocked()
     {
         _h.Client.ThenReturn(ScriptedLlmClient.Invalid());

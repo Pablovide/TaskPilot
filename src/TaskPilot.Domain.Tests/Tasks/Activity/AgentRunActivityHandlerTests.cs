@@ -121,7 +121,36 @@ public class AgentRunActivityHandlerTests
     }
 
     [Fact]
-    public async Task OllamaCostIsZero()
+    public async Task RunFinishedActivityPrefersReportedCostOverPricing()
+    {
+        _providers.Stored = Commercial();
+        _pricing.Cost = 9.99m;
+        var run = Queue();
+        Assert.True(run.Start(At).IsSuccess);
+        Assert.True(run.AddUsage(TokenUsage.Create(10, 5).Value, "sonnet", 0.0123m, At).IsSuccess);
+        Assert.True(run.Succeed(null, At.AddSeconds(1)).IsSuccess);
+
+        await Finished().HandleAsync(Last<AgentRunStatusChanged>(run));
+
+        Assert.Equal(0.0123m, Assert.Single(_activity.Entries).EstimatedCostUsd);
+        Assert.Null(_pricing.Asked);
+    }
+
+    [Fact]
+    public async Task RunFinishedActivityWithoutReportedCostUsesPricing()
+    {
+        _providers.Stored = Commercial();
+        _pricing.Cost = 0.5m;
+        var run = FinishedRun();
+
+        await Finished().HandleAsync(Last<AgentRunStatusChanged>(run));
+
+        Assert.Equal(0.5m, Assert.Single(_activity.Entries).EstimatedCostUsd);
+        Assert.NotNull(_pricing.Asked);
+    }
+
+    [Fact]
+    public async Task RunFinishedActivityOllamaStillZero()
     {
         _providers.Stored = RuntimeHarness.Ollama();
         _pricing.Cost = 9.99m;

@@ -8,6 +8,12 @@ namespace TaskPilot.Domain.Agents.Providers;
 /// <summary>Installation-wide AI provider configuration (single instance, Admin only).</summary>
 public sealed class AiProviderConfig : AggregateRoot<AiProviderConfigId>
 {
+    /// <summary>Longest accepted model name (matches the column).</summary>
+    public const int ModelMaxLength = 200;
+
+    /// <summary>Largest <see cref="MaxUsdPerCall"/> the decimal(18,6) column holds.</summary>
+    public const decimal MaxUsdPerCallLimit = 999_999_999_999.999999m;
+
     private AiProviderConfig()
     {
         Model = string.Empty;
@@ -42,6 +48,12 @@ public sealed class AiProviderConfig : AggregateRoot<AiProviderConfigId>
 
     public int MaxTokensPerRun { get; private set; }
 
+    /// <summary>Set only for <see cref="ProviderKind.ClaudeCodeCli"/>; says what <see cref="ApiKey"/> holds.</summary>
+    public CredentialKind? CredentialKind { get; private set; }
+
+    /// <summary>Optional money cap of one provider call, in USD; only the Claude Code CLI uses it.</summary>
+    public decimal? MaxUsdPerCall { get; private set; }
+
     public UserId UpdatedBy { get; private set; }
 
     public DateTimeOffset UpdatedAt { get; private set; }
@@ -54,15 +66,18 @@ public sealed class AiProviderConfig : AggregateRoot<AiProviderConfigId>
         int maxTokensPerRun,
         UserId actor,
         Role actorRole,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        CredentialKind? credentialKind = null,
+        decimal? maxUsdPerCall = null)
     {
-        var validation = Validate(kind, model, endpoint, apiKey, maxTokensPerRun, actor, actorRole);
+        var validation = Validate(kind, model, endpoint, apiKey, maxTokensPerRun, actor, actorRole, credentialKind, maxUsdPerCall);
         if (validation.IsFailure)
         {
             return Result.Failure<AiProviderConfig>(validation.Error);
         }
 
         var config = new AiProviderConfig(kind, model!.Trim(), endpoint, apiKey, maxTokensPerRun, actor, now);
+        config.ApplyCallSettings(kind, credentialKind, maxUsdPerCall);
         config.Raise(new AiProviderConfigChanged(actor, Actor.Human(actor), now));
         return config;
     }
@@ -75,9 +90,11 @@ public sealed class AiProviderConfig : AggregateRoot<AiProviderConfigId>
         int maxTokensPerRun,
         UserId actor,
         Role actorRole,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        CredentialKind? credentialKind = null,
+        decimal? maxUsdPerCall = null)
     {
-        var validation = Validate(kind, model, endpoint, apiKey, maxTokensPerRun, actor, actorRole);
+        var validation = Validate(kind, model, endpoint, apiKey, maxTokensPerRun, actor, actorRole, credentialKind, maxUsdPerCall);
         if (validation.IsFailure)
         {
             return validation;
@@ -90,8 +107,15 @@ public sealed class AiProviderConfig : AggregateRoot<AiProviderConfigId>
         MaxTokensPerRun = maxTokensPerRun;
         UpdatedBy = actor;
         UpdatedAt = now;
+        ApplyCallSettings(kind, credentialKind, maxUsdPerCall);
         Raise(new AiProviderConfigChanged(actor, Actor.Human(actor), now));
         return Result.Success();
+    }
+
+    private void ApplyCallSettings(ProviderKind kind, CredentialKind? credentialKind, decimal? maxUsdPerCall)
+    {
+        CredentialKind = kind == ProviderKind.ClaudeCodeCli ? credentialKind : null;
+        MaxUsdPerCall = maxUsdPerCall is { } usd ? Math.Round(usd, 6) : null;
     }
 
     // DECISION: Update takes the final ApiKey value; "null keeps the existing key" is an application concern (A-8).
@@ -103,7 +127,9 @@ public sealed class AiProviderConfig : AggregateRoot<AiProviderConfigId>
         EncryptedSecret? apiKey,
         int maxTokensPerRun,
         UserId actor,
-        Role actorRole)
+        Role actorRole,
+        CredentialKind? credentialKind,
+        decimal? maxUsdPerCall)
     {
         if (actorRole != Role.Admin)
         {
@@ -121,7 +147,7 @@ public sealed class AiProviderConfig : AggregateRoot<AiProviderConfigId>
         }
 
         // The model is logged (ILlmClient failures), so a line break in it could forge a log line.
-        if (HasControlCharacter(model.Trim()))
+        if (model.Trim().Length > ModelMaxLength || HasControlCharacter(model.Trim()))
         {
             return Result.Failure(AgentErrors.ModelInvalid);
         }
@@ -129,6 +155,18 @@ public sealed class AiProviderConfig : AggregateRoot<AiProviderConfigId>
         if (maxTokensPerRun <= 0)
         {
             return Result.Failure(AgentErrors.MaxTokensInvalid);
+        }
+
+        // DECISION: the amount is judged as stored (6 decimals): one that rounds to 0 or overflows the column is invalid too.
+        if (maxUsdPerCall is { } usd && (usd > MaxUsdPerCallLimit || Math.Round(usd, 6) <= 0))
+        {
+            return Result.Failure(AgentErrors.MaxUsdInvalid);
+        }
+
+        // DECISION (C2): an endpoint on the CLI provider is refused, not ignored, whatever its shape.
+        if (kind == ProviderKind.ClaudeCodeCli && endpoint is not null)
+        {
+            return Result.Failure(AgentErrors.EndpointNotAllowed);
         }
 
         if (endpoint is not null && !IsAllowedEndpoint(endpoint))
@@ -140,7 +178,10 @@ public sealed class AiProviderConfig : AggregateRoot<AiProviderConfigId>
         {
             ProviderKind.Commercial when apiKey is null => Result.Failure(AgentErrors.ApiKeyRequired),
             ProviderKind.Ollama when endpoint is null => Result.Failure(AgentErrors.EndpointRequired),
-            ProviderKind.Commercial or ProviderKind.Ollama => Result.Success(),
+            ProviderKind.ClaudeCodeCli when apiKey is null => Result.Failure(AgentErrors.ApiKeyRequired),
+            ProviderKind.ClaudeCodeCli when credentialKind is not { } stated || !Enum.IsDefined(stated) =>
+                Result.Failure(AgentErrors.CredentialKindRequired),
+            ProviderKind.Commercial or ProviderKind.Ollama or ProviderKind.ClaudeCodeCli => Result.Success(),
             _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown provider kind."),
         };
     }

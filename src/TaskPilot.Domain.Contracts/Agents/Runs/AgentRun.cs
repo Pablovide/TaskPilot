@@ -60,6 +60,9 @@ public sealed class AgentRun : AggregateRoot<AgentRunId>
 
     public int TokenBudget { get; private set; }
 
+    /// <summary>Sum of the cost the provider reported for the run's calls (ADR 0147); null until a call reports one.</summary>
+    public decimal? ReportedCostUsd { get; private set; }
+
     public AgentRunTrigger Trigger { get; private set; }
 
     /// <summary>The run this one retries; null for a normal run and for an analyst retry that names none.</summary>
@@ -292,7 +295,12 @@ public sealed class AgentRun : AggregateRoot<AgentRunId>
     // budget the run is escalated with TokenBudget and the failure result is returned so the caller can log it.
     // DECISION: a blank model name is not recorded (the previous one stays); the last non-blank model wins.
     /// <summary>Adds the usage of one finished provider call and, when given, the model that served it. Valid while Running.</summary>
-    public Result AddUsage(TokenUsage usage, string? model, DateTimeOffset now)
+    public Result AddUsage(TokenUsage usage, string? model, DateTimeOffset now) => AddUsage(usage, model, null, now);
+
+    // DECISION (ADR 0147): the cost is provider output, so a negative one is dropped and the sum is capped at the column's
+    // maximum instead of failing a run whose tokens were already spent.
+    /// <summary>Like <see cref="AddUsage(TokenUsage, string?, DateTimeOffset)"/>, also adding the cost the provider reported.</summary>
+    public Result AddUsage(TokenUsage usage, string? model, decimal? reportedCostUsd, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(usage);
         var trimmedModel = string.IsNullOrWhiteSpace(model) ? null : model.Trim();
@@ -309,6 +317,12 @@ public sealed class AgentRun : AggregateRoot<AgentRunId>
         var overrun = WouldExceedBudget(usage);
         TokenUsage = TokenUsage.Add(usage);
         Model = trimmedModel ?? Model;
+        if (reportedCostUsd is { } cost && cost >= 0)
+        {
+            const decimal max = Tasks.Activity.ActivityEntry.EstimatedCostMax;
+            ReportedCostUsd = Math.Min(max, (ReportedCostUsd ?? 0m) + Math.Min(cost, max));
+        }
+
         if (overrun)
         {
             EscalateRun(Runs.EscalationKind.TokenBudget, TokenBudgetReason, now);

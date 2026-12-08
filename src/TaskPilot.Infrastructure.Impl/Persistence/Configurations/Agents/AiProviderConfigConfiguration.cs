@@ -16,7 +16,9 @@ internal sealed class AiProviderConfigConfiguration : IEntityTypeConfiguration<A
         builder.ToTable("AiProviderConfigs", "agents");
         builder.HasKey(c => c.Id);
 
-        builder.Property(c => c.Model).HasMaxLength(200);
+        builder.Property(c => c.Model).HasMaxLength(AiProviderConfig.ModelMaxLength);
+        builder.Property(c => c.CredentialKind).HasConversion<int>();
+        builder.Property(c => c.MaxUsdPerCall).HasPrecision(18, 6);
         // The text as typed is stored: the default Uri converter uses ToString(), which unescapes. The comparer is ordinal on that text
         // too, because Uri equality ignores differences (host case, escaping) that still have to be saved.
         builder.Property(c => c.Endpoint)
@@ -42,5 +44,6 @@ internal sealed class AiProviderConfigConfiguration : IEntityTypeConfiguration<A
         builder.ToTable(t => t.HasCheckConstraint("CK_AiProviderConfigs_Singleton", $"[Id] = '{singletonId}'"));
         builder.ToTable(t => t.HasCheckConstraint("CK_AiProviderConfigs_MaxTokensPerRun", "[MaxTokensPerRun] > 0"));
         builder.HasEnumCheck<AiProviderConfig, ProviderKind>("Kind");
+        builder.HasEnumCheck<AiProviderConfig, CredentialKind>("CredentialKind");
     }
 }
