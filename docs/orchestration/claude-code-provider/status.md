@@ -168,3 +168,11 @@ DECISION line below. Contract: `contract.md` (section 2 verbatim + lead amendmen
   - R1-07 (low): Linux cancellation path -> WS5b runs a `[stub:cc-slow]` cancel on the rebuilt stack (api + worker rebuilt from
     68347df).
   Build 0 warnings, format clean, Domain 2402 + Api 884 (19 skipped).
+- WS5b follow-up (ctx_52cc55f787e8, merged acc0225): R1-02 `web/e2e/claude-code-live.spec.ts` (4 opt-in tests: three analyst
+  samples of 3.6 and the Spoon-Knife pipeline sample; needs `TASKPILOT_CLAUDE_CODE_TOKEN` + `E2E_CLAUDE_CODE_LIVE=1` + a stack
+  without the e2e override; skips when the api runs the fake or the stored provider is not Ollama; no trace/screenshot/video,
+  token masked; afterwards the stored credential is overwritten with a dummy, then Ollama restored; `maxUsdPerCall` 1). Verified:
+  skips cleanly with no token and with a fake token on the e2e stack. Live run NOT RUN (no credential). R1-07 VERIFIED on the
+  rebuilt stack: a `[stub:cc-slow]` analyst run cancelled through the API ended Cancelled; `ps` in the worker shows no
+  `claude`/`node` process and no zombie; `/tmp/taskpilot-claude` empty; provider restored; the 17 Claude Code specs pass.
+- Review 2 dispatched (task_54eadc337075, ctx_acb999878182, from 723f337): confirm R1-01..R1-09 and try new `@` bypasses.
