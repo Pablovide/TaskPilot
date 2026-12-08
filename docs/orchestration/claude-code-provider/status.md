@@ -90,3 +90,6 @@ DECISION line below. Contract: `contract.md` (section 2 verbatim + lead amendmen
   `Connection OK (<runtime>).`. Lead fix from its finding (271b239): `AiProviderTestResult.message` was documented as
   failure-only with an enum of failure strings; the enum is dropped and the description covers the CLI success text; re-bundled,
   lint valid, fixture regenerated, Api 818 green.
+- WS4 done (Claude Code, 4be8204): 3 named logic tests present, ADR 0152, components.md rows; raw-colour grep zero. Held (merges
+  last). Its findings: `admin-ai-provider.spec.ts` asserts the old "Commercial (Available in a later iteration)" label (lead fixes
+  it at the WS4 merge); the success-message contract gap was already fixed in 271b239.
