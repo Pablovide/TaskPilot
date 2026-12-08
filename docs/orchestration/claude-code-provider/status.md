@@ -39,8 +39,8 @@ DECISION line below. Contract: `contract.md` (section 2 verbatim + lead amendmen
 | 2 | WS0; integrate; migration; db/init | done (M1) |
 | 3 | WS1-WS4 + WS5a in parallel; integrate WS1, WS2, WS3, WS5a, WS4 | done (M2) |
 | 4 | Lead changes (ADR index, coverage, parity, greps) | done (M3) |
-| 5 | WS5b specs on the e2e stack; live tests + G6 smoke if credential | in progress (WS5b dispatched; live NOT RUN, no credential) |
-| 6 | Cross-review (max 2 cycles) | pending |
+| 5 | WS5b specs on the e2e stack; live tests + G6 smoke if credential | done: WS5b merged f50ee4c; live tests and G6 smoke NOT RUN (no credential) |
+| 6 | Cross-review (max 2 cycles) | in progress: review 1 (task_42413dbcc3f1, ctx_8138ec2bc96a, from 8834a54) |
 | 7 | Verification + final summary | pending |
 
 ## Dispatch
