@@ -83,3 +83,10 @@ DECISION line below. Contract: `contract.md` (section 2 verbatim + lead amendmen
   `orca worktree rm`, the three dispatches closed as lost, and the workstreams re-dispatched to Claude Code from the same base
   (544a4b7) with the same briefs. Rejected: waiting for the reset (misses the deadline), or folding them into WS1/WS4 (owned
   files would overlap). The phase 1 probe passing minutes earlier did not predict the quota.
+- WS2 done (Claude Code, 28b3ba4): all 16 named tests present (lead-checked), ADR 0150 (index row added). Held for the merge order
+  (after WS1, which registers `IAiProviderRuntimeInfo`; WS2 made it an optional constructor dependency, accepted). Accepted
+  DECISIONs: an omitted credential is kept for the CLI only when the stored config is already the CLI with the same credential
+  kind (CLI -> Ollama -> CLI asks for it again); unparsable endpoint on the CLI kind is EndpointNotAllowed; success text
+  `Connection OK (<runtime>).`. Lead fix from its finding (271b239): `AiProviderTestResult.message` was documented as
+  failure-only with an enum of failure strings; the enum is dropped and the description covers the CLI success text; re-bundled,
+  lint valid, fixture regenerated, Api 818 green.
