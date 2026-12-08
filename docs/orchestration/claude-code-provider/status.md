@@ -39,7 +39,7 @@ DECISION line below. Contract: `contract.md` (section 2 verbatim + lead amendmen
 | 2 | WS0; integrate; migration; db/init | done (M1) |
 | 3 | WS1-WS4 + WS5a in parallel; integrate WS1, WS2, WS3, WS5a, WS4 | done (M2) |
 | 4 | Lead changes (ADR index, coverage, parity, greps) | done (M3) |
-| 5 | WS5b specs on the e2e stack; live tests + G6 smoke if credential | pending |
+| 5 | WS5b specs on the e2e stack; live tests + G6 smoke if credential | in progress (WS5b dispatched; live NOT RUN, no credential) |
 | 6 | Cross-review (max 2 cycles) | pending |
 | 7 | Verification + final summary | pending |
 
@@ -124,3 +124,8 @@ DECISION line below. Contract: `contract.md` (section 2 verbatim + lead amendmen
   parity green (in Api.Tests); greps: no process type outside `Processes/ProcessRunner.cs` in production code; no SDK or process
   type in the Domain projects; no `"git"` invocation; `--bare` only inside the `CredentialKind.ApiKey` branch; no credential
   variable name in a log call. Clean.
+- Phase 5: fresh e2e stack at 839f1df (`down -v`, `up -d --build --wait`, every service healthy, db-init exit 0 so the migration
+  applies on a new database); api and worker both log "Claude Code CLI 2.1.339 available" (the fake through
+  `Ai__ClaudeCode__ExecutablePath`). Two `taskpilot-ollama*` containers created at 13:40 by a worker's one-off compose run are
+  left running (same project, not part of the e2e services) and go at the final teardown. WS5b dispatched (task_a6032676af80,
+  ctx_f4a4de36cb46, from 839f1df). Credential absent: `LiveClaudeCode` tests and the G6 smoke NOT RUN (A17).
