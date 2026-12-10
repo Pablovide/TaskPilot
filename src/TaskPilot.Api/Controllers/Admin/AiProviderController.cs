@@ -59,6 +59,8 @@ public sealed class AiProviderController(
             request.ApiKey,
             request.MaxTokensPerRun,
             clock.GetUtcNow(),
+            request.CredentialKind,
+            request.MaxUsdPerCall,
             cancellationToken);
         return result.IsSuccess
             ? result.Value.Created

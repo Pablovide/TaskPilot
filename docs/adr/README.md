@@ -162,3 +162,12 @@ Status is `Accepted`, `Proposed` (awaiting confirmation by Pablo) or `Superseded
 | [0142](0142-attachment-removal-and-active-run-moves.md) | Attachment file deleted after commit, orphan cleanup on start; Move refused while an agent run is active | Accepted |
 | [0143](0143-collapsible-task-sections-and-attachments-main-column.md) | Collapsible task detail sections and attachments in the main column | Accepted |
 | [0144](0144-llm-stub-scenarios-for-agent-retries-late-analyst-and-whole-file-edits.md) | LLM stub scenarios for agent retries, late analyst and whole-file edits | Accepted |
+| [0145](0145-claude-code-cli-provider-kind-and-configuration.md) | Claude Code CLI provider kind and its configuration | Accepted |
+| [0146](0146-child-processes-only-through-iprocessrunner.md) | Child processes only through IProcessRunner | Accepted |
+| [0147](0147-provider-reported-cost.md) | Provider-reported cost | Accepted |
+| [0148](0148-claude-code-cli-invocation-and-isolation.md) | Claude Code CLI invocation and isolation | Accepted |
+| [0149](0149-claude-code-cli-output-and-error-mapping.md) | Claude Code CLI output and error mapping | Accepted |
+| [0150](0150-admin-backend-for-claude-code-cli.md) | Admin backend for the Claude Code CLI provider | Accepted |
+| [0151](0151-claude-code-cli-in-the-images.md) | Claude Code CLI in the api and worker images | Accepted |
+| [0152](0152-admin-form-for-claude-code-cli.md) | Admin form for the Claude Code CLI provider | Accepted |
+| [0153](0153-fake-claude-code-cli-for-e2e.md) | Fake Claude Code CLI for E2E | Accepted |

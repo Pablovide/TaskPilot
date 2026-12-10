@@ -58,6 +58,20 @@ public class StructuredCallHelperTests
     }
 
     [Fact]
+    public async Task StructuredCallHelperPassesReportedCostOfEveryAttempt()
+    {
+        var usage = TaskPilot.Domain.Common.ValueObjects.TokenUsage.Create(10, 5).Value;
+        _h.Client
+            .ThenReturn(LlmResult.Fail<TestOutput>(LlmFailure.InvalidOutput("x", "$.answer", usage, "m", reportedCostUsd: 0.02m)))
+            .ThenReturn(LlmResult.Success(new LlmCompletion<TestOutput>(new TestOutput("ok"), "{}", usage, "m", ReportedCostUsd: 0.03m)));
+
+        var result = await CallAsync();
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(0.05m, _run.ReportedCostUsd);
+    }
+
+    [Fact]
     public async Task ThirdInvalidOutputEscalatesBlocked()
     {
         _h.Client.ThenReturn(ScriptedLlmClient.Invalid());
@@ -147,6 +161,26 @@ public class StructuredCallHelperTests
         var result = await CallAsync();
 
         Assert.Equal("The configured model is not available.", result.Outcome.Reason);
+        Assert.Single(_h.Client.Requests);
+    }
+
+    [Theory]
+    [InlineData("Llm.AuthenticationFailed", "The AI provider rejected the credential.")]
+    [InlineData("Llm.ProviderNotInstalled", "The AI provider is not installed on this server.")]
+    [InlineData("Llm.BudgetExceeded", "The call reached the maximum USD per call.")]
+    public async Task ClaudeCodeCliErrorsFailAtOnceWithSpecificReason(string code, string reason)
+    {
+        var error = code switch
+        {
+            "Llm.AuthenticationFailed" => LlmErrors.AuthenticationFailed,
+            "Llm.ProviderNotInstalled" => LlmErrors.ProviderNotInstalled,
+            _ => LlmErrors.BudgetExceeded,
+        };
+        _h.Client.ThenReturn(ScriptedLlmClient.Fail(error));
+
+        var result = await CallAsync();
+
+        Assert.Equal(reason, result.Outcome.Reason);
         Assert.Single(_h.Client.Requests);
     }
 

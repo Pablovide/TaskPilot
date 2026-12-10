@@ -110,6 +110,7 @@ Derived from the controllers: an operation is implemented when its action no lon
 | Implemented in 3.5a phase 1 (AI provider, Ollama) | `GetAiProvider` (404 `Agents.ProviderNotConfigured` until configured), `ConfigureAiProvider` (upsert 201/200, write-only AES-GCM-protected `apiKey`, 409 after lost save races), `TestAiProvider` (real structured completion through `ILlmClient`, fixed sanitized messages, 5 per minute per administrator). Commercial is stored but answers "not supported yet" until phase 2 (Anthropic API) |
 | Implemented in 3.5b (Git repository access; ADRs 0103-0111) | `GetProjectRepository`, `LinkProjectRepository`, `UpdateProjectRepository`, `UnlinkProjectRepository`, `SyncProjectRepository`, `ListProjectRepositoryBranches` |
 | Not built (Won't for the MVP) | task deletion, comment deletion: neither the domain nor the contract has them |
+| Contract extended for the Claude Code CLI provider (ADR 0145) | `ConfigureAiProvider` / `GetAiProvider`: kind `ClaudeCodeCli`, `credentialKind`, `maxUsdPerCall`, 400 `Agents.EndpointNotAllowed` / `Agents.CredentialKindRequired` / `Agents.MaxUsdInvalid`; `TestAiProvider`: three more fixed messages |
 
 ### Used by the web UI (task 3.3)
 

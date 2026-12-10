@@ -102,6 +102,12 @@ internal sealed class FakeLlmClient : ILlmClient
     }
 }
 
+internal sealed class FakeRuntimeInfo : IAiProviderRuntimeInfo
+{
+    public Task<string?> DescribeAsync(ProviderKind kind, CancellationToken ct) =>
+        Task.FromResult(kind == ProviderKind.ClaudeCodeCli ? "Claude Code CLI 2.1.339" : null);
+}
+
 /// <summary>A clock whose timestamp only moves when the test says so, so a measured latency is exact.</summary>
 internal sealed class ManualClock : TimeProvider
 {

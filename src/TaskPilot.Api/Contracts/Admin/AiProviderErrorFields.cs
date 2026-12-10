@@ -9,7 +9,9 @@ internal static class AiProviderErrorFields
     {
         "Agents.ModelRequired" or "Agents.ModelInvalid" => "model",
         "Agents.MaxTokensInvalid" => "maxTokensPerRun",
-        "Agents.EndpointRequired" or "Agents.EndpointInvalid" => "endpoint",
+        "Agents.EndpointRequired" or "Agents.EndpointInvalid" or "Agents.EndpointNotAllowed" => "endpoint",
+        "Agents.CredentialKindRequired" => "credentialKind",
+        "Agents.MaxUsdInvalid" => "maxUsdPerCall",
         "Agents.ApiKeyRequired" => "apiKey",
         "Llm.InvalidRequest" => "kind",
         _ => null,

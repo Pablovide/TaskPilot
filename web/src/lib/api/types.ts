@@ -387,7 +387,8 @@ export interface ProjectMember {
 export type ProjectMemberPage = CursorPage<ProjectMember>;
 
 // AI provider (docs/api/modules/admin.yaml: GetAiProvider, ConfigureAiProvider, TestAiProvider).
-export type ProviderKind = "Ollama" | "Commercial";
+export type ProviderKind = "Ollama" | "Commercial" | "ClaudeCodeCli";
+export type CredentialKind = "ApiKey" | "OAuthToken";
 
 export interface AiProvider {
   kind: ProviderKind;
@@ -395,6 +396,9 @@ export interface AiProvider {
   endpoint: string | null;
   hasApiKey: boolean;
   maxTokensPerRun: number;
+  /** Set only for `ClaudeCodeCli`. */
+  credentialKind: CredentialKind | null;
+  maxUsdPerCall: number | null;
   updatedBy: string;
   updatedAt: string;
 }
@@ -403,9 +407,11 @@ export interface ConfigureAiProviderRequest {
   kind: ProviderKind;
   model: string;
   endpoint?: string | null;
-  /** Write-only; omitted keeps the stored key. */
+  /** Write-only API key or OAuth token, depending on `credentialKind`; omitted keeps the stored one. */
   apiKey?: string;
   maxTokensPerRun: number;
+  credentialKind?: CredentialKind | null;
+  maxUsdPerCall?: number | null;
 }
 
 export interface AiProviderTestResult {
@@ -413,7 +419,7 @@ export interface AiProviderTestResult {
   kind: ProviderKind;
   model: string;
   latencyMs: number;
-  /** Fixed sanitized text; present only when `ok` is false. */
+  /** Sanitized server text: the failure reason, or extra success detail (the CLI version for `ClaudeCodeCli`). */
   message?: string;
 }
 

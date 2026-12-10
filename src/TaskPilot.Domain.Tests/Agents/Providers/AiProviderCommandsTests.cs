@@ -278,6 +278,110 @@ public sealed class AiProviderCommandsTests
         Assert.Equal(expected, result.Value.Provider.Endpoint);
     }
 
+    private Task<Result<ConfigureAiProviderOutcome>> ConfigureCli(
+        string? apiKey = "cli-token",
+        CredentialKind? credentialKind = CredentialKind.OAuthToken,
+        string? endpoint = null,
+        decimal? maxUsd = null) =>
+        Commands().ConfigureAsync(
+            Admin, Role.Admin, ProviderKind.ClaudeCodeCli, "sonnet", endpoint, apiKey, 1000, Now, credentialKind, maxUsd);
+
+    [Fact]
+    public async Task ConfigureClaudeCodeCliProtectsCredentialBeforeDomain()
+    {
+        var result = await ConfigureCli();
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(["cli-token"], _protector.Protected);
+        Assert.Equal("enc(cli-token)", _repository.Stored!.ApiKey!.Ciphertext);
+        Assert.Equal(CredentialKind.OAuthToken, _repository.Stored.CredentialKind);
+    }
+
+    [Fact]
+    public async Task ConfigureClaudeCodeCliWithoutCredentialKindFails()
+    {
+        var result = await ConfigureCli(credentialKind: null);
+
+        Assert.Equal(AgentErrors.CredentialKindRequired, result.Error);
+        Assert.Null(_repository.Stored);
+    }
+
+    [Theory]
+    [InlineData("http://anthropic.example")]
+    [InlineData("not a url")]
+    public async Task ConfigureClaudeCodeCliWithEndpointFailsEndpointNotAllowed(string endpoint)
+    {
+        var result = await ConfigureCli(endpoint: endpoint);
+
+        Assert.Equal(AgentErrors.EndpointNotAllowed, result.Error);
+        Assert.Null(_repository.Stored);
+    }
+
+    [Theory]
+    [InlineData(CredentialKind.OAuthToken)]
+    [InlineData(null)]
+    public async Task ConfigureClaudeCodeCliOmittedCredentialKeepsStored(CredentialKind? sent)
+    {
+        await ConfigureCli();
+        var stored = _repository.Stored!.ApiKey;
+
+        var result = await ConfigureCli(apiKey: null, credentialKind: sent);
+
+        // Without a credential kind the key is still kept, so the error names the field that is really missing.
+        Assert.Equal(sent is null ? AgentErrors.CredentialKindRequired : null, result.IsFailure ? result.Error : null);
+        Assert.Same(stored, _repository.Stored.ApiKey);
+    }
+
+    [Fact]
+    public async Task ConfigureClaudeCodeCliOmittedCredentialOfAnotherKindFails()
+    {
+        await ConfigureCli();
+
+        var result = await ConfigureCli(apiKey: null, credentialKind: CredentialKind.ApiKey);
+
+        Assert.Equal(AgentErrors.ApiKeyRequired, result.Error);
+        Assert.Equal(CredentialKind.OAuthToken, _repository.Stored!.CredentialKind);
+    }
+
+    [Theory]
+    [InlineData(ProviderKind.Commercial, null)]
+    [InlineData(ProviderKind.Ollama, "http://ollama:11434")]
+    public async Task ConfigureSwitchToClaudeCodeCliDoesNotReuseAnotherProvidersKey(ProviderKind from, string? endpoint)
+    {
+        await Configure(from, "m", endpoint, "sk-other");
+
+        var result = await ConfigureCli(apiKey: null);
+
+        Assert.Equal(AgentErrors.ApiKeyRequired, result.Error);
+        Assert.Equal(from, _repository.Stored!.Kind);
+    }
+
+    [Fact]
+    public async Task ConfigureSwitchFromClaudeCodeCliToOllamaKeepsWorking()
+    {
+        await ConfigureCli();
+
+        var result = await Configure();
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(ProviderKind.Ollama, result.Value.Provider.Kind);
+        Assert.Null(result.Value.Provider.CredentialKind);
+        Assert.True(result.Value.Provider.HasApiKey);
+    }
+
+    [Fact]
+    public async Task ReadModelExposesCredentialKindAndMaxUsdNeverSecret()
+    {
+        await ConfigureCli(maxUsd: 0.25m);
+
+        var result = await new AiProviderQueries(_repository).GetAsync();
+
+        Assert.Equal(CredentialKind.OAuthToken, result.Value.CredentialKind);
+        Assert.Equal(0.25m, result.Value.MaxUsdPerCall);
+        Assert.True(result.Value.HasApiKey);
+        Assert.DoesNotContain("cli-token", result.Value.ToString(), StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task GetAnswersNotConfiguredWhenMissing()
     {

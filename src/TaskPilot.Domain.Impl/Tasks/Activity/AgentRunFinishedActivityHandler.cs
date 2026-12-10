@@ -10,8 +10,8 @@ namespace TaskPilot.Domain.Tasks.Activity;
 /// <summary>
 /// AgentRunStatusChanged into a terminal status to ActivityType.AgentRunFinished (R6, C16). Data
 /// <c>{kind, status, escalationKind?, reason?, tokens:{input,output,total}, durationMs, promptTemplate?}</c>; the entry's
-/// <c>TokenUsage</c> is the run total, <c>Model</c> the run's last model and <c>EstimatedCostUsd</c> comes from
-/// <see cref="ILlmPricing"/> with the configured provider kind (0 for Ollama). The actor is the event's: the agent, or the human
+/// <c>TokenUsage</c> is the run total, <c>Model</c> the run's last model and <c>EstimatedCostUsd</c> is the run's
+/// <c>ReportedCostUsd</c> when the provider reported one, else <see cref="ILlmPricing"/> with the configured provider kind (0 for Ollama). The actor is the event's: the agent, or the human
 /// who cancelled. The reason is the run's sanitized text (C4), never model output. A Pipeline run's entry adds
 /// <c>profile</c>, <c>reviewCycles</c> and, when a choreography step was not applied, <c>followUp</c> (C14, C16).
 /// </summary>
@@ -54,7 +54,8 @@ public sealed class AgentRunFinishedActivityHandler(
             data,
             usage,
             model,
-            model is null ? null : await EstimateCostAsync(model, usage, cancellationToken),
+            // DECISION (ADR 0147): the preference lives here, at ILlmPricing's single caller.
+            run?.ReportedCostUsd ?? (model is null ? null : await EstimateCostAsync(model, usage, cancellationToken)),
             domainEvent.OccurredAt);
         if (created.IsFailure)
         {

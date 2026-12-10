@@ -6,6 +6,7 @@ import { GENERIC_SENTENCE, describeActivity, describeActivityChip, formatAbsolut
 import { COLUMN_ORDER, REASON_BLOCKED, REASON_DONE, REASON_NOT_ALLOWED, allowedTargets, canDrop, isForward } from "../src/lib/board/transitions";
 import { analystRetryDisabledReason, isRetryableRun, retryDisabledReason } from "../src/lib/api/retry";
 import { isCountSection, sectionDefaults, sectionStorageKey, type SectionId } from "../src/lib/sections";
+import { toConfigureRequest, type AiProviderFormValues } from "../src/lib/api/aiProvider";
 import { describePipelineStages, gitApplyCommand, handoverBlockers, missingContextQuestion, patchFileName, parseUnifiedDiff, reviewLabel, stageChipLabel } from "../src/lib/api/pipeline";
 
 // DECISION: the pure board modules (C6) are imported straight from src/ and run under the Playwright runner without a page
@@ -606,4 +607,32 @@ test.describe("post-3.8 pure helpers (F1, F4)", () => {
     expect(analystRetryDisabledReason(task, rounds, true)).toBe("The analyst is already working on this task.");
     expect(analystRetryDisabledReason(task, [], false)).toBe("Ask the analyst first.");
   });
+});
+
+// Admin "AI provider" form, Claude Code (CLI) (ADR 0152).
+const claudeForm: AiProviderFormValues = {
+  kind: "ClaudeCodeCli",
+  model: " sonnet ",
+  endpoint: "http://ollama:11434",
+  maxTokens: "100000",
+  apiKey: "placeholder-credential",
+  credentialKind: "OAuthToken",
+  maxUsd: " 0.25 ",
+};
+
+test("claude code form maps credential kind and max usd", () => {
+  expect(toConfigureRequest(claudeForm)).toMatchObject({ kind: "ClaudeCodeCli", model: "sonnet", credentialKind: "OAuthToken", maxUsdPerCall: 0.25, maxTokensPerRun: 100000 });
+  expect(toConfigureRequest({ ...claudeForm, credentialKind: "ApiKey", maxUsd: "" })).toMatchObject({ credentialKind: "ApiKey", maxUsdPerCall: null });
+});
+
+test("claude code form omits empty credential", () => {
+  expect(toConfigureRequest({ ...claudeForm, apiKey: "" })).not.toHaveProperty("apiKey");
+  expect(toConfigureRequest(claudeForm).apiKey).toBe("placeholder-credential");
+});
+
+test("claude code form hides endpoint", () => {
+  expect(toConfigureRequest(claudeForm).endpoint).toBeNull();
+  const ollama = toConfigureRequest({ ...claudeForm, kind: "Ollama" });
+  expect(ollama.endpoint).toBe("http://ollama:11434");
+  for (const key of ["apiKey", "credentialKind", "maxUsdPerCall"]) expect(ollama).not.toHaveProperty(key);
 });

@@ -4,4 +4,5 @@ public enum ProviderKind
 {
     Commercial = 0,
     Ollama = 1,
+    ClaudeCodeCli = 2,
 }

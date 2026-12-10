@@ -34,7 +34,8 @@ const NOT_SUPPORTED_YET = "The commercial provider arrives in phase 2 of task 3.
 const UNREACHABLE_LIMIT_MS = 15_000;
 const TEST_PERMITS = Number(process.env.E2E_AI_TEST_PERMIT_LIMIT || 5);
 
-const PROPERTIES = ["endpoint", "hasApiKey", "kind", "maxTokensPerRun", "model", "updatedAt", "updatedBy"];
+// credentialKind and maxUsdPerCall: Claude Code CLI provider (ADR 0145), always present (null for Ollama).
+const PROPERTIES = ["credentialKind", "endpoint", "hasApiKey", "kind", "maxTokensPerRun", "maxUsdPerCall", "model", "updatedAt", "updatedBy"];
 const commercial = (apiKey: string) => ({ kind: "Commercial", model: "claude-sonnet-5-5", apiKey, maxTokensPerRun: 100_000 });
 const fakeKey = () => `sk-e2e-${sfx()}-not-a-real-key`;
 

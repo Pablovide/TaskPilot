@@ -10,6 +10,7 @@ using Microsoft.Extensions.Options;
 using TaskPilot.Domain;
 using TaskPilot.Domain.Tasks.Commands;
 using TaskPilot.Infrastructure;
+using TaskPilot.Infrastructure.Ai.ClaudeCode;
 using TaskPilot.Infrastructure.Attachments;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -91,6 +92,9 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
 builder.Services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database");
 
 var app = builder.Build();
+
+// ADR 0148: one startup line saying whether the Claude Code CLI can run here; never fails startup.
+await app.Services.LogClaudeCodeCliAsync();
 
 // OpenAPI document at /openapi/v1.json and Swagger UI at /swagger. Development by default; set OpenApi:Expose=true elsewhere.
 if (app.Environment.IsDevelopment() || app.Configuration.GetValue<bool>("OpenApi:Expose"))

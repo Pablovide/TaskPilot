@@ -90,7 +90,7 @@ public sealed class AiProviderHttpTests : IAsyncLifetime
         Assert.Equal(AdminId, json.GetProperty("updatedBy").GetGuid());
         Assert.True(json.TryGetProperty("updatedAt", out _));
         Assert.Equal(
-            ["endpoint", "hasApiKey", "kind", "maxTokensPerRun", "model", "updatedAt", "updatedBy"],
+            ["credentialKind", "endpoint", "hasApiKey", "kind", "maxTokensPerRun", "maxUsdPerCall", "model", "updatedAt", "updatedBy"],
             json.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
     }
 
@@ -109,6 +109,24 @@ public sealed class AiProviderHttpTests : IAsyncLifetime
         Assert.Null(second.Headers.Location);
         Assert.Equal("llama3.1:8b", Json(secondBody).GetProperty("model").GetString());
         Assert.Equal(2, _h.Uow.Saves);
+    }
+
+    [Fact]
+    public async Task ConfigureAiProviderRequestMapsCredentialKindAndMaxUsd()
+    {
+        var request = $$"""{"kind":"ClaudeCodeCli","model":"sonnet","apiKey":"{{SecretKey}}","credentialKind":"OAuthToken","maxUsdPerCall":0.5,"maxTokensPerRun":200000}""";
+
+        var (put, putBody) = await Send(HttpMethod.Put, "admin/ai-provider", Admin, request);
+        var (_, getBody) = await Send(HttpMethod.Get, "admin/ai-provider", Admin);
+
+        Assert.Equal(HttpStatusCode.Created, put.StatusCode);
+        Assert.Equal(CredentialKind.OAuthToken, _h.Repository.Stored!.CredentialKind);
+        Assert.Equal(0.5m, _h.Repository.Stored.MaxUsdPerCall);
+        var json = Json(getBody);
+        Assert.Equal("ClaudeCodeCli", json.GetProperty("kind").GetString());
+        Assert.Equal("OAuthToken", json.GetProperty("credentialKind").GetString());
+        Assert.Equal(0.5m, json.GetProperty("maxUsdPerCall").GetDecimal());
+        Assert.DoesNotContain(SecretKey, putBody + getBody, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -266,6 +284,69 @@ public sealed class AiProviderHttpTests : IAsyncLifetime
 
         Assert.Equal(HttpStatusCode.BadRequest, noBody.StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, missing.StatusCode);
+    }
+
+    // ---- ClaudeCodeCli ------------------------------------------------------------------------------------------------
+
+    private const string CliBody =
+        $$"""{"kind":"ClaudeCodeCli","model":"sonnet","apiKey":"{{SecretKey}}","credentialKind":"OAuthToken","maxTokensPerRun":1000}""";
+
+    [Fact]
+    public async Task ConfigureClaudeCodeCliReturns200AndGetHidesCredential()
+    {
+        await Send(HttpMethod.Put, "admin/ai-provider", Admin, OllamaBody);
+
+        var (put, putBody) = await Send(HttpMethod.Put, "admin/ai-provider", Admin, CliBody);
+        var (get, getBody) = await Send(HttpMethod.Get, "admin/ai-provider", Admin);
+
+        Assert.Equal(HttpStatusCode.OK, put.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, get.StatusCode);
+        Assert.True(Json(getBody).GetProperty("hasApiKey").GetBoolean());
+        Assert.Equal("OAuthToken", Json(getBody).GetProperty("credentialKind").GetString());
+        Assert.DoesNotContain(SecretKey, putBody + getBody, StringComparison.Ordinal);
+    }
+
+    private async Task AssertCliBodyIsRefused(string request, string code, string field)
+    {
+        var (response, body) = await Send(HttpMethod.Put, "admin/ai-provider", Admin, request);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var json = Json(body);
+        Assert.Equal(code, json.GetProperty("code").GetString());
+        Assert.True(json.GetProperty("errors").TryGetProperty(field, out _));
+        Assert.DoesNotContain(SecretKey, body, StringComparison.Ordinal);
+        Assert.Null(_h.Repository.Stored);
+    }
+
+    [Fact]
+    public Task ConfigureClaudeCodeCliWithEndpointReturns400() => AssertCliBodyIsRefused(
+        CliBody.Replace("\"model\"", "\"endpoint\":\"http://h\",\"model\"", StringComparison.Ordinal),
+        "Agents.EndpointNotAllowed",
+        "endpoint");
+
+    [Fact]
+    public Task ConfigureClaudeCodeCliWithoutCredentialKindReturns400() => AssertCliBodyIsRefused(
+        CliBody.Replace("\"credentialKind\":\"OAuthToken\",", string.Empty, StringComparison.Ordinal),
+        "Agents.CredentialKindRequired",
+        "credentialKind");
+
+    [Theory]
+    [InlineData("0")]
+    [InlineData("-1")]
+    public Task ConfigureWithNonPositiveMaxUsdReturns400(string maxUsd) => AssertCliBodyIsRefused(
+        CliBody.Replace("\"model\"", $"\"maxUsdPerCall\":{maxUsd},\"model\"", StringComparison.Ordinal),
+        "Agents.MaxUsdInvalid",
+        "maxUsdPerCall");
+
+    [Fact]
+    public async Task MemberGets403OnClaudeCodeCliConfigure()
+    {
+        var (response, body) = await Send(HttpMethod.Put, "admin/ai-provider", Member, CliBody);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal("Auth.AdminRequired", Json(body).GetProperty("code").GetString());
+        Assert.DoesNotContain(SecretKey, body, StringComparison.Ordinal);
+        Assert.Null(_h.Repository.Stored);
     }
 
     // ---- TestAiProvider -----------------------------------------------------------------------------------------------

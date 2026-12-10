@@ -28,6 +28,9 @@ namespace TaskPilot.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<int?>("CredentialKind")
+                        .HasColumnType("int");
+
                     b.Property<string>("Endpoint")
                         .HasMaxLength(2048)
                         .HasColumnType("nvarchar(2048)");
@@ -37,6 +40,10 @@ namespace TaskPilot.Infrastructure.Persistence.Migrations
 
                     b.Property<int>("MaxTokensPerRun")
                         .HasColumnType("int");
+
+                    b.Property<decimal?>("MaxUsdPerCall")
+                        .HasPrecision(18, 6)
+                        .HasColumnType("decimal(18,6)");
 
                     b.Property<string>("Model")
                         .IsRequired()
@@ -69,7 +76,9 @@ namespace TaskPilot.Infrastructure.Persistence.Migrations
 
                     b.ToTable("AiProviderConfigs", "agents", t =>
                         {
-                            t.HasCheckConstraint("CK_AiProviderConfigs_Kind", "[Kind] IN (0, 1)");
+                            t.HasCheckConstraint("CK_AiProviderConfigs_CredentialKind", "[CredentialKind] IN (0, 1)");
+
+                            t.HasCheckConstraint("CK_AiProviderConfigs_Kind", "[Kind] IN (0, 1, 2)");
 
                             t.HasCheckConstraint("CK_AiProviderConfigs_MaxTokensPerRun", "[MaxTokensPerRun] > 0");
 
@@ -238,6 +247,10 @@ namespace TaskPilot.Infrastructure.Persistence.Migrations
 
                     b.Property<DateTimeOffset>("QueuedAt")
                         .HasColumnType("datetimeoffset(3)");
+
+                    b.Property<decimal?>("ReportedCostUsd")
+                        .HasPrecision(18, 6)
+                        .HasColumnType("decimal(18,6)");
 
                     b.Property<Guid?>("RetryOf")
                         .HasColumnType("uniqueidentifier");

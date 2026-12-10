@@ -140,7 +140,7 @@ test.describe("AI provider admin UI", () => {
     await expect(page.getByText("No provider configured yet")).toBeVisible();
     await expect(f.provider).toHaveValue("Ollama");
     await expect(f.provider.locator("option[value=Commercial]")).toBeDisabled();
-    await expect(f.provider.locator("option[value=Commercial]")).toHaveText("Commercial (Available in a later iteration)");
+    await expect(f.provider.locator("option[value=Commercial]")).toHaveText("Commercial API (Available in a later iteration)");
     await expect(f.model).toHaveValue("");
     await expect(f.endpoint).toHaveValue("http://ollama:11434");
     await expect(f.maxTokens).toHaveValue("100000");

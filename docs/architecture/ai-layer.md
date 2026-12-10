@@ -110,6 +110,34 @@ Each of the six output contracts (and the one-property `ConnectionProbeOutput` o
 
 The commercial provider is the Anthropic API, built in phase 2 of task 3.5a (Pablo, 24/11/2026). The Domain contract stays provider-neutral.
 
+## Claude Code CLI adapter (ADRs 0145-0149)
+
+`ProviderKind.ClaudeCodeCli` is a second `ILlmClient` implementation, next to the Ollama one. It does not use `IChatClient`: it runs the Claude Code CLI as a child process of the Api (TestAiProvider) or the Worker (agent runs). Nothing above `ILlmClient` changes. Full description: [ai-claude-code-cli.md](ai-claude-code-cli.md).
+
+**Invocation.** One `CompleteAsync<T>` call is one process and one attempt, started only through `IProcessRunner` (ADR 0146). The system prompt and the JSON schema of the output record are arguments; the conversation goes to stdin. The model, an optional `--max-budget-usd` and a turn limit come from the configuration.
+
+**Isolation.** No tools, no MCP server, no session, no setting sources. The environment starts empty and holds exactly one credential variable; HOME, the config directory and the working directory are an empty per-call temporary directory under `Ai__ClaudeCode__WorkRoot`, deleted after the call. No repository is ever the working directory.
+
+**Factory.** The client is cached by (kind, model, credential kind, SHA-256 of the protected credential, `MaxUsdPerCall`); the credential is unprotected when the client is created.
+
+**Mapping.** The CLI prints one JSON object. Failure is read from `is_error`, `api_error` and the exit code, never from `subtype`. `structured_output`, else the `result` text, goes through the same strict parser and schema validator as Ollama.
+
+| Condition | Error |
+|---|---|
+| Output is not valid for the schema, or exceeds `MaxOutputBytes` | `Llm.InvalidOutput` |
+| `no_credential`, `authentication_failed`, `oauth_org_not_allowed`, `billing_error` | `Llm.AuthenticationFailed` |
+| `rate_limit`, `overloaded` | `Llm.RateLimited` |
+| `model_not_found` | `Llm.ModelNotAvailable` |
+| Context or maximum output errors; input over 9 MB (refused before the process starts) | `Llm.ContextTooLarge` |
+| `--max-budget-usd` reached | `Llm.BudgetExceeded` |
+| Executable missing or cannot run | `Llm.ProviderNotInstalled` |
+| Timeout, network, `server_error`, anything unknown | `Llm.ProviderUnavailable` |
+| Cancellation by the caller | `OperationCanceledException` |
+
+**Usage and cost.** Input, output and cache tokens come from `usage`; cache read and creation tokens count as input. `Model` is the one in the per-model breakdown, else the configured one. `total_cost_usd` becomes `ReportedCostUsd` on the completion or the failure, accumulates on the run and wins over `ILlmPricing` (ADR 0147). It is the CLI's estimate; for a subscription token it is not an invoice.
+
+**Differences from Ollama.** `Temperature` and `MaxOutputTokens` have no CLI flag, so they are not enforced; the run's token budget still works from reported usage.
+
 ## Repository context (task 3.5b)
 
 `IRepositoryContextProvider.GetContextAsync(RepositoryContextRequest)` (request: project id, optional branch, query, token budget,

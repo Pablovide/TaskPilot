@@ -23,6 +23,12 @@ public static class AgentRunReasons
 
     /// <summary><c>Llm.ProviderNotSupportedYet</c> or <c>Llm.InvalidRequest</c>: <c>Fail</c> at once.</summary>
     public const string ProviderCannotRun = "The AI provider cannot run this request.";
+    /// <summary><c>Llm.AuthenticationFailed</c> (ADR 0149): <c>Fail</c> at once; an admin must check the credential.</summary>
+    public const string AuthenticationFailed = "The AI provider rejected the credential.";
+    /// <summary><c>Llm.ProviderNotInstalled</c> (ADR 0149): <c>Fail</c> at once.</summary>
+    public const string ProviderNotInstalled = "The AI provider is not installed on this server.";
+    /// <summary><c>Llm.BudgetExceeded</c> (ADR 0149): the per-call USD cap was reached; <c>Fail</c> at once.</summary>
+    public const string BudgetExceeded = "The call reached the maximum USD per call.";
 
     /// <summary>The call does not fit the remaining budget even after shrinking: <c>Escalate(TokenBudget, ...)</c>; also the overrun text.</summary>
     public const string TokenBudgetExceeded = "The run would exceed its token budget.";

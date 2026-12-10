@@ -12,6 +12,10 @@ public static class LlmErrors
     public static readonly DomainError ModelNotAvailable = DomainError.Failure("Llm.ModelNotAvailable", "The configured model is not available on the LLM provider.");
     public static readonly DomainError ContextTooLarge = DomainError.Failure("Llm.ContextTooLarge", "The request is too large for the context window of the configured model.");
 
+    public static readonly DomainError AuthenticationFailed = DomainError.Failure("Llm.AuthenticationFailed", "The LLM provider rejected the credential.");
+    public static readonly DomainError ProviderNotInstalled = DomainError.Failure("Llm.ProviderNotInstalled", "The Claude Code CLI is not installed or cannot run.");
+    public static readonly DomainError BudgetExceeded = DomainError.Failure("Llm.BudgetExceeded", "The call reached its maximum cost.");
+
     // The description is the message of O1 verbatim; TestAiProvider returns the same text (AiProviderTestMessages.NotSupportedYet).
     public static readonly DomainError ProviderNotSupportedYet = DomainError.Failure("Llm.ProviderNotSupportedYet", AiProviderTestMessages.NotSupportedYet);
 }

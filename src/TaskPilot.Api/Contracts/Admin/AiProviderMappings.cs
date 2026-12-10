@@ -11,6 +11,8 @@ public static class AiProviderMappings
         Endpoint = provider.Endpoint,
         HasApiKey = provider.HasApiKey,
         MaxTokensPerRun = provider.MaxTokensPerRun,
+        CredentialKind = provider.CredentialKind,
+        MaxUsdPerCall = provider.MaxUsdPerCall,
         UpdatedBy = provider.UpdatedBy.Value,
         UpdatedAt = provider.UpdatedAt.ToUniversalTime(),
     };

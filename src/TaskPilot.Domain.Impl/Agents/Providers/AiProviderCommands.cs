@@ -26,6 +26,8 @@ public sealed class AiProviderCommands(
         string? apiKey,
         int maxTokensPerRun,
         DateTimeOffset now,
+        CredentialKind? credentialKind = null,
+        decimal? maxUsdPerCall = null,
         CancellationToken cancellationToken = default)
     {
         // The API policy already answered 403 Auth.AdminRequired; the domain checks again, and a non-admin must not reach the protector.
@@ -43,7 +45,9 @@ public sealed class AiProviderCommands(
 
         if (!TryParseEndpoint(endpoint, out var uri))
         {
-            return Result.Failure<ConfigureAiProviderOutcome>(AgentErrors.EndpointInvalid);
+            // The CLI kind refuses any endpoint (A4), including text that is not even a URI.
+            return Result.Failure<ConfigureAiProviderOutcome>(
+                kind == ProviderKind.ClaudeCodeCli ? AgentErrors.EndpointNotAllowed : AgentErrors.EndpointInvalid);
         }
 
         EncryptedSecret? newKey = null;
@@ -60,7 +64,7 @@ public sealed class AiProviderCommands(
 
         for (var attempt = 1; ; attempt++)
         {
-            var outcome = await ApplyAsync(actor, actorRole, kind, model, uri, newKey, maxTokensPerRun, now, cancellationToken);
+            var outcome = await ApplyAsync(actor, actorRole, kind, model, uri, newKey, maxTokensPerRun, now, credentialKind, maxUsdPerCall, cancellationToken);
             if (outcome.IsSuccess || outcome.Error != ConcurrencyErrors.PreconditionFailed)
             {
                 return outcome;
@@ -76,14 +80,14 @@ public sealed class AiProviderCommands(
 
     private async Task<Result<ConfigureAiProviderOutcome>> ApplyAsync(
         UserId actor, Role actorRole, ProviderKind kind, string? model, Uri? endpoint, EncryptedSecret? newKey, int maxTokensPerRun,
-        DateTimeOffset now, CancellationToken cancellationToken)
+        DateTimeOffset now, CredentialKind? credentialKind, decimal? maxUsdPerCall, CancellationToken cancellationToken)
     {
         var existing = await repository.GetAsync(cancellationToken);
         bool created;
         AiProviderConfig config;
         if (existing is null)
         {
-            var configured = AiProviderConfig.Configure(kind, model, endpoint, newKey, maxTokensPerRun, actor, actorRole, now);
+            var configured = AiProviderConfig.Configure(kind, model, endpoint, newKey, maxTokensPerRun, actor, actorRole, now, credentialKind, maxUsdPerCall);
             if (configured.IsFailure)
             {
                 return Result.Failure<ConfigureAiProviderOutcome>(configured.Error);
@@ -96,7 +100,8 @@ public sealed class AiProviderCommands(
         else
         {
             // Omitted key keeps the stored one (domain DECISION A-8); there is no way to clear it through the API.
-            var updated = existing.Update(kind, model, endpoint, newKey ?? existing.ApiKey, maxTokensPerRun, actor, actorRole, now);
+            var key = newKey ?? (CanKeepStoredKey(existing, kind, credentialKind) ? existing.ApiKey : null);
+            var updated = existing.Update(kind, model, endpoint, key, maxTokensPerRun, actor, actorRole, now, credentialKind, maxUsdPerCall);
             if (updated.IsFailure)
             {
                 return Result.Failure<ConfigureAiProviderOutcome>(updated.Error);
@@ -112,6 +117,12 @@ public sealed class AiProviderCommands(
             ? Result.Failure<ConfigureAiProviderOutcome>(saved.Error)
             : Result.Success(new ConfigureAiProviderOutcome(AiProviderReadModel.From(config), created));
     }
+
+    // DECISION (ADR 0150): the CLI gets a stored credential only if it was saved for the CLI and as the same credential kind;
+    // otherwise the domain answers Agents.ApiKeyRequired. A missing credentialKind keeps it, so the domain names the real problem.
+    private static bool CanKeepStoredKey(AiProviderConfig existing, ProviderKind kind, CredentialKind? credentialKind) =>
+        kind != ProviderKind.ClaudeCodeCli
+        || (existing.Kind == ProviderKind.ClaudeCodeCli && (credentialKind is null || credentialKind == existing.CredentialKind));
 
     private static bool TryParseEndpoint(string? text, out Uri? uri)
     {

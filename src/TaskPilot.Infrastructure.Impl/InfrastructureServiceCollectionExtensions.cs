@@ -5,6 +5,7 @@ using TaskPilot.Domain.Common.Messaging;
 using TaskPilot.Domain.Common.Primitives;
 using TaskPilot.Domain.Common.Storage;
 using TaskPilot.Infrastructure.Ai;
+using TaskPilot.Infrastructure.Ai.ClaudeCode;
 using TaskPilot.Infrastructure.Attachments;
 using TaskPilot.Infrastructure.Git;
 using TaskPilot.Infrastructure.Identity;
@@ -46,6 +47,7 @@ public static class InfrastructureServiceCollectionExtensions
             .AddAgentsRepositories()
             .AddAi(configuration)
             .AddAiSecretsAndPricing(configuration)
+            .AddClaudeCode(configuration)
             .AddTaskPilotMessaging(configuration)
             .AddGitOptions(configuration)
             .AddRepositorySyncTiming()

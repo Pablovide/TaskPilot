@@ -89,12 +89,15 @@ public sealed class StructuredCallHelper(
             // Review 1 R1-04: the commit writes only the run row (template, usage, model) and never the handler's staged work.
             var overrun = false;
             var at = hooks.Now();
+            var cost = result.IsSuccess ? result.Completion.ReportedCostUsd : result.Failure.ReportedCostUsd;
+            // A cost reported without token counts is still spent money (ADR 0147).
+            usage ??= cost is null ? null : TokenUsage.Zero;
             if (usage is not null)
             {
-                overrun = run.AddUsage(usage, model, at).IsFailure && run.Status == AgentRunStatus.Escalated;
+                overrun = run.AddUsage(usage, model, cost, at).IsFailure && run.Status == AgentRunStatus.Escalated;
             }
 
-            await hooks.CommitRun(new RunUsageCommit(plan.Template.ToString(), usage, model, at), CancellationToken.None);
+            await hooks.CommitRun(new RunUsageCommit(plan.Template.ToString(), usage, model, at, cost), CancellationToken.None);
 
             var step = Classify(run.Kind, result, validate, ref providerRetries);
             var outcomeClass = overrun ? AgentCallOutcome.TokenBudgetExceeded : step.Outcome;
@@ -217,6 +220,16 @@ public sealed class StructuredCallHelper(
         if (code == LlmErrors.ContextTooLarge.Code)
         {
             return new Step(AgentCallOutcome.ContextTooLarge, null, null, AgentRunOutcome.Failed(AgentRunReasons.ContextTooLarge));
+        }
+
+        // Claude Code CLI provider (lead, phase 5): specific reasons so the panel says what to fix; no retry (they are not transient).
+        var specific = code == LlmErrors.AuthenticationFailed.Code ? AgentRunReasons.AuthenticationFailed
+            : code == LlmErrors.ProviderNotInstalled.Code ? AgentRunReasons.ProviderNotInstalled
+            : code == LlmErrors.BudgetExceeded.Code ? AgentRunReasons.BudgetExceeded
+            : null;
+        if (specific is not null)
+        {
+            return new Step(AgentCallOutcome.ProviderCannotRun, null, null, AgentRunOutcome.Failed(specific));
         }
 
         // ProviderNotSupportedYet, InvalidRequest and anything unknown fail at once (C4).

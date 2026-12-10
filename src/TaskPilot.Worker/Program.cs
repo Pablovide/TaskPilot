@@ -3,6 +3,7 @@ using TaskPilot.Domain.Agents.Analyst;
 using TaskPilot.Domain.Agents.Pipeline;
 using TaskPilot.Domain.Agents.Runtime;
 using TaskPilot.Infrastructure;
+using TaskPilot.Infrastructure.Ai.ClaudeCode;
 using TaskPilot.Infrastructure.Git.Context;
 using TaskPilot.Worker;
 using TaskPilot.Worker.Health;
@@ -35,6 +36,9 @@ builder.Services.AddHealthChecks()
     .AddCheck<RabbitMqHealthCheck>("rabbitmq");
 
 var app = builder.Build();
+
+// ADR 0148: one startup line saying whether the Claude Code CLI can run here; never fails startup.
+await app.Services.LogClaudeCodeCliAsync();
 
 app.MapHealthChecks("/health");
 

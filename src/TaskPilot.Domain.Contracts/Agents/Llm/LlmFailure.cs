@@ -27,9 +27,12 @@ public sealed record LlmFailure
 
     public string? Detail { get; }
 
-    public TokenUsage? Usage { get; }
+    public TokenUsage? Usage { get; init; }
 
-    public string? Model { get; }
+    public string? Model { get; init; }
+
+    /// <summary>The provider's own cost estimate of the failed attempt: spent money is not lost, like usage (ADR 0147).</summary>
+    public decimal? ReportedCostUsd { get; init; }
 
     public bool UsageEstimated { get; }
 
@@ -50,11 +53,11 @@ public sealed record LlmFailure
     }
 
     /// <summary>The provider answered but the text did not parse or did not satisfy the schema.</summary>
-    public static LlmFailure InvalidOutput(string rawText, string detail, TokenUsage? usage, string? model, bool usageEstimated = false)
+    public static LlmFailure InvalidOutput(string rawText, string detail, TokenUsage? usage, string? model, bool usageEstimated = false, decimal? reportedCostUsd = null)
     {
         ArgumentNullException.ThrowIfNull(rawText);
         ArgumentNullException.ThrowIfNull(detail);
 
-        return new LlmFailure(LlmErrors.InvalidOutput, rawText, detail, usage, model, usageEstimated);
+        return new LlmFailure(LlmErrors.InvalidOutput, rawText, detail, usage, model, usageEstimated) { ReportedCostUsd = reportedCostUsd };
     }
 }
