@@ -9,316 +9,319 @@ Derived from `src/TaskPilot.Domain`. Source of truth is the EF Core Fluent API i
 | Topic | Rule |
 |---|---|
 | Schemas | `identity`, `projects`, `tasks`, `agents`. Tables plural PascalCase, columns PascalCase, PK `Id`. |
-| Strongly typed IDs | One `StronglyTypedIdConverter<TId>` registered for every `Common.Ids` type -> `uniqueidentifier`. |
-| Enums | Every domain enum -> `tinyint`; each column also gets `CK_<Table>_<Column>` (`IN (...)`, `BETWEEN 0 AND 7` for the flags enum). |
+| Strongly typed IDs | One `StronglyTypedIdConverter<TId>` registered for every `Common.Ids` type -> `uuid`. |
+| Enums | Every domain enum -> `smallint`; each column also gets `CK_<Table>_<Column>` (`IN (...)`, `BETWEEN 0 AND 7` for the flags enum). |
 | `TaskNumber` | Converter -> `int` (a converted column can carry the unique `(ProjectId, Number)` index; a complex type cannot). |
-| `Score` | Converter -> `tinyint`, `CK ... IN (1,2,3,5,8,13)` (a nullable struct cannot be a complex type). |
-| Timestamps | `datetimeoffset(3)` everywhere (convention). |
-| Concurrency | Every aggregate root has shadow property `Version` (`rowversion`, concurrency token) via `AggregateRootConvention`; `DomainEvents` is never mapped. |
+| `Score` | Converter -> `smallint`, `CK ... IN (1,2,3,5,8,13)` (a nullable struct cannot be a complex type). |
+| Timestamps | `timestamp(3) with time zone` everywhere (convention), always written in UTC ([ADR 0155](../adr/0155-postgresql-types-and-collations.md)). Written `timestamptz` in the diagram. |
+| Concurrency | Every aggregate root has the shadow property `Version` (`uint`, concurrency token) via `AggregateRootConvention`. It reads PostgreSQL's system column `xmin`, so no table has a version column of its own ([ADR 0154](../adr/0154-postgresql-xmin-concurrency.md)); `DomainEvents` is never mapped. |
 | Value objects | Complex types inline in the owner table (`Email`, `DisplayName`, `PasswordHash`, `TeamName`, `ProjectName`, `ProjectKey`, `BranchName`, `EncryptedSecret`, `RepositoryUrl`, `BlockReason`, `TokenUsage`, `RunLimits`, `TaskNumber`). Every property is mapped explicitly (EF does not map get-only properties of complex types by convention). |
-| Actor | Two columns `<Name>Kind` (tinyint) + `<Name>UserId` (uniqueidentifier NULL, FK -> `identity.Users`, NO ACTION) and `CK_<Table>_<Name>`: `UserId IS NOT NULL` exactly when `Kind = 0 (Human)`. The only optional actor is `Assignee`; it allows both columns NULL. Helper: `HasActor`. **Exception:** the optional `Assignee` has no EF-modelled FK (EF Core 10.0.13 crashes in `AcceptChanges` when an optional complex property shares a column with a shadow FK property); its FK and index `IX_TaskItems_AssigneeUserId` are added by hand in the `InitialCreate` migration. |
+| Actor | Two columns `<Name>Kind` (smallint) + `<Name>UserId` (uuid NULL, FK -> `identity.Users`, NO ACTION) and `CK_<Table>_<Name>`: `UserId IS NOT NULL` exactly when `Kind = 0 (Human)`. The only optional actor is `Assignee`; it allows both columns NULL. Helper: `HasActor`. **Exception:** the optional `Assignee` has no EF-modelled FK (EF Core 10.0.13 crashes in `AcceptChanges` when an optional complex property shares a column with a shadow FK property); its FK and index `IX_TaskItems_AssigneeUserId` are added by hand in the `InitialPostgres` migration. |
 | Cross-aggregate refs | FK columns, `ON DELETE NO ACTION`, no navigation properties. |
 | Child entities | Own tables, `ON DELETE CASCADE` from the aggregate root only. |
-| Strings | Explicit max lengths (below); `nvarchar(max)` for Description, comment/summary bodies, Patch, Output, Data and LLM text. |
+| Strings | Explicit max lengths (below); `text` for Description, comment/summary bodies, Patch, Output, Data and LLM text. |
 
-## 2. Tables (21 + `__EFMigrationsHistory`)
+## 2. Tables (22 + `__EFMigrationsHistory`)
 
-`R` = aggregate root (has `Version rowversion`). `PK` primary key, `FK` foreign key, `UQ` unique index, `IX` index.
+`R` = aggregate root (version from the system column `xmin`, ADR 0154). `PK` primary key, `FK` foreign key, `UQ` unique index, `IX` index.
+
+The database is PostgreSQL 17 ([ADR 0157](../adr/0157-postgresql-instead-of-sql-server.md)). Notes below about "existing rows" or a named
+migration are history: the migrations they describe were replaced by the single `InitialPostgres` (ADR 0155).
 
 ### identity (4)
 
 | Table | Columns | Keys / indexes / checks |
 |---|---|---|
-| **Users** R | Id, Email nvarchar(254), DisplayName nvarchar(100), PasswordHash nvarchar(512), Role tinyint, IsActive bit, CreatedAt | UQ Email; CK Role |
-| RefreshTokens | Id, UserId, TokenHash nvarchar(256), ExpiresAt, RevokedAt NULL, ReplacedBy NULL (RefreshTokenId, no FK) | FK UserId -> Users CASCADE; IX UserId; IX TokenHash (lookup `GetByRefreshTokenHashAsync`) |
-| **Teams** R | Id, Name nvarchar(100) | UQ Name (default CI collation = case-insensitive) |
+| **Users** R | Id, Email varchar(254), DisplayName varchar(100) COLLATE "und-x-icu" (list order only), PasswordHash varchar(512), Role smallint, IsActive boolean, CreatedAt | UQ Email; CK Role |
+| RefreshTokens | Id, UserId, TokenHash varchar(256), ExpiresAt, RevokedAt NULL, ReplacedBy NULL (RefreshTokenId, no FK) | FK UserId -> Users CASCADE; IX UserId; IX TokenHash (lookup `GetByRefreshTokenHashAsync`) |
+| **Teams** R | Id, Name varchar(100) | UQ Name (nondeterministic ICU `case_insensitive` collation, ADR 0155) |
 | TeamMembers | TeamId, UserId (the entity `Id`), JoinedAt | PK (TeamId, UserId) = the required unique pair; FK TeamId -> Teams CASCADE; FK UserId -> Users NO ACTION; IX UserId |
 
 ### projects (4)
 
 | Table | Columns | Keys / indexes / checks |
 |---|---|---|
-| **Projects** R | Id, Name nvarchar(100), Key nvarchar(10), Description nvarchar(4000), CreatedAt, Archived bit, NextTaskNumber int | UQ Key; CK NextTaskNumber >= 1 |
+| **Projects** R | Id, Name varchar(100) COLLATE "und-x-icu" (list order only), Key varchar(10), Description varchar(4000), CreatedAt, Archived boolean, NextTaskNumber int | UQ Key; CK NextTaskNumber >= 1 |
 | ProjectAccess | ProjectId, TeamId (the entity `Id`), GrantedBy, GrantedAt | PK (ProjectId, TeamId) = required unique pair; FK ProjectId -> Projects CASCADE; FK TeamId -> Teams NO ACTION; FK GrantedBy -> Users NO ACTION; IX TeamId, IX GrantedBy |
-| RepositoryLinks | Id, ProjectId, Url nvarchar(2048), DefaultBranch nvarchar(255), CredentialCiphertext nvarchar(4000) NULL, SyncStatus tinyint (default 0 NeverSynced for existing rows), LastSyncedAt NULL, LastSyncError nvarchar(500) NULL, HeadCommit nvarchar(40) NULL, RepositorySizeBytes bigint NULL (task 3.5b), SyncStateChangedAt datetimeoffset(3) NULL (when Queued/Syncing began; stale detection), Version rowversion (concurrency token; review 1 R1-02, R1-05) | FK ProjectId -> Projects CASCADE; UQ ProjectId (one link per project); CK SyncStatus |
-| RepositoryBranches | RepositoryLinkId, Name nvarchar(255) COLLATE Latin1_General_100_BIN2 (git names are case-sensitive), HeadCommit nvarchar(40), LastCommitAt (task 3.5b, ADR 0103; owned by RepositoryLinks, replaced on every successful sync, at most 500 per link) | PK (RepositoryLinkId, Name) = the required unique pair; FK RepositoryLinkId -> RepositoryLinks CASCADE |
+| RepositoryLinks | Id, ProjectId, Url varchar(2048), DefaultBranch varchar(255), CredentialCiphertext varchar(4000) NULL, SyncStatus smallint (default 0 NeverSynced for existing rows), LastSyncedAt NULL, LastSyncError varchar(500) NULL, HeadCommit varchar(40) NULL, RepositorySizeBytes bigint NULL (task 3.5b), SyncStateChangedAt timestamp(3) with time zone NULL (when Queued/Syncing began; stale detection), version of its own from `xmin` (concurrency token, ADR 0154; review 1 R1-02, R1-05) | FK ProjectId -> Projects CASCADE; UQ ProjectId (one link per project); CK SyncStatus |
+| RepositoryBranches | RepositoryLinkId, Name varchar(255) COLLATE "C" (git names are case-sensitive), HeadCommit varchar(40), LastCommitAt (task 3.5b, ADR 0103; owned by RepositoryLinks, replaced on every successful sync, at most 500 per link) | PK (RepositoryLinkId, Name) = the required unique pair; FK RepositoryLinkId -> RepositoryLinks CASCADE |
 
 ### tasks (8)
 
 | Table | Columns | Keys / indexes / checks |
 |---|---|---|
-| **TaskItems** R | Id, ProjectId, Number int, Title nvarchar(200), Description nvarchar(max), Reporter (ReporterKind, ReporterUserId), Assignee (AssigneeKind NULL, AssigneeUserId NULL), ReportedAt, UpdatedAt, ResolvedAt NULL, Score tinyint NULL, WorkingBranch nvarchar(255) NULL, Status tinyint, Position decimal(28,10), BlockedText nvarchar(1000) NULL, BlockedAt NULL, BlockedByAgent bit NULL (ADR 0138: NULL when not blocked; the migration sets 0 on existing blocks) | FK ProjectId -> Projects NO ACTION; UQ (ProjectId, Number); IX (ProjectId, Status, Position); IX ReporterUserId, AssigneeUserId; CK Status, Score, Reporter, Assignee; CK Blocked pair (`BlockedText` and `BlockedAt` both NULL or both set) |
-| Comments | Id, TaskItemId, Author (AuthorKind, AuthorUserId), Body nvarchar(max), CreatedAt, EditedAt NULL, ReplyTo NULL (CommentId, same task, no FK) | FK TaskItemId -> TaskItems CASCADE; IX TaskItemId, AuthorUserId, ReplyTo; CK Author |
-| TaskLinks | Id, SourceTaskId (owning task), TargetTaskId, LinkType tinyint | FK SourceTaskId -> TaskItems CASCADE; FK TargetTaskId -> TaskItems NO ACTION; UQ (SourceTaskId, TargetTaskId, LinkType); IX TargetTaskId; CK LinkType |
-| Attachments | Id, TaskItemId, FileName nvarchar(255), ContentType nvarchar(255), SizeBytes bigint, StorageKey nvarchar(1024), UploadedBy, UploadedAt | FK TaskItemId CASCADE; FK UploadedBy -> Users NO ACTION; IX TaskItemId, UploadedBy; CK SizeBytes > 0 |
-| Reassignments | Id, TaskItemId, From (FromKind, FromUserId), To (ToKind, ToUserId), ContextNote nvarchar(4000) NULL (ADR 0137), Instruction nvarchar(4000) NULL, Branch nvarchar(255), By (ByKind, ByUserId), At | FK TaskItemId CASCADE; IX TaskItemId, FromUserId, ToUserId, ByUserId; CK From, To, By |
-| Checkpoints | Id, TaskItemId, Kind tinyint, Note nvarchar(4000), Author (AuthorKind, AuthorUserId), At | FK TaskItemId CASCADE; IX TaskItemId, AuthorUserId; CK Kind, Author |
-| TaskSummaries | Id, TaskItemId, Author (AuthorKind, AuthorUserId), Body nvarchar(4000) (3.7, was max), Outcome tinyint, At, RunId uniqueidentifier NULL (3.7, C15: the pipeline run the summary closes; no FK, Tasks never references the Agents tables) | FK TaskItemId CASCADE; IX TaskItemId, AuthorUserId, RunId; CK Outcome, Author |
-| **ActivityEntries** R (append-only) | Id, TaskItemId, Actor (ActorKind, ActorUserId), Type tinyint, Data nvarchar(max), TokensIn bigint NULL, TokensOut bigint NULL, Model nvarchar(200) NULL, EstimatedCostUsd decimal(18,6) NULL (R12, task 3.5a), OccurredAt | FK TaskItemId -> TaskItems NO ACTION; IX (TaskItemId, OccurredAt DESC); IX ActorUserId; CK Type (0..14: ActivityType, migration `ActivityTypeAppend`, task 3.4), Actor; CK tokens both NULL or both set; CK EstimatedCostUsd NULL or >= 0 |
+| **TaskItems** R | Id, ProjectId, Number int, Title varchar(200), Description text, Reporter (ReporterKind, ReporterUserId), Assignee (AssigneeKind NULL, AssigneeUserId NULL), ReportedAt, UpdatedAt, ResolvedAt NULL, Score smallint NULL, WorkingBranch varchar(255) NULL, Status smallint, Position numeric(28,10), BlockedText varchar(1000) NULL, BlockedAt NULL, BlockedByAgent boolean NULL (ADR 0138: NULL when not blocked; the migration set false on existing blocks) | FK ProjectId -> Projects NO ACTION; UQ (ProjectId, Number); IX (ProjectId, Status, Position); IX ReporterUserId, AssigneeUserId; CK Status, Score, Reporter, Assignee; CK Blocked pair (`BlockedText` and `BlockedAt` both NULL or both set) |
+| Comments | Id, TaskItemId, Author (AuthorKind, AuthorUserId), Body text, CreatedAt, EditedAt NULL, ReplyTo NULL (CommentId, same task, no FK) | FK TaskItemId -> TaskItems CASCADE; IX TaskItemId, AuthorUserId, ReplyTo; CK Author |
+| TaskLinks | Id, SourceTaskId (owning task), TargetTaskId, LinkType smallint | FK SourceTaskId -> TaskItems CASCADE; FK TargetTaskId -> TaskItems NO ACTION; UQ (SourceTaskId, TargetTaskId, LinkType); IX TargetTaskId; CK LinkType |
+| Attachments | Id, TaskItemId, FileName varchar(255), ContentType varchar(255), SizeBytes bigint, StorageKey varchar(1024), UploadedBy, UploadedAt | FK TaskItemId CASCADE; FK UploadedBy -> Users NO ACTION; IX TaskItemId, UploadedBy; CK SizeBytes > 0 |
+| Reassignments | Id, TaskItemId, From (FromKind, FromUserId), To (ToKind, ToUserId), ContextNote varchar(4000) NULL (ADR 0137), Instruction varchar(4000) NULL, Branch varchar(255), By (ByKind, ByUserId), At | FK TaskItemId CASCADE; IX TaskItemId, FromUserId, ToUserId, ByUserId; CK From, To, By |
+| Checkpoints | Id, TaskItemId, Kind smallint, Note varchar(4000), Author (AuthorKind, AuthorUserId), At | FK TaskItemId CASCADE; IX TaskItemId, AuthorUserId; CK Kind, Author |
+| TaskSummaries | Id, TaskItemId, Author (AuthorKind, AuthorUserId), Body varchar(4000) (3.7, was unlimited), Outcome smallint, At, RunId uuid NULL (3.7, C15: the pipeline run the summary closes; no FK, Tasks never references the Agents tables) | FK TaskItemId CASCADE; IX TaskItemId, AuthorUserId, RunId; CK Outcome, Author |
+| **ActivityEntries** R (append-only) | Id, TaskItemId, Actor (ActorKind, ActorUserId), Type smallint, Data text, TokensIn bigint NULL, TokensOut bigint NULL, Model varchar(200) NULL, EstimatedCostUsd numeric(18,6) NULL (R12, task 3.5a), OccurredAt | FK TaskItemId -> TaskItems NO ACTION; IX (TaskItemId, OccurredAt DESC); IX ActorUserId; CK Type (0..14: ActivityType, migration `ActivityTypeAppend`, task 3.4), Actor; CK tokens both NULL or both set; CK EstimatedCostUsd NULL or >= 0 |
 
 ### agents (6)
 
 | Table | Columns | Keys / indexes / checks |
 |---|---|---|
-| **AiProviderConfigs** R (single row) | Id, Kind tinyint, Model nvarchar(200), Endpoint nvarchar(2048) NULL, ApiKeyCiphertext nvarchar(4000) NULL, MaxTokensPerRun int, UpdatedBy, UpdatedAt | CK `Id = 'a1b2c3d4-0000-4000-8000-000000000001'` (AiProviderConfigId.Instance); FK UpdatedBy -> Users NO ACTION; IX UpdatedBy; CK Kind, MaxTokensPerRun > 0 |
-| **RefinementRounds** R | Id, TaskItemId, RoundNumber int, ProposedScore tinyint, Outcome tinyint, ConfirmedScore tinyint NULL, CreatedAt, EvaluatedAt NULL, Rationale nvarchar(2000) (3.6; existing rows get ''), EvaluationRationale nvarchar(2000) NULL, ProducedByRunId NULL, EvaluatedByRunId NULL, SupersededAt NULL, StartedByRetry bit default 0 (ADR 0138) | FK TaskItemId -> TaskItems NO ACTION; FK ProducedByRunId, EvaluatedByRunId -> AgentRuns NO ACTION (each indexed); UQ (TaskItemId, RoundNumber); CK Outcome, ProposedScore, ConfirmedScore, RoundNumber >= 1 |
-| RefinementQuestions | Id, RefinementRoundId, Text nvarchar(2000), QuestionCommentId, AnswerCommentId NULL, AnsweredAt NULL | FK RefinementRoundId CASCADE; FK QuestionCommentId, AnswerCommentId -> tasks.Comments NO ACTION; IX RefinementRoundId, QuestionCommentId, AnswerCommentId |
-| **AgentRuns** R | Id, TaskItemId, Kind tinyint, Status tinyint, QueuedAt, StartedAt NULL, FinishedAt NULL, TokensIn bigint, TokensOut bigint, TokenBudget int, FailureReason nvarchar(2000) NULL, LimitsMaxReviewCycles / LimitsMaxTestCycles / LimitsMaxStageExecutions / LimitsMaxAttempts int, Limits_Profile int (3.8, C3: PipelineProfile, Minimal = 0 for existing rows), ReviewCycles int, TestCycles int, NextStage tinyint NULL, Attempt int, EscalationKind tinyint NULL, LastHeartbeatAt NULL, Model nvarchar(200) NULL, PromptTemplate nvarchar(100) NULL, CancellationRequestedAt NULL, CancellationRequestedBy NULL (3.6), BaseCommit char(40) NULL, Branch nvarchar(255) NULL (3.8, C10), Trigger int default 0, RetryOf uniqueidentifier NULL (no FK), FailureDetail nvarchar(500) NULL (ADR 0138) | FK TaskItemId -> TaskItems NO ACTION; FK CancellationRequestedBy -> Users NO ACTION (indexed); IX (TaskItemId, Status) (active runs, runs of a task); UX_AgentRuns_TaskItemId_Active UNIQUE (TaskItemId) WHERE [Status] IN (0, 1) (single active run, ADR 0044; violation -> `Agents.RunAlreadyActive`); IX (Status, QueuedAt) (sweeper stale query); CK Kind, Status, NextStage, EscalationKind (0..5), Attempt >= 0, Trigger (0, 1) |
-| StageExecutions | Id, AgentRunId, Stage tinyint, Cycle int, Output nvarchar(max) (3.8: camelCase JSON of the stage record, C6), Outcome tinyint, Findings tinyint, TokensIn bigint, TokensOut bigint, At, PromptTemplate nvarchar(100) NULL (3.8, C6) | FK AgentRunId CASCADE; IX AgentRunId; CK Stage, Outcome (0..3, MissingContext added in 3.8), Findings (0..7) |
-| ChangeProposals | Id, AgentRunId, Plan, DesignNotes, Patch, TestSummary, EditsJson (all nvarchar(max); EditsJson 3.8), BaseCommit char(40), Branch nvarchar(255) (3.8, C10), CreatedAt | FK AgentRunId CASCADE; UQ AgentRunId (0..1 per run) |
+| **AiProviderConfigs** R (single row) | Id, Kind smallint, Model varchar(200), Endpoint varchar(2048) NULL, ApiKeyCiphertext varchar(4000) NULL, MaxTokensPerRun int, UpdatedBy, UpdatedAt | CK `Id = 'a1b2c3d4-0000-4000-8000-000000000001'` (AiProviderConfigId.Instance); FK UpdatedBy -> Users NO ACTION; IX UpdatedBy; CK Kind, MaxTokensPerRun > 0 |
+| **RefinementRounds** R | Id, TaskItemId, RoundNumber int, ProposedScore smallint, Outcome smallint, ConfirmedScore smallint NULL, CreatedAt, EvaluatedAt NULL, Rationale varchar(2000) (3.6; existing rows get ''), EvaluationRationale varchar(2000) NULL, ProducedByRunId NULL, EvaluatedByRunId NULL, SupersededAt NULL, StartedByRetry boolean default false (ADR 0138) | FK TaskItemId -> TaskItems NO ACTION; FK ProducedByRunId, EvaluatedByRunId -> AgentRuns NO ACTION (each indexed); UQ (TaskItemId, RoundNumber); CK Outcome, ProposedScore, ConfirmedScore, RoundNumber >= 1 |
+| RefinementQuestions | Id, RefinementRoundId, Text varchar(2000), QuestionCommentId, AnswerCommentId NULL, AnsweredAt NULL | FK RefinementRoundId CASCADE; FK QuestionCommentId, AnswerCommentId -> tasks.Comments NO ACTION; IX RefinementRoundId, QuestionCommentId, AnswerCommentId |
+| **AgentRuns** R | Id, TaskItemId, Kind smallint, Status smallint, QueuedAt, StartedAt NULL, FinishedAt NULL, TokensIn bigint, TokensOut bigint, TokenBudget int, FailureReason varchar(2000) NULL, LimitsMaxReviewCycles / LimitsMaxTestCycles / LimitsMaxStageExecutions / LimitsMaxAttempts int, Limits_Profile smallint (3.8, C3: PipelineProfile, Minimal = 0 for existing rows), ReviewCycles int, TestCycles int, NextStage smallint NULL, Attempt int, EscalationKind smallint NULL, LastHeartbeatAt NULL, Model varchar(200) NULL, PromptTemplate varchar(100) NULL, CancellationRequestedAt NULL, CancellationRequestedBy NULL (3.6), BaseCommit char(40) NULL, Branch varchar(255) NULL (3.8, C10), Trigger int default 0, RetryOf uuid NULL (no FK), FailureDetail varchar(500) NULL (ADR 0138) | FK TaskItemId -> TaskItems NO ACTION; FK CancellationRequestedBy -> Users NO ACTION (indexed); IX (TaskItemId, Status) (active runs, runs of a task); UX_AgentRuns_TaskItemId_Active UNIQUE (TaskItemId) WHERE "Status" IN (0, 1) (single active run, ADR 0044; violation -> `Agents.RunAlreadyActive`); IX (Status, QueuedAt) (sweeper stale query); CK Kind, Status, NextStage, EscalationKind (0..5), Attempt >= 0, Trigger (0, 1) |
+| StageExecutions | Id, AgentRunId, Stage smallint, Cycle int, Output text (3.8: camelCase JSON of the stage record, C6), Outcome smallint, Findings smallint, TokensIn bigint, TokensOut bigint, At, PromptTemplate varchar(100) NULL (3.8, C6) | FK AgentRunId CASCADE; IX AgentRunId; CK Stage, Outcome (0..3, MissingContext added in 3.8), Findings (0..7) |
+| ChangeProposals | Id, AgentRunId, Plan, DesignNotes, Patch, TestSummary, EditsJson (all text; EditsJson 3.8), BaseCommit char(40), Branch varchar(255) (3.8, C10), CreatedAt | FK AgentRunId CASCADE; UQ AgentRunId (0..1 per run) |
 
-Totals: identity 4, projects 3, tasks 8, agents 6 = **21 tables** (+ `__EFMigrationsHistory`).
+Totals: identity 4, projects 4, tasks 8, agents 6 = **22 tables** (+ `__EFMigrationsHistory`).
 
 ## 3. Entity-relationship diagram
 
 ```mermaid
 erDiagram
     identity_Users {
-        uniqueidentifier Id PK
-        nvarchar254 Email UK
-        nvarchar100 DisplayName
-        nvarchar512 PasswordHash
-        tinyint Role
-        bit IsActive
-        datetimeoffset CreatedAt
-        rowversion Version
+        uuid Id PK
+        varchar254 Email UK
+        varchar100 DisplayName
+        varchar512 PasswordHash
+        smallint Role
+        boolean IsActive
+        timestamptz CreatedAt
+        xid Version "system column xmin"
     }
     identity_RefreshTokens {
-        uniqueidentifier Id PK
-        uniqueidentifier UserId FK
-        nvarchar256 TokenHash
-        datetimeoffset ExpiresAt
-        datetimeoffset RevokedAt
-        uniqueidentifier ReplacedBy
+        uuid Id PK
+        uuid UserId FK
+        varchar256 TokenHash
+        timestamptz ExpiresAt
+        timestamptz RevokedAt
+        uuid ReplacedBy
     }
     identity_Teams {
-        uniqueidentifier Id PK
-        nvarchar100 Name UK
-        rowversion Version
+        uuid Id PK
+        varchar100 Name UK
+        xid Version "system column xmin"
     }
     identity_TeamMembers {
-        uniqueidentifier TeamId PK, FK
-        uniqueidentifier UserId PK, FK
-        datetimeoffset JoinedAt
+        uuid TeamId PK, FK
+        uuid UserId PK, FK
+        timestamptz JoinedAt
     }
     projects_Projects {
-        uniqueidentifier Id PK
-        nvarchar100 Name
-        nvarchar10 Key UK
-        nvarchar4000 Description
-        datetimeoffset CreatedAt
-        bit Archived
+        uuid Id PK
+        varchar100 Name
+        varchar10 Key UK
+        varchar4000 Description
+        timestamptz CreatedAt
+        boolean Archived
         int NextTaskNumber
-        rowversion Version
+        xid Version "system column xmin"
     }
     projects_ProjectAccess {
-        uniqueidentifier ProjectId PK, FK
-        uniqueidentifier TeamId PK, FK
-        uniqueidentifier GrantedBy FK
-        datetimeoffset GrantedAt
+        uuid ProjectId PK, FK
+        uuid TeamId PK, FK
+        uuid GrantedBy FK
+        timestamptz GrantedAt
     }
     projects_RepositoryLinks {
-        uniqueidentifier Id PK
-        uniqueidentifier ProjectId FK, UK
-        nvarchar2048 Url
-        nvarchar255 DefaultBranch
-        nvarchar4000 CredentialCiphertext
-        tinyint SyncStatus
-        datetimeoffset LastSyncedAt
-        nvarchar500 LastSyncError
-        nvarchar40 HeadCommit
+        uuid Id PK
+        uuid ProjectId FK, UK
+        varchar2048 Url
+        varchar255 DefaultBranch
+        varchar4000 CredentialCiphertext
+        smallint SyncStatus
+        timestamptz LastSyncedAt
+        varchar500 LastSyncError
+        varchar40 HeadCommit
         bigint RepositorySizeBytes
     }
     projects_RepositoryBranches {
-        uniqueidentifier RepositoryLinkId PK, FK
-        nvarchar255 Name PK
-        nvarchar40 HeadCommit
-        datetimeoffset LastCommitAt
+        uuid RepositoryLinkId PK, FK
+        varchar255 Name PK
+        varchar40 HeadCommit
+        timestamptz LastCommitAt
     }
     tasks_TaskItems {
-        uniqueidentifier Id PK
-        uniqueidentifier ProjectId FK
+        uuid Id PK
+        uuid ProjectId FK
         int Number
-        nvarchar200 Title
-        nvarchar_max Description
-        tinyint ReporterKind
-        uniqueidentifier ReporterUserId FK
-        tinyint AssigneeKind
-        uniqueidentifier AssigneeUserId FK
-        tinyint Status
-        tinyint Score
-        decimal Position
-        nvarchar255 WorkingBranch
-        nvarchar1000 BlockedText
-        datetimeoffset BlockedAt
-        bit BlockedByAgent "null"
-        datetimeoffset ReportedAt
-        datetimeoffset UpdatedAt
-        datetimeoffset ResolvedAt
-        rowversion Version
+        varchar200 Title
+        text Description
+        smallint ReporterKind
+        uuid ReporterUserId FK
+        smallint AssigneeKind
+        uuid AssigneeUserId FK
+        smallint Status
+        smallint Score
+        numeric Position
+        varchar255 WorkingBranch
+        varchar1000 BlockedText
+        timestamptz BlockedAt
+        boolean BlockedByAgent "null"
+        timestamptz ReportedAt
+        timestamptz UpdatedAt
+        timestamptz ResolvedAt
+        xid Version "system column xmin"
     }
     tasks_Comments {
-        uniqueidentifier Id PK
-        uniqueidentifier TaskItemId FK
-        tinyint AuthorKind
-        uniqueidentifier AuthorUserId FK
-        nvarchar_max Body
-        datetimeoffset CreatedAt
-        datetimeoffset EditedAt
-        uniqueidentifier ReplyTo
+        uuid Id PK
+        uuid TaskItemId FK
+        smallint AuthorKind
+        uuid AuthorUserId FK
+        text Body
+        timestamptz CreatedAt
+        timestamptz EditedAt
+        uuid ReplyTo
     }
     tasks_TaskLinks {
-        uniqueidentifier Id PK
-        uniqueidentifier SourceTaskId FK
-        uniqueidentifier TargetTaskId FK
-        tinyint LinkType
+        uuid Id PK
+        uuid SourceTaskId FK
+        uuid TargetTaskId FK
+        smallint LinkType
     }
     tasks_Attachments {
-        uniqueidentifier Id PK
-        uniqueidentifier TaskItemId FK
-        nvarchar255 FileName
-        nvarchar255 ContentType
+        uuid Id PK
+        uuid TaskItemId FK
+        varchar255 FileName
+        varchar255 ContentType
         bigint SizeBytes
-        nvarchar1024 StorageKey
-        uniqueidentifier UploadedBy FK
-        datetimeoffset UploadedAt
+        varchar1024 StorageKey
+        uuid UploadedBy FK
+        timestamptz UploadedAt
     }
     tasks_Reassignments {
-        uniqueidentifier Id PK
-        uniqueidentifier TaskItemId FK
-        tinyint FromKind
-        uniqueidentifier FromUserId FK
-        tinyint ToKind
-        uniqueidentifier ToUserId FK
-        tinyint ByKind
-        uniqueidentifier ByUserId FK
-        nvarchar4000 ContextNote "null"
-        nvarchar4000 Instruction
-        nvarchar255 Branch
-        datetimeoffset At
+        uuid Id PK
+        uuid TaskItemId FK
+        smallint FromKind
+        uuid FromUserId FK
+        smallint ToKind
+        uuid ToUserId FK
+        smallint ByKind
+        uuid ByUserId FK
+        varchar4000 ContextNote "null"
+        varchar4000 Instruction
+        varchar255 Branch
+        timestamptz At
     }
     tasks_Checkpoints {
-        uniqueidentifier Id PK
-        uniqueidentifier TaskItemId FK
-        tinyint Kind
-        nvarchar4000 Note
-        tinyint AuthorKind
-        uniqueidentifier AuthorUserId FK
-        datetimeoffset At
+        uuid Id PK
+        uuid TaskItemId FK
+        smallint Kind
+        varchar4000 Note
+        smallint AuthorKind
+        uuid AuthorUserId FK
+        timestamptz At
     }
     tasks_TaskSummaries {
-        uniqueidentifier Id PK
-        uniqueidentifier TaskItemId FK
-        tinyint AuthorKind
-        uniqueidentifier AuthorUserId FK
-        nvarchar4000 Body
-        tinyint Outcome
-        datetimeoffset At
-        uniqueidentifier RunId
+        uuid Id PK
+        uuid TaskItemId FK
+        smallint AuthorKind
+        uuid AuthorUserId FK
+        varchar4000 Body
+        smallint Outcome
+        timestamptz At
+        uuid RunId
     }
     tasks_ActivityEntries {
-        uniqueidentifier Id PK
-        uniqueidentifier TaskItemId FK
-        tinyint ActorKind
-        uniqueidentifier ActorUserId FK
-        tinyint Type
-        nvarchar_max Data
+        uuid Id PK
+        uuid TaskItemId FK
+        smallint ActorKind
+        uuid ActorUserId FK
+        smallint Type
+        text Data
         bigint TokensIn
         bigint TokensOut
-        datetimeoffset OccurredAt
-        rowversion Version
+        timestamptz OccurredAt
+        xid Version "system column xmin"
     }
     agents_AiProviderConfigs {
-        uniqueidentifier Id PK
-        tinyint Kind
-        nvarchar200 Model
-        nvarchar2048 Endpoint
-        nvarchar4000 ApiKeyCiphertext
+        uuid Id PK
+        smallint Kind
+        varchar200 Model
+        varchar2048 Endpoint
+        varchar4000 ApiKeyCiphertext
         int MaxTokensPerRun
-        uniqueidentifier UpdatedBy FK
-        datetimeoffset UpdatedAt
-        rowversion Version
+        uuid UpdatedBy FK
+        timestamptz UpdatedAt
+        xid Version "system column xmin"
     }
     agents_RefinementRounds {
-        uniqueidentifier Id PK
-        uniqueidentifier TaskItemId FK
+        uuid Id PK
+        uuid TaskItemId FK
         int RoundNumber
-        tinyint ProposedScore
-        tinyint Outcome
-        tinyint ConfirmedScore
-        datetimeoffset CreatedAt
-        datetimeoffset EvaluatedAt
-        nvarchar2000 Rationale
-        nvarchar2000 EvaluationRationale
-        uniqueidentifier ProducedByRunId FK
-        uniqueidentifier EvaluatedByRunId FK
-        rowversion Version
-        datetimeoffset SupersededAt "null"
-        bit StartedByRetry
+        smallint ProposedScore
+        smallint Outcome
+        smallint ConfirmedScore
+        timestamptz CreatedAt
+        timestamptz EvaluatedAt
+        varchar2000 Rationale
+        varchar2000 EvaluationRationale
+        uuid ProducedByRunId FK
+        uuid EvaluatedByRunId FK
+        xid Version "system column xmin"
+        timestamptz SupersededAt "null"
+        boolean StartedByRetry
     }
     agents_RefinementQuestions {
-        uniqueidentifier Id PK
-        uniqueidentifier RefinementRoundId FK
-        nvarchar2000 Text
-        uniqueidentifier QuestionCommentId FK
-        uniqueidentifier AnswerCommentId FK
-        datetimeoffset AnsweredAt
+        uuid Id PK
+        uuid RefinementRoundId FK
+        varchar2000 Text
+        uuid QuestionCommentId FK
+        uuid AnswerCommentId FK
+        timestamptz AnsweredAt
     }
     agents_AgentRuns {
-        uniqueidentifier Id PK
-        uniqueidentifier TaskItemId FK
-        tinyint Kind
-        tinyint Status
-        datetimeoffset QueuedAt
-        datetimeoffset StartedAt
-        datetimeoffset FinishedAt
+        uuid Id PK
+        uuid TaskItemId FK
+        smallint Kind
+        smallint Status
+        timestamptz QueuedAt
+        timestamptz StartedAt
+        timestamptz FinishedAt
         bigint TokensIn
         bigint TokensOut
         int TokenBudget
-        nvarchar2000 FailureReason
+        varchar2000 FailureReason
         int ReviewCycles
         int TestCycles
-        tinyint NextStage
+        smallint NextStage
         int Attempt
         int LimitsMaxAttempts
-        tinyint EscalationKind
-        datetimeoffset LastHeartbeatAt
-        nvarchar200 Model
-        nvarchar100 PromptTemplate
-        datetimeoffset CancellationRequestedAt
-        uniqueidentifier CancellationRequestedBy FK
-        int Limits_Profile
+        smallint EscalationKind
+        timestamptz LastHeartbeatAt
+        varchar200 Model
+        varchar100 PromptTemplate
+        timestamptz CancellationRequestedAt
+        uuid CancellationRequestedBy FK
+        smallint Limits_Profile
         char40 BaseCommit
-        nvarchar255 Branch
-        rowversion Version
+        varchar255 Branch
+        xid Version "system column xmin"
         int Trigger
-        uniqueidentifier RetryOf "null"
-        nvarchar500 FailureDetail "null"
+        uuid RetryOf "null"
+        varchar500 FailureDetail "null"
     }
     agents_StageExecutions {
-        uniqueidentifier Id PK
-        uniqueidentifier AgentRunId FK
-        tinyint Stage
+        uuid Id PK
+        uuid AgentRunId FK
+        smallint Stage
         int Cycle
-        nvarchar_max Output
-        tinyint Outcome
-        tinyint Findings
+        text Output
+        smallint Outcome
+        smallint Findings
         bigint TokensIn
         bigint TokensOut
-        datetimeoffset At
-        nvarchar100 PromptTemplate
+        timestamptz At
+        varchar100 PromptTemplate
     }
     agents_ChangeProposals {
-        uniqueidentifier Id PK
-        uniqueidentifier AgentRunId FK, UK
-        nvarchar_max Plan
-        nvarchar_max DesignNotes
-        nvarchar_max Patch
-        nvarchar_max TestSummary
-        nvarchar_max EditsJson
+        uuid Id PK
+        uuid AgentRunId FK, UK
+        text Plan
+        text DesignNotes
+        text Patch
+        text TestSummary
+        text EditsJson
         char40 BaseCommit
-        nvarchar255 Branch
-        datetimeoffset CreatedAt
+        varchar255 Branch
+        timestamptz CreatedAt
     }
 
     identity_Users ||--o{ identity_RefreshTokens : "cascade"
@@ -359,8 +362,8 @@ erDiagram
 These are not fixed by the brief. Defaults below are what the workstreams will build unless told otherwise.
 
 1. **Child PKs equal to a foreign key**: `TeamMembers` and `ProjectAccess` use the domain's entity `Id` (a `UserId` / `TeamId`), so the PK is the composite (parent, Id) and doubles as the required unique index.
-2. **String lengths without a domain limit**: PasswordHash 512, TokenHash 256, Title 200, Url 2048, ciphertexts 4000, notes/instructions/questions 2000-4000, BlockedText 1000, Model 200. Project.Description is `nvarchar(4000)` (domain limit 4000), not `max`.
-3. **LLM text** (`ChangeProposal.Plan/DesignNotes/TestSummary`, `TaskSummary.Body`) is `nvarchar(max)` although the brief lists only Description, comment bodies, Patch, Output and Data.
+2. **String lengths without a domain limit**: PasswordHash 512, TokenHash 256, Title 200, Url 2048, ciphertexts 4000, notes/instructions/questions 2000-4000, BlockedText 1000, Model 200. Project.Description is `varchar(4000)` (domain limit 4000), not `text`.
+3. **LLM text** (`ChangeProposal.Plan/DesignNotes/TestSummary`, `TaskSummary.Body`) is `text` although the brief lists only Description, comment bodies, Patch, Output and Data.
 4. **`Comments.ReplyTo` and `RefreshTokens.ReplacedBy`** are plain columns without an FK (same-aggregate references; avoids self-referencing cascade restrictions).
 5. **`RefinementQuestions.QuestionCommentId/AnswerCommentId`** are FKs to `tasks.Comments` (NO ACTION) because the domain stores real comment ids; this is a cross-module FK.
 6. **Extra CHECKs** beyond the brief: `NextTaskNumber >= 1`, `SizeBytes > 0`, `RoundNumber >= 1`, `MaxTokensPerRun > 0`, block pair and token pair consistency.

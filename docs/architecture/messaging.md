@@ -46,7 +46,7 @@ sequenceDiagram
     participant Caller
     participant UoW as IUnitOfWork (EfUnitOfWork)
     participant Events as IDomainEventDispatcher
-    participant DB as SQL Server
+    participant DB as PostgreSQL
     participant Broker as IAgentRunDispatcher
     Caller->>UoW: SaveChangesAsync
     UoW->>Events: DispatchAsync(events) until no new events
