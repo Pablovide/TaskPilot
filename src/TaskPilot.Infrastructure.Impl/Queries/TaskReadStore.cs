@@ -32,7 +32,7 @@ internal sealed class TaskReadStore(TaskPilotDbContext db) : ITaskReadStore
                              task.Description,
                              task.Status,
                              task.Position,
-                             VersionBytes = EF.Property<byte[]>(task, "Version"),
+                             Version = EF.Property<uint>(task, "Version"),
                              ReporterKind = task.Reporter.Kind,
                              ReporterUserId = task.Reporter.UserId,
                              AssigneeKind = (ActorKind?)task.Assignee!.Kind,
@@ -90,8 +90,8 @@ internal sealed class TaskReadStore(TaskPilotDbContext db) : ITaskReadStore
         var names = await NamesAsync([row.ReporterUserId, row.AssigneeUserId], cancellationToken);
         return new TaskDetailReadModel(row.TaskId.Value, row.ProjectId.Value, row.ProjectName, row.ProjectKey,
             $"{row.ProjectKey}-{row.Number}", row.Number, row.Title, row.Description, row.Status, row.Position,
-            // DECISION: expose the schema's shadow rowversion as the numeric contract version, as the board does.
-            System.Buffers.Binary.BinaryPrimitives.ReadInt64BigEndian(row.VersionBytes),
+            // DECISION: expose the shadow version (xmin) as the numeric contract version, as the board does.
+            row.Version,
             row.ReporterKind, row.ReporterUserId?.Value, DisplayName(row.ReporterKind, row.ReporterUserId, names),
             row.AssigneeKind, row.AssigneeUserId?.Value,
             row.AssigneeKind is null ? null : DisplayName(row.AssigneeKind.Value, row.AssigneeUserId, names),

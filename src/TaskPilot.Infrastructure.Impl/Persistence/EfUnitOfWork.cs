@@ -1,7 +1,7 @@
-using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Reflection;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using TaskPilot.Domain.Common;
 using TaskPilot.Domain.Common.Messaging;
 using TaskPilot.Domain.Common.Primitives;
@@ -69,8 +69,7 @@ public sealed class EfUnitOfWork(TaskPilotDbContext dbContext, IDomainEventDispa
             throw new InvalidOperationException("The aggregate was not loaded from the store, so it has no version.");
         }
 
-        return BinaryPrimitives.ReadInt64BigEndian(
-            entry.Property<byte[]>(AggregateRootConvention.VersionPropertyName).OriginalValue!);
+        return entry.Property<uint>(AggregateRootConvention.VersionPropertyName).OriginalValue;
     }
 
     public async Task<Result> SaveChangesAsync<TId>(
@@ -85,13 +84,13 @@ public sealed class EfUnitOfWork(TaskPilotDbContext dbContext, IDomainEventDispa
             throw new InvalidOperationException("The aggregate was not loaded from the store, so it has no version.");
         }
 
-        // The expected version becomes the ORIGINAL value of the rowversion token: the UPDATE ... WHERE Version = @expected
+        // The expected version becomes the ORIGINAL value of the xmin token: the UPDATE ... WHERE xmin = @expected
         // matches no row when another writer got there first.
         // DECISION: a root that change detection sees as Unchanged would issue no UPDATE and so no check; every task command
         // sets UpdatedAt, which makes it Modified. The service layer relies on that.
-        var version = new byte[sizeof(long)];
-        BinaryPrimitives.WriteInt64BigEndian(version, expectedVersion);
-        entry.Property<byte[]>(AggregateRootConvention.VersionPropertyName).OriginalValue = version;
+        // DECISION (ADR 0154): xmin has 32 bits and the port a long. The callers compare expectedVersion with the loaded version
+        // first, so a value outside uint is a programming error and the checked cast throws.
+        entry.Property<uint>(AggregateRootConvention.VersionPropertyName).OriginalValue = checked((uint)expectedVersion);
 
         return await SaveCheckedAsync(cancellationToken);
     }
@@ -109,16 +108,15 @@ public sealed class EfUnitOfWork(TaskPilotDbContext dbContext, IDomainEventDispa
         }
         catch (DbUpdateException ex) when (IsUniqueViolation(ex))
         {
-            // DECISION (review 1 #1): two parallel CreateTask calls can reserve the same number; when SQL Server runs the INSERT
+            // DECISION (review 1 #1): two parallel CreateTask calls can reserve the same number; when the database runs the INSERT
             // before the conditional Project UPDATE, the loser fails on the (ProjectId, Number) unique index instead of the
             // token. It is the same race, so it is reported the same way and the append-only retry (then 409) handles it.
             return Result.Failure(ConcurrencyErrors.PreconditionFailed);
         }
     }
 
-    // 2601: duplicate key in a unique index; 2627: unique constraint violation.
     private static bool IsUniqueViolation(DbUpdateException ex) =>
-        ex.InnerException is Microsoft.Data.SqlClient.SqlException { Number: 2601 or 2627 };
+        ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation };
 
     public void DiscardChanges() => dbContext.ChangeTracker.Clear();
 

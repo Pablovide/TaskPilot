@@ -61,11 +61,11 @@ internal sealed class AgentRunConfiguration : IEntityTypeConfiguration<AgentRun>
         builder.HasIndex(r => r.CancellationRequestedBy);
 
         // Single active run per task (ADR 0044, R5): the race guard behind the QueueAnalystRun pre-check. The filter literal is
-        // the stored tinyint of Queued and Running (enums are stored as numbers by the model conventions).
+        // the stored smallint of Queued and Running (enums are stored as numbers by the model conventions).
         builder.HasIndex(r => r.TaskItemId)
             .IsUnique()
             .HasDatabaseName(ActiveRunPerTaskIndex)
-            .HasFilter($"[Status] IN ({(byte)AgentRunStatus.Queued}, {(byte)AgentRunStatus.Running})");
+            .HasFilter($"\"Status\" IN ({(byte)AgentRunStatus.Queued}, {(byte)AgentRunStatus.Running})");
 
         // The sweeper's stale query (C6): Status first, oldest QueuedAt first.
         builder.HasIndex(r => new { r.Status, r.QueuedAt });
@@ -80,6 +80,6 @@ internal sealed class AgentRunConfiguration : IEntityTypeConfiguration<AgentRun>
         builder.HasEnumCheck<AgentRun, PipelineStage>("NextStage");
         builder.HasEnumCheck<AgentRun, EscalationKind>("EscalationKind");
         builder.HasEnumCheck<AgentRun, AgentRunTrigger>("Trigger");
-        builder.ToTable(t => t.HasCheckConstraint("CK_AgentRuns_Attempt", "[Attempt] >= 0"));
+        builder.ToTable(t => t.HasCheckConstraint("CK_AgentRuns_Attempt", "\"Attempt\" >= 0"));
     }
 }

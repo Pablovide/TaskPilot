@@ -12,7 +12,7 @@ namespace TaskPilot.Api.Tests.Infrastructure;
 
 /// <summary>
 /// 3.6 review 1 R1-06: <c>UpdateAsync</c> of the task, round and run repositories refuses a detached aggregate (one read without
-/// tracking carries no row version and would save <c>WHERE Version IS NULL</c>), and accepts a tracked one. No database: only
+/// tracking carries no row version and would save <c>WHERE xmin = 0</c>), and accepts a tracked one. No database: only
 /// the change tracker is involved.
 /// </summary>
 public sealed class DetachedAggregateUpdateTests
@@ -20,7 +20,7 @@ public sealed class DetachedAggregateUpdateTests
     private static readonly DateTimeOffset Now = new(2026, 12, 3, 10, 0, 0, TimeSpan.Zero);
 
     private static TaskPilotDbContext Context() => new(new DbContextOptionsBuilder<TaskPilotDbContext>()
-        .UseSqlServer("Server=unused;Database=unused")
+        .UseNpgsql("Host=unused;Database=unused")
         .Options);
 
     private static TaskItem NewTask() =>
