@@ -9,6 +9,9 @@ namespace TaskPilot.Infrastructure.Persistence;
 /// </summary>
 public sealed class TaskPilotDbContext(DbContextOptions<TaskPilotDbContext> options) : DbContext(options)
 {
+    /// <summary>Same name as before the move to PostgreSQL; stated because both registration points must agree on it.</summary>
+    public const string MigrationsHistoryTable = "__EFMigrationsHistory";
+
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {
         configurationBuilder.ApplyTaskPilotConventions();
@@ -16,6 +19,8 @@ public sealed class TaskPilotDbContext(DbContextOptions<TaskPilotDbContext> opti
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        modelBuilder.HasCollation(
+            ModelConfigurationBuilderExtensions.CaseInsensitiveCollation, locale: "und-u-ks-level2", provider: "icu", deterministic: false);
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(TaskPilotDbContext).Assembly);
     }
 }

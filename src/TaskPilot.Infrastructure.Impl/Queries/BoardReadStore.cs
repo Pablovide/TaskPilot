@@ -43,8 +43,8 @@ internal sealed class BoardReadStore(TaskPilotDbContext db) : IBoardReadStore
                               BlockedByAgent = (bool?)task.Blocked!.SetByAgent,
                               task.UpdatedAt,
                               task.Position,
-                              // DECISION: expose the schema's shadow rowversion as the numeric contract version.
-                              VersionBytes = EF.Property<byte[]>(task, "Version"),
+                              // DECISION: expose the shadow version (xmin) as the numeric contract version.
+                              Version = EF.Property<uint>(task, "Version"),
                               CommentCount = task.Comments.Count,
                               AttachmentCount = task.Attachments.Count
                           }).ToListAsync(cancellationToken);
@@ -83,7 +83,7 @@ internal sealed class BoardReadStore(TaskPilotDbContext db) : IBoardReadStore
                 .Select(row => new TaskCardReadModel(row.Id.Value, $"{project.Key}-{row.Number}", row.Number, row.Title, row.Score,
                     row.AssigneeKind, row.AssigneeUserId?.Value, row.AssigneeKind == ActorKind.Agent ? "AI Agent" : row.AssigneeUserId is null ? null : names.GetValueOrDefault(row.AssigneeUserId.Value.Value), row.ReporterKind, row.ReporterUserId?.Value, row.Status,
                     row.IsBlocked, row.BlockedReason, row.BlockedAt, row.UpdatedAt, row.Position,
-                    System.Buffers.Binary.BinaryPrimitives.ReadInt64BigEndian(row.VersionBytes), row.CommentCount, row.AttachmentCount,
+                    row.Version, row.CommentCount, row.AttachmentCount,
                     linkCounts.GetValueOrDefault(row.Id), blockedByOpen.GetValueOrDefault(row.Id), activeRuns.GetValueOrDefault(row.Id), row.BlockedByAgent ?? false)).ToList()))
             .ToList();
         return new BoardReadModel(project.Id, project.Name, project.Key, columns);

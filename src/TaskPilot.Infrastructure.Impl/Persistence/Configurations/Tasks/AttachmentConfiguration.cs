@@ -9,7 +9,7 @@ internal sealed class AttachmentConfiguration : IEntityTypeConfiguration<Attachm
 {
     public void Configure(EntityTypeBuilder<Attachment> builder)
     {
-        builder.ToTable("Attachments", "tasks", t => t.HasCheckConstraint("CK_Attachments_SizeBytes", "[SizeBytes] > 0"));
+        builder.ToTable("Attachments", "tasks", t => t.HasCheckConstraint("CK_Attachments_SizeBytes", "\"SizeBytes\" > 0"));
         builder.HasKey(a => a.Id);
 
         builder.HasOne<TaskItem>().WithMany(t => t.Attachments)

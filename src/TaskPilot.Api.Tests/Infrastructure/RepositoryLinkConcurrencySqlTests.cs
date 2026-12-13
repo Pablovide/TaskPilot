@@ -1,7 +1,7 @@
-using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Npgsql;
 using TaskPilot.Domain.Common.Messaging;
 using TaskPilot.Domain.Common.Primitives;
 using TaskPilot.Domain.Common.ValueObjects;
@@ -37,11 +37,11 @@ public sealed class RepositoryLinkConcurrencySqlTests
     [LiveSqlFact]
     public async Task OfTwoContextsQueuingTheSameLinkOnlyTheFirstSaves()
     {
-        var connection = new SqlConnectionStringBuilder(Environment.GetEnvironmentVariable(LiveSqlFactAttribute.Variable))
+        var connection = new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable(LiveSqlFactAttribute.Variable))
         {
-            InitialCatalog = "TaskPilotTest_" + Guid.NewGuid().ToString("N"),
+            Database = "TaskPilotTest_" + Guid.NewGuid().ToString("N"),
         }.ConnectionString;
-        var options = new DbContextOptionsBuilder<TaskPilotDbContext>().UseSqlServer(connection).Options;
+        var options = new DbContextOptionsBuilder<TaskPilotDbContext>().UseNpgsql(connection).Options;
         try
         {
             var project = Project.Create(

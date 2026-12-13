@@ -14,7 +14,7 @@ public sealed class RepositoryLinkMappingTests
     private static readonly DateTimeOffset Now = new(2026, 1, 15, 10, 0, 0, TimeSpan.Zero);
 
     private static TaskPilotDbContext Context() => new(new DbContextOptionsBuilder<TaskPilotDbContext>()
-        .UseSqlServer("Server=unused;Database=unused")
+        .UseNpgsql("Host=unused;Database=unused")
         .Options);
 
     private static RepositoryBranch Remote(string name, char head) => new(
@@ -27,14 +27,14 @@ public sealed class RepositoryLinkMappingTests
 
         var script = context.Database.GenerateCreateScript();
 
-        Assert.Contains("[SyncStatus] tinyint NOT NULL", script, StringComparison.Ordinal);
+        Assert.Contains("\"SyncStatus\" smallint NOT NULL", script, StringComparison.Ordinal);
         Assert.Contains("CK_RepositoryLinks_SyncStatus", script, StringComparison.Ordinal);
-        Assert.Contains("[LastSyncError] nvarchar(500) NULL", script, StringComparison.Ordinal);
-        Assert.Contains("[HeadCommit] nvarchar(40) NULL", script, StringComparison.Ordinal);
-        Assert.Contains("[RepositorySizeBytes] bigint NULL", script, StringComparison.Ordinal);
-        Assert.Contains("CREATE TABLE [projects].[RepositoryBranches]", script, StringComparison.Ordinal);
-        Assert.Contains("[Name] nvarchar(255) COLLATE Latin1_General_100_BIN2 NOT NULL", script, StringComparison.Ordinal);
-        Assert.Contains("PRIMARY KEY ([RepositoryLinkId], [Name])", script, StringComparison.Ordinal);
+        Assert.Contains("\"LastSyncError\" character varying(500),", script, StringComparison.Ordinal);
+        Assert.Contains("\"HeadCommit\" character varying(40),", script, StringComparison.Ordinal);
+        Assert.Contains("\"RepositorySizeBytes\" bigint,", script, StringComparison.Ordinal);
+        Assert.Contains("CREATE TABLE projects.\"RepositoryBranches\"", script, StringComparison.Ordinal);
+        Assert.Contains("\"Name\" character varying(255) COLLATE \"C\" NOT NULL", script, StringComparison.Ordinal);
+        Assert.Contains("PRIMARY KEY (\"RepositoryLinkId\", \"Name\")", script, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -47,7 +47,8 @@ public sealed class RepositoryLinkMappingTests
 
         Assert.True(version.IsConcurrencyToken);
         Assert.Equal(ValueGenerated.OnAddOrUpdate, version.ValueGenerated);
-        Assert.Equal("rowversion", version.GetColumnType());
+        Assert.Equal("xmin", version.GetColumnName());
+        Assert.Equal("xid", version.GetColumnType());
         Assert.NotNull(link.FindProperty(nameof(RepositoryLink.SyncStateChangedAt)));
     }
 

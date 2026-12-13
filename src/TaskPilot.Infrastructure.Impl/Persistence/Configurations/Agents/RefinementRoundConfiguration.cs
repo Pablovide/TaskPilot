@@ -31,7 +31,7 @@ internal sealed class RefinementRoundConfiguration : IEntityTypeConfiguration<Re
         builder.HasMany(r => r.Questions).WithOne().HasForeignKey("RefinementRoundId").IsRequired().OnDelete(DeleteBehavior.Cascade);
         builder.Navigation(r => r.Questions).UsePropertyAccessMode(PropertyAccessMode.Field);
 
-        builder.ToTable(t => t.HasCheckConstraint("CK_RefinementRounds_RoundNumber", "[RoundNumber] >= 1"));
+        builder.ToTable(t => t.HasCheckConstraint("CK_RefinementRounds_RoundNumber", "\"RoundNumber\" >= 1"));
         builder.HasEnumCheck<RefinementRound, RefinementOutcome>("Outcome");
         builder.HasScoreCheck("ProposedScore");
         builder.HasScoreCheck("ConfirmedScore");

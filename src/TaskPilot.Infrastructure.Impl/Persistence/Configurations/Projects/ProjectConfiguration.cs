@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using TaskPilot.Domain.Projects.Projects;
+using TaskPilot.Infrastructure.Persistence.Conventions;
 
 namespace TaskPilot.Infrastructure.Persistence.Configurations.Projects;
 
@@ -9,11 +10,13 @@ internal sealed class ProjectConfiguration : IEntityTypeConfiguration<Project>
     public void Configure(EntityTypeBuilder<Project> builder)
     {
         builder.ToTable("Projects", "projects", t =>
-            t.HasCheckConstraint("CK_Projects_NextTaskNumber", "[NextTaskNumber] >= 1"));
+            t.HasCheckConstraint("CK_Projects_NextTaskNumber", "\"NextTaskNumber\" >= 1"));
         builder.HasKey(p => p.Id);
 
+        // DECISION (D5, ADR 0155): lists are ordered by this column; the collation keeps that order alphabetical.
         builder.ComplexProperty(p => p.Name, c =>
-            c.Property(n => n.Value).HasColumnName("Name").HasMaxLength(ProjectName.MaxLength).IsRequired());
+            c.Property(n => n.Value).HasColumnName("Name").HasMaxLength(ProjectName.MaxLength).IsRequired()
+                .UseCollation(ModelConfigurationBuilderExtensions.AlphabeticalCollation));
         builder.ComplexProperty(p => p.Key, c =>
             c.Property(k => k.Value).HasColumnName("Key").HasMaxLength(ProjectKey.MaxLength).IsRequired());
         // DECISION: EF cannot index a complex-type property, so a required shadow property shares the column and carries the unique index.

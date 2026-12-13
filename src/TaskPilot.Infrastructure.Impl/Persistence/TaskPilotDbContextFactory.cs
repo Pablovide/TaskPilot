@@ -10,13 +10,15 @@ namespace TaskPilot.Infrastructure.Persistence;
 internal sealed class TaskPilotDbContextFactory : IDesignTimeDbContextFactory<TaskPilotDbContext>
 {
     private const string DefaultConnectionString =
-        "Server=localhost,1433;Database=TaskPilot;User Id=sa;TrustServerCertificate=True";
+        "Host=localhost;Port=5432;Database=taskpilot;Username=taskpilot";
 
     public TaskPilotDbContext CreateDbContext(string[] args)
     {
         var connectionString = Environment.GetEnvironmentVariable("ConnectionStrings__TaskPilot")
             ?? DefaultConnectionString;
-        var options = new DbContextOptionsBuilder<TaskPilotDbContext>().UseSqlServer(connectionString).Options;
+        var options = new DbContextOptionsBuilder<TaskPilotDbContext>()
+            .UseNpgsql(connectionString, npgsql => npgsql.MigrationsHistoryTable(TaskPilotDbContext.MigrationsHistoryTable))
+            .Options;
         return new TaskPilotDbContext(options);
     }
 }

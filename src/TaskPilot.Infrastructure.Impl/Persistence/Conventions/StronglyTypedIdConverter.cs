@@ -3,7 +3,7 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 namespace TaskPilot.Infrastructure.Persistence.Conventions;
 
-/// <summary>Maps any strongly typed ID (readonly record struct over Guid) to a uniqueidentifier column.</summary>
+/// <summary>Maps any strongly typed ID (readonly record struct over Guid) to a uuid column.</summary>
 public sealed class StronglyTypedIdConverter<TId> : ValueConverter<TId, Guid>
     where TId : struct
 {

@@ -29,7 +29,8 @@ public static class InfrastructureServiceCollectionExtensions
         var connectionString = configuration.GetConnectionString(ConnectionStringName)
             ?? throw new InvalidOperationException($"Connection string '{ConnectionStringName}' is not configured.");
 
-        services.AddDbContext<TaskPilotDbContext>(options => options.UseSqlServer(connectionString));
+        services.AddDbContext<TaskPilotDbContext>(options => options.UseNpgsql(
+            connectionString, npgsql => npgsql.MigrationsHistoryTable(TaskPilotDbContext.MigrationsHistoryTable)));
         services.AddScoped<EfUnitOfWork>();
         services.AddScoped<IUnitOfWork>(sp => sp.GetRequiredService<EfUnitOfWork>());
         services.AddScoped<IOptimisticUnitOfWork>(sp => sp.GetRequiredService<EfUnitOfWork>());
