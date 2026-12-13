@@ -34,8 +34,8 @@ internal sealed class ProjectRepository(TaskPilotDbContext dbContext) : IProject
         return Task.CompletedTask;
     }
 
-    // DECISION: keys are stored upper-case and the default SQL Server collation is case-insensitive, so key
-    // uniqueness is case-insensitive.
+    // DECISION: keys are upper-case only by construction (ProjectKey.Create), so this is an exact match; no
+    // collation needs to be case-insensitive for key uniqueness to hold.
     public Task<bool> ExistsByKeyAsync(ProjectKey key, CancellationToken cancellationToken = default) =>
         dbContext.Set<Project>().AnyAsync(p => p.Key.Value == key.Value, cancellationToken);
 
