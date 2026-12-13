@@ -2,7 +2,7 @@
 
 ## Docker Compose
 
-Prerequisites: Docker Desktop with its daemon running, Compose v2, and a host with ports 3000, 8080, 1433, 5672 and 15672 available.
+Prerequisites: Docker Desktop with its daemon running, Compose v2, and a host with ports 3000, 8080, 5432, 5672 and 15672 available.
 
 From the repository root, copy the development environment and start the complete stack:
 
@@ -99,9 +99,13 @@ It prints one JSON line per run (outcome, questions and score or stages and loop
 | API | http://localhost:8080 |
 | API health | http://localhost:8080/health |
 | RabbitMQ management | http://localhost:15672 |
-| SQL Server | localhost:1433 |
+| PostgreSQL | localhost:5432 |
 
-RabbitMQ management credentials are `RABBITMQ_DEFAULT_USER` and `RABBITMQ_DEFAULT_PASS` from `.env`. Stop with `docker compose down`. To reset the database and broker, including the administrator and demo data, run `docker compose down -v` and start the stack again.
+The PostgreSQL database and user are both `taskpilot`, with `POSTGRES_PASSWORD` from `.env`. RabbitMQ management credentials are `RABBITMQ_DEFAULT_USER` and `RABBITMQ_DEFAULT_PASS` from `.env`. Stop with `docker compose down`. To reset the database and broker, including the administrator and demo data, run `docker compose down -v` and start the stack again.
+
+### Upgrading a checkout that used SQL Server
+
+There is no data migration ([ADR 0157](../adr/0157-postgresql-instead-of-sql-server.md)): the new stack starts with an empty database. In `.env`, replace `MSSQL_SA_PASSWORD` with `POSTGRES_PASSWORD`, then start the stack as above. The old database volume is no longer part of the Compose file, so `docker compose down -v` does not remove it; delete it with `docker volume rm <compose-project>_taskpilot-sql-data`.
 
 ## Git repositories
 
@@ -147,7 +151,15 @@ Without Docker, set `Attachments__RootPath` to any writable folder; when unset, 
 
 ## Without Docker
 
-Install .NET 10, Node.js 24, SQL Server, and RabbitMQ. Apply `db/init/*.sql` to the local SQL Server, then set the connection string and `Messaging__RabbitMq__Host`, `Messaging__RabbitMq__Port`, `Messaging__RabbitMq__User`, and `Messaging__RabbitMq__Password` environment variables for both hosts. Configure `Jwt__Issuer`, `Jwt__Audience`, `Jwt__SigningKey`, `Admin__Email`, `Admin__Password`, and `Seed__DemoData` for the API.
+Install .NET 10, Node.js 24, PostgreSQL 17 (built with ICU, as the official packages are), and RabbitMQ. Create the role and the database, then apply the scripts of `db/init` in order with `psql`:
+
+```bash
+createuser --pwprompt taskpilot
+createdb --owner=taskpilot --template=template0 --locale-provider=icu --icu-locale=und taskpilot
+for script in db/init/*.sql; do psql -v ON_ERROR_STOP=1 -h localhost -U taskpilot -d taskpilot -f "$script" || break; done
+```
+
+Set `ConnectionStrings__TaskPilot` (`Host=localhost;Port=5432;Database=taskpilot;Username=taskpilot;Password=<password>`) and `Messaging__RabbitMq__Host`, `Messaging__RabbitMq__Port`, `Messaging__RabbitMq__User`, and `Messaging__RabbitMq__Password` environment variables for both hosts. Configure `Jwt__Issuer`, `Jwt__Audience`, `Jwt__SigningKey`, `Admin__Email`, `Admin__Password`, and `Seed__DemoData` for the API.
 
 Run each process in a separate terminal:
 
@@ -168,8 +180,9 @@ npm run dev
 
 - Check readiness with `docker compose ps`; API and web wait for healthy dependencies, while API and Worker retry broker connections during startup.
 - If a host port is occupied, stop the conflicting process before starting Compose.
-- If bootstrap credentials need to change, edit `.env`; existing SQL data keeps the already created administrator. Use `docker compose down -v` to initialize a fresh database.
-- For schema startup failures, inspect `docker compose logs db-init sqlserver`.
+- If bootstrap credentials need to change, edit `.env`; an existing database keeps the already created administrator. Use `docker compose down -v` to initialize a fresh database.
+- For schema startup failures, inspect `docker compose logs db-init postgres`.
+- `POSTGRES_PASSWORD` is applied only when the database volume is created. If you change it later, the API, the Worker and `db-init` fail with `password authentication failed`; restore the old value or reset with `docker compose down -v`.
 - If the API or Worker exits at startup with `Secrets:EncryptionKey is required outside Development` (or refuses the example key), your
   `.env` predates the AI provider (task 3.5a). Generate a key with `openssl rand -base64 32` (PowerShell:
   `[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))`) and set it as `Secrets__EncryptionKey`,
@@ -177,6 +190,16 @@ npm run dev
   Development stack; outside Development it is refused. Api and worker must share the key: in Development without a key each process
   makes its own ephemeral one and logs a warning, so a value one protects cannot be read by the other.
 - OpenAPI/Swagger is available at http://localhost:8080/swagger in Development.
+
+## Live database tests
+
+The tests with the trait `LiveSql` run against a real PostgreSQL and are skipped unless `TASKPILOT_PG_TEST` holds a connection string ([ADR 0156](../adr/0156-postgresql-tests-and-live-sql-verification.md)). Each test creates a database with a random name and drops it afterwards, so the role must be allowed to create databases; the `taskpilot` role of the Compose stack is. Your own data is not touched.
+
+```bash
+cd src
+TASKPILOT_PG_TEST="Host=127.0.0.1;Port=5432;Database=taskpilot;Username=taskpilot;Password=<POSTGRES_PASSWORD from .env>" \
+  dotnet test TaskPilot.slnx -c Release --filter Category=LiveSql
+```
 
 ## End-to-end tests (Playwright)
 

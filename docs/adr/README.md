@@ -173,4 +173,5 @@ Status is `Accepted`, `Proposed` (awaiting confirmation by Pablo) or `Superseded
 | [0153](0153-fake-claude-code-cli-for-e2e.md) | Fake Claude Code CLI for E2E | Accepted |
 | [0154](0154-postgresql-xmin-concurrency.md) | Optimistic concurrency on PostgreSQL's xmin | Accepted |
 | [0155](0155-postgresql-types-and-collations.md) | PostgreSQL types, UTC and collations | Accepted |
+| [0156](0156-postgresql-tests-and-live-sql-verification.md) | PostgreSQL tests and live SQL verification | Accepted |
 | [0157](0157-postgresql-instead-of-sql-server.md) | PostgreSQL instead of SQL Server | Accepted |
