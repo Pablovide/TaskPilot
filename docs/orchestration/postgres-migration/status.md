@@ -41,8 +41,8 @@ separate for Pablo to test and open the PR himself. CAT3 delivery (13/12/2026) d
 | 2 | Dispatch WS0 + WS1 in parallel; integrate WS0, then WS1; down -v; stack up on Postgres; db/init regenerated; build+test | done |
 | 3 | Dispatch WS2 against the integrated branch with the stack running; integrate | done |
 | 4 | Lead checks (no SQL Server leftovers; ADR index; runtime-vs-contract parity = 69 ops) | not started |
-| 5 | Cross-review (max 2 cycles) | in progress (review 1 dispatched) |
-| 6 | Verification on this host + final summary | not started |
+| 5 | Cross-review (max 2 cycles) | done (1 cycle, no blocking finding, 8 findings triaged) |
+| 6 | Verification on this host + final summary | in progress |
 
 ## Dispatch
 
@@ -191,13 +191,57 @@ separate for Pablo to test and open the PR himself. CAT3 delivery (13/12/2026) d
 | `RefreshTokens.TokenHash` | Looked up, but it's an application-computed hash | none — exact match is correct |
 | `RepositoryBranches.Name` | No — deliberately case-sensitive (ADR 0103) | `"C"` collation (same intent as the old binary collation) |
 
+## Cross-review 1 triage (phase 5)
+
+Full report: `docs/orchestration/postgres-migration/review1.md` (merged 18007fd -> feat/postgres).
+No blocking finding; 8 findings triaged:
+
+- **A1** (child-only writes on `User`, `RefinementRound`, `Team`, `Project` don't move the root's
+  `xmin` — e.g. a session can survive a password change): ACCEPTED, not fixed. The reviewer
+  confirmed this is NOT a regression — SQL Server's `rowversion` had exactly the same gap, moving
+  only when the root row itself was written, and this batch changes no domain/application logic.
+  It's a real, pre-existing authentication/concurrency correctness gap, but fixing it is an
+  application-logic change well outside "migrate the database engine," and the reviewer's own
+  suggested fix (`EfUnitOfWork` marking an unchanged root Modified when a child changes) needs its
+  own risk analysis (parallel logins would start conflicting) that this batch's time box doesn't
+  cover. Recorded here for Pablo as a known pre-existing issue, worth its own follow-up task —
+  explicitly NOT part of "Impact on the TFG report" since it's not caused by the database choice.
+- **A2** (no CI job runs the opt-in live tests): no action — already a documented choice in ADR
+  0156, not something this batch's contract asks to change.
+- **A3** (two comments still said `WHERE Version IS NULL`): FIXED — both now say `WHERE xmin = 0`,
+  matching `DetachedAggregateUpdateTests.cs`'s existing wording
+  (`DetachedAggregate.cs`, `RefinementRoundRepository.cs`).
+- **C1** (`ProjectsAndMembersAreListedAlphabeticallyWhateverTheCase` doesn't actually assert
+  members): FIXED by renaming to `ProjectsAreListedAlphabeticallyWhateverTheCase` — member ordering
+  turned out to be an in-memory `OrdinalIgnoreCase` sort in `UserReadStore.cs` unrelated to the
+  database collation, so extending the live-Postgres test to cover it would not have added real
+  coverage; renaming was the correct minimal fix, not adding a hollow assertion.
+- **E1** (this file's own "Impact on the TFG report" wrongly said D5 uses `lower()`): FIXED — the
+  line now correctly says the `"C"` and case-insensitive ICU collations (ADR 0155 explicitly
+  rejected `lower()`).
+- **E2** (a SQL Server connection string left in a unit test that never opens a connection):
+  FIXED — `LlmClientFactoryTests.cs` now uses `Host=unused;Database=unused`, matching
+  `PostgresModelTests`' pattern.
+- **E3** (older ADRs still name SQL Server in the present tense): ACCEPTED, no action — this is
+  exactly what D11 allows ("historical orchestration folders and superseded ADRs are allowed"); ADR
+  0157 is the actual entry point that supersedes the database choice, and rewriting every old ADR's
+  historical prose would misrepresent what was true when each was written.
+- **E4** (the known `schema.md` gaps from DECISION L8 were recorded only in `status.md`, invisible
+  to a reader of `schema.md` itself): FIXED — added a short note at the top of `docs/db/schema.md`
+  pointing at DECISION L8, without fixing the underlying pre-existing gaps (still out of scope).
+
+Build/format/test re-verified green after all fixes (Domain 2402, Api 897 passed/30 skipped). One
+cycle was enough; no second review cycle needed (no blocking finding, every non-trivial finding
+triaged with a stated reason).
+
 ## Impact on the TFG report (for Pablo, not acted on by this batch)
 
 Every place the report should be checked for "SQL Server" after this merges, once Pablo decides to
 merge it: the tech-stack list, the architecture diagram/section naming SQL Server as the RDBMS, the
 database design section (now documents xmin-based optimistic concurrency instead of rowversion, a
 single `InitialPostgres` migration instead of the historical migration list, and the Postgres
-`"C"` collation / lower() uniqueness notes from D5), any ER diagram or schema figure that shows
+`"C"` collation of branch names and the case-insensitive ICU collation of team names, D5/ADR 0155 —
+not `lower()`, which was rejected), any ER diagram or schema figure that shows
 `rowversion`/`datetimeoffset`/`nvarchar` column types, and any tooling/appendix section listing
 SQL Server Management Studio, sqlcmd, or Azure Data Studio as used tools.
 

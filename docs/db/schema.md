@@ -4,6 +4,11 @@ Derived from `src/TaskPilot.Domain`. Source of truth is the EF Core Fluent API i
 `src/TaskPilot.Infrastructure.Impl/Persistence`; the SQL in `db/init/010-schema.sql` is generated from it
 (`dotnet ef migrations script --idempotent`). **This document is the contract the mapping workstreams build to.**
 
+Known gaps, found during the PostgreSQL migration and pre-dating it (unrelated to the database engine; not fixed by that batch,
+see `docs/orchestration/postgres-migration/status.md` DECISION L8): missing columns `AiProviderConfigs.CredentialKind`,
+`AiProviderConfigs.MaxUsdPerCall`, `AgentRuns.ReportedCostUsd`; `ActivityEntries`' type-check range below is documented as 0..14
+but is actually 0..20.
+
 ## 1. Conventions (implemented in `Persistence/Conventions`)
 
 | Topic | Rule |

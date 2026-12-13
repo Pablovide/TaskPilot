@@ -192,7 +192,7 @@ public sealed class PostgresPersistenceTests : IAsyncLifetime
     }
 
     [PostgresFact]
-    public async Task ProjectsAndMembersAreListedAlphabeticallyWhateverTheCase()
+    public async Task ProjectsAreListedAlphabeticallyWhateverTheCase()
     {
         await using var db = Open();
         db.Add(Project.Create(ProjectName.Create("zeta").Value, ProjectKey.Create("ZET").Value, null, false, Now).Value);
