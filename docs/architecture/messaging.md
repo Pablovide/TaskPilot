@@ -55,7 +55,7 @@ sequenceDiagram
     UoW-->>Caller: saved
     Caller->>Broker: DispatchAsync(AgentRunId, attempt)
     Broker->>Broker: publish persistent RunAgentRun JSON
-    Note over UoW,Broker: Events are dispatched before they are cleared; the message is published by the caller only after the commit.
+    Note over UoW,Broker: Events are dispatched before they are cleared, the message is published by the caller only after the commit.
 ```
 
 ### Consumer idempotency

@@ -578,7 +578,7 @@
           "admin"
         ],
         "summary": "Set a user's global role",
-        "description": "Domain command `User.ChangeRole` (`activeAdminCount` from `IUserRepository.CountActiveAdminsAsync`). Setting the role the user already has succeeds as a no-op. Demoting the last active admin fails with 409 `Identity.LastAdmin`. An inactive user's role can still be changed. DECISION: users carry a rowversion (docs/db/schema.md) but R8 limits If-Match to tasks, so user operations do not use ETags.",
+        "description": "Domain command `User.ChangeRole` (`activeAdminCount` from `IUserRepository.CountActiveAdminsAsync`). Setting the role the user already has succeeds as a no-op. Demoting the last active admin fails with 409 `Identity.LastAdmin`. An inactive user's role can still be changed. DECISION: users carry an xmin version (docs/db/schema.md) but R8 limits If-Match to tasks, so user operations do not use ETags.",
         "x-authz": "Administrator",
         "x-moscow": "must",
         "x-domain-command": "User.ChangeRole",
