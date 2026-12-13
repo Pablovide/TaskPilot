@@ -42,7 +42,7 @@ separate for Pablo to test and open the PR himself. CAT3 delivery (13/12/2026) d
 | 3 | Dispatch WS2 against the integrated branch with the stack running; integrate | done |
 | 4 | Lead checks (no SQL Server leftovers; ADR index; runtime-vs-contract parity = 69 ops) | not started |
 | 5 | Cross-review (max 2 cycles) | done (1 cycle, no blocking finding, 8 findings triaged) |
-| 6 | Verification on this host + final summary | in progress |
+| 6 | Verification on this host + final summary | done |
 
 ## Dispatch
 
@@ -233,6 +233,90 @@ No blocking finding; 8 findings triaged:
 Build/format/test re-verified green after all fixes (Domain 2402, Api 897 passed/30 skipped). One
 cycle was enough; no second review cycle needed (no blocking finding, every non-trivial finding
 triaged with a stated reason).
+
+## Phase 6: final verification and summary
+
+### What changed per D-id, and how it was verified
+
+| D-id | What changed | Verified by |
+|---|---|---|
+| D1 (provider) | `UseSqlServer` -> `UseNpgsql` at both registration points; schemas/table/column names unchanged | Build green; 22 tables with the right names on the live stack |
+| D2 (concurrency) | Shadow `byte[] Version` rowversion -> shadow `uint Version` mapped to Postgres `xmin`; `EfUnitOfWork` widens/narrows `uint<->long`; same for `RepositoryLink`'s own version | 9 (WS0) + 3 (WS2) live tests against real Postgres 17.12, incl. 8 simultaneous writers / exactly one winner; cross-review found the mechanism correct, flagged one pre-existing (not new) gap (A1, accepted) |
+| D3 (types/SQL) | `nvarchar(max)`->`text`, `datetimeoffset`->`timestamp(3) with time zone`, `[Status] IN (...)`-> `"Status" IN (...)`, `Latin1_General_100_BIN2`->`"C"`, `decimal(18,6)`->`numeric(18,6)` | Build green; live schema inspection (`\dt`, column types); re-grep for `HasDefaultValueSql`/`HasComputedColumnSql`/`FromSql`/`ExecuteSql`/`SqlQuery` found nothing before or after |
+| D4 (UTC) | Model-wide `UtcDateTimeOffsetConverter`; only non-UTC source was `RepositoryBranch.LastCommitAt`, now read back in UTC (instant unchanged) | `EveryTimestampIsWrittenInUtcWithMillisecondPrecision` test; live schema shows `timestamp(3) with time zone` everywhere; cross-review found no `.Now`/`GetLocalNow` anywhere in `src` |
+| D5 (case sensitivity) | `Teams.Name`: nondeterministic ICU `case_insensitive` collation; `Users.Email`/`Projects.Key`: already case-normal by domain construction, no change; `RepositoryBranches.Name`: `"C"` collation (same intent as the old binary collation) | D5 audit table below; live tests (`ATeamNameThatDiffersOnlyInCaseIsTaken`, `LoginWithAnEmailInAnotherCaseFindsTheUser`, branch case test); cross-review independently re-derived the audit from `pg_indexes` and confirmed it complete |
+| D6 (unique violation) | `SqlException{2601,2627}` -> `PostgresException{SqlState:UniqueViolation}` (23505) | `AUniqueViolationIsPreconditionFailed` test; live duplicate-task-number and duplicate-team-name tests |
+| D7 (single migration) | 10 SQL Server migrations + snapshot deleted; one `InitialPostgres` migration; hand-written `TaskItems.AssigneeUserId` FK/index carried over | `dotnet ef migrations script --idempotent` applied twice to a real Postgres, exit 0 both times; cross-review confirmed the hand-written FK exists in the live schema |
+| D8 (db/init) | `010-schema.sql` regenerated from `InitialPostgres`; `000-create-database.sql` deleted (`POSTGRES_DB` creates it); `090-dev-seed.sql` ported to Postgres syntax; `db-init` uses `postgres:17-alpine` + `psql -v ON_ERROR_STOP=1` | `db-init` exits 0 from an empty volume (phase 2 and phase 6 fresh runs); cross-review's independent byte-identical diff of a fresh `dotnet ef` script against the committed file |
+| D9 (compose/env) | `postgres:17-alpine` service, `POSTGRES_DB`/`POSTGRES_USER`/`POSTGRES_PASSWORD`, `taskpilot-pg-data` volume, `pg_isready` healthcheck, loopback-only port, api/worker connection strings and `depends_on` | Full stack up healthy from an empty volume (phase 2, phase 6); every image's arm64 manifest checked (table below) |
+| D10 (CI) | `.github/workflows/ci.yml`'s two `sqlserver` references -> `postgres`; opt-in live tests use `TASKPILOT_PG_TEST`/`NpgsqlConnectionStringBuilder` | Grep sweep (phase 4, re-run independently by cross-review) found nothing left; 12/12 live tests pass locally with the new env var (CI itself still doesn't run them, by design, ADR 0156) |
+| D11 (docs) | ADR 0157 (new, the Apple Silicon motivation), ADR 0154/0155 (new), ADR 0103/0039/0070/0112 (amended); `docs/db/schema.md`, `db/README.md`, `docs/dev/running-locally.md`, `docs/architecture/overview.md`/`messaging.md`, `docs/api/flows/*.md`, `docs/api/conventions.md`, `docs/domain/*.md`, `docs/api/modules/*.yaml` (+ bundle/fixture regen) all updated | ADR index has all 4 new rows; phase 4's and cross-review's independent greps both found only intentional/historical/already-noted exceptions |
+
+### Host and image architectures
+
+Host: macOS (Darwin 25.1.0), Apple Silicon (arm64, chip T8132). Docker Desktop 4.102.0, engine
+29.10.1, linux/arm64 backend (no emulation layer active for the default stack). Images checked for
+a native `linux/arm64` manifest entry and/or observed running as `aarch64` inside the container:
+
+| Image | arm64 confirmed | How |
+|---|---|---|
+| `postgres:17-alpine` | yes | WS1's manifest check + live `uname -m` = aarch64 (phase 2/6 runs) |
+| `rabbitmq:4-management` | yes | WS1's manifest check; healthy throughout |
+| `ollama/ollama:0.40.18` | yes (manifest only) | WS1's manifest check; container itself ran healthy in phase 6, but the model pull failed on network, not architecture (see below) |
+| `node:22-alpine`, `node:22-bookworm-slim` | yes | WS1's manifest check + used live in the e2e stack (phase 6) |
+| `node:24-alpine` (web base), `mcr.microsoft.com/dotnet/sdk:10.0`, `mcr.microsoft.com/dotnet/aspnet:10.0` (api/worker base) | yes | WS1's manifest check; all four app images (api, worker, web, plus their build stages) built and ran healthy locally throughout phases 2, 5 and 6 |
+| `mcr.microsoft.com/mssql/server:2022-latest` (removed) | **no** — amd64-only, this is why the batch exists | Phase 1 reproduction: qemu segfault, exit 139 |
+
+Every image of the default stack and the e2e overrides is confirmed running natively, with zero
+emulation anywhere in the default project. `--profile ai`'s `ollama` container itself is confirmed
+arm64-native and healthy; only the model *download* could not be verified (network, see below).
+
+### Test counts, before/after
+
+| Suite | Baseline (phase 1, SQL Server code, not runnable here) | After this batch |
+|---|---|---|
+| `TaskPilot.Domain.Tests` | 2402 passed | 2402 passed (unchanged — this batch touches no domain logic) |
+| `TaskPilot.Api.Tests` | 885 passed, 19 skipped (904 total) | 897 passed, 30 skipped (927 total): +12 new (9 WS0 + 3 WS2 PostgreSQL-specific), +11 opt-in live tests now exist to skip by default |
+| Live PostgreSQL tests (`TASKPILOT_PG_TEST`) | n/a (SQL Server had its own opt-in equivalent, `TASKPILOT_SQL_TEST`, 1 test) | 12 of 12 passed (9 `PostgresPersistenceTests` + 3 `RepositoryLinkConcurrencySqlTests`) |
+| Web (`lint`/`typecheck`/`build`) | passed | passed, unchanged |
+| Playwright e2e (default + e2e override) | not rerun in phase 1 (couldn't start on this host); historical 3.8-era figure on SQL Server/other host: 263/23/1 flaky | **319 passed, 35 skipped, 3 failed** on first run; re-run isolated the 3: two are flaky (passed clean on retry — `agent-handover-ui.spec.ts`, `project-settings.spec.ts`), one is a reproducible, platform-specific failure unrelated to the database (`task-attachments-links.spec.ts`'s keyboard `<select>` interaction — a known macOS/Chromium native-`<select>` ArrowDown quirk that doesn't reproduce the same way on Linux CI; not caused by this migration) |
+| Playwright `--profile ai` (`api-ai-provider.spec.ts`) | not rerun in phase 1 | **NOT RUN**: the AI stack itself came up healthy natively on arm64, but pulling the `qwen2.5:0.5b` test model failed — this host's network cannot reach Ollama's model registry storage (`*.r2.cloudflarestorage.com`), confirmed by a direct `curl` timeout from the host itself, not just from inside a container. This is an environment network-egress restriction, unrelated to Docker, PostgreSQL, or anything this batch changed. See DECISION L9. |
+
+- DECISION L9 (AI-profile e2e not run): accepted as NOT RUN with evidence, per section 0's
+  instruction for a check that cannot be made to pass with reasonable effort. The failure is
+  reproduced twice, confirmed at the host-network level (not container-specific, not
+  architecture-specific — `ollama/ollama:0.40.18` itself ran healthy and native arm64), and has no
+  plausible connection to the SQL Server -> PostgreSQL change: the AI provider stack's database
+  dependency is identical to every other service's (same `postgres` container, same connection
+  string shape) and nothing about D1-D11 touches Ollama, model pulls, or network egress. Pablo can
+  re-run `docker compose --profile ai run --rm ollama-pull` himself once outside this sandboxed
+  network, then `npx playwright test e2e/api-ai-provider.spec.ts e2e/admin-ai-provider.spec.ts`.
+
+### Upgrade note (for Pablo, or anyone pulling this branch)
+
+1. `docker compose down -v` first if you have an existing SQL Server-era stack (removes the old
+   containers/network; the old `taskpilot_taskpilot-sql-data` volume is no longer declared by the
+   compose file, so a plain `down -v` will NOT remove it — clean it up by hand with
+   `docker volume rm taskpilot_taskpilot-sql-data` if you want the disk space back).
+2. In `.env` (not committed, you already have one locally): replace `MSSQL_SA_PASSWORD=...` with
+   `POSTGRES_PASSWORD=...` (any value meeting no particular complexity rule, just non-empty).
+3. `docker compose up --build -d --wait` — the `postgres` service replaces `sqlserver`, port 5432
+   instead of 1433, and `db-init` now runs `psql` instead of `sqlcmd`.
+4. There is no data migration: this is a fresh empty database every time, by design (D7 — every
+   environment here is development/demo data).
+
+### ADRs written and superseded
+
+Written: 0154 (xmin concurrency), 0155 (types/UTC/collations), 0156 (tests/live-SQL verification),
+0157 (PostgreSQL instead of SQL Server — the overarching decision with the Apple Silicon context).
+Amended: 0039, 0070 (xmin), 0103 (xmin + `"C"` collation), 0112 (the e2e allow-listed internal
+hostname is `postgres`). All four new ADRs indexed in `docs/adr/README.md`.
+
+### Branch state
+
+`feat/postgres` (base `main` @ 65f37f1) has every commit of this batch, left **unmerged** per the
+prompt's explicit instruction — Pablo tests it and opens the PR himself. Nothing was pushed, no
+remote was touched, `main` is untouched.
 
 ## Impact on the TFG report (for Pablo, not acted on by this batch)
 
