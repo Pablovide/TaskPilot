@@ -304,8 +304,8 @@ test.describe("repository rules", () => {
 test.describe("address filter (C13)", () => {
   test.skip(!GIT_FILTER, FILTER_SKIP_REASON);
 
-  // localhost resolves to loopback, sqlserver to the compose network (RFC 1918): both are allow-listed by the override only.
-  for (const host of ["localhost", "sqlserver"]) {
+  // localhost resolves to loopback, postgres to the compose network (RFC 1918): both are allow-listed by the override only.
+  for (const host of ["localhost", "postgres"]) {
     test(`an allow-listed internal name (${host}) is refused by the Worker as "Host not allowed."`, async ({ request }) => {
       test.setTimeout(SYNC_TIMEOUT_MS + 60_000);
       const p = await newProject(request);
