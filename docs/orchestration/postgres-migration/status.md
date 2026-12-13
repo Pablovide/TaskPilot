@@ -39,7 +39,7 @@ separate for Pablo to test and open the PR himself. CAT3 delivery (13/12/2026) d
 |---|---|---|
 | 1 | Ground (baseline, branch, Codex probe, grep inventory, contract, status, briefs) | done |
 | 2 | Dispatch WS0 + WS1 in parallel; integrate WS0, then WS1; down -v; stack up on Postgres; db/init regenerated; build+test | done |
-| 3 | Dispatch WS2 against the integrated branch with the stack running; integrate | in progress |
+| 3 | Dispatch WS2 against the integrated branch with the stack running; integrate | done |
 | 4 | Lead checks (no SQL Server leftovers; ADR index; runtime-vs-contract parity = 69 ops) | not started |
 | 5 | Cross-review (max 2 cycles) | not started |
 | 6 | Verification on this host + final summary | not started |
@@ -138,6 +138,45 @@ separate for Pablo to test and open the PR himself. CAT3 delivery (13/12/2026) d
   attempt on first connect — cosmetic (Npgsql falls back to password auth automatically; every
   subsequent query and the whole login flow worked), not a startup or connectivity failure.
 
+- WS2 done (32dc9fa tests, b98b485 docs), branch `Pablovide/postgres-ws2`. Full report:
+  `docs/orchestration/postgres-migration/ws2-report.md`. 12/12 live tests
+  (`TASKPILOT_PG_TEST`, trait `LiveSql`) and 33/33 e2e specs (`api-analyst.spec.ts` +
+  `api-repository.spec.ts` with `E2E_GIT_FILTER=1`, F6 regression and address-filter cases
+  included) passed; build/format/unit-test green (Domain 2402, Api 897 passed/30 skipped).
+  `RepositoryLinkConcurrencySqlTests.cs` reworked: the old migration-boundary round trip is gone
+  (no earlier migration to go back to with D7's single `InitialPostgres`), replaced by
+  `TheLinkAndItsProjectHaveSeparateVersionsAndDoNotConflict` plus a split-out
+  `UnlinkingALinkThatChangedMeanwhileIsRefused`; `LiveSqlFactAttribute` deleted in favour of WS0's
+  `PostgresFactAttribute`. ADR 0156 written, ADR 0112 amended (the e2e allow-listed internal
+  hostname is `postgres`, not `sqlserver`).
+- Lead cleanup after WS2 (060e465): finished the remaining SQL-Server wording WS0/WS1/WS2 each
+  explicitly deferred rather than guessed at. Rewrote and LIVE-TESTED (against the running stack's
+  Postgres) the two G6 evaluation queries in `docs/domain/activity.md` — these were genuine T-SQL
+  (`[x]` quoting, string `+` concatenation, `DATEDIFF_BIG`) that would not have run at all on
+  Postgres, not just stale wording; confirmed the rewritten query returns correct rows against real
+  e2e fixture data. Swapped all 14 `participant SQL as SQL Server` Mermaid labels across
+  `docs/api/flows/*.md` to PostgreSQL. Replaced "rowversion" with "xmin" in
+  `docs/api/conventions.md`, `docs/domain/domain-model.md`, and the `admin.yaml`/`tasks.yaml` API
+  modules (regenerated `docs/api/dist/openapi.bundled.yaml` via `redocly bundle` and the test
+  fixture `openapi.bundled.json` to match — diffed structurally first, only the one expected line
+  changed in each). Fixed three stale source comments (`TaskItem.cs`, `AesGcmSecretProtectorTests.cs`:
+  `nvarchar`->`text`/`varchar`; `ProjectAccessTruthTableTests.cs`: generalized "SQL Server tests"
+  to "live database tests", a historical task-3.8 reference that no longer needs to name an
+  engine). Also fixed one unrelated, pre-existing broken Mermaid note in
+  `docs/architecture/messaging.md` (a literal `;` inside note text) found incidentally by WS2's
+  Mermaid-parse check — trivial, low-risk, done while already in that file. Full build/format/test
+  green after every edit (897 Api + 2402 Domain passed).
+- DECISION L8 (two items found "on the way", left alone): WS2's report flagged that
+  `docs/db/schema.md` is missing three columns that exist in the model
+  (`AiProviderConfigs.CredentialKind`, `AiProviderConfigs.MaxUsdPerCall`,
+  `AgentRuns.ReportedCostUsd`) and that `ActivityEntries`' documented type-check range (0..14) is
+  stale (actual range is 0..20). Both predate this batch and are unrelated to the SQL Server ->
+  PostgreSQL change itself (they're schema-doc drift from later feature work, not from this
+  migration). Left unfixed, per WS2's brief ("keep columns and checks as they are") and this
+  batch's own smallest-change principle — fixing unrelated pre-existing doc drift while here would
+  be scope creep. Recorded in "Impact on the TFG report" below so Pablo knows `schema.md` has two
+  known gaps independent of this migration.
+
 ## D5 case-sensitivity audit (final, from WS0's report)
 
 | Item | Relied on the case-insensitive collation? | Fix |
@@ -159,5 +198,23 @@ database design section (now documents xmin-based optimistic concurrency instead
 single `InitialPostgres` migration instead of the historical migration list, and the Postgres
 `"C"` collation / lower() uniqueness notes from D5), any ER diagram or schema figure that shows
 `rowversion`/`datetimeoffset`/`nvarchar` column types, and any tooling/appendix section listing
-SQL Server Management Studio, sqlcmd, or Azure Data Studio as used tools. This list will be
-finalized in phase 6 once WS0/WS1/WS2's reports name every doc they actually touched.
+SQL Server Management Studio, sqlcmd, or Azure Data Studio as used tools.
+
+Additions from WS2's own doc sweep (its report's "Additions to Impact on the TFG report"):
+
+- The table count, if quoted from the old `schema.md`: it said 21, the model has 22
+  (`RepositoryBranches` was not counted before this batch's correction).
+- Any evaluation/metrics chapter that quotes the G6 per-run or per-stage SQL queries verbatim: they
+  were T-SQL and are now rewritten for PostgreSQL (`docs/domain/activity.md`, lead fix after WS2).
+- Any sequence diagram in the report with a "SQL Server" participant, mirroring
+  `docs/architecture/overview.md`/`messaging.md`/`docs/api/flows/*.md` before this batch fixed them.
+- The deployment/architecture diagram's connection details: `sqlserver :1433`, volume
+  `taskpilot-sql-data` -> `postgres :5432`, volume `taskpilot-pg-data`.
+- The testing section, if it names `TASKPILOT_SQL_TEST` or describes the e2e fixture helper using
+  `sqlcmd`: both are now `TASKPILOT_PG_TEST` / `psql`.
+- The installation/setup appendix: `MSSQL_SA_PASSWORD` -> `POSTGRES_PASSWORD`, port 1433 -> 5432.
+
+Known pre-existing `schema.md` gaps, unrelated to this migration (DECISION L8, not fixed by this
+batch): missing columns `AiProviderConfigs.CredentialKind`, `AiProviderConfigs.MaxUsdPerCall`,
+`AgentRuns.ReportedCostUsd`; the `ActivityEntries` type-check range documented as 0..14 is actually
+0..20. Worth a separate pass if the report's schema section is drawn from this file.
