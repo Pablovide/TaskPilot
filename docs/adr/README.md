@@ -171,3 +171,6 @@ Status is `Accepted`, `Proposed` (awaiting confirmation by Pablo) or `Superseded
 | [0151](0151-claude-code-cli-in-the-images.md) | Claude Code CLI in the api and worker images | Accepted |
 | [0152](0152-admin-form-for-claude-code-cli.md) | Admin form for the Claude Code CLI provider | Accepted |
 | [0153](0153-fake-claude-code-cli-for-e2e.md) | Fake Claude Code CLI for E2E | Accepted |
+| [0154](0154-postgresql-xmin-concurrency.md) | Optimistic concurrency on PostgreSQL's xmin | Accepted |
+| [0155](0155-postgresql-types-and-collations.md) | PostgreSQL types, UTC and collations | Accepted |
+| [0157](0157-postgresql-instead-of-sql-server.md) | PostgreSQL instead of SQL Server | Accepted |

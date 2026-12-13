@@ -38,8 +38,8 @@ separate for Pablo to test and open the PR himself. CAT3 delivery (13/12/2026) d
 | # | Phase | State |
 |---|---|---|
 | 1 | Ground (baseline, branch, Codex probe, grep inventory, contract, status, briefs) | done |
-| 2 | Dispatch WS0 + WS1 in parallel; integrate WS0, then WS1; down -v; stack up on Postgres; db/init regenerated; build+test | in progress |
-| 3 | Dispatch WS2 against the integrated branch with the stack running; integrate | not started |
+| 2 | Dispatch WS0 + WS1 in parallel; integrate WS0, then WS1; down -v; stack up on Postgres; db/init regenerated; build+test | done |
+| 3 | Dispatch WS2 against the integrated branch with the stack running; integrate | in progress |
 | 4 | Lead checks (no SQL Server leftovers; ADR index; runtime-vs-contract parity = 69 ops) | not started |
 | 5 | Cross-review (max 2 cycles) | not started |
 | 6 | Verification on this host + final summary | not started |
@@ -99,6 +99,56 @@ separate for Pablo to test and open the PR himself. CAT3 delivery (13/12/2026) d
   Server container name/tooling in ways that make a test skip silently rather than fail (worse than
   a loud failure). Assigning both to WS2 (tests and docs) when it's dispatched in phase 3, with
   WS1's exact line numbers and suggested fixes carried into WS2's brief verbatim.
+- WS0 done (d14d4f6 code, 711bb81 ADRs/report), branch `Pablovide/postgres-ws0`. Full report:
+  `docs/orchestration/postgres-migration/ws0-report.md`. Verified correct by the lead before
+  merging: `EfUnitOfWork.GetLoadedVersion`/`SaveChangesAsync` widen/narrow `uint`<->`long` exactly
+  as the contract's lead note specified; `AggregateRootConvention` maps a shadow `uint Version` to
+  `xmin`; the `case_insensitive` ICU collation is actually created by the migration (`CREATE
+  COLLATION case_insensitive (LOCALE = 'und-u-ks-level2', ...)`, confirmed present in the
+  regenerated `db/init/010-schema.sql`); `TaskReadStore`/`BoardReadStore` read `EF.Property<uint>`.
+  9/9 new live tests passed against a real PostgreSQL 17.12 (not the Alpine container, which had no
+  published port in WS0's isolated test — approved as a reasonable substitute, same engine/version
+  family). Two known follow-ups, both already assigned: `RepositoryLinkConcurrencySqlTests.cs`
+  compiles (WS0's approved mechanical port) but still fails if actually run live, because it
+  migrates down to `RepositorySync`, which no longer exists — WS2 must remove that down/up step;
+  and PostgreSQL's `text` cannot store U+0000, unlike SQL Server's `nvarchar` (DECISION L7 below).
+- DECISION L7 (U+0000 in text): accepted as a documented behaviour difference, no code change. SQL
+  Server's `nvarchar` could store the NUL character; PostgreSQL's `text` cannot and the write fails
+  (would surface as a 500). This is a storage-level engine limitation, not a feature regression:
+  no real user-facing text (task titles, comments, names) legitimately contains a literal NUL byte,
+  the contract never asked for input sanitization, and adding one now would be unrequested scope
+  creep. Already documented in ADR 0155's Consequences and WS0's report. Revisit only if it is ever
+  observed to matter in practice.
+- ADR 0157 "PostgreSQL instead of SQL Server" written by the lead (D11's "new ADR" with the
+  Apple Silicon context and consequences) — WS0's 0154/0155 cover the mechanics but neither stated
+  the Apple Silicon/arm64 motivation, so a third ADR was needed to be the actual entry point D11
+  asked for. ADR 0103 amended (concurrency token now `xmin` via 0154; branch-name collation now
+  `"C"` via 0155). ADR index (`docs/adr/README.md`) updated with rows 0154, 0155, 0157 (0156
+  reserved for WS2).
+- Phase 2 integration: WS0 merged first (no conflicts), then WS1 (no conflicts), onto
+  `feat/postgres`. `dotnet build` 0 warnings/0 errors immediately after merge. `.env` (gitignored,
+  pre-existing on this host) had `MSSQL_SA_PASSWORD`, manually updated to `POSTGRES_PASSWORD` so
+  the stack could start — not a batch file, Pablo's own local file. `docker compose down -v` then
+  `docker compose up --build -d --wait`: every service (`postgres`, `rabbitmq`, `db-init`, `api`,
+  `worker`, `web`) reached Healthy; `db-init` exited 0. Verified live: 22 tables across the 4
+  schemas; `GET /health` 200; login against the bootstrap admin (`admin@taskpilot.local`) returned
+  a 200 with an access token. One benign log line noticed and not acted on: the api/worker logs
+  show `Error: libgssapi_krb5.so.2: cannot open shared object file` at Npgsql's GSSAPI negotiation
+  attempt on first connect — cosmetic (Npgsql falls back to password auth automatically; every
+  subsequent query and the whole login flow worked), not a startup or connectivity failure.
+
+## D5 case-sensitivity audit (final, from WS0's report)
+
+| Item | Relied on the case-insensitive collation? | Fix |
+|---|---|---|
+| `Teams.Name` (unique index, `ExistsByNameAsync`) | Yes | nondeterministic ICU `case_insensitive` collation (`und-u-ks-level2`) |
+| `Users.Email` | No — lower-cased by the domain (`Email.Create`) | none |
+| `Projects.Key` | No — uppercase-only by the domain (`ProjectKey.Create`) | none |
+| `Projects.Name` | Not compared, but lists are ordered by it | `und-x-icu` deterministic collation, order only |
+| `Users.DisplayName` | Not compared, but member lists are ordered by it | `und-x-icu` deterministic collation, order only |
+| `RepositoryLinks.Url` | No lookup by value | none |
+| `RefreshTokens.TokenHash` | Looked up, but it's an application-computed hash | none — exact match is correct |
+| `RepositoryBranches.Name` | No — deliberately case-sensitive (ADR 0103) | `"C"` collation (same intent as the old binary collation) |
 
 ## Impact on the TFG report (for Pablo, not acted on by this batch)
 
