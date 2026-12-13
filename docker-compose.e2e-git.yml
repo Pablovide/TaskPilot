@@ -2,7 +2,7 @@
 #
 # It appends two internal names to the repository host allow-list of the api and the worker, so that
 # web/e2e/api-repository.spec.ts (E2E_GIT_FILTER=1) can link them and prove that the Worker's address filter still refuses
-# them as "Host not allowed.": localhost resolves to loopback and sqlserver to the compose network (RFC 1918).
+# them as "Host not allowed.": localhost resolves to loopback and postgres to the compose network (RFC 1918).
 # Never use it on an installation that matters.
 #
 #   docker compose -f docker-compose.yml -f docker-compose.e2e-git.yml up -d --wait api worker
@@ -10,7 +10,7 @@
 services:
   api:
     environment:
-      Git__AllowedHosts: ${Git__AllowedHosts:-github.com,gitlab.com,bitbucket.org},localhost,sqlserver
+      Git__AllowedHosts: ${Git__AllowedHosts:-github.com,gitlab.com,bitbucket.org},localhost,postgres
   worker:
     environment:
-      Git__AllowedHosts: ${Git__AllowedHosts:-github.com,gitlab.com,bitbucket.org},localhost,sqlserver
+      Git__AllowedHosts: ${Git__AllowedHosts:-github.com,gitlab.com,bitbucket.org},localhost,postgres

@@ -19,8 +19,10 @@ internal sealed class UserConfiguration : IEntityTypeConfiguration<User>
         builder.Property<string>("EmailKey").IsRequired().HasColumnName("Email").HasMaxLength(Email.MaxLength);
         builder.HasIndex("EmailKey").IsUnique();
 
+        // DECISION (D5, ADR 0155): lists are ordered by this column; the collation keeps that order alphabetical.
         builder.ComplexProperty(u => u.DisplayName, c =>
-            c.Property(d => d.Value).HasColumnName("DisplayName").HasMaxLength(DisplayName.MaxLength).IsRequired());
+            c.Property(d => d.Value).HasColumnName("DisplayName").HasMaxLength(DisplayName.MaxLength).IsRequired()
+                .UseCollation(ModelConfigurationBuilderExtensions.AlphabeticalCollation));
         builder.ComplexProperty(u => u.PasswordHash, c =>
             c.Property(p => p.Value).HasColumnName("PasswordHash").HasMaxLength(512).IsRequired());
 

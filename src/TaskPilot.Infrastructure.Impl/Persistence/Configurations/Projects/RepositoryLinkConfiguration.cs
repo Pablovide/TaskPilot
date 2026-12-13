@@ -10,7 +10,7 @@ namespace TaskPilot.Infrastructure.Persistence.Configurations.Projects;
 internal sealed class RepositoryLinkConfiguration : IEntityTypeConfiguration<RepositoryLink>
 {
     private const string RepositoryLinkKey = "RepositoryLinkId";
-    private const string BranchNameCollation = "Latin1_General_100_BIN2";
+    private const string BranchNameCollation = "C";
 
     public void Configure(EntityTypeBuilder<RepositoryLink> builder)
     {
@@ -36,9 +36,9 @@ internal sealed class RepositoryLinkConfiguration : IEntityTypeConfiguration<Rep
             .HasMaxLength(CommitSha.Length);
         builder.Property(l => l.RepositorySizeBytes);
         builder.Property(l => l.SyncStateChangedAt);
-        // DECISION (review 1 R1-05, ADR 0103): the link has its own rowversion, because a change to it does not bump the
+        // DECISION (review 1 R1-05, ADR 0103): the link has its own version (xmin, ADR 0154), because a change to it does not bump the
         // project's. The Api and the Worker both write it.
-        builder.Property<byte[]>(AggregateRootConvention.VersionPropertyName).IsRowVersion();
+        builder.Property<uint>(AggregateRootConvention.VersionPropertyName).IsRowVersion();
         builder.Ignore(l => l.HasSuccessfulSync);
 
         // Owned, so every load of the link brings the snapshot with it: replacing it on a sync then deletes the old rows too.
@@ -48,7 +48,7 @@ internal sealed class RepositoryLinkConfiguration : IEntityTypeConfiguration<Rep
             branches.WithOwner().HasForeignKey(RepositoryLinkKey);
             branches.Property<RepositoryLinkId>(RepositoryLinkKey);
             // DECISION (3.5b, ADR 0103): git branch names are case-sensitive ("Fix" and "fix" can both exist), so the column
-            // has a binary collation; under the database's case-insensitive default the unique key would reject them.
+            // has the byte-order "C" collation: equality and order never depend on the locale of the database.
             branches.Property(b => b.Name)
                 .HasConversion(name => name.Value, value => BranchName.Create(value).Value)
                 .HasMaxLength(BranchName.MaxLength)

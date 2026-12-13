@@ -9,7 +9,7 @@ public sealed class TaskItem : AggregateRoot<TaskItemId>
 {
     public const int TitleMaxLength = 200;
 
-    // DECISION: the Description column is nvarchar(max); the domain caps it at 20000 characters so one write cannot
+    // DECISION: the Description column is text; the domain caps it at 20000 characters so one write cannot
     // store an unbounded blob. Comment bodies use CommentBodyMaxLength at the API edge for the same reason.
     public const int DescriptionMaxLength = 20000;
 

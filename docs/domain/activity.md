@@ -6,7 +6,7 @@ the lead, who updates this file, the handlers and the parser together. Decision 
 ## Purpose
 
 An `ActivityEntry` (R12, append-only) is one line of a task's timeline. Its columns say who (`Actor`), when (`OccurredAt`), what kind
-(`Type`) and, for agents, the cost (`TokenUsage`). The `Data` column (`nvarchar(max)`, so any size here fits; entries stay well under
+(`Type`) and, for agents, the cost (`TokenUsage`). The `Data` column (`text`, so any size here fits; entries stay well under
 1 KB) holds the details of that line as compact JSON text. The API exposes it unchanged as the string `ActivityEntry.data`
 (`docs/api/modules/tasks.yaml`): clients parse it per `type`.
 
@@ -122,37 +122,37 @@ column is added for the first start.
 ```sql
 -- One row per finished agent run: tokens, duration, model, outcome (goal G6).
 SELECT
-    r.[Id]                                         AS RunId,
-    p.[Key] + '-' + CAST(t.[Number] AS nvarchar(10)) AS TaskKey,
-    CASE r.[Kind] WHEN 0 THEN 'Analyst' WHEN 1 THEN 'Pipeline' END AS Kind,
-    CASE r.[Status] WHEN 2 THEN 'Succeeded' WHEN 3 THEN 'Failed' WHEN 4 THEN 'Escalated' WHEN 5 THEN 'Cancelled' END AS Outcome,
-    CASE r.[EscalationKind] WHEN 0 THEN 'MissingContext' WHEN 1 THEN 'Blocked' WHEN 2 THEN 'ReviewLoopLimit'
-        WHEN 3 THEN 'TestLoopLimit' WHEN 4 THEN 'StageLimit' WHEN 5 THEN 'TokenBudget' END AS EscalationKind,
-    r.[FailureReason]                              AS Reason,
-    r.[Model],
-    r.[PromptTemplate],
-    r.[Attempt],
-    r.[TokensIn],
-    r.[TokensOut],
-    r.[TokensIn] + r.[TokensOut]                   AS TokensTotal,
-    r.[TokenBudget],
-    DATEDIFF_BIG(millisecond, r.[StartedAt], r.[FinishedAt]) AS DurationMs,   -- NULL when cancelled before it started
-    r.[QueuedAt],
-    r.[StartedAt],
-    r.[FinishedAt]
-FROM [agents].[AgentRuns] AS r
-JOIN [tasks].[TaskItems] AS t ON t.[Id] = r.[TaskItemId]
-JOIN [projects].[Projects] AS p ON p.[Id] = t.[ProjectId]
-WHERE r.[Status] IN (2, 3, 4, 5)
-ORDER BY r.[FinishedAt] DESC;
+    r."Id"                                          AS "RunId",
+    p."Key" || '-' || CAST(t."Number" AS varchar(10)) AS "TaskKey",
+    CASE r."Kind" WHEN 0 THEN 'Analyst' WHEN 1 THEN 'Pipeline' END AS "Kind",
+    CASE r."Status" WHEN 2 THEN 'Succeeded' WHEN 3 THEN 'Failed' WHEN 4 THEN 'Escalated' WHEN 5 THEN 'Cancelled' END AS "Outcome",
+    CASE r."EscalationKind" WHEN 0 THEN 'MissingContext' WHEN 1 THEN 'Blocked' WHEN 2 THEN 'ReviewLoopLimit'
+        WHEN 3 THEN 'TestLoopLimit' WHEN 4 THEN 'StageLimit' WHEN 5 THEN 'TokenBudget' END AS "EscalationKind",
+    r."FailureReason"                               AS "Reason",
+    r."Model",
+    r."PromptTemplate",
+    r."Attempt",
+    r."TokensIn",
+    r."TokensOut",
+    r."TokensIn" + r."TokensOut"                    AS "TokensTotal",
+    r."TokenBudget",
+    EXTRACT(EPOCH FROM (r."FinishedAt" - r."StartedAt")) * 1000 AS "DurationMs",   -- NULL when cancelled before it started
+    r."QueuedAt",
+    r."StartedAt",
+    r."FinishedAt"
+FROM agents."AgentRuns" AS r
+JOIN tasks."TaskItems" AS t ON t."Id" = r."TaskItemId"
+JOIN projects."Projects" AS p ON p."Id" = t."ProjectId"
+WHERE r."Status" IN (2, 3, 4, 5)
+ORDER BY r."FinishedAt" DESC;
 
--- Aggregate per model and outcome (median latency needs PERCENTILE_CONT over the same rows).
-SELECT r.[Model], r.[Status], COUNT(*) AS Runs,
-       AVG(CAST(r.[TokensIn] + r.[TokensOut] AS float)) AS AvgTokens,
-       AVG(CAST(DATEDIFF_BIG(millisecond, r.[StartedAt], r.[FinishedAt]) AS float)) AS AvgDurationMs
-FROM [agents].[AgentRuns] AS r
-WHERE r.[Status] IN (2, 3, 4, 5) AND r.[StartedAt] IS NOT NULL
-GROUP BY r.[Model], r.[Status];
+-- Aggregate per model and outcome (median latency needs percentile_cont over the same rows).
+SELECT r."Model", r."Status", COUNT(*) AS "Runs",
+       AVG(CAST(r."TokensIn" + r."TokensOut" AS float)) AS "AvgTokens",
+       AVG(EXTRACT(EPOCH FROM (r."FinishedAt" - r."StartedAt")) * 1000) AS "AvgDurationMs"
+FROM agents."AgentRuns" AS r
+WHERE r."Status" IN (2, 3, 4, 5) AND r."StartedAt" IS NOT NULL
+GROUP BY r."Model", r."Status";
 ```
 
 The estimated cost per run is on the `AgentRunFinished` entry (`[tasks].[ActivityEntries]`, `Type = 9`, column
@@ -168,29 +168,29 @@ parsing. Enum columns are numbers: `Stage` 0 Planner, 1 Architect, 2 Implementer
 ```sql
 -- One row per recorded pipeline stage: run, stage, cycle, outcome, tokens (goal G6).
 SELECT
-    s.[AgentRunId]                                AS RunId,
-    p.[Key] + '-' + CAST(t.[Number] AS nvarchar(10)) AS TaskKey,
-    CASE s.[Stage] WHEN 0 THEN 'Planner' WHEN 1 THEN 'Architect' WHEN 2 THEN 'Implementer' WHEN 3 THEN 'Reviewer'
-        WHEN 4 THEN 'Tester' END AS Stage,
-    s.[Cycle],
-    CASE s.[Outcome] WHEN 0 THEN 'Pass' WHEN 1 THEN 'Bounce' WHEN 2 THEN 'Blocked' WHEN 3 THEN 'MissingContext' END AS Outcome,
-    s.[Findings],
-    s.[PromptTemplate],
-    s.[TokensIn],
-    s.[TokensOut],
-    s.[TokensIn] + s.[TokensOut]                  AS TokensTotal,
-    r.[Model],
-    s.[At]
-FROM [agents].[StageExecutions] AS s
-JOIN [agents].[AgentRuns] AS r ON r.[Id] = s.[AgentRunId]
-JOIN [tasks].[TaskItems] AS t ON t.[Id] = r.[TaskItemId]
-JOIN [projects].[Projects] AS p ON p.[Id] = t.[ProjectId]
-ORDER BY s.[AgentRunId], s.[At];
+    s."AgentRunId"                                  AS "RunId",
+    p."Key" || '-' || CAST(t."Number" AS varchar(10)) AS "TaskKey",
+    CASE s."Stage" WHEN 0 THEN 'Planner' WHEN 1 THEN 'Architect' WHEN 2 THEN 'Implementer' WHEN 3 THEN 'Reviewer'
+        WHEN 4 THEN 'Tester' END AS "Stage",
+    s."Cycle",
+    CASE s."Outcome" WHEN 0 THEN 'Pass' WHEN 1 THEN 'Bounce' WHEN 2 THEN 'Blocked' WHEN 3 THEN 'MissingContext' END AS "Outcome",
+    s."Findings",
+    s."PromptTemplate",
+    s."TokensIn",
+    s."TokensOut",
+    s."TokensIn" + s."TokensOut"                    AS "TokensTotal",
+    r."Model",
+    s."At"
+FROM agents."StageExecutions" AS s
+JOIN agents."AgentRuns" AS r ON r."Id" = s."AgentRunId"
+JOIN tasks."TaskItems" AS t ON t."Id" = r."TaskItemId"
+JOIN projects."Projects" AS p ON p."Id" = t."ProjectId"
+ORDER BY s."AgentRunId", s."At";
 
 -- Aggregate per stage and outcome.
-SELECT s.[Stage], s.[Outcome], COUNT(*) AS Stages, AVG(CAST(s.[TokensIn] + s.[TokensOut] AS float)) AS AvgTokens
-FROM [agents].[StageExecutions] AS s
-GROUP BY s.[Stage], s.[Outcome];
+SELECT s."Stage", s."Outcome", COUNT(*) AS "Stages", AVG(CAST(s."TokensIn" + s."TokensOut" AS float)) AS "AvgTokens"
+FROM agents."StageExecutions" AS s
+GROUP BY s."Stage", s."Outcome";
 ```
 
 ## Ordering and paging

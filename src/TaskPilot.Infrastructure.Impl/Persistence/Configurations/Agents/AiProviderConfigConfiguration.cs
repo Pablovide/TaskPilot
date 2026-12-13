@@ -41,8 +41,8 @@ internal sealed class AiProviderConfigConfiguration : IEntityTypeConfiguration<A
         builder.HasIndex(c => c.UpdatedBy);
 
         var singletonId = AiProviderConfigId.Instance.Value.ToString(null, CultureInfo.InvariantCulture);
-        builder.ToTable(t => t.HasCheckConstraint("CK_AiProviderConfigs_Singleton", $"[Id] = '{singletonId}'"));
-        builder.ToTable(t => t.HasCheckConstraint("CK_AiProviderConfigs_MaxTokensPerRun", "[MaxTokensPerRun] > 0"));
+        builder.ToTable(t => t.HasCheckConstraint("CK_AiProviderConfigs_Singleton", $"\"Id\" = '{singletonId}'"));
+        builder.ToTable(t => t.HasCheckConstraint("CK_AiProviderConfigs_MaxTokensPerRun", "\"MaxTokensPerRun\" > 0"));
         builder.HasEnumCheck<AiProviderConfig, ProviderKind>("Kind");
         builder.HasEnumCheck<AiProviderConfig, CredentialKind>("CredentialKind");
     }

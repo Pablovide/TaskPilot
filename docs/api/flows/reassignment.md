@@ -10,7 +10,7 @@ sequenceDiagram
     participant Api
     participant Domain
     participant H as QueueRunOnReassignedToAgent
-    participant SQL as SQL Server
+    participant SQL as PostgreSQL
     participant RabbitMQ
     participant Worker
     participant LLM
@@ -45,7 +45,7 @@ sequenceDiagram
     participant Web
     participant Api
     participant Domain
-    participant SQL as SQL Server
+    participant SQL as PostgreSQL
     Web->>Api: AssignTask {assignee: Human, workingBranch?} If-Match "6"
     Api->>Domain: TaskItem.Reassign(to, by, contextNote, null, branch, now)
     Domain-->>Api: Success, raises TaskReassigned

@@ -13,7 +13,7 @@ sequenceDiagram
     participant Web
     participant Api
     participant Domain
-    participant SQL as SQL Server
+    participant SQL as PostgreSQL
     participant RabbitMQ
     participant Worker
     participant LLM
@@ -78,7 +78,7 @@ sequenceDiagram
     participant Web
     participant Api
     participant Domain
-    participant SQL as SQL Server
+    participant SQL as PostgreSQL
     participant Worker
     Web->>Api: CancelAgentRun (POST /agent-runs/{runId}/cancellation)
     Api->>Domain: AgentRun.Cancel(by, now)

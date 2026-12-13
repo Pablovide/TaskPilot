@@ -2,6 +2,8 @@
 
 - Status: Accepted
 - Date: 2026-11-30
+- Amended by: [0154](0154-postgresql-xmin-concurrency.md) (the link's own concurrency token),
+  [0155](0155-postgresql-types-and-collations.md) (the branch name collation)
 
 ## Context
 Task 3.5b gives a project one read-only repository that the Worker clones. The domain must restrict the address (G2), let an
@@ -64,3 +66,13 @@ the Worker-only clone volume (C7). This supersedes ADR 0036.
 - **Concurrency (R1-05).** `RepositoryLinks` has a `rowversion` of its own (migration `RepositorySyncConcurrency`). This
   replaces the consequence above that a write between the Worker's reload and its save is not detected. Rejected: a conditional
   update of the status alone, which would not protect the URL, the credential or the Worker's report.
+
+## Amendment (PostgreSQL migration, ADR 0157)
+
+- **Concurrency.** The database is PostgreSQL (ADR 0157). `RepositoryLinks`' own concurrency token (the "rowversion of its
+  own" above) is now the `xmin` system column, the same mechanism as every aggregate root — see ADR 0154. The rule is
+  unchanged: a change to the link does not bump the project's version, and a write between the Worker's reload and its save
+  is still detected by the link's own token, not the project's.
+- **Branch name collation.** The "binary collation on `Name`" above (SQL Server's `Latin1_General_100_BIN2`) is PostgreSQL's
+  deterministic `"C"` collation — see ADR 0155. Both are byte-order, case-sensitive comparisons; the rule that `fix` and `Fix`
+  are two distinct git branches is unchanged.

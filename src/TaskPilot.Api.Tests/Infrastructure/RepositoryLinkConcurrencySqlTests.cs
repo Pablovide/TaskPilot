@@ -1,105 +1,155 @@
-using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Migrations;
+using Npgsql;
+using TaskPilot.Domain.Common;
+using TaskPilot.Domain.Common.Ids;
 using TaskPilot.Domain.Common.Messaging;
 using TaskPilot.Domain.Common.Primitives;
 using TaskPilot.Domain.Common.ValueObjects;
 using TaskPilot.Domain.Projects.Projects;
 using TaskPilot.Infrastructure.Persistence;
+using TaskPilot.Infrastructure.Persistence.Conventions;
 
 namespace TaskPilot.Api.Tests.Infrastructure;
 
 /// <summary>
-/// Skipped unless <c>TASKPILOT_SQL_TEST</c> holds a SQL Server connection string without a database (opt-in, trait
-/// <c>LiveSql</c>). The test creates a database with a random name there and drops it afterwards.
+/// 3.5b review 1 R1-05 against a real PostgreSQL: a repository link has a version (<c>xmin</c>) of its own, apart from its project's
+/// (ADR 0103, ADR 0154). Opt-in like <see cref="PostgresPersistenceTests"/>; each test migrates a database with a random name and
+/// drops it afterwards.
 /// </summary>
-[AttributeUsage(AttributeTargets.Method)]
-public sealed class LiveSqlFactAttribute : FactAttribute
-{
-    public const string Variable = "TASKPILOT_SQL_TEST";
-
-    public LiveSqlFactAttribute()
-    {
-        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(Variable)))
-        {
-            Skip = $"Set {Variable} to a SQL Server connection string to run the live SQL tests.";
-        }
-    }
-}
-
-/// <summary>3.5b review 1 R1-05 against a real SQL Server: the upgrade of an existing link row and two racing writers.</summary>
+// DECISION (ADR 0156): the test that migrated down to RepositorySync and up again is gone with the migrations it crossed; there is
+// only InitialPostgres. What stays here is what PostgresPersistenceTests does not cover: the races on the link, not on a root.
 [Trait("Category", "LiveSql")]
-public sealed class RepositoryLinkConcurrencySqlTests
+public sealed class RepositoryLinkConcurrencySqlTests : IAsyncLifetime
 {
     private static readonly DateTimeOffset Now = new(2026, 11, 30, 10, 0, 0, TimeSpan.Zero);
 
-    [LiveSqlFact]
-    public async Task OfTwoContextsQueuingTheSameLinkOnlyTheFirstSaves()
+    private DbContextOptions<TaskPilotDbContext>? _options;
+    private ProjectId _projectId;
+    private RepositoryLinkId _linkId;
+
+    public async Task InitializeAsync()
     {
-        var connection = new SqlConnectionStringBuilder(Environment.GetEnvironmentVariable(LiveSqlFactAttribute.Variable))
+        var server = Environment.GetEnvironmentVariable(PostgresFactAttribute.Variable);
+        if (string.IsNullOrWhiteSpace(server))
         {
-            InitialCatalog = "TaskPilotTest_" + Guid.NewGuid().ToString("N"),
-        }.ConnectionString;
-        var options = new DbContextOptionsBuilder<TaskPilotDbContext>().UseSqlServer(connection).Options;
-        try
-        {
-            var project = Project.Create(
-                ProjectName.Create("Race").Value, ProjectKey.Create("RC").Value, null, false, Now).Value;
-            project.LinkRepository(
-                RepositoryUrl.Create("https://github.com/org/repo.git").Value, BranchName.Create("main").Value, null, Role.Admin, []);
-            var linkId = project.RepositoryLink!.Id;
-            project.ClearDomainEvents();
-            await using (var seed = new TaskPilotDbContext(options))
-            {
-                await seed.Database.MigrateAsync();
-                seed.Add(project);
-                await seed.SaveChangesAsync();
-                // Back to the schema before this change and up again, so the new columns are added to a table with a row.
-                var migrator = seed.GetService<IMigrator>();
-                await migrator.MigrateAsync("RepositorySync");
-                await migrator.MigrateAsync();
-            }
-
-            await using var first = new TaskPilotDbContext(options);
-            await using var second = new TaskPilotDbContext(options);
-            var winner = await Load(first);
-            var loser = await Load(second);
-            winner.MarkSyncQueued(linkId, Now);
-            loser.MarkSyncQueued(linkId, Now.AddSeconds(1));
-
-            var firstSave = await new EfUnitOfWork(first, new NoEvents()).SaveCheckedAsync();
-            var secondUnit = new EfUnitOfWork(second, new NoEvents());
-            var secondSave = await secondUnit.SaveCheckedAsync();
-
-            Assert.True(firstSave.IsSuccess);
-            Assert.True(secondSave.IsFailure);
-            secondUnit.DiscardChanges();
-            var stored = (await Load(second)).RepositoryLink!;
-            Assert.Equal(SyncStatus.Queued, stored.SyncStatus);
-            Assert.Equal(Now, stored.SyncStateChangedAt);
-
-            // The winner's tracked row version moved with its save, so it can write again (the compensation path).
-            winner.MarkSyncStarted(linkId, Now.AddSeconds(2));
-            Assert.True((await new EfUnitOfWork(first, new NoEvents()).SaveCheckedAsync()).IsSuccess);
-
-            // A delete over a changed row is refused too (Unlink against a concurrent writer).
-            await using var third = new TaskPilotDbContext(options);
-            var unlinking = await Load(third);
-            winner.RecordSyncFailed(linkId, RepositorySyncFailure.TimedOut, Now);
-            await first.SaveChangesAsync();
-            unlinking.UnlinkRepository(Role.Admin, []);
-            Assert.True((await new EfUnitOfWork(third, new NoEvents()).SaveCheckedAsync()).IsFailure);
-
-            Task<Project> Load(TaskPilotDbContext context) =>
-                context.Set<Project>().Include(p => p.RepositoryLink).SingleAsync(p => p.Id == project.Id);
+            return;
         }
-        finally
+
+        var connection = new NpgsqlConnectionStringBuilder(server)
         {
-            await using var cleanup = new TaskPilotDbContext(options);
-            await cleanup.Database.EnsureDeletedAsync();
+            Database = "taskpilot_test_" + Guid.NewGuid().ToString("N"),
+            Pooling = false,
+        }.ConnectionString;
+        _options = new DbContextOptionsBuilder<TaskPilotDbContext>()
+            .UseNpgsql(connection, o => o.MigrationsHistoryTable(TaskPilotDbContext.MigrationsHistoryTable)).Options;
+
+        var project = Project.Create(
+            ProjectName.Create("Race").Value, ProjectKey.Create("RC").Value, null, false, Now).Value;
+        project.LinkRepository(
+            RepositoryUrl.Create("https://github.com/org/repo.git").Value, BranchName.Create("main").Value, null, Role.Admin, []);
+        _projectId = project.Id;
+        _linkId = project.RepositoryLink!.Id;
+
+        await using var seed = Open();
+        await seed.Database.MigrateAsync();
+        seed.Add(project);
+        await seed.SaveChangesAsync();
+    }
+
+    public async Task DisposeAsync()
+    {
+        if (_options is not null)
+        {
+            await using var db = Open();
+            await db.Database.EnsureDeletedAsync();
         }
     }
+
+    [PostgresFact]
+    public async Task OfTwoContextsQueuingTheSameLinkOnlyTheFirstSaves()
+    {
+        await using var first = Open();
+        await using var second = Open();
+        var winner = await Load(first);
+        var loser = await Load(second);
+        winner.MarkSyncQueued(_linkId, Now);
+        loser.MarkSyncQueued(_linkId, Now.AddSeconds(1));
+
+        var firstSave = await Unit(first).SaveCheckedAsync();
+        var secondUnit = Unit(second);
+        var secondSave = await secondUnit.SaveCheckedAsync();
+
+        Assert.True(firstSave.IsSuccess);
+        Assert.Equal(ConcurrencyErrors.PreconditionFailed, secondSave.Error);
+        secondUnit.DiscardChanges();
+        var stored = (await Load(second)).RepositoryLink!;
+        Assert.Equal(SyncStatus.Queued, stored.SyncStatus);
+        Assert.Equal(Now, stored.SyncStateChangedAt);
+
+        // The winner's tracked version moved with its save, so it can write again (the compensation path).
+        winner.MarkSyncStarted(_linkId, Now.AddSeconds(2));
+        Assert.True((await Unit(first).SaveCheckedAsync()).IsSuccess);
+    }
+
+    [PostgresFact]
+    public async Task UnlinkingALinkThatChangedMeanwhileIsRefused()
+    {
+        await using var syncing = Open();
+        await using var unlinking = Open();
+        var synced = await Load(syncing);
+        var stale = await Load(unlinking);
+        synced.MarkSyncStarted(_linkId, Now);
+        Assert.True((await Unit(syncing).SaveCheckedAsync()).IsSuccess);
+
+        Assert.True(stale.UnlinkRepository(Role.Admin, []).IsSuccess);
+
+        Assert.Equal(ConcurrencyErrors.PreconditionFailed, (await Unit(unlinking).SaveCheckedAsync()).Error);
+        await using var check = Open();
+        Assert.NotNull((await Load(check)).RepositoryLink);
+    }
+
+    [PostgresFact]
+    public async Task TheLinkAndItsProjectHaveSeparateVersionsAndDoNotConflict()
+    {
+        await using var worker = Open();
+        await using var admin = Open();
+        var syncing = await Load(worker);
+        var archiving = await Load(admin);
+        var projectVersion = Unit(worker).GetLoadedVersion(syncing);
+        var linkVersion = LinkVersion(worker, syncing);
+
+        syncing.MarkSyncQueued(_linkId, Now);
+        Assert.True((await Unit(worker).SaveCheckedAsync()).IsSuccess);
+
+        await using (var afterSync = Open())
+        {
+            var stored = await Load(afterSync);
+            Assert.Equal(projectVersion, Unit(afterSync).GetLoadedVersion(stored));
+            Assert.NotEqual(linkVersion, LinkVersion(afterSync, stored));
+            linkVersion = LinkVersion(afterSync, stored);
+        }
+
+        // The project was loaded before the sync write, and its own save still succeeds and leaves the link alone.
+        Assert.True(archiving.Archive().IsSuccess);
+        Assert.True((await Unit(admin).SaveChangesAsync(archiving, projectVersion)).IsSuccess);
+
+        await using var check = Open();
+        var final = await Load(check);
+        Assert.True(final.Archived);
+        Assert.NotEqual(projectVersion, Unit(check).GetLoadedVersion(final));
+        Assert.Equal(linkVersion, LinkVersion(check, final));
+        Assert.Equal(SyncStatus.Queued, final.RepositoryLink!.SyncStatus);
+    }
+
+    private TaskPilotDbContext Open() => new(_options!);
+
+    private Task<Project> Load(TaskPilotDbContext db) =>
+        db.Set<Project>().Include(p => p.RepositoryLink).SingleAsync(p => p.Id == _projectId);
+
+    private static uint LinkVersion(TaskPilotDbContext db, Project project) =>
+        db.Entry(project.RepositoryLink!).Property<uint>(AggregateRootConvention.VersionPropertyName).CurrentValue;
+
+    private static EfUnitOfWork Unit(TaskPilotDbContext db) => new(db, new NoEvents());
 
     private sealed class NoEvents : IDomainEventDispatcher
     {

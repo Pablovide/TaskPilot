@@ -2,7 +2,7 @@
 # path items into docs/api/openapi.yaml at integration. Shared components: ../components/common.yaml.
 #
 # Module-wide conventions (WS3):
-# - ETag / If-Match (R8): the ETag is the TaskItem aggregate `Version` (rowversion shadow property, docs/db/schema.md), so no schema
+# - ETag / If-Match (R8): the ETag is the TaskItem aggregate `Version` (`xmin`-backed shadow property, docs/db/schema.md), so no schema
 #   change is needed. If-Match is REQUIRED on operations that change the task's own fields (PATCH, moves, block, unblock, promotion,
 #   assignee) and on the destructive child edits `EditComment`, `RemoveLink` and
 #   `RemoveAttachment`.
