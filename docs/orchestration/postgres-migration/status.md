@@ -41,7 +41,7 @@ separate for Pablo to test and open the PR himself. CAT3 delivery (13/12/2026) d
 | 2 | Dispatch WS0 + WS1 in parallel; integrate WS0, then WS1; down -v; stack up on Postgres; db/init regenerated; build+test | done |
 | 3 | Dispatch WS2 against the integrated branch with the stack running; integrate | done |
 | 4 | Lead checks (no SQL Server leftovers; ADR index; runtime-vs-contract parity = 69 ops) | not started |
-| 5 | Cross-review (max 2 cycles) | not started |
+| 5 | Cross-review (max 2 cycles) | in progress (review 1 dispatched) |
 | 6 | Verification on this host + final summary | not started |
 
 ## Dispatch
@@ -50,7 +50,8 @@ separate for Pablo to test and open the PR himself. CAT3 delivery (13/12/2026) d
 |---|---|---|---|---|
 | 0 | Claude Code | task_79347431404d | ctx_63adf201c307 | `~/orca/workspaces/TaskPilot/postgres-ws0` (branch `Pablovide/postgres-ws0`, from fb7d7ce) |
 | 1 | Claude Code | task_f305684094cd | ctx_ee6a1b181da5 | `~/orca/workspaces/TaskPilot/postgres-ws1` (branch `Pablovide/postgres-ws1`, from fb7d7ce) — done 91bf2c4 + 0f07fa8 |
-| 2 | Claude Code | task_3a2fa2575a55 | ctx_eaf41ca14b67 | `~/orca/workspaces/TaskPilot/postgres-ws2` (from feat/postgres @ 68b757c, stack running) |
+| 2 | Claude Code | task_3a2fa2575a55 | ctx_eaf41ca14b67 | `~/orca/workspaces/TaskPilot/postgres-ws2` (from feat/postgres @ 68b757c, stack running) — done 32dc9fa + b98b485 |
+| review 1 | Claude Code | task_b5fe889f0258 | ctx_b582415606fd | `~/orca/workspaces/TaskPilot/postgres-review1` (from feat/postgres @ f1bc8bd, read-only) |
 
 ## DECISION lines (lead)
 
