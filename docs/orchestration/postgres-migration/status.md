@@ -48,7 +48,8 @@ separate for Pablo to test and open the PR himself. CAT3 delivery (13/12/2026) d
 
 | WS | Agent | Task | Dispatch | Worktree |
 |---|---|---|---|---|
-| (filled as workers start) | | | | |
+| 0 | Claude Code | task_79347431404d | ctx_63adf201c307 | `~/orca/workspaces/TaskPilot/postgres-ws0` (branch `Pablovide/postgres-ws0`, from fb7d7ce) |
+| 1 | Claude Code | task_f305684094cd | ctx_ee6a1b181da5 | `~/orca/workspaces/TaskPilot/postgres-ws1` (branch `Pablovide/postgres-ws1`, from fb7d7ce) — done 91bf2c4 + 0f07fa8 |
 
 ## DECISION lines (lead)
 
@@ -68,6 +69,36 @@ separate for Pablo to test and open the PR himself. CAT3 delivery (13/12/2026) d
   WS0/WS1's own stack work.
 - DECISION L4 (ADR numbering): 0154+ confirmed free (last existing ADR 0153). No shift from the
   prompt's planned ranges (WS0: 0154-0155, WS2: 0156).
+- DECISION L5 (WS0 cross-ownership, in-flight, replied via orchestration mail): (a) WS0 may make a
+  narrow mechanical port of `RepositoryLinkConcurrencySqlTests.cs` (`UseSqlServer`->`UseNpgsql`,
+  `SqlConnectionStringBuilder`->`NpgsqlConnectionStringBuilder`) ONLY so the solution compiles;
+  WS2 still owns the env var rename (`TASKPILOT_SQL_TEST`->`TASKPILOT_PG_TEST`), the trait, and any
+  behavioural changes under D10. Rejected: leaving it broken until WS2's phase-3 dispatch (would
+  block phase-2's own build+test gate). (b) WS0 may edit the single `PackageReference` line(s) in
+  `.csproj` files needed for the SqlServer->Npgsql swap (the brief's "swap the package" already
+  implied this; csproj is lead-only for everything else). (c) WS0 may run one disposable, unpublished
+  `postgres:17-alpine` container to verify its migration and D2 xmin concurrency live before
+  reporting — approved, this directly serves the contract's own risk priorities.
+- WS1 done (91bf2c4 compose/CI/env/db-init scripts, 0f07fa8 report), on branch `Pablovide/postgres-ws1`,
+  not yet integrated (waiting on WS0 first, per dispatch order). Full report:
+  `docs/orchestration/postgres-migration/ws1-report.md` in that worktree (not yet merged to
+  `feat/postgres`). Highlights: `postgres:17-alpine` + `db-init` live-smoke-tested on native arm64
+  (clean volume, re-run, and a deliberate SQL-error abort all correct); 8 images confirmed arm64 in
+  manifest (6 confirmed running natively, 2 not run: `ollama/ollama:0.40.18` and the api/worker base
+  images, deferred to post-integration). Three non-obvious DECISIONs: (1) `POSTGRES_INITDB_ARGS`
+  ICU root-locale collation at initdb time, because alpine's default locale sorts by code point
+  (would have silently reordered every name-sorted list in the API); (2) healthcheck forced over
+  TCP (`-h 127.0.0.1`) because the image briefly serves only a Unix socket on first boot; (3) a
+  `tmpfs` added to `db-init` at the image's declared data `VOLUME` path, since otherwise each
+  `db-init` run leaked an anonymous volume. Found and flagged (no current owner): `web/e2e/support.ts`
+  hardcodes `taskpilot-sqlserver-1` and shells `sqlcmd` (the F6 regression test would skip silently,
+  not fail, if left as-is) and `web/e2e/api-repository.spec.ts` hardcodes host `sqlserver` — both
+  reassigned to WS2 below (DECISION L6).
+- DECISION L6 (web/e2e ownership gap): the original workstream table has no owner for
+  `web/e2e/support.ts` / `web/e2e/api-repository.spec.ts`, but WS1 found both hardcode the old SQL
+  Server container name/tooling in ways that make a test skip silently rather than fail (worse than
+  a loud failure). Assigning both to WS2 (tests and docs) when it's dispatched in phase 3, with
+  WS1's exact line numbers and suggested fixes carried into WS2's brief verbatim.
 
 ## Impact on the TFG report (for Pablo, not acted on by this batch)
 
