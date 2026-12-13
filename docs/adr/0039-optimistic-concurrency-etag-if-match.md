@@ -20,3 +20,8 @@ Task responses carry `ETag` (the encoded `Version`). Operations that change the 
 ## Consequences
 
 Clients re-read the task after a 412. Every board card carries `version`, and the ETag is `"<version>"`, so a drag sends `If-Match` straight from the card without a `GetTask` first; a board a few seconds old can still be stale and then gets 412. Needs confirmation by Pablo (hence Proposed).
+
+## Amendment (2026-12-13, PostgreSQL)
+
+The shadow `Version` is no longer a `rowversion`: it is PostgreSQL's `xmin` ([ADR 0154](0154-postgresql-xmin-concurrency.md)). The
+headers, the status codes and the numeric form of the `ETag` do not change. The number is opaque: clients compare it for equality only.
