@@ -50,6 +50,7 @@ separate for Pablo to test and open the PR himself. CAT3 delivery (13/12/2026) d
 |---|---|---|---|---|
 | 0 | Claude Code | task_79347431404d | ctx_63adf201c307 | `~/orca/workspaces/TaskPilot/postgres-ws0` (branch `Pablovide/postgres-ws0`, from fb7d7ce) |
 | 1 | Claude Code | task_f305684094cd | ctx_ee6a1b181da5 | `~/orca/workspaces/TaskPilot/postgres-ws1` (branch `Pablovide/postgres-ws1`, from fb7d7ce) — done 91bf2c4 + 0f07fa8 |
+| 2 | Claude Code | task_3a2fa2575a55 | ctx_eaf41ca14b67 | `~/orca/workspaces/TaskPilot/postgres-ws2` (from feat/postgres @ 68b757c, stack running) |
 
 ## DECISION lines (lead)
 
