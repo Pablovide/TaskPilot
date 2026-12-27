@@ -26,7 +26,7 @@ public static class TaskSummaryComposer
     /// <summary>Lines of the plan the headline takes.</summary>
     public const int PlanLines = 3;
 
-    /// <summary>Characters of the reviewer rationale kept in the body.</summary>
+    /// <summary>Characters of the reviewer rationale kept in the body; in Full also of the design notes and of the tester's summary.</summary>
     public const int RationaleMaxLength = 600;
 
     /// <summary>Characters of the missing-context question kept in the body.</summary>
@@ -84,9 +84,22 @@ public static class TaskSummaryComposer
         Line(body, "Run status: " + run.Status);
         Line(body, "Instruction: " + Plain(handover?.Instruction, InstructionMaxLength));
         Line(body, "Plan: " + PlanHeadline(run));
+        var full = run.Limits.Profile == PipelineProfile.Full;
+        if (full)
+        {
+            Line(body, "Design: " + Plain(
+                StageOutputReader.Text(StageOutputReader.Last(run, PipelineStage.Architect)?.Output, "designNotes"), RationaleMaxLength));
+        }
+
         Line(body, "Files: " + FilesText(run));
         Line(body, "Review: " + ReviewText(run));
         Line(body, string.Create(CultureInfo.InvariantCulture, $"Review loops: {run.ReviewCycles} of {run.Limits.MaxReviewCycles}"));
+        if (full)
+        {
+            Line(body, "Validation: " + ValidationText(run));
+            Line(body, string.Create(CultureInfo.InvariantCulture, $"Test loops: {run.TestCycles} of {run.Limits.MaxTestCycles}"));
+        }
+
         if (run.Status == AgentRunStatus.Escalated)
         {
             Line(body, $"Escalation: {run.EscalationKind?.ToString() ?? "unknown"}. {Plain(run.FailureReason, 200)}");
@@ -209,4 +222,9 @@ public static class TaskSummaryComposer
 
         return $"{review.Outcome}. {Plain(StageOutputReader.Text(review.Output, "rationale"), RationaleMaxLength)}";
     }
+
+    // ADR 0162: the fixed line stands before the tester's text; the model's words cannot turn it into a test run.
+    private static string ValidationText(AgentRun run) => StageOutputReader.Last(run, PipelineStage.Tester) is { } validation
+        ? $"{ChangeProposal.StaticValidationOnly} {validation.Outcome}. {Plain(StageOutputReader.Text(validation.Output, "testSummary"), RationaleMaxLength)}"
+        : "none";
 }

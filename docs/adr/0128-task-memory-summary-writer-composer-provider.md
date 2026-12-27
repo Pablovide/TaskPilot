@@ -1,6 +1,6 @@
 # ADR 0128 - Task memory: summary writer, composer and memory provider
 
-- Status: Accepted
+- Status: Accepted (amended by [0163](0163-architect-tester-routing-and-static-validation.md): design and validation lines in a Full run summary)
 - Date: 2026-12-04
 - Implements: P4, P9, C14, C15, C17 of tasks 3.7 + 3.8
 - Relates to: [0117](0117-prompt-builder-sections-and-budgets.md), [0125](0125-task-memory-domain-and-summaries.md),

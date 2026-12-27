@@ -15,10 +15,11 @@ using TaskStatus = TaskPilot.Domain.Tasks.TaskItems.TaskStatus;
 namespace TaskPilot.Domain.Agents.Pipeline;
 
 /// <summary>
-/// The Minimal pipeline run (P7, ADR 0129): start checks (C23), the base commit (C10, C11), then Planner -> Implementer -> Reviewer
-/// with the review loop of C2, each stage validated (P6) and committed at once through the stage recorder in a side scope (C7). A
-/// Reviewer Pass ends with a <see cref="ChangeProposal"/> (unified diff of the validated edits) and no effects: the task moves are
-/// choreography (P5). A resumed attempt continues at the run's <c>NextStage</c> from the recorded outputs (C8).
+/// The pipeline run (P7, ADR 0129, 0163): start checks (C23), the base commit (C10, C11), then the stages of the run's own profile,
+/// Planner -> Implementer -> Reviewer (Minimal) or Planner -> Architect -> Implementer -> Reviewer -> Tester (Full), with the loops of
+/// the domain, each stage validated (P6) and committed at once through the stage recorder in a side scope (C7). The last Pass ends
+/// with a <see cref="ChangeProposal"/> (unified diff of the validated edits) and no effects: the task moves are choreography (P5). A
+/// resumed attempt continues at the run's <c>NextStage</c> from the recorded outputs (C8).
 /// </summary>
 /// <remarks>
 /// <para>Contract with the executor (ADR 0115, amended by ADR 0131): the handler never saves the shared unit of work and never
@@ -95,7 +96,7 @@ public sealed class PipelineRunHandler(
         }
 
         // C8: a resumed attempt continues from what is recorded; nothing recorded runs again.
-        if (!execution.LoadRecorded())
+        if (!execution.Progress.CanRun(execution.Next))
         {
             return AgentRunOutcome.Failed(AgentRunReasons.Unexpected);
         }
@@ -107,8 +108,10 @@ public sealed class PipelineRunHandler(
             var outcome = execution.Next switch
             {
                 PipelineStage.Planner => await PlannerAsync(execution, cancellationToken),
+                PipelineStage.Architect => await ArchitectAsync(execution, cancellationToken),
                 PipelineStage.Implementer => await ImplementerAsync(execution, cancellationToken),
                 PipelineStage.Reviewer => await ReviewerAsync(execution, cancellationToken),
+                PipelineStage.Tester => await TesterAsync(execution, cancellationToken),
                 null => await CompleteAsync(execution, cancellationToken),
                 _ => AgentRunOutcome.Failed(AgentRunReasons.Unexpected),
             };
@@ -198,16 +201,69 @@ public sealed class PipelineRunHandler(
 
         var output = call.Value!;
         var outcome = PipelineOutputValidator.Question(output.MissingContext) is null ? StageOutcome.Pass : StageOutcome.MissingContext;
-        var recorded = await RecordAsync(execution, PipelineStage.Planner, output, outcome, ReviewFindingKinds.None, call, cancellationToken);
-        execution.Plan = output;
-        return recorded;
+        return await RecordAsync(execution, PipelineStage.Planner, output, outcome, ReviewFindingKinds.None, call, cancellationToken);
+    }
+
+    // Full only (F2): how to carry out the plan inside this code base. A valid answer is always a Pass.
+    private async Task<AgentRunOutcome?> ArchitectAsync(Execution execution, CancellationToken cancellationToken)
+    {
+        var context = execution.Context;
+        var task = context.Task;
+        var progress = execution.Progress;
+        var plannerOutput = progress.Plan!;
+        var rejected = await RejectedDiffAsync(execution, cancellationToken);
+        if (rejected.Failure is { } unreadable)
+        {
+            return unreadable;
+        }
+
+        var read = await ReadFilesAsync(execution, cancellationToken);
+        if (read.Failure is { } failed)
+        {
+            return failed;
+        }
+
+        var prompt = PromptBudget(context.Run, PipelineStage.Architect, options.ArchitectMaxOutputTokens);
+        var repositoryBudget = (int)Math.Floor(prompt * options.RepositoryContextShare);
+        var repository = await RepositoryTextAsync(execution, Query(task), Hints(plannerOutput), repositoryBudget, cancellationToken);
+
+        var sections = new List<PromptSection>
+        {
+            new(PromptSectionNames.Task, PipelinePromptInput.TaskText(task, execution.TaskKey), prompt, null, IsUntrusted: true),
+            new(PipelinePromptInput.InstructionSection, PipelinePromptInput.InstructionText(task), prompt, null, IsUntrusted: true),
+            new(PipelinePromptInput.PlanSection, PipelinePromptInput.PlanText(plannerOutput), prompt, null, IsUntrusted: true),
+            Required(PipelinePromptInput.FilesSection, PipelinePromptInput.FilesText(read.Files!, options.WholeFileMaxBytes)),
+            new(PromptSectionNames.RepositoryContext, repository, Math.Max(1, repositoryBudget), PipelinePromptInput.RepositoryShrinkOrder, IsUntrusted: true),
+        };
+        if (progress.Feedback is { } feedback)
+        {
+            sections.Add(Required(PipelinePromptInput.PreviousDesignSection, PipelinePromptInput.DesignText(progress.Design!)));
+            sections.Add(Required(PipelinePromptInput.DiffSection, rejected.Diff!));
+            sections.Add(FeedbackSection(feedback));
+        }
+
+        AddMemory(sections, task, prompt);
+
+        var plan = context.Prompts.CreatePlan(
+            PipelinePromptInput.ArchitectTemplate, sections, LlmOutputSchemas.For<ArchitectOutput>(), options.ArchitectMaxOutputTokens, options.Temperature);
+        var call = await CallAsync<ArchitectOutput>(execution, PipelineStage.Architect, plan, PipelineOutputValidator.Architect, cancellationToken);
+        return call.Outcome
+            ?? await RecordAsync(execution, PipelineStage.Architect, call.Value!, StageOutcome.Pass, ReviewFindingKinds.None, call, cancellationToken);
     }
 
     private async Task<AgentRunOutcome?> ImplementerAsync(Execution execution, CancellationToken cancellationToken)
     {
         var context = execution.Context;
         var task = context.Task;
-        var plannerOutput = execution.Plan!;
+        var progress = execution.Progress;
+        var plannerOutput = progress.Plan!;
+        var full = execution.IsFull;
+
+        var rejected = await RejectedDiffAsync(execution, cancellationToken);
+        if (rejected.Failure is { } unreadable)
+        {
+            return unreadable;
+        }
 
         // C11: the full content of every file to change, read once per implementer attempt at the base commit.
         var read = await ReadFilesAsync(execution, cancellationToken);
@@ -229,15 +285,25 @@ public sealed class PipelineRunHandler(
             new(PipelinePromptInput.FilesSection, PipelinePromptInput.FilesText(files, options.WholeFileMaxBytes), PipelinePromptInput.Unbounded, null, IsUntrusted: true),
             new(PromptSectionNames.RepositoryContext, repository, Math.Max(1, repositoryBudget), PipelinePromptInput.RepositoryShrinkOrder, IsUntrusted: true),
         };
-        if (execution.Feedback is { } feedback)
+        if (full)
         {
-            sections.Add(new(PipelinePromptInput.ReviewFeedbackSection, PipelinePromptInput.FeedbackText(feedback), prompt, null, IsUntrusted: true));
+            sections.Add(Required(PipelinePromptInput.DesignSection, PipelinePromptInput.DesignText(progress.Design!)));
+            if (progress.Feedback is { } bounce)
+            {
+                sections.Add(Required(PipelinePromptInput.PreviousDiffSection, rejected.Diff!));
+                sections.Add(FeedbackSection(bounce));
+            }
+        }
+        else if (progress.Feedback is ReviewerOutput review)
+        {
+            sections.Add(new(PipelinePromptInput.ReviewFeedbackSection, PipelinePromptInput.FeedbackText(review), prompt, null, IsUntrusted: true));
         }
 
         AddMemory(sections, task, prompt);
 
         var plan = context.Prompts.CreatePlan(
-            PipelinePromptInput.ImplementerTemplate, sections, LlmOutputSchemas.For<ImplementerOutput>(), options.ImplementerMaxOutputTokens, options.Temperature);
+            full ? PipelinePromptInput.FullImplementerTemplate : PipelinePromptInput.ImplementerTemplate,
+            sections, LlmOutputSchemas.For<ImplementerOutput>(), options.ImplementerMaxOutputTokens, options.Temperature);
 
         // C16: the implementer writes the most output, so it has its own timeout.
         plan = plan with { Timeout = TimeSpan.FromSeconds(options.ImplementerTimeoutSeconds) };
@@ -262,43 +328,21 @@ public sealed class PipelineRunHandler(
         var asks = PipelineOutputValidator.Question(output.MissingContext) is not null;
         var recorded = await RecordAsync(
             execution, PipelineStage.Implementer, output, asks ? StageOutcome.MissingContext : StageOutcome.Pass, ReviewFindingKinds.None, call, cancellationToken);
-        execution.Implementation = output;
         execution.Changes = asks ? null : Apply(output.Edits, files).Changes;
-        execution.Feedback = null;
         return recorded;
     }
 
     private async Task<AgentRunOutcome?> ReviewerAsync(Execution execution, CancellationToken cancellationToken)
     {
-        var context = execution.Context;
-        var task = context.Task;
-        var changed = await ChangesAsync(execution, cancellationToken);
-        if (changed is not null)
+        var judged = await JudgedSectionsAsync(execution, PipelineStage.Reviewer, options.ReviewerMaxOutputTokens, cancellationToken);
+        if (judged.Failure is { } failed)
         {
-            return changed;
+            return failed;
         }
 
-        var changes = execution.Changes!;
-        var diff = UnifiedDiffRenderer.Render(changes);
-        log.Detail(context.Run.Id, "diff", diff);
-
-        var prompt = PromptBudget(context.Run, PipelineStage.Reviewer, options.ReviewerMaxOutputTokens);
-        var repositoryBudget = (int)Math.Floor(prompt * options.RepositoryContextShare);
-        var repository = await RepositoryTextAsync(execution, Query(task), Hints(execution.Plan!), repositoryBudget, cancellationToken);
-        var sections = new List<PromptSection>
-        {
-            new(PromptSectionNames.Task, PipelinePromptInput.TaskText(task, execution.TaskKey), prompt, null, IsUntrusted: true),
-            new(PipelinePromptInput.InstructionSection, PipelinePromptInput.InstructionText(task), prompt, null, IsUntrusted: true),
-            new(PipelinePromptInput.PlanSection, PipelinePromptInput.PlanText(execution.Plan!), prompt, null, IsUntrusted: true),
-            new(PipelinePromptInput.DiffSection, diff, PipelinePromptInput.Unbounded, null, IsUntrusted: true),
-            new(PipelinePromptInput.ImplementerNotesSection, PipelinePromptInput.NotesText(execution.Implementation!), prompt, null, IsUntrusted: true),
-            new(PipelinePromptInput.ChangedFilesSection, ChangedContentExcerpt.Render(changes), prompt, PipelinePromptInput.ConversationShrinkOrder, IsUntrusted: true),
-            new(PromptSectionNames.RepositoryContext, repository, Math.Max(1, repositoryBudget), PipelinePromptInput.RepositoryShrinkOrder, IsUntrusted: true),
-        };
-        AddMemory(sections, task, prompt);
-
-        var plan = context.Prompts.CreatePlan(
-            PipelinePromptInput.ReviewerTemplate, sections, LlmOutputSchemas.For<ReviewerOutput>(), options.ReviewerMaxOutputTokens, options.Temperature);
+        var plan = execution.Context.Prompts.CreatePlan(
+            execution.IsFull ? PipelinePromptInput.FullReviewerTemplate : PipelinePromptInput.ReviewerTemplate,
+            judged.Sections!, LlmOutputSchemas.For<ReviewerOutput>(), options.ReviewerMaxOutputTokens, options.Temperature);
         var call = await CallAsync<ReviewerOutput>(execution, PipelineStage.Reviewer, plan, PipelineOutputValidator.Reviewer, cancellationToken);
         if (call.Outcome is { } ended)
         {
@@ -310,23 +354,97 @@ public sealed class PipelineRunHandler(
         // DECISION: findings are kept only with a bounce (the domain refuses them otherwise); a Pass or Blocked answer that names
         // findings is not retried for it. Rejected: an invalid-output retry for a field the outcome ignores.
         var findings = output.Outcome == StageOutcome.Bounce ? output.Findings : ReviewFindingKinds.None;
-        var recorded = await RecordAsync(execution, PipelineStage.Reviewer, output, output.Outcome, findings, call, cancellationToken);
-        if (recorded is null && execution.Next == PipelineStage.Implementer)
-        {
-            execution.Feedback = output;
-        }
-
-        return recorded;
+        return await RecordAsync(execution, PipelineStage.Reviewer, output, output.Outcome, findings, call, cancellationToken);
     }
 
-    // Reviewer Pass (NextStage null): the proposal from the validated edits; no effects, the task moves are choreography (P5).
-    private async Task<AgentRunOutcome?> CompleteAsync(Execution execution, CancellationToken cancellationToken)
+    // Full only (F2, F3): the change a pending bounce rejected, rendered from the recorded edits (a resumed run has nothing else); null
+    // without a bounce.
+    private async Task<(string? Diff, AgentRunOutcome? Failure)> RejectedDiffAsync(Execution execution, CancellationToken cancellationToken)
     {
-        if (execution.Plan is null || execution.Implementation is null)
+        if (!execution.IsFull || execution.Progress.Feedback is null)
         {
-            return AgentRunOutcome.Failed(AgentRunReasons.Unexpected);
+            return (null, null);
         }
 
+        var failure = await ChangesAsync(execution, cancellationToken);
+        return failure is null ? (UnifiedDiffRenderer.Render(execution.Changes!), null) : (null, failure);
+    }
+
+    // Full only (F4): static validation. Nothing is run; the proposal says so whatever the model writes.
+    private async Task<AgentRunOutcome?> TesterAsync(Execution execution, CancellationToken cancellationToken)
+    {
+        var judged = await JudgedSectionsAsync(execution, PipelineStage.Tester, options.TesterMaxOutputTokens, cancellationToken);
+        if (judged.Failure is { } failed)
+        {
+            return failed;
+        }
+
+        var plan = execution.Context.Prompts.CreatePlan(
+            PipelinePromptInput.TesterTemplate, judged.Sections!, LlmOutputSchemas.For<TesterOutput>(), options.TesterMaxOutputTokens, options.Temperature);
+        var call = await CallAsync<TesterOutput>(execution, PipelineStage.Tester, plan, PipelineOutputValidator.Tester, cancellationToken);
+        return call.Outcome
+            ?? await RecordAsync(execution, PipelineStage.Tester, call.Value!, call.Value!.Outcome, ReviewFindingKinds.None, call, cancellationToken);
+    }
+
+    // The inputs of the two stages that judge the change: the reviewer and, in Full, the tester.
+    private async Task<(List<PromptSection>? Sections, AgentRunOutcome? Failure)> JudgedSectionsAsync(
+        Execution execution, PipelineStage stage, int maxOutputTokens, CancellationToken cancellationToken)
+    {
+        var context = execution.Context;
+        var task = context.Task;
+        var progress = execution.Progress;
+        var changed = await ChangesAsync(execution, cancellationToken);
+        if (changed is not null)
+        {
+            return (null, changed);
+        }
+
+        var changes = execution.Changes!;
+        var diff = UnifiedDiffRenderer.Render(changes);
+        log.Detail(context.Run.Id, "diff", diff);
+
+        var prompt = PromptBudget(context.Run, stage, maxOutputTokens);
+        var repositoryBudget = (int)Math.Floor(prompt * options.RepositoryContextShare);
+        var repository = await RepositoryTextAsync(execution, Query(task), Hints(progress.Plan!), repositoryBudget, cancellationToken);
+        var sections = new List<PromptSection>
+        {
+            new(PromptSectionNames.Task, PipelinePromptInput.TaskText(task, execution.TaskKey), prompt, null, IsUntrusted: true),
+            new(PipelinePromptInput.InstructionSection, PipelinePromptInput.InstructionText(task), prompt, null, IsUntrusted: true),
+            new(PipelinePromptInput.PlanSection, PipelinePromptInput.PlanText(progress.Plan!), prompt, null, IsUntrusted: true),
+        };
+        if (execution.IsFull)
+        {
+            sections.Add(Required(PipelinePromptInput.DesignSection, PipelinePromptInput.DesignText(progress.Design!)));
+        }
+
+        sections.AddRange(
+        [
+            Required(PipelinePromptInput.DiffSection, diff),
+            new(PipelinePromptInput.ImplementerNotesSection, PipelinePromptInput.NotesText(progress.Implementation!), prompt, null, IsUntrusted: true),
+            new(PipelinePromptInput.ChangedFilesSection, ChangedContentExcerpt.Render(changes), prompt, PipelinePromptInput.ConversationShrinkOrder, IsUntrusted: true),
+            new(PromptSectionNames.RepositoryContext, repository, Math.Max(1, repositoryBudget), PipelinePromptInput.RepositoryShrinkOrder, IsUntrusted: true),
+        ]);
+        if (stage == PipelineStage.Reviewer && progress.FeedbackForReviewer is { } reported)
+        {
+            sections.Add(FeedbackSection(reported));
+        }
+
+        AddMemory(sections, task, prompt);
+        return (sections, null);
+    }
+
+    // C10: a section the stage cannot work without: never cut by a section budget and never shrunk (the helper's guard decides).
+    private static PromptSection Required(string name, string content) =>
+        new(name, content, PipelinePromptInput.Unbounded, null, IsUntrusted: true);
+
+    private static PromptSection FeedbackSection(object feedback) => feedback is TesterOutput tester
+        ? Required(PipelinePromptInput.TestFeedbackSection, PipelinePromptInput.TestFeedbackText(tester))
+        : Required(PipelinePromptInput.ReviewFeedbackSection, PipelinePromptInput.FeedbackText((ReviewerOutput)feedback));
+
+    // The last Pass (NextStage null): the proposal from the validated edits; no effects, the task moves are choreography (P5).
+    private async Task<AgentRunOutcome?> CompleteAsync(Execution execution, CancellationToken cancellationToken)
+    {
+        var progress = execution.Progress;
         var changed = await ChangesAsync(execution, cancellationToken);
         if (changed is not null)
         {
@@ -334,12 +452,17 @@ public sealed class PipelineRunHandler(
         }
 
         var diff = UnifiedDiffRenderer.Render(execution.Changes!);
-        var editsJson = JsonSerializer.Serialize(execution.Implementation.Edits, LlmJson.Options);
+        var editsJson = JsonSerializer.Serialize(progress.Implementation!.Edits, LlmJson.Options);
+
+        // F4, C6: in Full the fixed line stands before the tester's text, so no model text can claim that something was run.
+        var testSummary = execution.IsFull
+            ? $"{ChangeProposal.StaticValidationOnly}\n\n{progress.Validation!.TestSummary.Trim()}"
+            : ChangeProposal.TestsNotExecuted;
         var proposal = ChangeProposal.Create(
-            execution.Plan.Plan.Trim(),
-            string.Empty,
+            progress.Plan!.Plan.Trim(),
+            execution.IsFull ? progress.Design!.DesignNotes.Trim() : string.Empty,
             diff,
-            ChangeProposal.TestsNotExecuted,
+            testSummary,
             editsJson,
             execution.BaseCommit,
             execution.Branch,
@@ -359,7 +482,7 @@ public sealed class PipelineRunHandler(
             return null;
         }
 
-        if (execution.Plan is null || execution.Implementation is null)
+        if (execution.Progress.Plan is null || execution.Progress.Implementation is not { } implementation)
         {
             return AgentRunOutcome.Failed(AgentRunReasons.Unexpected);
         }
@@ -370,7 +493,7 @@ public sealed class PipelineRunHandler(
             return failed;
         }
 
-        var applied = Apply(execution.Implementation.Edits, read.Files!);
+        var applied = Apply(implementation.Edits, read.Files!);
         if (!applied.IsValid)
         {
             return AgentRunOutcome.Failed(AgentRunReasons.Unexpected);
@@ -386,7 +509,7 @@ public sealed class PipelineRunHandler(
     private async Task<(IReadOnlyList<RepositoryFileState>? Files, AgentRunOutcome? Failure)> ReadFilesAsync(
         Execution execution, CancellationToken cancellationToken)
     {
-        var paths = execution.Plan!.FilesToChange;
+        var paths = execution.Progress.Plan!.FilesToChange;
         var read = await fileReader.ReadAsync(execution.Context.ProjectId, execution.BaseCommit, paths, options.MaxFileBytes, cancellationToken);
         if (read.IsFailure)
         {
@@ -420,7 +543,7 @@ public sealed class PipelineRunHandler(
 
         var ended = result.Outcome;
         var outcomeClass = ended.EscalationKind is { } kind ? $"{ended.Kind}:{kind}" : ended.Kind.ToString();
-        log.Information(StageEndedEvent, run.Id, Detail(run, stage, execution.CycleOf(stage) + 1, usage, latency, outcomeClass));
+        log.Information(StageEndedEvent, run.Id, Detail(run, stage, execution.Progress.CycleOf(stage) + 1, usage, latency, outcomeClass));
         return new StageCall<T>(null, ended, usage, latency, plan.Template.ToString());
     }
 
@@ -442,7 +565,8 @@ public sealed class PipelineRunHandler(
             return AgentRunOutcome.Failed(AgentRunReasons.Unexpected);
         }
 
-        var cycle = execution.Recorded(stage);
+        execution.Progress.Add(stage, outcome, output);
+        var cycle = execution.Progress.CycleOf(stage);
         log.Information(StageCompletedEvent, run.Id, Detail(run, stage, cycle, call.Usage, call.Latency, outcome.ToString()));
 
         switch (result.Status)
@@ -542,11 +666,9 @@ public sealed class PipelineRunHandler(
     private sealed record StageCall<T>(T? Value, AgentRunOutcome? Outcome, TokenUsage Usage, TimeSpan Latency, string Template)
         where T : class;
 
-    /// <summary>The state of one execution: the base, the outputs so far and the stage to run next.</summary>
+    /// <summary>The state of one execution: the base, the recorded stages, the rendered edits and the stage to run next.</summary>
     private sealed class Execution(AgentRunContext context, Project project)
     {
-        private readonly Dictionary<PipelineStage, int> _cycles = [];
-
         public AgentRunContext Context { get; } = context;
 
         public Project Project { get; } = project;
@@ -557,65 +679,15 @@ public sealed class PipelineRunHandler(
 
         public BranchName? Branch { get; set; }
 
-        public PipelineStage? Next { get; set; }
+        /// <summary>F0: the profile the run was queued with, never the configured one.</summary>
+        public bool IsFull { get; } = context.Run.Limits.Profile == PipelineProfile.Full;
 
-        public PlannerOutput? Plan { get; set; }
+        /// <summary>The recorded stages: the executor's read at start, then every stage this execution records.</summary>
+        public PipelineProgress Progress { get; } = PipelineProgress.From(context.Run);
 
-        public ImplementerOutput? Implementation { get; set; }
+        public PipelineStage? Next { get; set; } = context.Run.NextStage;
 
-        /// <summary>The validated changes of <see cref="Implementation"/>; null until rendered in this execution.</summary>
+        /// <summary>The validated changes of the last recorded edits; null until rendered in this execution.</summary>
         public IReadOnlyList<FileChange>? Changes { get; set; }
-
-        /// <summary>The bounce the next implementer attempt answers (P6: review feedback on loops).</summary>
-        public ReviewerOutput? Feedback { get; set; }
-
-        public int CycleOf(PipelineStage stage) => _cycles.GetValueOrDefault(stage);
-
-        public int Recorded(PipelineStage stage) => _cycles[stage] = CycleOf(stage) + 1;
-
-        /// <summary>Reads the run's recorded stages (the executor's read at start): next stage, plan, last edits, pending feedback.</summary>
-        public bool LoadRecorded()
-        {
-            var run = Context.Run;
-            foreach (var stage in run.Stages)
-            {
-                _cycles[stage.Stage] = CycleOf(stage.Stage) + 1;
-            }
-
-            Next = run.NextStage;
-            if (run.Stages.Count == 0)
-            {
-                return Next == PipelineStage.Planner;
-            }
-
-            Plan = Last<PlannerOutput>(run, PipelineStage.Planner);
-            Implementation = Last<ImplementerOutput>(run, PipelineStage.Implementer);
-            var last = run.Stages[^1];
-            if (last.Stage == PipelineStage.Reviewer && last.Outcome == StageOutcome.Bounce)
-            {
-                Feedback = Last<ReviewerOutput>(run, PipelineStage.Reviewer);
-            }
-
-            return Plan is not null && (Next is PipelineStage.Implementer || Implementation is not null);
-        }
-
-        private static T? Last<T>(AgentRun run, PipelineStage stage)
-            where T : class
-        {
-            var stored = run.Stages.LastOrDefault(s => s.Stage == stage);
-            if (stored is null)
-            {
-                return null;
-            }
-
-            try
-            {
-                return JsonSerializer.Deserialize<T>(stored.Output, LlmJson.Options);
-            }
-            catch (JsonException)
-            {
-                return null;
-            }
-        }
     }
 }

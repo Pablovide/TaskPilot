@@ -1,3 +1,4 @@
+using System.Text.Json;
 using TaskPilot.Domain.Agents.Runs;
 using TaskPilot.Domain.Common.Ids;
 using TaskPilot.Domain.Common.ValueObjects;
@@ -32,9 +33,10 @@ internal static class PipelineRuns
 
     private static readonly TokenUsage StageUsage = TokenUsage.Create(100, 20).Value;
 
-    public static AgentRun Running(TaskItemId taskId, int budget = 10_000, AgentRunKind kind = AgentRunKind.Pipeline)
+    public static AgentRun Running(TaskItemId taskId, int budget = 10_000, AgentRunKind kind = AgentRunKind.Pipeline,
+        PipelineProfile profile = PipelineProfile.Minimal)
     {
-        var run = AgentRun.Queue(taskId, kind, budget, RunLimits.Default, Actor.Human(UserId.New()), Start).Value;
+        var run = AgentRun.Queue(taskId, kind, budget, RunLimits.Create(profile: profile).Value, Actor.Human(UserId.New()), Start).Value;
         TaskTestData.AssertSuccess(run.Start(Start.AddSeconds(1)));
         if (kind == AgentRunKind.Pipeline)
         {
@@ -59,6 +61,26 @@ internal static class PipelineRuns
         Stage(run, PipelineStage.Reviewer, ReviewerPass);
         var proposal = ChangeProposal.Create(
             "Change the greeting in README.", string.Empty, "diff --git a/README b/README\n", ChangeProposal.TestsNotExecuted, EditsJson,
+            Commit, BranchName.Create("tp-1-fix").Value, Start.AddMinutes(1)).Value;
+        TaskTestData.AssertSuccess(run.Succeed(proposal, Start.AddMinutes(1)));
+        return run;
+    }
+
+    /// <summary>A Full run with one tester bounce.</summary>
+    public static AgentRun Full(TaskItemId taskId, string designNotes, string testSummary)
+    {
+        var run = Running(taskId, profile: PipelineProfile.Full);
+        Stage(run, PipelineStage.Planner, PlannerOutput);
+        Stage(run, PipelineStage.Architect, JsonSerializer.Serialize(new { designNotes }));
+        Stage(run, PipelineStage.Implementer, ImplementerOutput);
+        Stage(run, PipelineStage.Reviewer, ReviewerPass);
+        Stage(run, PipelineStage.Tester, JsonSerializer.Serialize(new { outcome = "bounce", testSummary = "First." }), StageOutcome.Bounce);
+        Stage(run, PipelineStage.Implementer, ImplementerOutput);
+        Stage(run, PipelineStage.Reviewer, ReviewerPass);
+        Stage(run, PipelineStage.Tester, JsonSerializer.Serialize(new { outcome = "pass", testSummary }));
+        var proposal = ChangeProposal.Create(
+            "Change the greeting in README.", designNotes, "diff --git a/README b/README\n",
+            ChangeProposal.StaticValidationOnly + "\n\n" + testSummary, EditsJson,
             Commit, BranchName.Create("tp-1-fix").Value, Start.AddMinutes(1)).Value;
         TaskTestData.AssertSuccess(run.Succeed(proposal, Start.AddMinutes(1)));
         return run;
