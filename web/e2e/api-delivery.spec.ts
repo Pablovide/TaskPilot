@@ -79,6 +79,9 @@ async function expectUntouched(repository: GitRepository, refs: Record<string, s
   expect(state.pullRequests).toEqual([]);
 }
 
+/** The text a reader sees: users' and the model's punctuation is escaped for Markdown, references are broken by U+200B (ADR 0167). */
+const asRead = (body: string) => body.replace(/\\([!-/:-@[-`{-~])/g, "$1").replaceAll("\u200B", "");
+
 test("a succeeded run becomes one commit and a pull request", async ({ request }) => {
   const { repository, project, task } = await setUp(request);
   const before = (await getRepository(request, sessions.ada, project.id)).lastSyncedAt as string;
@@ -109,8 +112,10 @@ test("a succeeded run becomes one commit and a pull request", async ({ request }
   const [pull] = state.pullRequests;
   expect(pull).toMatchObject({ number: 1, state: "open", title: subject, source: BRANCH, target: "main", sha: commit.sha });
   for (const part of [`https://taskpilot.e2e.test/projects/${project.id}/tasks/${task.id}`, "Update the greeting and add the TaskPilot E2E note.",
-    done.id, done.model, "Created by the TaskPilot agent. Review it before merging."]) expect(pull.body).toContain(part);
-  if (FULL_ENABLED) expect(pull.body).toContain(STATIC_LINE);
+    done.id, done.model, "Created by the TaskPilot agent. Review it before merging."]) expect(asRead(pull.body)).toContain(part);
+  // The host makes a link of the address only when it is not escaped.
+  expect(pull.body).toContain(`\nhttps://taskpilot.e2e.test/projects/${project.id}/tasks/${task.id}\n`);
+  if (FULL_ENABLED) expect(asRead(pull.body)).toContain(STATIC_LINE);
   expect(state.comments).toEqual([]);
   expect(state.requests.filter((entry) => entry.step === "push")).toHaveLength(1);
   // Git asks once without a credential before it sends one; everything else carries the right one from the start.
@@ -387,7 +392,7 @@ test("text that a Git host acts on arrives without its effect", async ({ request
       expect(text, `${where}: no mention`).not.toMatch(/@\w/);
       expect(text, `${where}: no issue is closed`).not.toMatch(CLOSES_AN_ISSUE);
       expect(text, `${where}: no quick action`).not.toMatch(/^[ \t]*\/\w/m);
-      expect(text, `${where}: no HTML`).not.toMatch(/<[a-z!/]/i);
+      expect(text, `${where}: no HTML`).not.toMatch(/(?<!\\)<[a-z!/]/i);
       expect(text, `${where}: no image or script`).not.toMatch(/!\[|\]\(|javascript:\S*\)/i);
     }
     expect(pull.body, "no address of an issue").not.toMatch(/https?:\/\/\S+\/issues\/\d/);
