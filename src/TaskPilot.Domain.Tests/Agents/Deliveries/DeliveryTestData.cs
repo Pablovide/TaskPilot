@@ -28,7 +28,7 @@ internal static class DeliveryTestData
     public static void Ok(Result result) => Assert.True(result.IsSuccess, result.Error.Code);
 
     public static AgentDelivery Pending(RepositoryLinkId? link = null, BranchName? branch = null) => AgentDelivery.Create(
-        AgentRunId.New(), TaskItemId.New(), ProjectId.New(), link ?? RepositoryLinkId.New(), branch ?? WorkingBranch,
+        AgentRunId.New(), TaskItemId.New(), ProjectId.New(), link ?? RepositoryLinkId.New(), Repository, branch ?? WorkingBranch,
         BranchName.Create("main").Value, Base, CommitSubject.Create("TP-1", "Add retry").Value, Now).Value;
 
     public static AgentDelivery Pushed(RepositoryLinkId? link = null, BranchName? branch = null, DateTimeOffset? at = null)

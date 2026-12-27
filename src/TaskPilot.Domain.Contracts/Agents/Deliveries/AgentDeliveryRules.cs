@@ -26,17 +26,19 @@ public static class AgentDeliveryRules
     }
 
     /// <summary>
-    /// The branch rule (400): with agent push enabled the working branch is not the default branch, compared exactly. A task
+    /// The branch rule (400): with agent push enabled the working branch is not a default branch, compared exactly: neither the one
+    /// of the link nor the one the remote named at its last sync (SA-2). A task
     /// without a working branch passes; that is another rule.
     /// </summary>
     public static Result CheckBranch(RepositoryLink? link, BranchName? workingBranch) =>
-        link is { AllowAgentPush: true } && workingBranch == link.DefaultBranch
+        link is { AllowAgentPush: true } && workingBranch is not null && link.IsDefaultBranch(workingBranch)
             ? Result.Failure(AgentErrors.WorkingBranchIsDefault)
             : Result.Success();
 
     /// <summary>
     /// The two pre-checks of a hand-over and a run retry (409), after <c>Projects.RepositoryNotSynced</c>: a delivery of the task is
-    /// in progress, or the last agent commit on this branch is not in the clone yet.
+    /// in progress, or the clone is older than the last agent commit on this branch or than the conflict that ended the newest
+    /// delivery of the task. A run that starts from that clone would end as a conflict (again).
     /// </summary>
     /// <param name="link">The project's link; null and a link without agent push refuse nothing.</param>
     /// <param name="workingBranch">The branch the new run will work on.</param>
@@ -63,22 +65,38 @@ public static class AgentDeliveryRules
             return Result.Failure(AgentErrors.DeliveryInProgress);
         }
 
-        return latestPush is { PushedAt: { } pushedAt }
+        // A conflict is final, so its last change is the time of the save that also queued the sync.
+        var missesConflict = latestOfTask is { Status: AgentDeliveryStatus.Conflict }
+            && latestOfTask.RepositoryLinkId == link.Id
+            && IsAfterLastSync(link, latestOfTask.UpdatedAt);
+        var missesPush = latestPush is { PushedAt: { } pushedAt }
             && latestPush.RepositoryLinkId == link.Id
             && latestPush.Branch == workingBranch
-            && (link.LastSyncedAt is not { } syncedAt || pushedAt > syncedAt)
-                ? Result.Failure(AgentErrors.DeliveredCommitNotSynced)
-                : Result.Success();
+            && IsAfterLastSync(link, pushedAt);
+        return missesConflict || missesPush ? Result.Failure(AgentErrors.DeliveredCommitNotSynced) : Result.Success();
     }
 
     /// <summary>
     /// The checks of <c>RetryAgentRunDelivery</c> after the 404s, in the order of C9: archived project, not retryable (none, in
-    /// progress, Delivered, Conflict), agent push not enabled, active run on the task.
+    /// progress, Delivered, Conflict, not the newest of its task), agent push not enabled, active run on the task.
     /// </summary>
-    // DECISION (ADR 0164): a project that is linked to another repository by now answers PushNotEnabled as well: the switch of the
-    // link this delivery was made for no longer exists, and the Worker would refuse it with the same meaning (C8).
+    /// <param name="project">The project of the run.</param>
+    /// <param name="delivery">The delivery of the run; null when it has none.</param>
+    /// <param name="latestOfTask">The newest delivery of the task. An older one stays as it is: its retry could put an older change on
+    /// top of a newer one, and a hand-over looks only at the newest.</param>
+    /// <param name="taskHasActiveRun">True while a run of the task is Queued or Running.</param>
+    /// <param name="now">The current time.</param>
+    /// <param name="staleAfter"><see cref="AgentDeliveryTiming.StaleAfter"/>.</param>
+    // DECISION (ADR 0164): a project that is linked to another repository by now (a new link, or a new URL of the
+    // same one, SA-1) answers PushNotEnabled as well: the permission this delivery was made under no longer exists, and the Worker
+    // would refuse it with the same meaning (C8).
     public static Result CheckRetry(
-        Project project, AgentDelivery? delivery, bool taskHasActiveRun, DateTimeOffset now, TimeSpan staleAfter)
+        Project project,
+        AgentDelivery? delivery,
+        AgentDelivery? latestOfTask,
+        bool taskHasActiveRun,
+        DateTimeOffset now,
+        TimeSpan staleAfter)
     {
         ArgumentNullException.ThrowIfNull(project);
         if (project.Archived)
@@ -86,16 +104,18 @@ public static class AgentDeliveryRules
             return Result.Failure(ProjectErrors.Archived);
         }
 
-        if (delivery is null || !delivery.CanBeRetried(now, staleAfter))
+        if (delivery is null || delivery.Id != latestOfTask?.Id || !delivery.CanBeRetried(now, staleAfter))
         {
             return Result.Failure(AgentErrors.DeliveryNotRetryable);
         }
 
-        if (project.RepositoryLink is not { AllowAgentPush: true } link || link.Id != delivery.RepositoryLinkId)
+        if (project.RepositoryLink is not { AllowAgentPush: true } link || !delivery.IsFor(link))
         {
             return Result.Failure(AgentErrors.PushNotEnabled);
         }
 
         return taskHasActiveRun ? Result.Failure(AgentErrors.RunAlreadyActive) : Result.Success();
     }
+
+    private static bool IsAfterLastSync(RepositoryLink link, DateTimeOffset at) => link.LastSyncedAt is not { } syncedAt || at > syncedAt;
 }

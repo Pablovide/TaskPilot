@@ -76,6 +76,11 @@ internal sealed class FakeGitHost : IRepositoryWriter, IPullRequestClient, IDeli
 
     public DomainError? PullRequestError { get; set; }
 
+    /// <summary>Runs before the commit id is saved: the writer still waits for the lock of the link.</summary>
+    public Action? WhileThePushWaits { get; set; }
+
+    public Action? AfterTheIdIsSaved { get; set; }
+
     /// <summary>Runs while the push is on its way, after the commit is on the remote.</summary>
     public Func<CancellationToken, Task>? DuringPush { get; set; }
 
@@ -116,7 +121,9 @@ internal sealed class FakeGitHost : IRepositoryWriter, IPullRequestClient, IDeli
 
         var text = $"{request.BaseCommit}|{request.Subject}|{request.AgentRunId}|{request.Model}|{request.CommittedAt.UtcDateTime:O}|{request.Changes[0]}";
         var commit = CommitSha.Create(Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..CommitSha.Length]).Value;
+        WhileThePushWaits?.Invoke();
         await saveCommit(commit, cancellationToken);
+        AfterTheIdIsSaved?.Invoke();
         Crash(CrashPoint.AfterTheIdIsSaved);
 
         var branch = request.Target.Branch.Value;

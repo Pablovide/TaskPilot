@@ -20,6 +20,10 @@ internal sealed class AgentDeliveryConfiguration : IEntityTypeConfiguration<Agen
         builder.HasKey(d => d.Id);
         builder.Ignore(d => d.IsOpen);
 
+        // As RepositoryLinks.Url, so that both read back equal.
+        builder.ComplexProperty(d => d.RepositoryUrl, c =>
+            c.Property(u => u.Value).HasColumnName("RepositoryUrl").HasMaxLength(2048).IsRequired());
+
         // Converters, not complex types: the branch is part of an index and the commit is optional.
         builder.Property(d => d.Branch)
             .HasConversion(name => name.Value, value => BranchName.Create(value).Value)

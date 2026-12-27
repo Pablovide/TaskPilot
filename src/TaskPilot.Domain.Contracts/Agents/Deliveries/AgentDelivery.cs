@@ -21,6 +21,7 @@ public sealed class AgentDelivery : AggregateRoot<AgentDeliveryId>
 
     private AgentDelivery()
     {
+        RepositoryUrl = null!;
         Branch = null!;
         TargetBranch = null!;
         BaseCommit = null!;
@@ -32,6 +33,7 @@ public sealed class AgentDelivery : AggregateRoot<AgentDeliveryId>
         TaskItemId taskItemId,
         ProjectId projectId,
         RepositoryLinkId repositoryLinkId,
+        RepositoryUrl repositoryUrl,
         BranchName branch,
         BranchName targetBranch,
         CommitSha baseCommit,
@@ -43,6 +45,7 @@ public sealed class AgentDelivery : AggregateRoot<AgentDeliveryId>
         TaskItemId = taskItemId;
         ProjectId = projectId;
         RepositoryLinkId = repositoryLinkId;
+        RepositoryUrl = repositoryUrl;
         Branch = branch;
         TargetBranch = targetBranch;
         BaseCommit = baseCommit;
@@ -61,6 +64,12 @@ public sealed class AgentDelivery : AggregateRoot<AgentDeliveryId>
 
     /// <summary>The link the delivery is for. The project may have another one by now; then nothing is pushed (C8).</summary>
     public RepositoryLinkId RepositoryLinkId { get; private set; }
+
+    /// <summary>
+    /// The address of the link when the run succeeded. A link keeps its id when its URL changes, so <see cref="IsFor"/> compares both:
+    /// a delivery never follows the link to another repository (ADR 0168).
+    /// </summary>
+    public RepositoryUrl RepositoryUrl { get; private set; }
 
     /// <summary>The working branch the commit goes to.</summary>
     public BranchName Branch { get; private set; }
@@ -116,12 +125,14 @@ public sealed class AgentDelivery : AggregateRoot<AgentDeliveryId>
         TaskItemId taskItemId,
         ProjectId projectId,
         RepositoryLinkId repositoryLinkId,
+        RepositoryUrl repositoryUrl,
         BranchName branch,
         BranchName targetBranch,
         CommitSha baseCommit,
         CommitSubject commitSubject,
         DateTimeOffset now)
     {
+        ArgumentNullException.ThrowIfNull(repositoryUrl);
         ArgumentNullException.ThrowIfNull(branch);
         ArgumentNullException.ThrowIfNull(targetBranch);
         ArgumentNullException.ThrowIfNull(baseCommit);
@@ -133,9 +144,16 @@ public sealed class AgentDelivery : AggregateRoot<AgentDeliveryId>
         }
 
         var delivery = new AgentDelivery(
-            runId, taskItemId, projectId, repositoryLinkId, branch, targetBranch, baseCommit, commitSubject, now);
+            runId, taskItemId, projectId, repositoryLinkId, repositoryUrl, branch, targetBranch, baseCommit, commitSubject, now);
         delivery.RaiseChanged(null, now);
         return Result.Success(delivery);
+    }
+
+    /// <summary>True when <paramref name="link"/> is the link of this delivery and still has the address the delivery was made for.</summary>
+    public bool IsFor(RepositoryLink link)
+    {
+        ArgumentNullException.ThrowIfNull(link);
+        return link.Id == RepositoryLinkId && link.Url == RepositoryUrl;
     }
 
     /// <summary>

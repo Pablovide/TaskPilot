@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using TaskPilot.Domain.Agents.Runs;
 using TaskPilot.Domain.Common.Messaging;
 using TaskPilot.Domain.Common.Primitives;
@@ -9,8 +10,8 @@ using TaskPilot.Domain.Tasks.TaskItems;
 namespace TaskPilot.Domain.Agents.Deliveries;
 
 /// <summary>
-/// One attempt of a delivery, run by the Worker (ADR 0168): push the commit, record Pushed and queue the sync, make sure that the
-/// pull request exists, record Delivered. Every external effect is followed by a save, and every step can be repeated: a crash at
+/// One attempt of a delivery, run by the Worker (ADR 0168): push the commit, record Pushed (or Conflict) and queue the sync, make sure
+/// that the pull request exists, record Delivered. Every external effect is followed by a save, and every step can be repeated: a crash at
 /// any point is picked up by the next attempt without a second commit or pull request.
 /// </summary>
 /// <remarks>
@@ -33,13 +34,16 @@ public sealed class AgentDeliveryService(
     IAgentRunLog log,
     AgentDeliveryTiming timing,
     RepositorySyncTiming syncTiming,
-    TimeProvider clock)
+    TimeProvider clock,
+    IServiceScopeFactory scopes)
 {
     /// <summary>The Information event of an attempt that ended; the detail is the status and the failure code.</summary>
     public const string FinishedEvent = "Delivery.Finished";
 
-    /// <summary>How often the save of Pushed is tried when the project row changes at the same time (a sync, a settings change).</summary>
-    public const int PushedSaveAttempts = 5;
+    /// <summary>
+    /// How often a save that also queues the sync (Pushed, Conflict) is tried when the project row changes at the same time.
+    /// </summary>
+    public const int SaveWithSyncAttempts = 5;
 
     /// <summary>The wait before the base files are read a second time.</summary>
     public static readonly TimeSpan BuildAgainDelay = TimeSpan.FromSeconds(3);
@@ -95,13 +99,20 @@ public sealed class AgentDeliveryService(
             {
                 return AgentDeliveryHandling.Ignored;
             }
+            catch (AgentDeliveryStoppedException stopped)
+            {
+                return await FailAsync(delivery, stopped.Failure, now, cancellationToken);
+            }
 
             if (pushed.IsFailure)
             {
-                return await FailAsync(delivery, CodeOf(pushed.Error), now, cancellationToken);
+                var failure = CodeOf(pushed.Error);
+                return failure == AgentDeliveryFailure.BranchMoved
+                    ? await RecordConflictAsync(message, now, cancellationToken)
+                    : await FailAsync(delivery, failure, now, cancellationToken);
             }
 
-            if (await RecordPushedAsync(message, now) is not { } recorded)
+            if (await SaveWithSyncAsync(message, (d, at) => d.MarkPushed(at), now) is not { } recorded)
             {
                 return AgentDeliveryHandling.Ignored;
             }
@@ -151,14 +162,14 @@ public sealed class AgentDeliveryService(
     {
         if (project.Archived
             || project.RepositoryLink is not { AllowAgentPush: true, Credential: not null } link
-            || link.Id != delivery.RepositoryLinkId)
+            || !delivery.IsFor(link))
         {
             return AgentDeliveryFailure.PushNotAllowed;
         }
 
         // DECISION (ADR 0168): the target counts too. When the default branch changed after the run, the old one is still a branch
         // the agent was never meant to push to.
-        if (delivery.Branch == link.DefaultBranch || delivery.Branch == delivery.TargetBranch)
+        if (link.IsDefaultBranch(delivery.Branch) || delivery.Branch == delivery.TargetBranch)
         {
             return AgentDeliveryFailure.DefaultBranchRefused;
         }
@@ -166,11 +177,33 @@ public sealed class AgentDeliveryService(
         return urlPolicy.EnsureAllowed(link.Url).IsFailure ? AgentDeliveryFailure.HostNotAllowed : null;
     }
 
+    /// <summary>
+    /// The project as it is stored right before the commit is sent. The writer may have waited minutes for the lock of the link (a
+    /// sync), and somebody may have switched agent push off or taken the token away meanwhile (SA-3).
+    /// </summary>
+    // DECISION (ADR 0168): read in a scope of its own, because this unit of work would answer with the project it already tracks.
+    private async Task<AgentDeliveryFailure?> CheckBeforeSendingAsync(
+        AgentDelivery delivery, RepositoryPushTarget target, CancellationToken cancellationToken)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var stored = await scope.ServiceProvider.GetRequiredService<IProjectRepository>().GetByIdAsync(delivery.ProjectId, cancellationToken);
+        return stored is null ? AgentDeliveryFailure.PushNotAllowed
+            : CheckAgain(delivery, stored) is { } refused ? refused
+            // The token that would be sent is not the one of the link any more.
+            : stored.RepositoryLink!.Credential != target.Credential ? AgentDeliveryFailure.PushNotAllowed
+            : null;
+    }
+
+    private static RepositoryPushTarget TargetOf(AgentDelivery delivery, RepositoryLink link) =>
+        new(delivery.ProjectId, link.Id, link.Url, link.DefaultBranch, link.Credential!, delivery.Branch)
+        {
+            RemoteDefaultBranch = link.RemoteDefaultBranch,
+        };
+
     private async Task<Result> PushAsync(
         AgentDelivery delivery, AgentRun run, RepositoryLink link, Func<DateTimeOffset> now, CancellationToken cancellationToken)
     {
-        var target = new RepositoryPushTarget(
-            delivery.ProjectId, link.Id, link.Url, link.DefaultBranch, link.Credential!, delivery.Branch);
+        var target = TargetOf(delivery, link);
 
         // C15: an earlier attempt may have pushed this commit, and then the base is not needed any more.
         if (delivery.CommitSha is { } known)
@@ -213,16 +246,36 @@ public sealed class AgentDeliveryService(
             {
                 throw new AgentDeliveryLostException();
             }
+
+            if (await CheckBeforeSendingAsync(delivery, target, ct) is { } refused)
+            {
+                throw new AgentDeliveryStoppedException(refused);
+            }
         }
     }
 
-    /// <summary>
-    /// Pushed and the sync request in one save (C5), on rows loaded after the push. Null when the delivery belongs to another
-    /// attempt by now. The commit is on the remote, so the stop of the Worker does not cancel this.
-    /// </summary>
-    private async Task<(AgentDelivery Delivery, Project Project)?> RecordPushedAsync(DeliverAgentRun message, Func<DateTimeOffset> now)
+    // The clone does not have the commit that moved the branch, and a new run would start from the same old base.
+    private async Task<AgentDeliveryHandling> RecordConflictAsync(
+        DeliverAgentRun message, Func<DateTimeOffset> now, CancellationToken cancellationToken)
     {
-        for (var attempt = 0; attempt < PushedSaveAttempts; attempt++)
+        cancellationToken.ThrowIfCancellationRequested();
+        if (await SaveWithSyncAsync(message, (d, at) => d.MarkConflict(at), now) is not { } recorded)
+        {
+            return AgentDeliveryHandling.Ignored;
+        }
+
+        LogFinished(recorded.Delivery);
+        return AgentDeliveryHandling.Finished;
+    }
+
+    /// <summary>
+    /// What the push told (Pushed or Conflict) and the sync request in one save (C5), on rows loaded after the push. Null when the
+    /// delivery belongs to another attempt by now. The remote has answered, so the stop of the Worker does not cancel this.
+    /// </summary>
+    private async Task<(AgentDelivery Delivery, Project Project)?> SaveWithSyncAsync(
+        DeliverAgentRun message, Func<AgentDelivery, DateTimeOffset, Result> apply, Func<DateTimeOffset> now)
+    {
+        for (var attempt = 0; attempt < SaveWithSyncAttempts; attempt++)
         {
             unitOfWork.DiscardChanges();
             var delivery = await deliveries.GetByIdAsync(message.DeliveryId, CancellationToken.None);
@@ -234,7 +287,7 @@ public sealed class AgentDeliveryService(
 
             // Read after the load: a sync that ends in between has changed the link, and then this save is lost and repeated.
             var at = now();
-            if (delivery.MarkPushed(at).IsFailure)
+            if (apply(delivery, at).IsFailure)
             {
                 return null;
             }
@@ -246,8 +299,8 @@ public sealed class AgentDeliveryService(
             }
         }
 
-        // The next attempt finds the commit at the remote head.
-        throw new InvalidOperationException("The push could not be recorded: the project kept changing.");
+        // The next attempt reads the remote head and comes to the same result.
+        throw new InvalidOperationException("The result of the push could not be recorded: the project kept changing.");
     }
 
     private async Task QueueSyncAsync(AgentDelivery delivery, Project project, DateTimeOffset now)
@@ -316,11 +369,6 @@ public sealed class AgentDeliveryService(
     {
         // A port may report the stop of the Worker as a failure of its own; that is not a failure of the delivery.
         cancellationToken.ThrowIfCancellationRequested();
-        if (failure == AgentDeliveryFailure.BranchMoved)
-        {
-            return await FinishAsync(delivery, delivery.MarkConflict(now()));
-        }
-
         return await FinishAsync(
             delivery, delivery.Fail(AgentDeliveryFailures.EndsAsFailed(failure) ? failure : AgentDeliveryFailure.Unexpected, now()));
     }

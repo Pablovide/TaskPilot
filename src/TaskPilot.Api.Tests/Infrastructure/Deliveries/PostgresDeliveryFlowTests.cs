@@ -104,6 +104,34 @@ public sealed class PostgresDeliveryFlowTests : IAsyncLifetime
     }
 
     [PostgresFact]
+    public async Task AChangeWhileThePushWaitsStopsItOnPostgres()
+    {
+        await using var h = new DeliveryHarness(database: _options);
+        var run = h.NewRun();
+        await StoreAsync(h.Person, h.Project, h.Task, run);
+        await h.EndRunAsync(run, r => r.Succeed(h.NewProposal(), h.Now));
+        var branch = BranchName.Create(DeliveryHarness.Branch).Value;
+        h.Host.WhileThePushWaits = () =>
+        {
+            // The context of the attempt tracks the project from before this sync.
+            using var other = Open();
+            var project = other.Set<Project>().Include(p => p.RepositoryLink).Single();
+            var link = project.RepositoryLink!;
+            project.MarkSyncStarted(link.Id, h.Tick());
+            project.RecordSyncSucceeded(link.Id, link.HeadCommit!, 1, [], h.Tick(), branch);
+            other.SaveChanges();
+        };
+
+        await h.RunQueueAsync();
+
+        await using var db = Open();
+        var delivery = await db.Set<AgentDelivery>().SingleAsync();
+        Assert.Equal((AgentDeliveryStatus.Failed, AgentDeliveryFailure.DefaultBranchRefused), (delivery.Status, delivery.FailureCode));
+        Assert.Equal(0, h.Host.CommitsOn(DeliveryHarness.Branch));
+        Assert.Equal(branch, (await db.Set<Project>().Include(p => p.RepositoryLink).SingleAsync()).RepositoryLink!.RemoteDefaultBranch);
+    }
+
+    [PostgresFact]
     public async Task TheBoardQueryCountDoesNotGrowWithCards()
     {
         var project = Project.Create(ProjectName.Create("Board").Value, ProjectKey.Create("BRD").Value, null, false, Now).Value;
@@ -143,7 +171,7 @@ public sealed class PostgresDeliveryFlowTests : IAsyncLifetime
         }
 
         AgentDelivery NewDelivery(TaskItem task, AgentRun run, DateTimeOffset at) => AgentDelivery.Create(
-            run.Id, task.Id, project.Id, project.RepositoryLink!.Id, BranchName.Create("work").Value, BranchName.Create("main").Value,
+            run.Id, task.Id, project.Id, project.RepositoryLink!.Id, project.RepositoryLink.Url, BranchName.Create("work").Value, BranchName.Create("main").Value,
             CommitSha.Create(new string('a', 40)).Value, CommitSubject.Create("BRD-1", "Card").Value, at).Value;
 
         async Task<(IReadOnlyList<Domain.Tasks.Queries.TaskCardReadModel> Cards, int Commands)> ReadBoardAsync()

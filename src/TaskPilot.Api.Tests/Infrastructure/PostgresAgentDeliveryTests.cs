@@ -95,6 +95,7 @@ public sealed class PostgresAgentDeliveryTests : IAsyncLifetime
         var deliveries = new AgentDeliveryRepository(read);
         var saved = (await deliveries.GetByRunAsync(delivery.AgentRunId))!;
         Assert.Equal((AgentDeliveryStatus.Delivered, Commit, 1, 1), (saved.Status, saved.CommitSha, saved.Attempt, saved.AutomaticAttempts));
+        Assert.Equal(_project.RepositoryLink.Url, saved.RepositoryUrl);
         Assert.Equal((12, pullRequest.Url), (saved.PullRequestNumber, saved.PullRequestUrl));
         Assert.Equal((_task.Id, _project.Id, link, Feature, Main), (saved.TaskItemId, saved.ProjectId, saved.RepositoryLinkId, saved.Branch, saved.TargetBranch));
         Assert.Equal(
@@ -193,7 +194,7 @@ public sealed class PostgresAgentDeliveryTests : IAsyncLifetime
     private TaskPilotDbContext Open() => new(_options!);
 
     private AgentDelivery Delivery(AgentRunId run, DateTimeOffset createdAt) => AgentDelivery.Create(
-        run, _task.Id, _project.Id, _project.RepositoryLink!.Id, Feature, Main, Base, CommitSubject.Create("DLV-1", _task.Title).Value, createdAt).Value;
+        run, _task.Id, _project.Id, _project.RepositoryLink!.Id, _project.RepositoryLink.Url, Feature, Main, Base, CommitSubject.Create("DLV-1", _task.Title).Value, createdAt).Value;
 
     /// <summary>Stores a delivery with a cancelled run of its own: the foreign key needs the run, its state does not matter here.</summary>
     private async Task<AgentDelivery> AddAsync(DateTimeOffset? createdAt = null)

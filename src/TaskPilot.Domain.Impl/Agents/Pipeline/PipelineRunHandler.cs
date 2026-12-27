@@ -317,7 +317,7 @@ public sealed class PipelineRunHandler(
             plan,
             output => PipelineOutputValidator.Implementer(output)
                 ?? (PipelineOutputValidator.Question(output.MissingContext) is null
-                    ? Apply(output.Edits, files, execution.RefusesCiFiles).Error
+                    ? Apply(output.Edits, files, execution.WillBePushed).Error
                     : null),
             cancellationToken);
         if (call.Outcome is { } ended)
@@ -510,11 +510,11 @@ public sealed class PipelineRunHandler(
         return null;
     }
 
-    // DECISION (G6): only a new answer of the implementer meets the CI rule. Edits that are recorded already were valid when they were
+    // DECISION (G6): only a new answer of the implementer meets the rules of a push. Edits that are recorded already were valid when they were
     // made; if agent push was turned on since, the change builder refuses them with the code that says why, not this run.
     private EditSetResult Apply(
-        IReadOnlyList<ProposedEdit?> edits, IReadOnlyList<RepositoryFileState> files, bool refuseCiFiles = false) =>
-        EditSet.Apply(edits, files, options.MaxEditBytes, options.WholeFileMaxBytes, refuseCiFiles);
+        IReadOnlyList<ProposedEdit?> edits, IReadOnlyList<RepositoryFileState> files, bool willBePushed = false) =>
+        EditSet.Apply(edits, files, options.MaxEditBytes, options.WholeFileMaxBytes, willBePushed);
 
     private async Task<(IReadOnlyList<RepositoryFileState>? Files, AgentRunOutcome? Failure)> ReadFilesAsync(
         Execution execution, CancellationToken cancellationToken)
@@ -683,8 +683,8 @@ public sealed class PipelineRunHandler(
 
         public Project Project { get; } = project;
 
-        /// <summary>G6: with agent push on, the edits will be pushed, so CI files are refused. Read when the run starts.</summary>
-        public bool RefusesCiFiles { get; } = project.RepositoryLink is { AllowAgentPush: true };
+        /// <summary>G6: with agent push on, the edits will be pushed, so <see cref="EditSet"/> has more rules. Read when the run starts.</summary>
+        public bool WillBePushed { get; } = project.RepositoryLink is { AllowAgentPush: true };
 
         public string TaskKey { get; } = $"{project.Key.Value}-{context.Task.Number}";
 

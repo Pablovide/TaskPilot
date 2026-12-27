@@ -23,13 +23,14 @@ public static class EditSet
     /// (the handler reads the plan's files to change only).</param>
     /// <param name="maxEditBytes">The cap of <c>PipelineOptions.MaxEditBytes</c>.</param>
     /// <param name="wholeFileMaxBytes">The cap of <c>PipelineOptions.WholeFileMaxBytes</c>.</param>
-    /// <param name="refuseCiFiles">True when the change will be pushed (G6): the paths of <see cref="CiPaths"/> are refused.</param>
+    /// <param name="willBePushed">True when the change will be pushed (G6): the paths of <see cref="CiPaths"/> are refused, and so is a
+    /// path that is a file and a folder in the same change, which the commit cannot carry.</param>
     public static EditSetResult Apply(
         IReadOnlyList<ProposedEdit?> edits,
         IReadOnlyList<RepositoryFileState> files,
         int maxEditBytes,
         int wholeFileMaxBytes = PipelineOptions.DefaultWholeFileMaxBytes,
-        bool refuseCiFiles = false)
+        bool willBePushed = false)
     {
         ArgumentNullException.ThrowIfNull(edits);
         ArgumentNullException.ThrowIfNull(files);
@@ -61,7 +62,7 @@ public static class EditSet
                 return Fail(number, edit.Path, pathRule);
             }
 
-            if (refuseCiFiles && CiPaths.IsCiFile(edit.Path))
+            if (willBePushed && CiPaths.IsCiFile(edit.Path))
             {
                 return Fail(number, edit.Path, "CI files cannot be edited, because the change is pushed to the repository; leave this file as it is");
             }
@@ -114,9 +115,37 @@ public static class EditSet
             changes.Add(new FileChange(path, kind, original, final, count));
         }
 
+        if (willBePushed && FileAndFolder(changes) is var (parent, below))
+        {
+            var last = edits.Count;
+            while (edits[last - 1]!.Path != below.Path && edits[last - 1]!.Path != parent.Path)
+            {
+                last--;
+            }
+
+            return Fail(last, edits[last - 1]!.Path, $"{EditPaths.Display(parent.Path)} is a file and also the folder of "
+                + $"{EditPaths.Display(below.Path)} in this change, which cannot be pushed; leave the existing one and give the new one another name");
+        }
+
         // DECISION: an edit set whose net effect is empty is refused (an empty patch is no proposal). Rejected: succeeding with an
         // empty diff, which ChangeProposal refuses anyway.
         return changes.Count == 0 ? EditSetResult.Invalid("edits: the edits change nothing", null) : EditSetResult.Valid(changes);
+    }
+
+    /// <summary>The first change whose path is also a parent of another change (a file replaced by a folder, or the reverse).</summary>
+    // DECISION (ADR 0168): only paths of the change itself are compared. The reader answers Missing for a folder and for a path below
+    // a file, so a clash with a file nobody edits is still found only by the writer.
+    private static (FileChange File, FileChange Below)? FileAndFolder(List<FileChange> changes)
+    {
+        foreach (var file in changes)
+        {
+            if (changes.Find(other => other.Path.StartsWith(file.Path + "/", StringComparison.Ordinal)) is { } below)
+            {
+                return (file, below);
+            }
+        }
+
+        return null;
     }
 
     private static string? StatusRule(RepositoryFileState state) => state.Status switch
