@@ -12,6 +12,7 @@ using TaskPilot.Domain.Projects.Projects;
 using TaskPilot.Domain.Projects.Repositories;
 using TaskPilot.Domain.Projects.Access;
 using TaskPilot.Domain.Tasks;
+using TaskPilot.Domain.Tasks.Activity;
 using TaskPilot.Domain.Tasks.Commands;
 using TaskPilot.Domain.Tasks.Queries;
 using TaskPilot.Domain.Tasks.TaskItems;
@@ -141,7 +142,7 @@ public sealed class DoneMovePipelineTests
             Projects.Items.Add(Project);
             Broker = new Broker(Log);
             _messages = new PostCommitMessages(Broker, Broker, NullLogger<PostCommitMessages>.Instance);
-            _handler = new QueueRepositorySyncOnTaskDone(Projects, Tasks, _messages, new RepositorySyncTiming(TimeSpan.FromMinutes(10), TimeSpan.FromSeconds(2)));
+            _handler = new QueueRepositorySyncOnTaskDone(Projects, Tasks, new Activity(), _messages, new RepositorySyncTiming(TimeSpan.FromMinutes(10), TimeSpan.FromSeconds(2)));
             Inner = new Inner(this);
             Unit = new PostCommitUnitOfWork(Inner, _messages);
             OtherMessages = new PostCommitMessages(Broker, Broker, NullLogger<PostCommitMessages>.Instance);
@@ -227,6 +228,12 @@ public sealed class DoneMovePipelineTests
         public Task DispatchAsync(SyncRepository message, CancellationToken cancellationToken = default) { log.Add(nameof(SyncRepository)); Messages.Add(message); return Fail ? Task.FromException(new InvalidOperationException("broker")) : Task.CompletedTask; }
         public Task DispatchAsync(DeleteRepositoryClone message, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task DispatchAsync(AgentRunId agentRunId, int attempt, CancellationToken cancellationToken = default) => Task.CompletedTask;
+    }
+
+    private sealed class Activity : IActivityEntryRepository
+    {
+        public Task AddAsync(ActivityEntry entry, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task<IReadOnlyList<ActivityEntry>> GetByTaskAsync(TaskItemId taskItemId, int skip = 0, int take = 50, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<ActivityEntry>>([]);
     }
 
     private sealed class InMemoryTaskRepository : ITaskItemRepository

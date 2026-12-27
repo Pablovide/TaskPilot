@@ -4,8 +4,10 @@ using TaskPilot.Domain.Common.Primitives;
 using TaskPilot.Domain.Common.ValueObjects;
 using TaskPilot.Domain.Projects.Projects;
 using TaskPilot.Domain.Projects.Repositories;
+using TaskPilot.Domain.Tasks.Activity;
 using TaskPilot.Domain.Tasks.TaskItems;
 using TaskPilot.Domain.Tests.Projects.Projects;
+using TaskPilot.Domain.Tests.Tasks.Activity;
 using TaskPilot.Domain.Tests.Tasks.Commands.Fakes;
 using TaskStatus = TaskPilot.Domain.Tasks.TaskItems.TaskStatus;
 
@@ -17,6 +19,7 @@ public sealed class QueueRepositorySyncOnTaskDoneTests
     private static readonly RepositorySyncTiming Timing = new(TimeSpan.FromMinutes(10), TimeSpan.FromSeconds(2));
     private readonly FakeProjectRepository _projects = new();
     private readonly FakeTaskItemRepository _tasks = new();
+    private readonly FakeActivityEntryRepository _activity = new();
     private readonly Messages _messages = new();
 
     private (Project Project, TaskItem Task) Setup(bool linked = true)
@@ -29,7 +32,7 @@ public sealed class QueueRepositorySyncOnTaskDoneTests
         return (project, task);
     }
 
-    private QueueRepositorySyncOnTaskDone Sut => new(_projects, _tasks, _messages, Timing);
+    private QueueRepositorySyncOnTaskDone Sut => new(_projects, _tasks, _activity, _messages, Timing);
 
     private static TaskStatusChanged Done(TaskItem task) => new(task.Id, TaskStatus.Review, TaskStatus.Done,
         Actor.Human(UserId.New()), Now);
@@ -44,6 +47,7 @@ public sealed class QueueRepositorySyncOnTaskDoneTests
         Assert.Equal(SyncStatus.Queued, project.RepositoryLink!.SyncStatus);
         Assert.Same(project, Assert.Single(_projects.Updated));
         Assert.Equal(new SyncRepository(project.Id, project.RepositoryLink.Id, Now), Assert.Single(_messages.Syncs));
+        AssertRequested(task, coalesced: false);
     }
 
     [Fact]
@@ -56,6 +60,7 @@ public sealed class QueueRepositorySyncOnTaskDoneTests
         Assert.Empty(_projects.Updated);
         Assert.Empty(_messages.Syncs);
         Assert.Null(project.RepositoryLink);
+        Assert.Empty(_activity.Entries);
     }
 
     [Fact]
@@ -68,6 +73,7 @@ public sealed class QueueRepositorySyncOnTaskDoneTests
 
         Assert.Empty(_projects.Updated);
         Assert.Empty(_messages.Syncs);
+        Assert.Empty(_activity.Entries);
     }
 
     [Fact]
@@ -83,6 +89,7 @@ public sealed class QueueRepositorySyncOnTaskDoneTests
 
         Assert.Equal(SyncStatus.Queued, project.RepositoryLink!.SyncStatus);
         Assert.Single(_messages.Syncs);
+        AssertRequested(task, coalesced: false);
     }
 
     [Theory]
@@ -99,6 +106,7 @@ public sealed class QueueRepositorySyncOnTaskDoneTests
 
         Assert.Empty(_projects.Updated);
         Assert.Empty(_messages.Syncs);
+        AssertRequested(task, coalesced: true);
     }
 
     [Theory]
@@ -116,6 +124,7 @@ public sealed class QueueRepositorySyncOnTaskDoneTests
         Assert.Equal(SyncStatus.Queued, link.SyncStatus);
         Assert.Single(_projects.Updated);
         Assert.Single(_messages.Syncs);
+        AssertRequested(task, coalesced: false);
     }
 
     [Theory]
@@ -139,6 +148,7 @@ public sealed class QueueRepositorySyncOnTaskDoneTests
         Assert.Equal(SyncStatus.Queued, link.SyncStatus);
         Assert.Single(_projects.Updated);
         Assert.Single(_messages.Syncs);
+        AssertRequested(task, coalesced: false);
     }
 
     [Theory]
@@ -154,6 +164,27 @@ public sealed class QueueRepositorySyncOnTaskDoneTests
 
         Assert.Empty(_projects.Updated);
         Assert.Empty(_messages.Syncs);
+        Assert.Empty(_activity.Entries);
+    }
+
+    [Fact]
+    public async Task TheEntryBelongsToTheMoveAndItsActor()
+    {
+        var (_, task) = Setup();
+        var done = Done(task);
+
+        await Sut.HandleAsync(done);
+
+        var entry = Assert.Single(_activity.Entries);
+        Assert.Equal((done.ChangedBy, done.OccurredAt), (entry.Actor, entry.OccurredAt));
+        Assert.Null(entry.TokenUsage);
+    }
+
+    private void AssertRequested(TaskItem task, bool coalesced)
+    {
+        var entry = Assert.Single(_activity.Entries);
+        Assert.Equal((task.Id, ActivityType.RepositorySyncRequested), (entry.TaskItemId, entry.Type));
+        Assert.Equal(coalesced ? "{\"v\":1,\"coalesced\":true}" : "{\"v\":1,\"coalesced\":false}", entry.Data);
     }
 
     private static TaskItem AddTask(Project project) => TaskItem.Create(project.Id, TaskNumber.Create(1).Value, "Done", null,

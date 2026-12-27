@@ -14,6 +14,7 @@ import {
   column,
   createThrowawayProject,
   dragCard,
+  expandSection,
   reloadApp,
   kanbanSessions,
   openProjectBoard,
@@ -468,6 +469,11 @@ test.describe("board", () => {
     // The detail page agrees without a reload, and so does the board after one.
     await cardLink(page, card.title).click();
     await expect(page.getByRole("complementary", { name: "Task details" }).getByRole("img", { name: "Unassigned" })).toBeVisible();
+    await expandSection(page, "Activity");
+    const line = page.getByText("unassigned Ada Lovelace (moved to ToDo)");
+    await line.scrollIntoViewIfNeeded();
+    await expect(line).toBeVisible();
+    await page.screenshot({ path: path.resolve(process.cwd(), SCREENS, "timeline-unassigned.png") });
     await page.getByRole("link", { name: "Back to board" }).click();
     await expect(cardIn(page, "ToDo", card.title)).toBeVisible(); // the navigation is over: reload the board, not the task
     await reloadApp(page);

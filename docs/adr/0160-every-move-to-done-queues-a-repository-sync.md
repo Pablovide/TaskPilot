@@ -17,7 +17,7 @@ the task move's save.
 
 - `QueueRepositorySyncOnTaskDone` handles `TaskStatusChanged` only when `To` is Done. It loads the task's project. A missing task or
   project, an archived project, or a project without a repository link is a successful no-op.
-- A Queued or Syncing link that is not stale is coalesced: the handler makes no write and adds no message. Every other link state,
+- A Queued or Syncing link that is not stale is coalesced: the handler does not write the link and adds no message. Every other link state,
   including a stale Queued or Syncing link, is marked Queued with `Project.MarkSyncQueued` and adds `SyncRepository` to the
   `IPostCommitMessages` collector with the event's time.
 - The handler does not save or publish. The unit-of-work decorator publishes after a successful commit under ADR 0159. A publish
@@ -49,8 +49,6 @@ the task move's save.
   caller-specific quota. Coalescing already limits a pending link to one sync.
 - Publish directly from the handler: rejected because the handler runs before commit and the message could start work for a move
   that later rolls back. The collector from ADR 0159 provides the required after-commit behavior.
-- Add `RepositorySyncRequested` to task activity: blocked by C2 in the batch contract. The activity enum check constraint requires
-  a migration, which this workstream is not allowed to add.
 
 ## Consequences
 
@@ -67,4 +65,4 @@ the task move's save.
   not have. A hand-over is then accepted and the run fails with the same reason, before any model call.
 - Done moves have no new HTTP rate limit and may take up to the collector's existing publish bound after the commit. Broker failure
   does not change the result of the move.
-- The activity timeline does not yet show that the sync was requested because the corresponding activity type is blocked by C2.
+- The timeline shows each request, coalesced ones included ([0161](0161-timeline-entries-for-unassignment-and-done-sync.md)).

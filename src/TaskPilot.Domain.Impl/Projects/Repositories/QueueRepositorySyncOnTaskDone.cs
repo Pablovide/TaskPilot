@@ -3,15 +3,20 @@ using TaskPilot.Domain.Common.Primitives;
 using TaskPilot.Domain.Common.Results;
 using TaskPilot.Domain.Projects.Projects;
 using TaskPilot.Domain.Projects.Repositories;
+using TaskPilot.Domain.Tasks.Activity;
 using TaskPilot.Domain.Tasks.TaskItems;
 using TaskStatus = TaskPilot.Domain.Tasks.TaskItems.TaskStatus;
 
 namespace TaskPilot.Domain.Projects.Repositories;
 
-/// <summary>Queues a repository sync when a task enters Done, in the same unit of work as the move.</summary>
+/// <summary>
+/// Queues a repository sync when a task enters Done, in the same unit of work as the move, and records the request on the task's
+/// timeline, also when a pending sync already covers it.
+/// </summary>
 public sealed class QueueRepositorySyncOnTaskDone(
     IProjectRepository projects,
     ITaskItemRepository tasks,
+    IActivityEntryRepository activity,
     IPostCommitMessages messages,
     RepositorySyncTiming timing) : IDomainEventHandler<TaskStatusChanged>
 {
@@ -36,14 +41,16 @@ public sealed class QueueRepositorySyncOnTaskDone(
         }
 
         var pending = link.SyncStatus is SyncStatus.Queued or SyncStatus.Syncing;
-        if (pending && !link.IsSyncStale(domainEvent.OccurredAt, timing.StaleAfter))
+        var coalesced = pending && !link.IsSyncStale(domainEvent.OccurredAt, timing.StaleAfter);
+        if (!coalesced)
         {
-            return Result.Success();
+            project.MarkSyncQueued(link.Id, domainEvent.OccurredAt);
+            await projects.UpdateAsync(project, cancellationToken);
+            messages.Add(new SyncRepository(project.Id, link.Id, domainEvent.OccurredAt));
         }
 
-        project.MarkSyncQueued(link.Id, domainEvent.OccurredAt);
-        await projects.UpdateAsync(project, cancellationToken);
-        messages.Add(new SyncRepository(project.Id, link.Id, domainEvent.OccurredAt));
-        return Result.Success();
+        return await ActivityEntryWriter.AddAsync(
+            activity, task.Id, domainEvent.ChangedBy, ActivityType.RepositorySyncRequested,
+            ActivityData.RepositorySyncRequested(coalesced), domainEvent.OccurredAt, cancellationToken);
     }
 }

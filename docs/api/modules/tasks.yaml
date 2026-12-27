@@ -1092,6 +1092,10 @@ components:
         - `AttachmentRemoved` (actor = the human): `{attachmentId, fileName}`.
         - `AgentRunRetried` (actor = the human who retried; replaces `AgentRunQueued` / `AgentHandover`): `{runId, kind,
           previousRunId?}`.
+        Move entries (ADR 0161; all `"v": 1`):
+        - `Unassigned` (actor = who moved the task to Backlog or ToDo): `{from: ActorRef, reason: MovedToBacklog | MovedToToDo}`.
+        - `RepositorySyncRequested` (actor = the human who moved the task to Done): `{coalesced}`, true when a pending sync already
+          covered the request.
       enum:
         - TaskCreated
         - StatusChanged
@@ -1114,6 +1118,8 @@ components:
         - SummaryAdded
         - AttachmentRemoved
         - AgentRunRetried
+        - Unassigned
+        - RepositorySyncRequested
     TaskCard:
       type: object
       description: Summary projection of a task for the board (R9).

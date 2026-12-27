@@ -906,7 +906,7 @@ namespace TaskPilot.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_ActivityEntries_Tokens", "(\"TokensIn\" IS NULL AND \"TokensOut\" IS NULL) OR (\"TokensIn\" IS NOT NULL AND \"TokensOut\" IS NOT NULL)");
 
-                            t.HasCheckConstraint("CK_ActivityEntries_Type", "\"Type\" IN (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20)");
+                            t.HasCheckConstraint("CK_ActivityEntries_Type", "\"Type\" IN (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22)");
                         });
                 });
 

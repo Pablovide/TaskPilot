@@ -65,10 +65,8 @@ text of `data`.
 | 18 | `SummaryAdded` | `TaskSummaryAdded` (3.7, C14) | `summaryId` (id), `outcome` (`SummaryOutcome` name), `authorKind` (`"Human"` or `"Agent"`), `runId?` (the run of a run summary) | `{"v":1,"summaryId":"8e1f3a5c-7b29-4d60-a1c3-e5f7091b2d34","outcome":"Completed","authorKind":"Agent","runId":"5c7e1a2b-9d34-4f60-8b1e-2a3c4d5e6f70"}` |
 | 19 | `AttachmentRemoved` | `AttachmentRemoved` (ADR 0136) | `attachmentId` (id), `fileName` (string, as stored on the removed attachment) | `{"v":1,"attachmentId":"1b4d7e92-0a68-4c3f-8e5b-d2f9a1c6b377","fileName":"design.pdf"}` |
 | 20 | `AgentRunRetried` | `AgentRunQueued` with `Trigger = Retry` (ADR 0138); replaces `AgentRunQueued` / `AgentHandover` for that run; actor = the human | `runId` (id), `kind` (`"Analyst"` or `"Pipeline"`), `previousRunId?` (the retried run) | `{"v":1,"runId":"5c7e1a2b-9d34-4f60-8b1e-2a3c4d5e6f70","kind":"Pipeline","previousRunId":"0e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3a4b"}` |
-
-**Pending: two types without a value yet.** `Unassigned` (from `TaskUnassigned`, ADR 0158) and `RepositorySyncRequested` (a task moved
-to Done queued a sync) are designed but do not exist. The enum generates the check constraint `CK_ActivityEntries_Type`, so a new
-value needs a migration. Until then nothing is written for them, and no other type stands in.
+| 21 | `Unassigned` | `TaskUnassigned` (ADR 0158); actor = who moved the task, the agent for the analyst's promotion | `from` (`ref`, the former assignee), `reason` (`"MovedToBacklog"` or `"MovedToToDo"`) | `{"v":1,"from":{"kind":"Human","id":"3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10","name":"Priya Nair"},"reason":"MovedToToDo"}` |
+| 22 | `RepositorySyncRequested` | `TaskStatusChanged` into Done in a project with a repository link (ADR 0160); written by `QueueRepositorySyncOnTaskDone` | `coalesced` (boolean, true when a pending sync already covered the request, so no new one was queued) | `{"v":1,"coalesced":false}` |
 
 Decisions behind the rows:
 
@@ -199,7 +197,7 @@ GROUP BY s."Stage", s."Outcome";
 
 ## Ordering and paging
 
-`ListTaskActivity` returns newest first by `OccurredAt`, ties broken by `Id` descending, cursor-paginated. Handlers use the event's
-`OccurredAt` as the entry time. Entries that share an instant (several events of one unit of work raised at the same `now`) have no
-defined order between them, because `Id` is a random Guid; no single command raises two task events today, and the demo seeder gives
-each step its own time. A sequence column is the fix if 3.6/3.7 raise several events per command (review 1 R1-03).
+`ListTaskActivity` returns newest first by `OccurredAt`, ties broken by `Type` and then `Id`, both descending, cursor-paginated. Handlers use the event's
+`OccurredAt` as the entry time. Entries that share an instant are ordered by `Type`, the higher number as the newer one, and then by
+`Id`, a random Guid (ADR 0161). A move writes `StatusChanged` and then `Unassigned` or `RepositorySyncRequested` at one instant, so
+those lines always follow their move. Two entries of the same type and instant still have no defined order.

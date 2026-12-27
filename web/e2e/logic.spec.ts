@@ -296,6 +296,11 @@ test.describe("activity.describeActivity: one sentence per ActivityType", () => 
     ["AttachmentRemoved", "removed upload", { v: 1, attachmentId: "a1", fileName: "design.pdf" }, "removed the attachment design.pdf"],
     ["AgentRunRetried", "pipeline retry", { v: 1, runId: "r2", kind: "Pipeline", previousRunId: "r1" }, "retried the pipeline"],
     ["AgentRunRetried", "analyst retry", { v: 1, runId: "r2", kind: "Analyst" }, "retried the analyst"],
+    ["Unassigned", "moved to ToDo", { v: 1, from: ada, reason: "MovedToToDo" }, "unassigned Ada Lovelace (moved to ToDo)"],
+    ["Unassigned", "agent, moved to Backlog", { v: 1, from: { kind: "Agent" }, reason: "MovedToBacklog" }, "unassigned AI Agent (moved to Backlog)"],
+    ["Unassigned", "unknown reason", { v: 1, from: ada, reason: "Other" }, "unassigned Ada Lovelace"],
+    ["RepositorySyncRequested", "new sync", { v: 1, coalesced: false }, "requested a repository sync"],
+    ["RepositorySyncRequested", "coalesced", { v: 1, coalesced: true }, "requested a repository sync (one was already pending)"],
     ["SummaryAdded", "agent summary", { v: 1, authorKind: "Agent", runId: "r1", outcome: "Completed" }, "added a run summary (completed)"],
   ];
   for (const [type, label, data, expected] of cases) {
@@ -306,14 +311,14 @@ test.describe("activity.describeActivity: one sentence per ActivityType", () => 
     });
   }
 
-  test("all 21 ActivityTypes have a case", () => {
+  test("all 23 ActivityTypes have a case", () => {
     const all = [
       "TaskCreated", "StatusChanged", "Assigned", "Reassigned", "Blocked", "Unblocked", "CommentAdded", "AgentRunQueued",
       "RefinementEvaluated", "AgentRunStarted", "AgentRunFinished",
       "DetailsEdited", "CommentEdited", "AttachmentAdded", "LinkAdded", "LinkRemoved",
-      "AgentStageCompleted", "AgentHandover", "SummaryAdded", "AttachmentRemoved", "AgentRunRetried",
+      "AgentStageCompleted", "AgentHandover", "SummaryAdded", "AttachmentRemoved", "AgentRunRetried", "Unassigned", "RepositorySyncRequested",
     ];
-    expect(all).toHaveLength(21);
+    expect(all).toHaveLength(23);
     const covered = new Set(cases.map(([type]) => type));
     for (const type of all) expect(covered, type).toContain(type);
   });
@@ -348,6 +353,7 @@ test.describe("activity.describeActivity: one sentence per ActivityType", () => 
     expect(sentence("StatusChanged", { v: 1, from: "ToDo", to: "Nowhere" })).toBe(GENERIC_SENTENCE);
     expect(sentence("Assigned", { v: 1 })).toBe(GENERIC_SENTENCE);
     expect(sentence("Reassigned", { v: 1, from: ada })).toBe(GENERIC_SENTENCE);
+    expect(sentence("Unassigned", { v: 1, reason: "MovedToToDo" })).toBe(GENERIC_SENTENCE);
     // Types without fields keep their sentence for rows written before 3.4 (empty or non-JSON data).
     expect(sentence("Blocked", "")).toBe("flagged this as blocked");
     expect(sentence("Unblocked", "not json")).toBe("cleared the block");

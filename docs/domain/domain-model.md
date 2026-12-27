@@ -790,6 +790,13 @@ classDiagram
         LinkAdded
         LinkRemoved
         AgentRunQueued
+        AgentStageCompleted
+        AgentHandover
+        SummaryAdded
+        AttachmentRemoved
+        AgentRunRetried
+        Unassigned
+        RepositorySyncRequested
     }
     class ITaskItemRepository {
         <<port>>

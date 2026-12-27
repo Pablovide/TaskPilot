@@ -61,7 +61,9 @@ public sealed class PostgresModelTests
         var script = context.GetService<IMigrator>().GenerateScript(options: MigrationsSqlGenerationOptions.Idempotent);
 
         Assert.False(context.Database.HasPendingModelChanges());
-        Assert.EndsWith("_InitialPostgres", Assert.Single(context.Database.GetMigrations()), StringComparison.Ordinal);
+        Assert.Equal(
+            ["InitialPostgres", "ActivityTypeUnassignedAndSyncRequested"],
+            context.Database.GetMigrations().Select(m => m[(m.IndexOf('_', StringComparison.Ordinal) + 1)..]));
         Assert.DoesNotContain("xmin", script, StringComparison.Ordinal);
         Assert.DoesNotContain("\"Version\"", script, StringComparison.Ordinal);
     }

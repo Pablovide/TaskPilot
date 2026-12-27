@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
 import {
-  API, PUBLIC_REPO_URL, SYNC_TIMEOUT_MS, WORKER_CONTAINER, apiAssign, apiCreateTask, apiGetTask, apiMove, archiveProject, as,
+  API, PUBLIC_REPO_URL, SYNC_TIMEOUT_MS, WORKER_CONTAINER, apiActivity, apiAssign, apiCreateTask, apiGetTask, apiMove, archiveProject, as,
   createThrowawayProject, dockerSkipReason, handledRepositoryMessages, kanbanSessions, outboundSkipReason, repositoryPath, restoreProvider, useStubProvider,
   waitAgentRun, type Json, type KanbanSessions, type ThrowawayProject,
 } from "./support";
@@ -56,6 +56,11 @@ async function taskIn(request: APIRequestContext, projectId: string, status: Sta
   return { id, etag };
 }
 
+/** The parsed `data` of the task's entries of one type, newest first. */
+async function entries(request: APIRequestContext, taskId: string, type: string): Promise<Json[]> {
+  return (await apiActivity(request, s.ada, taskId)).filter((e) => e.type === type).map((e) => ({ ...(JSON.parse(e.data) as Json), actor: e.actor }));
+}
+
 async function getLink(request: APIRequestContext, projectId: string) {
   const res = await request.get(repositoryPath(projectId), { headers: as(s.ada) });
   expect(res.status(), await res.text()).toBe(200);
@@ -94,6 +99,9 @@ test.describe("repository sync on Done (needs outbound network)", () => {
     const link = await syncedAfter(request, project.id, project.first.lastSyncedAt);
     expect(Date.parse(link.lastSyncedAt)).toBeGreaterThan(Date.parse(project.first.lastSyncedAt));
     expect(link).toMatchObject({ headCommit: project.first.headCommit, lastSyncError: null });
+    expect(await entries(request, task.id, "RepositorySyncRequested")).toEqual([
+      { v: 1, coalesced: false, actor: expect.objectContaining({ userId: s.ada.userId }) },
+    ]);
   });
 
   test("two quick Done moves produce one sync", async ({ request }) => {
@@ -101,7 +109,7 @@ test.describe("repository sync on Done (needs outbound network)", () => {
     const project = await linkedProject(request);
     const a = await taskIn(request, project.id, "Review", "Coalesce A");
     const b = await taskIn(request, project.id, "Review", "Coalesce B");
-    // C12: counted in the Worker log, because the timeline has no entry for a sync (C2).
+    // C12: messages are counted in the Worker log; the timeline shows the requests, coalesced ones included.
     expect(handledRepositoryMessages(project.id), "only the sync of the new link").toHaveLength(1);
     const moves = await Promise.all([a, b].map((t) => apiMove(request, s.ada, t.id, t.etag, { to: "Done" })));
     for (const m of moves) expect(m.task.status).toBe("Done");
@@ -109,6 +117,8 @@ test.describe("repository sync on Done (needs outbound network)", () => {
     // A second message would follow at once: the queue is drained before the count.
     await new Promise((resolve) => setTimeout(resolve, 5_000));
     expect(handledRepositoryMessages(project.id)).toHaveLength(2);
+    const requested = (await Promise.all([a, b].map((t) => entries(request, t.id, "RepositorySyncRequested")))).flat();
+    expect(requested.map((r) => r.coalesced).sort()).toEqual([false, true]);
   });
 
   test("reopening a Done task queues no sync", async ({ request }) => {
@@ -135,6 +145,7 @@ test("Done without a repository works and syncs nothing", async ({ request }) =>
   const res = await request.get(repositoryPath(project.id), { headers: as(s.ada) });
   expect(res.status()).toBe(404);
   expect(((await res.json()) as Json).code).toBe("Projects.RepositoryNotLinked");
+  expect(await entries(request, task.id, "RepositorySyncRequested")).toEqual([]);
   if (noWorkerLog === null) {
     await new Promise((resolve) => setTimeout(resolve, 3_000));
     expect(handledRepositoryMessages(project.id)).toEqual([]);
@@ -156,6 +167,11 @@ test("every move into Backlog or ToDo unassigns the task", async ({ request }) =
     const expected = { status: to, assignee: null, assigneeDisplayName: null, workingBranch: "e2e/kept", reassignments: before.reassignments };
     expect(moved.task, `${from} -> ${to}`).toMatchObject(expected);
     expect((await apiGetTask(request, s.ada, task.id)).task, `${from} -> ${to}, read again`).toMatchObject(expected);
+    // The unassignment follows its move, although both have the same time.
+    const [last, previous] = await apiActivity(request, s.ada, task.id);
+    expect([last.type, previous.type], `${from} -> ${to}, timeline`).toEqual(["Unassigned", "StatusChanged"]);
+    expect(last.occurredAt).toBe(previous.occurredAt);
+    expect(JSON.parse(last.data)).toMatchObject({ v: 1, from: { kind: "Human", id: s.ada.userId }, reason: to === "ToDo" ? "MovedToToDo" : "MovedToBacklog" });
   }
 });
 
@@ -167,6 +183,7 @@ test("the analyst's promotion to ToDo unassigns the task", async ({ request }) =
   expect(queued.status(), await queued.text()).toBe(202);
   expect((await waitAgentRun(request, s.ada, ((await queued.json()) as Json).id)).status).toBe("Succeeded");
   await expect.poll(async () => (await apiGetTask(request, s.ada, task.id)).task).toMatchObject({ status: "ToDo", score: 5, assignee: null });
+  expect(await entries(request, task.id, "Unassigned")).toMatchObject([{ from: { id: s.ada.userId }, reason: "MovedToToDo", actor: { kind: "Agent" } }]);
 });
 
 test.describe("agent tasks (needs outbound network)", () => {
@@ -197,6 +214,7 @@ test.describe("agent tasks (needs outbound network)", () => {
     const { task } = await apiGetTask(request, s.ada, id);
     expect(task).toMatchObject({ status: "Backlog", assignee: { kind: "Human", userId: s.ada.userId } });
     expect((task.reassignments as Json[]).at(-1)).toMatchObject({ from: { kind: "Agent" }, to: { kind: "Human", userId: s.ada.userId } });
+    expect(await entries(request, id, "Unassigned"), "the escalation is the exception").toEqual([]);
     expect((task.reassignments as Json[]).at(-1)!.contextNote).toContain("Question: Which file holds the greeting text?");
   });
 

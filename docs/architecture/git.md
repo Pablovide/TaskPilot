@@ -49,7 +49,7 @@ finished has usually been merged, so the agents should read it. The in-process h
 | State of the project | What happens |
 |---|---|
 | Archived, or no repository link | Nothing |
-| Link Queued or Syncing, and not stale | Coalesced: nothing is written, nothing is published |
+| Link Queued or Syncing, and not stale | Coalesced: the link is not written, nothing is published; the timeline entry says `coalesced` (ADR 0161) |
 | Any other link (never synced, Succeeded, Failed, or a stale Queued/Syncing) | The link goes to Queued with `Project.MarkSyncQueued`, the command of the manual sync, and one `SyncRepository` is published |
 
 - The link changes in the unit of work of the move; the message leaves after the commit through `IPostCommitMessages`

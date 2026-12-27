@@ -151,6 +151,25 @@ public class ActivityHandlersDispatchTests
     }
 
     [Fact]
+    public async Task AMoveBackWritesTheStatusChangeAndThenTheUnassignment()
+    {
+        var (provider, activity, project, tasks) = Build();
+        await using var owned = provider;
+        var human = Actor.Human(UserId.New());
+        var task = TaskItem.Create(project.Id, TaskNumber.Create(1).Value, "Title", "Description", human, 1m, Now).Value;
+        tasks.Add(task);
+        Assert.True(task.Assign(human, human, Now).IsSuccess);
+        task.ClearDomainEvents();
+        Assert.True(task.PromoteManually(Score.Create(3).Value, human, Now).IsSuccess);
+
+        await using var scope = provider.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<IDomainEventDispatcher>().DispatchAsync(task.DomainEvents);
+
+        Assert.Equal([ActivityType.StatusChanged, ActivityType.Unassigned], activity.Entries.Select(e => e.Type));
+        Assert.Equal(["v", "from", "reason"], Names(activity.Entries[1].Data));
+    }
+
+    [Fact]
     public async Task EventsRaisedByTheAggregateAreAllWrittenInOrder()
     {
         var (provider, activity, project, tasks) = Build();

@@ -6,8 +6,7 @@ Derived from `src/TaskPilot.Domain`. Source of truth is the EF Core Fluent API i
 
 Known gaps, found during the PostgreSQL migration and pre-dating it (unrelated to the database engine; not fixed by that batch,
 see `docs/orchestration/postgres-migration/status.md` DECISION L8): missing columns `AiProviderConfigs.CredentialKind`,
-`AiProviderConfigs.MaxUsdPerCall`, `AgentRuns.ReportedCostUsd`; `ActivityEntries`' type-check range below is documented as 0..14
-but is actually 0..20.
+`AiProviderConfigs.MaxUsdPerCall`, `AgentRuns.ReportedCostUsd`.
 
 ## 1. Conventions (implemented in `Persistence/Conventions`)
 
@@ -62,7 +61,7 @@ migration are history: the migrations they describe were replaced by the single 
 | Reassignments | Id, TaskItemId, From (FromKind, FromUserId), To (ToKind, ToUserId), ContextNote varchar(4000) NULL (ADR 0137), Instruction varchar(4000) NULL, Branch varchar(255), By (ByKind, ByUserId), At | FK TaskItemId CASCADE; IX TaskItemId, FromUserId, ToUserId, ByUserId; CK From, To, By |
 | Checkpoints | Id, TaskItemId, Kind smallint, Note varchar(4000), Author (AuthorKind, AuthorUserId), At | FK TaskItemId CASCADE; IX TaskItemId, AuthorUserId; CK Kind, Author |
 | TaskSummaries | Id, TaskItemId, Author (AuthorKind, AuthorUserId), Body varchar(4000) (3.7, was unlimited), Outcome smallint, At, RunId uuid NULL (3.7, C15: the pipeline run the summary closes; no FK, Tasks never references the Agents tables) | FK TaskItemId CASCADE; IX TaskItemId, AuthorUserId, RunId; CK Outcome, Author |
-| **ActivityEntries** R (append-only) | Id, TaskItemId, Actor (ActorKind, ActorUserId), Type smallint, Data text, TokensIn bigint NULL, TokensOut bigint NULL, Model varchar(200) NULL, EstimatedCostUsd numeric(18,6) NULL (R12, task 3.5a), OccurredAt | FK TaskItemId -> TaskItems NO ACTION; IX (TaskItemId, OccurredAt DESC); IX ActorUserId; CK Type (0..14: ActivityType, migration `ActivityTypeAppend`, task 3.4), Actor; CK tokens both NULL or both set; CK EstimatedCostUsd NULL or >= 0 |
+| **ActivityEntries** R (append-only) | Id, TaskItemId, Actor (ActorKind, ActorUserId), Type smallint, Data text, TokensIn bigint NULL, TokensOut bigint NULL, Model varchar(200) NULL, EstimatedCostUsd numeric(18,6) NULL (R12, task 3.5a), OccurredAt | FK TaskItemId -> TaskItems NO ACTION; IX (TaskItemId, OccurredAt DESC); IX ActorUserId; CK Type (0..22: ActivityType, last widened by the migration `ActivityTypeUnassignedAndSyncRequested`, ADR 0161), Actor; CK tokens both NULL or both set; CK EstimatedCostUsd NULL or >= 0 |
 
 ### agents (6)
 

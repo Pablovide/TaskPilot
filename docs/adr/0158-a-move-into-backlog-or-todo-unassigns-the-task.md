@@ -45,6 +45,5 @@ delegated it, with the agent's question as the note.
 - `RetryAgentRun` answers `Tasks.AgentNotAssigned` once a human has moved the task back, because the agent no longer has it. A new
   hand-over is the way to continue.
 - Moves with an active run stay refused (ADR 0135), so a run never loses its assignee to a human move.
-- **Pending:** the timeline does not show the unassignment yet. The activity type `Unassigned` needs a new value in the check constraint
-  `CK_ActivityEntries_Type`, that is, a migration, which this batch may not make. The event is raised and has no handler.
+- The timeline shows the unassignment with the activity type `Unassigned` ([0161](0161-timeline-entries-for-unassignment-and-done-sync.md)).
 - Tasks stored before this change keep their assignee until their next move.

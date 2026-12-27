@@ -13,6 +13,7 @@ using TaskPilot.Domain.Projects.Projects;
 using TaskPilot.Domain.Projects.Repositories;
 using TaskPilot.Domain.Projects.Access;
 using TaskPilot.Domain.Tasks;
+using TaskPilot.Domain.Tasks.Activity;
 using TaskPilot.Domain.Tasks.Commands;
 using TaskPilot.Domain.Tasks.Queries;
 using TaskPilot.Domain.Tasks.TaskItems;
@@ -265,7 +266,7 @@ public sealed class PostgresPersistenceTests : IAsyncLifetime
             concurrentProject.MarkSyncQueued(concurrentProject.RepositoryLink!.Id, Now.AddSeconds(1));
             Assert.True((await Unit(other).SaveCheckedAsync()).IsSuccess);
         });
-        var handler = new QueueRepositorySyncOnTaskDone(projectRepo, tasks, messages, new RepositorySyncTiming(TimeSpan.FromMinutes(10), TimeSpan.FromSeconds(2)));
+        var handler = new QueueRepositorySyncOnTaskDone(projectRepo, tasks, new ActivityEntryRepository(db), messages, new RepositorySyncTiming(TimeSpan.FromMinutes(10), TimeSpan.FromSeconds(2)));
         var inner = new EfUnitOfWork(db, new OneHandler(handler));
         var unit = new PostCommitUnitOfWork(inner, messages);
         var access = new OpenProjectAccess();
@@ -283,6 +284,32 @@ public sealed class PostgresPersistenceTests : IAsyncLifetime
         Assert.Equal(SyncStatus.Queued, savedProject!.RepositoryLink!.SyncStatus);
         Assert.Equal(Now.AddSeconds(1), savedProject.RepositoryLink.SyncStateChangedAt);
         Assert.Empty(broker.Messages); // the second attempt found the other writer's Queued link and coalesced
+        // The entry of the attempt that was rolled back is gone: one line, and it tells the outcome of the attempt that committed.
+        var requested = Assert.Single(await new ActivityEntryRepository(check).GetByTaskAsync(task.Id));
+        Assert.Equal((ActivityType.RepositorySyncRequested, "{\"v\":1,\"coalesced\":true}"), (requested.Type, requested.Data));
+    }
+
+    [PostgresFact]
+    public async Task EntriesOfOneMoveKeepAFixedOrder()
+    {
+        await using var db = Open();
+        var taskId = (await db.Set<TaskItem>().AsNoTracking().FirstAsync()).Id;
+        var at = Now.AddYears(1);
+        // Ten moves, because entry ids are random: ordering by id alone would pass one pair by chance.
+        for (var i = 0; i < 10; i++)
+        {
+            foreach (var type in new[] { ActivityType.Unassigned, ActivityType.StatusChanged })
+            {
+                db.Add(ActivityEntry.Create(taskId, Actor.Agent(), type, "{\"v\":1}", null, at.AddMinutes(i)).Value);
+            }
+        }
+
+        await db.SaveChangesAsync();
+
+        var listed = (await new TaskReadStore(db).ListActivityAsync(taskId.Value, Guid.Empty, true, 0, 20, default))!;
+        var expected = Enumerable.Repeat(new[] { ActivityType.Unassigned, ActivityType.StatusChanged }, 10).SelectMany(t => t).ToArray();
+        Assert.Equal(expected, listed.Select(e => e.Type));
+        Assert.Equal(expected, (await new ActivityEntryRepository(db).GetByTaskAsync(taskId, 0, 20)).Select(e => e.Type));
     }
 
     [PostgresFact]
