@@ -27,7 +27,11 @@ stop at any point of them. Minimal is being evaluated and must not change by one
 - The architect always passes. It cannot add files to the plan's list; when one is missing its notes say so.
 - The tester validates by reading. Its text is stored as written, and the proposal and the run summary put
   `ChangeProposal.StaticValidationOnly` before it.
-- Design notes, previous design, diffs and feedback are never cut in Full. When they do not fit, the run escalates `TokenBudget`.
+- In Full the task, instruction, plan, design notes, previous design, files, diffs, implementer notes and feedback are never cut. A
+  section budget equal to the stage's share would cut them although the whole prompt fits, because the Full shares are small. The guard
+  shrinks the optional sections; when the rest does not fit, the run escalates `TokenBudget`. Minimal keeps its section budgets.
+- The summary of a Full run has the ending, the counters and the run facts before the long texts, and the file list last, because the
+  cut at 4000 characters takes the end. The Minimal summary does not change.
 - A resumed Full run that needs an output it cannot read (broken JSON, or an empty design or test summary) ends Failed with the
   generic reason. No recorded stage runs again.
 

@@ -43,6 +43,24 @@ public sealed class FullPipelineRunHandlerTests
 
     private static readonly PipelineStage[] LoopStages = [P, A, I, R, A, I, R, I, R, T, I, R, T];
 
+    // A design bounce after a tester bounce.
+    private static readonly object[] TestThenDesignScript =
+    [
+        PipelineHarness.Plan(),
+        PipelineHarness.Design("FIRST-DESIGN"),
+        PipelineHarness.Edit(replace: "Hello one"),
+        PipelineHarness.Pass(),
+        PipelineHarness.TestBounce("TEST-PROBLEM"),
+        PipelineHarness.Edit(replace: "Hello two"),
+        ReviewBounce(ReviewFindingKinds.Design, "DESIGN-PROBLEM"),
+        PipelineHarness.Design("SECOND-DESIGN"),
+        PipelineHarness.Edit(replace: "Hello three"),
+        PipelineHarness.Pass(),
+        PipelineHarness.Validated(),
+    ];
+
+    private static readonly PipelineStage[] TestThenDesignStages = [P, A, I, R, T, I, R, A, I, R, T];
+
     private static ReviewerOutput ReviewBounce(ReviewFindingKinds findings, string note) =>
         new(StageOutcome.Bounce, findings, "One detail is wrong.", [new ReviewComment("README", note)]);
 
@@ -324,21 +342,22 @@ public sealed class FullPipelineRunHandlerTests
     }
 
     // Rebuilds the row a Worker crash leaves after `recorded` stages, and re-queues it as the sweeper does.
-    private static AgentRun Interrupted(PipelineHarness harness, int recorded, Func<int, string>? output = null)
+    private static AgentRun Interrupted(
+        PipelineHarness harness, object[] script, PipelineStage[] stages, int recorded, Func<int, string>? output = null)
     {
         var run = harness.Queue(profile: PipelineProfile.Full);
         PipelineHarness.Ok(run.Start(harness.Now()));
         PipelineHarness.Ok(run.RecordBase(PipelineHarness.DefaultCommit, BranchName.Create(PipelineHarness.WorkingBranch).Value));
         for (var i = 0; i < recorded; i++)
         {
-            var (outcome, findings) = LoopScript[i] switch
+            var (outcome, findings) = script[i] switch
             {
                 ReviewerOutput review => (review.Outcome, review.Findings),
                 TesterOutput validation => (validation.Outcome, ReviewFindingKinds.None),
                 _ => (StageOutcome.Pass, ReviewFindingKinds.None),
             };
-            var json = output?.Invoke(i) ?? JsonSerializer.Serialize(LoopScript[i], LoopScript[i].GetType(), LlmJson.Options);
-            PipelineHarness.Ok(run.RecordStage(LoopStages[i], json, outcome, findings, harness.Client.Usage, harness.Now()));
+            var json = output?.Invoke(i) ?? JsonSerializer.Serialize(script[i], script[i].GetType(), LlmJson.Options);
+            PipelineHarness.Ok(run.RecordStage(stages[i], json, outcome, findings, harness.Client.Usage, harness.Now()));
         }
 
         PipelineHarness.Ok(run.Interrupt(harness.Now()));
@@ -346,30 +365,47 @@ public sealed class FullPipelineRunHandlerTests
         return run;
     }
 
-    public static TheoryData<int> CutPoints => new(Enumerable.Range(1, LoopStages.Length));
+    /// <summary>The script (true: the design bounce after the tester bounce) and the number of recorded stages.</summary>
+    public static TheoryData<bool, int> CutPoints
+    {
+        get
+        {
+            var data = new TheoryData<bool, int>();
+            foreach (var testFirst in new[] { false, true })
+            {
+                for (var recorded = 1; recorded <= (testFirst ? TestThenDesignStages : LoopStages).Length; recorded++)
+                {
+                    data.Add(testFirst, recorded);
+                }
+            }
+
+            return data;
+        }
+    }
 
     [Theory]
     [MemberData(nameof(CutPoints))]
-    public async Task FullResumeAfterEachRecordedStageMatchesAnUninterruptedRun(int recorded)
+    public async Task FullResumeAfterEachRecordedStageMatchesAnUninterruptedRun(bool testFirst, int recorded)
     {
+        var (script, stages) = testFirst ? (TestThenDesignScript, TestThenDesignStages) : (LoopScript, LoopStages);
         var whole = new PipelineHarness();
         whole.Memory.Text = "Latest hand-over.";
-        whole.Client.Script(LoopScript);
+        whole.Client.Script(script);
         var expected = await RunFullAsync(whole);
         Assert.Equal(AgentRunStatus.Succeeded, expected.Status);
-        Assert.Equal(LoopStages.Length, whole.Client.Requests.Count);
+        Assert.Equal(stages.Length, whole.Client.Requests.Count);
 
         var harness = new PipelineHarness();
         harness.Memory.Text = "Latest hand-over.";
-        harness.Client.Script(LoopScript[recorded..]);
-        var run = Interrupted(harness, recorded);
+        harness.Client.Script(script[recorded..]);
+        var run = Interrupted(harness, script, stages, recorded);
 
         await harness.ExecuteAsync(run);
 
         var row = harness.Row(run);
         Assert.Equal(AgentRunStatus.Succeeded, row.Status);
         Assert.Equal(2, row.Attempt);
-        AssertStages(row, LoopStages);
+        AssertStages(row, stages);
         var remaining = whole.Client.Requests.Skip(recorded).ToList();
         Assert.Equal(remaining.Count, harness.Client.Requests.Count);
         for (var i = 0; i < remaining.Count; i++)
@@ -412,7 +448,7 @@ public sealed class FullPipelineRunHandlerTests
         {
             var harness = new PipelineHarness();
             harness.Client.Script(LoopScript);
-            var run = Interrupted(harness, recorded, i => i == broken
+            var run = Interrupted(harness, LoopScript, LoopStages, recorded, i => i == broken
                 ? bad
                 : JsonSerializer.Serialize(LoopScript[i], LoopScript[i].GetType(), LlmJson.Options));
 
@@ -612,5 +648,122 @@ public sealed class FullPipelineRunHandlerTests
         Assert.Contains("END-OF-DESIGN", Section(second, "design"), StringComparison.Ordinal);
         Assert.Contains("END-OF-PROBLEM", Section(second, "test-feedback"), StringComparison.Ordinal);
         Assert.Contains(PromptBuilder.TruncatedMarker, Section(second, "repository-context"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task FullLateArchitectStillReceivesTheWholeTaskInstructionAndPlan()
+    {
+        // R1-01: the seeded budget, a long plan and three design bounces. The late calls fit, so nothing required may be cut.
+        var plan = PipelineHarness.Plan() with { Plan = "BEGIN-PLAN " + new string('p', 5800) + " END-PLAN" };
+        var harness = new PipelineHarness(description: "BEGIN-TASK " + new string('d', 400) + " END-TASK");
+        harness.Client.Usage = TokenUsage.Create(3000, 500).Value;
+        var bounce = ReviewBounce(ReviewFindingKinds.Design, "DESIGN-PROBLEM");
+        harness.Client.Script(
+            plan, PipelineHarness.Design(), PipelineHarness.Edit(), bounce, bounce, bounce, PipelineHarness.Pass(), PipelineHarness.Validated());
+
+        var row = await RunFullAsync(harness, budget: 50_000);
+
+        Assert.Equal(AgentRunStatus.Succeeded, row.Status);
+        Assert.Equal(3, row.ReviewCycles);
+        Assert.Equal(4, harness.Client.RequestsOf<ArchitectOutput>().Count);
+        foreach (var (stage, request) in harness.Client.Requests)
+        {
+            Assert.Contains("END-TASK", Section(request, "task"), StringComparison.Ordinal);
+            Assert.Contains(PipelineHarness.Instruction, Section(request, "instruction"), StringComparison.Ordinal);
+            if (stage != typeof(PlannerOutput))
+            {
+                Assert.Contains("END-PLAN", Section(request, "plan"), StringComparison.Ordinal);
+                Assert.Contains("Files to change: README", Section(request, "plan"), StringComparison.Ordinal);
+            }
+
+            if (stage == typeof(ReviewerOutput) || stage == typeof(TesterOutput))
+            {
+                Assert.Contains("Changed the greeting.", Section(request, "implementer-notes"), StringComparison.Ordinal);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task FullBudgetTooSmallForTheRequiredSectionsEscalatesTokenBudget()
+    {
+        // About 750 tokens of task text: the planner and the architect fit, the implementer (4096 output tokens reserved) does not.
+        var harness = new PipelineHarness(description: "BEGIN-TASK " + new string('d', 3000) + " END-TASK");
+        harness.Client.Script(
+            PipelineHarness.Plan(), PipelineHarness.Design(), PipelineHarness.Edit(), PipelineHarness.Pass(), PipelineHarness.Validated());
+
+        var row = await RunFullAsync(harness, budget: 6_000);
+
+        Assert.Equal((AgentRunStatus.Escalated, EscalationKind.TokenBudget), (row.Status, row.EscalationKind));
+        Assert.Equal(AgentRunReasons.TokenBudgetExceeded, row.FailureReason);
+        Assert.Null(row.Proposal);
+        AssertStages(row, P, A);
+        Assert.All(harness.Client.Requests, r => Assert.Contains("END-TASK", Section(r.Request, "task"), StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task MinimalSectionBudgetsAreUnchanged()
+    {
+        // F0: Minimal keeps cutting its sections to the stage's share. The goldens use a budget where nothing is cut.
+        var plan = PipelineHarness.Plan() with { Plan = "BEGIN-PLAN " + new string('p', 5800) + " END-PLAN" };
+        var harness = new PipelineHarness(description: "BEGIN-TASK " + new string('d', 3000) + " END-TASK");
+        harness.Client.Script(plan, PipelineHarness.Edit() with { Notes = new string('n', 2000) }, PipelineHarness.Pass());
+        var run = harness.Queue(budget: 7_000);
+
+        await harness.ExecuteAsync(run);
+
+        var lengths = harness.Client.Requests.Select(r => string.Join(
+            ' ', Names(r.Request).Select(n => $"{n}={Section(r.Request, n).Length}")));
+        Assert.Equal(
+            [
+                "task=129 conversation=47 repository-context=129 memory=23 instruction=76",
+                "task=3114 repository-context=129 memory=23 instruction=76 plan=64 files=151",
+                "task=3114 repository-context=129 memory=23 instruction=76 plan=5943 diff=122 implementer-notes=2036 changed-files=79",
+            ],
+            lengths);
+    }
+
+    [Fact]
+    public async Task FullStagesUseTheirOwnOutputCapsAndBudgetShares()
+    {
+        var harness = new PipelineHarness
+        {
+            Options = PipelineOptions.Default with
+            {
+                PlannerMaxOutputTokens = 1100,
+                ArchitectMaxOutputTokens = 1200,
+                ImplementerMaxOutputTokens = 1300,
+                ReviewerMaxOutputTokens = 1400,
+                TesterMaxOutputTokens = 1500,
+            },
+        };
+        harness.Client.Script(
+            PipelineHarness.Plan(), PipelineHarness.Design(), PipelineHarness.Edit(), PipelineHarness.Pass(), PipelineHarness.Validated());
+
+        await RunFullAsync(harness);
+
+        Assert.Equal([1100, 1200, 1300, 1400, 1500], harness.Client.Requests.Select(r => r.Request.MaxOutputTokens));
+
+        // 0.4 of (remaining * weight / weights still expected - output cap); every call uses 150 of the 100 000 tokens. The weights
+        // are 20/100, 15/80, 40/65, 15/25 and 10/10.
+        Assert.Equal([7_560, 7_008, 24_021, 23_332, 39_160], harness.Repository.Requests.Select(r => r.TokenBudget));
+    }
+
+    [Fact]
+    public async Task FullStageCapEscalatesStageLimitThroughTheHandler()
+    {
+        var harness = new PipelineHarness();
+        harness.Client.Script(LoopScript);
+        var run = harness.Store.Add(AgentRun.Queue(
+            harness.Task.Id, AgentRunKind.Pipeline, 100_000, RunLimits.Create(maxStageExecutions: 6, profile: PipelineProfile.Full).Value,
+            Actor.Human(harness.Delegator), harness.Now()).Value);
+
+        await harness.ExecuteAsync(run);
+
+        var row = harness.Row(run);
+        Assert.Equal((AgentRunStatus.Escalated, EscalationKind.StageLimit), (row.Status, row.EscalationKind));
+        Assert.Equal("The pipeline used all 6 allowed stage executions.", row.FailureReason);
+        AssertStages(row, LoopStages[..6]);
+        Assert.Equal(6, harness.Client.Requests.Count);
+        Assert.Null(row.Proposal);
     }
 }

@@ -184,8 +184,8 @@ public sealed class PipelineRunHandler(
 
         var sections = new List<PromptSection>
         {
-            new(PromptSectionNames.Task, PipelinePromptInput.TaskText(task, execution.TaskKey), prompt, null, IsUntrusted: true),
-            new(PipelinePromptInput.InstructionSection, PipelinePromptInput.InstructionText(task), prompt, null, IsUntrusted: true),
+            Input(execution, PromptSectionNames.Task, PipelinePromptInput.TaskText(task, execution.TaskKey), prompt),
+            Input(execution, PipelinePromptInput.InstructionSection, PipelinePromptInput.InstructionText(task), prompt),
             new(PromptSectionNames.Conversation, PipelinePromptInput.ConversationText(task), prompt, PipelinePromptInput.ConversationShrinkOrder, IsUntrusted: true),
             new(PromptSectionNames.RepositoryContext, repository, Math.Max(1, repositoryBudget), PipelinePromptInput.RepositoryShrinkOrder, IsUntrusted: true),
         };
@@ -229,9 +229,9 @@ public sealed class PipelineRunHandler(
 
         var sections = new List<PromptSection>
         {
-            new(PromptSectionNames.Task, PipelinePromptInput.TaskText(task, execution.TaskKey), prompt, null, IsUntrusted: true),
-            new(PipelinePromptInput.InstructionSection, PipelinePromptInput.InstructionText(task), prompt, null, IsUntrusted: true),
-            new(PipelinePromptInput.PlanSection, PipelinePromptInput.PlanText(plannerOutput), prompt, null, IsUntrusted: true),
+            Input(execution, PromptSectionNames.Task, PipelinePromptInput.TaskText(task, execution.TaskKey), prompt),
+            Input(execution, PipelinePromptInput.InstructionSection, PipelinePromptInput.InstructionText(task), prompt),
+            Input(execution, PipelinePromptInput.PlanSection, PipelinePromptInput.PlanText(plannerOutput), prompt),
             Required(PipelinePromptInput.FilesSection, PipelinePromptInput.FilesText(read.Files!, options.WholeFileMaxBytes)),
             new(PromptSectionNames.RepositoryContext, repository, Math.Max(1, repositoryBudget), PipelinePromptInput.RepositoryShrinkOrder, IsUntrusted: true),
         };
@@ -279,9 +279,9 @@ public sealed class PipelineRunHandler(
 
         var sections = new List<PromptSection>
         {
-            new(PromptSectionNames.Task, PipelinePromptInput.TaskText(task, execution.TaskKey), prompt, null, IsUntrusted: true),
-            new(PipelinePromptInput.InstructionSection, PipelinePromptInput.InstructionText(task), prompt, null, IsUntrusted: true),
-            new(PipelinePromptInput.PlanSection, PipelinePromptInput.PlanText(plannerOutput), prompt, null, IsUntrusted: true),
+            Input(execution, PromptSectionNames.Task, PipelinePromptInput.TaskText(task, execution.TaskKey), prompt),
+            Input(execution, PipelinePromptInput.InstructionSection, PipelinePromptInput.InstructionText(task), prompt),
+            Input(execution, PipelinePromptInput.PlanSection, PipelinePromptInput.PlanText(plannerOutput), prompt),
             new(PipelinePromptInput.FilesSection, PipelinePromptInput.FilesText(files, options.WholeFileMaxBytes), PipelinePromptInput.Unbounded, null, IsUntrusted: true),
             new(PromptSectionNames.RepositoryContext, repository, Math.Max(1, repositoryBudget), PipelinePromptInput.RepositoryShrinkOrder, IsUntrusted: true),
         };
@@ -408,9 +408,9 @@ public sealed class PipelineRunHandler(
         var repository = await RepositoryTextAsync(execution, Query(task), Hints(progress.Plan!), repositoryBudget, cancellationToken);
         var sections = new List<PromptSection>
         {
-            new(PromptSectionNames.Task, PipelinePromptInput.TaskText(task, execution.TaskKey), prompt, null, IsUntrusted: true),
-            new(PipelinePromptInput.InstructionSection, PipelinePromptInput.InstructionText(task), prompt, null, IsUntrusted: true),
-            new(PipelinePromptInput.PlanSection, PipelinePromptInput.PlanText(progress.Plan!), prompt, null, IsUntrusted: true),
+            Input(execution, PromptSectionNames.Task, PipelinePromptInput.TaskText(task, execution.TaskKey), prompt),
+            Input(execution, PipelinePromptInput.InstructionSection, PipelinePromptInput.InstructionText(task), prompt),
+            Input(execution, PipelinePromptInput.PlanSection, PipelinePromptInput.PlanText(progress.Plan!), prompt),
         };
         if (execution.IsFull)
         {
@@ -420,7 +420,7 @@ public sealed class PipelineRunHandler(
         sections.AddRange(
         [
             Required(PipelinePromptInput.DiffSection, diff),
-            new(PipelinePromptInput.ImplementerNotesSection, PipelinePromptInput.NotesText(progress.Implementation!), prompt, null, IsUntrusted: true),
+            Input(execution, PipelinePromptInput.ImplementerNotesSection, PipelinePromptInput.NotesText(progress.Implementation!), prompt),
             new(PipelinePromptInput.ChangedFilesSection, ChangedContentExcerpt.Render(changes), prompt, PipelinePromptInput.ConversationShrinkOrder, IsUntrusted: true),
             new(PromptSectionNames.RepositoryContext, repository, Math.Max(1, repositoryBudget), PipelinePromptInput.RepositoryShrinkOrder, IsUntrusted: true),
         ]);
@@ -436,6 +436,12 @@ public sealed class PipelineRunHandler(
     // C10: a section the stage cannot work without: never cut by a section budget and never shrunk (the helper's guard decides).
     private static PromptSection Required(string name, string content) =>
         new(name, content, PipelinePromptInput.Unbounded, null, IsUntrusted: true);
+
+    // The inputs both profiles have. Full never cuts them (R1-01): its smaller shares would drop them although the whole prompt fits.
+    // F0: Minimal keeps cutting them to the stage's prompt budget.
+    private static PromptSection Input(Execution execution, string name, string content, int promptBudget) => execution.IsFull
+        ? Required(name, content)
+        : new(name, content, promptBudget, null, IsUntrusted: true);
 
     private static PromptSection FeedbackSection(object feedback) => feedback is TesterOutput tester
         ? Required(PipelinePromptInput.TestFeedbackSection, PipelinePromptInput.TestFeedbackText(tester))

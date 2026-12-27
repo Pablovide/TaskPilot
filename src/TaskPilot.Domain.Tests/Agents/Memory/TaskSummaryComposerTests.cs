@@ -58,12 +58,25 @@ public sealed class TaskSummaryComposerTests
         var summary = TaskSummaryComposer.Compose(run, _task, _handover);
 
         var lines = summary.Body.Split('\n');
-        Assert.Equal("Plan: Change the greeting in README. Add an e2e note file. Keep the rest.", lines[4]);
-        Assert.Equal("Design: Keep the greeting on line one.", lines[5]);
-        Assert.StartsWith("Files: ", lines[6], StringComparison.Ordinal);
-        Assert.Equal("Review loops: 0 of 3", lines[8]);
-        Assert.Equal("Validation: " + ChangeProposal.StaticValidationOnly + " Pass. All tests pass. Read README.", lines[9]);
-        Assert.Equal("Test loops: 1 of 3", lines[10]);
+        Assert.Equal(
+            [
+                summary.Headline,
+                "Outcome: Completed",
+                "Run status: Succeeded",
+                "Review loops: 0 of 3",
+                "Test loops: 1 of 3",
+                "Tokens: 960 (input 800, output 160) of 10000",
+                "Model: qwen2.5-coder:7b",
+                "Base commit: " + PipelineRuns.Commit,
+                "Branch: tp-1-fix",
+                "Instruction: Fix the login redirect after sign-in.",
+                "Plan: Change the greeting in README. Add an e2e note file. Keep the rest.",
+                "Design: Keep the greeting on line one.",
+                "Review: Pass. The change matches the plan. No risk.",
+                "Validation: " + ChangeProposal.StaticValidationOnly + " Pass. All tests pass. Read README.",
+                "Files: README (Modify, 2 edits); docs/taskpilot-e2e.md (Create, 1 edit)",
+            ],
+            lines);
 
         // Long model text is cut; the stored summary passes the domain cap.
         var longRun = PipelineRuns.Full(_task.Id, new string('d', 6000), new string('t', 3000));
@@ -79,6 +92,43 @@ public sealed class TaskSummaryComposerTests
         var earlyBody = TaskSummaryComposer.Compose(early, _task, _handover).Body;
         Assert.Contains("\nDesign: none\n", earlyBody, StringComparison.Ordinal);
         Assert.Contains("\nValidation: none\n", earlyBody, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void FullRunSummaryKeepsTheReasonWithManyFiles()
+    {
+        static string Json(object value) => System.Text.Json.JsonSerializer.Serialize(value);
+        var edits = Json(new
+        {
+            edits = Enumerable.Range(0, 30).Select(i => new { path = $"src/{new string('f', 180)}{i}.cs", kind = "create", content = "x" }),
+            notes = string.Empty,
+        });
+        var bounce = Json(new { outcome = "bounce", testSummary = new string('t', 3000) });
+        var run = PipelineRuns.Running(_task.Id, profile: PipelineProfile.Full);
+        PipelineRuns.Stage(run, PipelineStage.Planner, Json(new { plan = new string('p', 6000) }));
+        PipelineRuns.Stage(run, PipelineStage.Architect, Json(new { designNotes = new string('d', 6000) }));
+        for (var i = 0; i < 4; i++)
+        {
+            PipelineRuns.Stage(run, PipelineStage.Implementer, edits);
+            PipelineRuns.Stage(run, PipelineStage.Reviewer, Json(new { outcome = "pass", rationale = new string('r', 3000) }));
+            PipelineRuns.Stage(run, PipelineStage.Tester, bounce, StageOutcome.Bounce);
+        }
+
+        var body = TaskSummaryComposer.Compose(run, _task, _handover).Body;
+
+        Assert.Equal(EscalationKind.TestLoopLimit, run.EscalationKind);
+        Assert.Equal(TaskSummary.BodyMaxLength, body.Length);
+        Assert.Contains("\nEscalation: TestLoopLimit. The tester bounced more than 3 times.\n", body, StringComparison.Ordinal);
+        Assert.Contains("\nTest loops: 3 of 3\n", body, StringComparison.Ordinal);
+        Assert.Contains($"\nTokens: {run.TokenUsage.Total} (", body, StringComparison.Ordinal);
+        Assert.Contains("\nModel: qwen2.5-coder:7b\n", body, StringComparison.Ordinal);
+        Assert.Contains("\nBase commit: " + PipelineRuns.Commit + "\n", body, StringComparison.Ordinal);
+        Assert.Contains("\nBranch: tp-1-fix\n", body, StringComparison.Ordinal);
+
+        // Only the file list is cut: the tester's text is still whole up to its own limit.
+        Assert.Contains("\nValidation: " + ChangeProposal.StaticValidationOnly + " Bounce. ttt", body, StringComparison.Ordinal);
+        Assert.StartsWith("Files: src/fff", body.Split('\n')[^1], StringComparison.Ordinal);
+        Assert.EndsWith("...", body, StringComparison.Ordinal);
     }
 
     [Fact]
