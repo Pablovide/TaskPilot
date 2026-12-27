@@ -57,33 +57,6 @@ public sealed class PostCommitUnitOfWorkTests
     }
 
     [Theory]
-    [MemberData(nameof(Saves))]
-    public async Task MessageIsPublishedOnlyAfterTheMoveCommits(string save)
-    {
-        var h = new Harness();
-        h.Inner.DuringSave = () => h.Messages.Add(Sync());
-
-        await h.SaveAsync(save);
-
-        Assert.Equal(["commit", nameof(SyncRepository)], h.Log);
-    }
-
-    [Theory]
-    [InlineData("Checked")]
-    [InlineData("Versioned")]
-    public async Task RolledBackMovePublishesNothing(string save)
-    {
-        var h = new Harness();
-        h.Inner.DuringSave = () => h.Messages.Add(Sync());
-        h.Inner.Outcome = Result.Failure(ConcurrencyErrors.PreconditionFailed);
-
-        Assert.Equal(ConcurrencyErrors.PreconditionFailed, (await h.SaveAsync(save)).Error);
-
-        Assert.Empty(h.Log);
-        Assert.Empty(h.Broker.Syncs);
-    }
-
-    [Theory]
     [InlineData("Checked")]
     [InlineData("Versioned")]
     public async Task FailedSaveDiscardsMessages(string save)
@@ -142,7 +115,7 @@ public sealed class PostCommitUnitOfWorkTests
 
     [Theory]
     [MemberData(nameof(Saves))]
-    public async Task BrokerFailureDoesNotFailTheDoneMove(string save)
+    public async Task FailedPublishDoesNotFailTheSave(string save)
     {
         var h = new Harness();
         h.Broker.OnSync = _ => throw new InvalidOperationException("amqp://user:secret@host");

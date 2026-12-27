@@ -90,10 +90,9 @@ public sealed class AnalystEffectsTests
     }
 
     [Fact]
-    public void AnalystPromotionUnassignsTheTask()
+    public void FirstRunReadyCreatesEvaluatedRoundAndPromotes()
     {
         var h = new AnalystHarness();
-        Ok(h.Task.Assign(Actor.Human(h.Reporter), Actor.Human(h.Reporter), Created));
 
         Assert.True(h.Script(Ready(3)).IsSuccess);
 
@@ -106,12 +105,23 @@ public sealed class AnalystEffectsTests
         Assert.Equal(h.Run.Id, round.EvaluatedByRunId);
         Assert.Equal(Rationale, round.EvaluationRationale);
         Assert.Equal(TaskStatus.ToDo, h.Task.Status);
-        Assert.Null(h.Task.Assignee);
-        Assert.Single(h.Task.DomainEvents.OfType<TaskUnassigned>());
         Assert.Equal(ScoreOf(3), h.Task.Score);
         var moved = Assert.Single(h.Task.DomainEvents.OfType<TaskStatusChanged>());
         Assert.True(moved.ChangedBy.IsAgent);
         Assert.Single(round.DomainEvents.OfType<RefinementRoundEvaluated>());
+    }
+
+    [Fact]
+    public void AnalystPromotionUnassignsTheTask()
+    {
+        var h = new AnalystHarness();
+        Ok(h.Task.Assign(Actor.Human(h.Reporter), Actor.Human(h.Reporter), Created));
+
+        Assert.True(h.Script(Ready(3)).IsSuccess);
+
+        Assert.Equal(TaskStatus.ToDo, h.Task.Status);
+        Assert.Null(h.Task.Assignee);
+        Assert.Single(h.Task.DomainEvents.OfType<TaskUnassigned>());
     }
 
     [Fact]

@@ -159,7 +159,7 @@ public sealed class ChoreographyTests
     }
 
     [Fact]
-    public async Task MissingContextEscalationHandsTheTaskBackToTheDelegator()
+    public async Task HandBackOnMissingContextBacklogAndReassignedToDelegatorWithQuestionInNote()
     {
         MoveToDoing();
         var run = Add(PipelineRuns.EscalatedMissingContext(_task.Id));
@@ -168,7 +168,6 @@ public sealed class ChoreographyTests
 
         Assert.Equal(TaskStatus.Backlog, _task.Status);
         Assert.Equal(_grace, _task.Assignee);
-        Assert.Empty(_task.DomainEvents.OfType<TaskUnassigned>());
         var back = _task.Reassignments[^1];
         Assert.Equal((Actor.Agent(), _grace, Actor.Agent()), (back.From, back.To, back.By));
         Assert.Equal("tp-1-fix", back.Branch.Value);
@@ -178,6 +177,13 @@ public sealed class ChoreographyTests
             back.ContextNote);
         Assert.Null(_followUps.For(run.Id));
         Assert.Empty(_log.Warnings);
+    }
+
+    [Fact]
+    public async Task MissingContextEscalationHandsTheTaskBackToTheDelegator()
+    {
+        await HandBackOnMissingContextBacklogAndReassignedToDelegatorWithQuestionInNote();
+        Assert.Empty(_task.DomainEvents.OfType<TaskUnassigned>());
     }
 
     [Fact]

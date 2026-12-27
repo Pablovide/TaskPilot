@@ -2,84 +2,45 @@
 
 ## Summary
 
-- Added `QueueRepositorySyncOnTaskDone`: entering Done queues the linked project's repository sync in the same unit of work. Pending
-  non-stale syncs coalesce; missing task/project/link and archived projects are successful no-ops.
-- Added a three-attempt guarded retry for Move saves that lose on optimistic concurrency. Each retry uses the original If-Match
-  version; stale task versions and persistent save conflicts return 412.
-- Activity types `RepositorySyncRequested` and `Unassigned` remain blocked by C2. No handler activity writes or schema changes were
-  added. WS2 owns the shell work and S5 reproduction.
+The accepted Done handler, retry behavior, and ADR 0160 remain unchanged. I repaired the returned test set, restored the existing named tests, and moved end-to-end move and post-commit assertions into `DoneMovePipelineTests`, where the real `TaskCommands`, `QueueRepositorySyncOnTaskDone`, `PostCommitUnitOfWork`, and `PostCommitMessages` run with in-memory repositories and a fake broker.
 
-## Files
+## Tests added
 
-- `src/TaskPilot.Domain.Impl/Projects/Repositories/QueueRepositorySyncOnTaskDone.cs`
-- `src/TaskPilot.Domain.Impl/Tasks/Commands/TaskCommands.cs`
-- `src/TaskPilot.Domain.Tests/Projects/Repositories/QueueRepositorySyncOnTaskDoneTests.cs`
-- `src/TaskPilot.Domain.Tests/Tasks/Commands/TaskCommandsTests.cs`
-- `src/TaskPilot.Domain.Tests/Tasks/Commands/Fakes/FakeServices.cs`
-- `src/TaskPilot.Domain.Tests/Tasks/TaskItems/TaskItemUnassignTests.cs`
-- `src/TaskPilot.Domain.Tests/Agents/Analyst/AnalystEffectsTests.cs`
-- `src/TaskPilot.Domain.Tests/Agents/Choreography/ChoreographyTests.cs`
-- `src/TaskPilot.Domain.Tests/Agents/Handover/AgentHandoverServiceTests.cs`
-- `src/TaskPilot.Domain.Tests/Common/Conventions/DependencyConventionTests.cs`
-- `src/TaskPilot.Api.Tests/Infrastructure/ActivityHandlersDispatchTests.cs`
-- `src/TaskPilot.Api.Tests/Infrastructure/PostCommitUnitOfWorkTests.cs`
-- `docs/adr/0160-every-move-to-done-queues-a-repository-sync.md`
-- `docs/orchestration/done-sync-unassign/status.md`
-- `docs/orchestration/done-sync-unassign/ws1-report.md`
+- `DoneMovePipelineTests.HandlerNeitherSavesNorPublishes`: verifies the handler has no unit-of-work or broker dispatcher constructor dependency, makes no save, and leaves the fake broker empty.
+- `MessageIsPublishedOnlyAfterTheMoveCommits`: performs a Review -> Done command and checks commit-before-publish ordering.
+- `RolledBackMovePublishesNothing`: exhausts three failed conditional saves and checks there is no publication.
+- `BrokerFailureDoesNotFailTheDoneMove`: verifies a broker exception does not change the successful command result.
+- `TwoDoneMovesPublishOneSync`: moves two Review tasks for one project and verifies coalescing leaves one message.
+- `DoneMoveSurvivesAConcurrentLinkWrite`: a concurrent writer queues the project link during the first save; retry succeeds and the handler coalesces the second attempt.
+- `MoveGivesUpAfterThreeConflicts`: uses a Review -> Done move, verifies three failed saves produce 412, and checks no message is published.
+- `DoneMoveSurvivesAConcurrentLinkWriteOnPostgres`: opt-in `PostgresFact` using a second DbContext to queue the link between the command load and save; it checks Done, a queued link, and at most one message. **NOT RUN** because `TASKPILOT_PG_TEST` is not configured in this worktree; the lead can run it with the stack credentials.
+- Added separate unassignment assertions for `AnalystPromotionUnassignsTheTask`, `MissingContextEscalationRaisesNoTaskUnassigned`, and `HandoverToTheAgentFromAnUnassignedToDoTaskUsesTheFirstAssignmentPath` while restoring their prior named tests.
 
-## Decisions (S and C ids)
+## Tests changed or restored
 
-- S1/C5/C6: use event time and `RepositorySyncTiming.StaleAfter`; credential absence does not stop a public-repository sync.
-- C2: do not add activity types or schema changes.
-- C3: retry the complete Move with the same expected task version up to three save attempts; persistent conflicts answer 412.
-- C4/C9: use the existing collector after commit; the existing manual sync and agent publish call sites stay unchanged.
-- D6: Move conflicts stay 412 after the last attempt. Rejected the append-only 409 because Move is conditional.
-- D7: the Projects.Repositories handler may read Tasks because the event has a task ID but no project ID; this is recorded in the module
-  dependency convention.
+- Restored `TaskCommandsTests.Operations` to include `move`, so the 404, access, archived, and stale-version theory cases cover Move again. Kept `ConcurrentWriteOnSaveIsPreconditionFailed` on its prior non-Move operation set because Move now retries; persistent Move conflicts are covered separately by `MoveGivesUpAfterThreeConflicts`.
+- Restored `MoveStatusChangeWithActiveRunReturnsAgentRunActive` with its Backlog -> ToDo case; retained the separate assigned-task case as `MoveWithAnActiveRunIsRefusedAndKeepsTheAssignee`.
+- Restored `PromoteWithAReadyRoundMovesToToDoWithItsScore`; retained the new human unassignment assertions in `HumanPromotionOfAReadyRoundUnassignsTheTask`.
+- Restored `FirstRunReadyCreatesEvaluatedRoundAndPromotes`, `HandBackOnMissingContextBacklogAndReassignedToDelegatorWithQuestionInNote`, `EscalateForMissingContextKeepsTheAssignee`, and `HandoverFirstAssignmentToAgentWritesNoPlaceholderNote`; added their distinct unassignment or handover checks under separate names.
+- Removed the old shallow handler-only versions of the six move/post-commit integration cases from the Domain test project so the required names now refer to the real combined pipeline tests.
+- Grepped every test name cited in `docs/domain/rule-coverage.md`; corrected three stale citations to match the existing `DomainImplReferencesOnlyContractsAndDependencyInjectionAbstractions`, `AssignSetsAssigneeWithoutReassignmentAndRaisesTaskAssigned`, and `EditDetailsTrimsAndStoresTitleAndDescriptionAndRaisesOneEvent` test names.
 
-## Root cause (S5)
+## Decisions
 
-S5 was not reproduced in WS1. WS2 owns shell reproduction and repair; see the WS2 report for its result.
-
-## Tests added or renamed
-
-The 22 required test names are present:
-
-`DoneQueuesASyncForALinkedProject`, `DoneWithoutALinkDoesNothing`, `DoneInAnArchivedProjectDoesNothing`,
-`LinkWithoutCredentialIsQueued`, `PendingSyncIsCoalesced` (Queued, Syncing), `StalePendingSyncIsQueuedAgain` (Queued, Syncing),
-`FinishedSyncIsQueuedAgain` (NeverSynced, Succeeded, Failed), `OtherTransitionsQueueNothing` (including Done -> ToDo and Done -> Backlog),
-`HandlerNeitherSavesNorPublishes`, `MessageIsPublishedOnlyAfterTheMoveCommits`, `RolledBackMovePublishesNothing`,
-`TwoDoneMovesPublishOneSync`, `DoneMoveSurvivesAConcurrentLinkWrite`, `DoneMoveWithAStaleTaskVersionIsStillRefused`,
-`MoveGivesUpAfterThreeConflicts`, `BrokerFailureDoesNotFailTheDoneMove`, `AnalystPromotionUnassignsTheTask`,
-`HumanPromotionOfAReadyRoundUnassignsTheTask`, `MissingContextEscalationHandsTheTaskBackToTheDelegator`,
-`MissingContextEscalationRaisesNoTaskUnassigned`,
-`HandoverToTheAgentFromAnUnassignedToDoTaskUsesTheFirstAssignmentPath`,
-`MoveWithAnActiveRunIsRefusedAndKeepsTheAssignee`.
-
-## ADRs
-
-- Added ADR 0160, Accepted: every move to Done queues one repository sync subject to coalescing, with the C3 retry and after-commit
-  publish behavior.
+- **DECISION D6:** a save conflict during Move retries the complete guarded operation up to three times with the original If-Match. A stale task version or persistent conflict returns 412; the append-only 409 response does not apply to a conditional Move.
+- **DECISION D7:** the Projects.Repositories Done handler uses the Tasks read repository because `TaskStatusChanged` contains a task id but no project id, and it must resolve the project before queuing the sync.
+- C2 stays blocked: no activity types, schema changes, or activity writes were introduced.
 
 ## Verification
 
 | Command | Result |
 |---|---|
-| `dotnet restore TaskPilot.slnx` | Passed; restored the worktree's missing NuGet assets. |
 | `dotnet build TaskPilot.slnx -c Release` | Passed, 0 warnings, 0 errors. |
 | `dotnet format TaskPilot.slnx --verify-no-changes` | Passed, exit 0. |
-| `dotnet test TaskPilot.slnx -c Release` | Passed: Domain 2439/2439; Api 924 passed, 30 skipped, 0 failed. |
+| `dotnet test TaskPilot.slnx -c Release` | Passed: Domain 2448; Api 926 passed, 31 skipped, 0 failed. |
+| Focused `DoneMovePipelineTests` | Passed: 7/7 |
+| `DoneMoveSurvivesAConcurrentLinkWriteOnPostgres` | NOT RUN: no `TASKPILOT_PG_TEST` connection string |
 
-Focused runs passed: Domain tests covering task commands, sync handler, unassignment, analyst promotion, hand-back and hand-over: 204;
-Api collector tests: 27.
+## Files and requests outside owned files
 
-## DECISION items
-
-- D6: retry a Move after a save conflict with the original If-Match; persistent conflicts remain 412.
-- D7: allow the handler's narrow Projects-to-Tasks read dependency because `TaskStatusChanged` contains no ProjectId.
-
-## Requests outside owned files
-
-- Lead: add ADR 0160 to `docs/adr/README.md`.
-- C2 migration for the two activity types remains blocked and requires a separately authorized schema change; no WS1 file requests
-  that change.
+The lead-only `docs/orchestration/done-sync-unassign/status.md` edit was removed. Please add ADR 0160 to `docs/adr/README.md` during lead integration; no other outside-file request remains.

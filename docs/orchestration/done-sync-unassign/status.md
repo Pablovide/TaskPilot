@@ -67,8 +67,3 @@ every open point is a DECISION line below. Contract: `contract.md` (section 2 ve
   919 (30 skipped), build 0 warnings. Accepted: typed `Add` overloads on `IPostCommitMessages`; messages left when the 2 s limit is
   used up are logged, not tried. Accepted consequence: Retry of an agent run on a task that a human moved back answers 409
   `Tasks.AgentNotAssigned`; the human hands the task over again. ADR rows 0158, 0159; 0017, 0029, 0086, 0106, 0127, 0135 amended.
-- DECISION D6 (WS1): an optimistic save conflict during a move retries the complete guarded operation up to three times with the
-  original If-Match value; a guard mismatch or three failed saves returns 412. Rejected: the append-only 409 after persistent
-  conflicts, because a Move is a conditional write.
-- DECISION D7 (WS1): allow the `TaskPilot.Domain.Projects.Repositories` handler to use the Tasks module's task read port; the event
-  carries a TaskItemId and no project id, so the handler must resolve the owning project before it can apply the project sync rule.

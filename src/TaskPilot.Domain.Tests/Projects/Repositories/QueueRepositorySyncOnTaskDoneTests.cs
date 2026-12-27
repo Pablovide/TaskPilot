@@ -156,31 +156,6 @@ public sealed class QueueRepositorySyncOnTaskDoneTests
         Assert.Empty(_messages.Syncs);
     }
 
-    [Fact]
-    public async Task HandlerNeitherSavesNorPublishes()
-    {
-        var (project, task) = Setup();
-
-        await Sut.HandleAsync(Done(task));
-
-        Assert.Single(_projects.Updated);
-        Assert.Single(_messages.Syncs);
-    }
-
-    [Fact]
-    public async Task TwoDoneMovesPublishOneSync()
-    {
-        var (project, first) = Setup();
-        var second = AddTask(project);
-        _tasks.Items.Add(second);
-
-        await Sut.HandleAsync(Done(first));
-        await Sut.HandleAsync(Done(second));
-
-        Assert.Single(_messages.Syncs);
-        Assert.Single(_projects.Updated);
-    }
-
     private static TaskItem AddTask(Project project) => TaskItem.Create(project.Id, TaskNumber.Create(1).Value, "Done", null,
         Actor.Human(UserId.New()), 1, ProjectBuilder.Now).Value;
 
