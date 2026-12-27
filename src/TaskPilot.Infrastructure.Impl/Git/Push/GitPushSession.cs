@@ -61,6 +61,9 @@ internal sealed class GitPushSession(HttpMessageInvoker http, GitPushTarget targ
     /// <summary>The first reason the push failed for, or null. It wins over whatever libgit2 then throws.</summary>
     public GitPushFailure? Failure { get; private set; }
 
+    /// <summary>The remote took the pack and answered: what fails after that is about its answer, not about this machine.</summary>
+    public bool Answered { get; set; }
+
     public void Fail(GitPushFailure failure) => Failure ??= failure;
 
     public static GitPushFailure FailureFor(HttpStatusCode status) => status switch

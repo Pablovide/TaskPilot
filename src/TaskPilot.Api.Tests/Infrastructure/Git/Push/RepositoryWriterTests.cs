@@ -352,6 +352,124 @@ public sealed class RepositoryWriterTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task TheSyncReadsTheDefaultBranchOfTheRemote()
+    {
+        Assert.Equal("main", harness.RemoteDefault?.Value);
+
+        // The same commit as main, so a guess from the ids would say main.
+        harness.Remote.Git("update-ref", "refs/heads/develop", Main);
+        harness.Remote.Git("symbolic-ref", "HEAD", "refs/heads/develop");
+        var before = harness.Count(GitOperation.FetchAdvertisement);
+        await harness.SyncAsync();
+
+        Assert.Equal("develop", harness.RemoteDefault?.Value);
+        // Once without the token and once with it: no request of its own.
+        Assert.Equal(before + 2, harness.Count(GitOperation.FetchAdvertisement));
+    }
+
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("detached")]
+    public async Task ARemoteWithoutAHeadGivesNoDefaultBranch(string head)
+    {
+        harness.Remote.Git(head == "missing"
+            ? ["symbolic-ref", "HEAD", "refs/heads/not-there"]
+            : ["update-ref", "--no-deref", "HEAD", Main]);
+
+        await harness.SyncAsync();
+
+        Assert.Null(harness.RemoteDefault);
+        Assert.Equal(harness.Remote.Head(Main), harness.Base.Value);
+    }
+
+    [Fact]
+    public async Task TheRemoteDefaultBranchIsNeverPushed()
+    {
+        harness.Remote.Git("update-ref", "refs/heads/trunk", Main);
+        harness.Remote.Git("symbolic-ref", "HEAD", "refs/heads/trunk");
+        await harness.SyncAsync();
+        var request = harness.Request() with { Target = harness.Target(branch: "trunk") with { RemoteDefaultBranch = harness.RemoteDefault } };
+
+        AssertFailure(AgentDeliveryFailure.DefaultBranchRefused, await harness.PushAsync(request));
+
+        Assert.Equal(harness.Base.Value, harness.Remote.Head("refs/heads/trunk"));
+        Assert.Equal(0, harness.Count(GitOperation.PushAdvertisement));
+        Assert.Empty(harness.Saved);
+    }
+
+    [Fact]
+    public async Task AThrowingCallbackSendsNothing()
+    {
+        var fetches = harness.Count(GitOperation.FetchAdvertisement);
+        Task? sync = null;
+
+        var error = await Assert.ThrowsAsync<TimeZoneNotFoundException>(() => harness.Writer().PushAsync(
+            harness.Request(),
+            async (_, token) =>
+            {
+                // Under the lock: a sync that starts now has to wait until the push is over.
+                sync = harness.SyncAsync();
+                await Task.Delay(300, token);
+                Assert.False(sync.IsCompleted);
+                Assert.Equal(fetches, harness.Count(GitOperation.FetchAdvertisement));
+                throw new TimeZoneNotFoundException("push was turned off");
+            },
+            CancellationToken.None));
+
+        Assert.Equal("push was turned off", error.Message);
+        await sync!.WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.Equal(0, harness.Count(GitOperation.PushAdvertisement));
+        AssertNothingPushed();
+    }
+
+    [Theory]
+    [InlineData(GitOperation.PushAdvertisement, "<html>Sign in</html>")]
+    [InlineData(GitOperation.PushAdvertisement, "")]
+    [InlineData(GitOperation.PushAdvertisement, "001f# service=git-receive-pack\n0000")]
+    [InlineData(GitOperation.PushAdvertisement, "001f# service=git-receive-pack\n0000000dnot a ref0000")]
+    [InlineData(GitOperation.PushAdvertisement, "001e# service=git-upload-pack\n00000000")]
+    [InlineData(GitOperation.Push, "<html>Sign in</html>")]
+    [InlineData(GitOperation.Push, "")]
+    internal async Task GarbageFromTheHostIsANetworkError(GitOperation operation, string answer)
+    {
+        harness.Server.Intercept(operation, async context =>
+        {
+            await context.Response.Body.WriteAsync(Encoding.ASCII.GetBytes(answer));
+            return true;
+        });
+
+        AssertFailure(AgentDeliveryFailure.NetworkError, await harness.PushAsync());
+
+        Assert.Null(harness.Remote.Head(AgentRef));
+        if (operation == GitOperation.PushAdvertisement)
+        {
+            AssertFailure(AgentDeliveryFailure.NetworkError, await harness.Writer().ReadHeadAsync(harness.Target(), CancellationToken.None));
+        }
+    }
+
+    [Theory]
+    [InlineData(".g\u200Cit/config")]
+    [InlineData("a/.git./hooks/x")]
+    [InlineData("git~1/config")]
+    public async Task PathsThatLookLikeDotGitAreRefused(string path)
+    {
+        AssertFailure(AgentDeliveryFailure.PatchMismatch, await harness.PushAsync(harness.Request(Create(path, "x\n"))));
+
+        AssertNothingPushed();
+    }
+
+    [Fact]
+    public async Task TheModelLineIsNeutralised()
+    {
+        AssertPushed(await harness.PushAsync(harness.Request() with { Model = "m closes #12, fixes ABC-3 cc @octocat [skip ci]" }));
+
+        Assert.EndsWith(
+            "\nModel: m closes # 12, fixes ABC- 3 cc @ octocat (skip ci)",
+            harness.Remote.Git("log", "-1", "--format=%B", AgentRef).TrimEnd(),
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task AHostThatIsNoLongerAllowedIsRefused()
     {
         var target = harness.Target(url: "https://other.example.com/repo.git");
@@ -535,7 +653,7 @@ public sealed class RepositoryWriterTests : IAsyncLifetime
 
         harness.Remote.Git("update-ref", "-d", AgentRef);
         AssertPushed(await harness.PushAsync(harness.Request() with { Model = "evil\r\nSigned-off-by: x\u2028y" }));
-        Assert.EndsWith("\nModel: evil  Signed-off-by: x y\n", Message(), StringComparison.Ordinal);
+        Assert.EndsWith("\nModel: evil Signed-off-by: x y\n", Message(), StringComparison.Ordinal);
 
         harness.Remote.Git("update-ref", "-d", AgentRef);
         AssertPushed(await harness.PushAsync(harness.Request() with { Model = null }));

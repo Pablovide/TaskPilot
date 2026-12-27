@@ -171,9 +171,18 @@ internal sealed class PinnedPushSubtransport : RpcSmartSubtransport
                 throw Failed(session, GitPushFailure.NetworkError);
             }
 
-            if (advertisement)
+            if (!advertisement)
+            {
+                session.Answered = true;
+            }
+            else if (GitAdvertisement.IsValid(content.GetBuffer().AsSpan(0, (int)content.Length), "git-receive-pack"))
             {
                 AddBase(content);
+            }
+            else
+            {
+                // libgit2 would report it like a problem of this machine.
+                throw Failed(session, GitPushFailure.NetworkError);
             }
 
             content.Position = 0;
