@@ -177,3 +177,4 @@ Status is `Accepted`, `Proposed` (awaiting confirmation by Pablo) or `Superseded
 | [0157](0157-postgresql-instead-of-sql-server.md) | PostgreSQL instead of SQL Server | Accepted |
 | [0158](0158-a-move-into-backlog-or-todo-unassigns-the-task.md) | A move into Backlog or ToDo unassigns the task | Accepted |
 | [0159](0159-post-commit-messages-of-in-process-handlers.md) | Messages of in-process handlers are published after the commit by a unit-of-work decorator | Accepted |
+| [0160](0160-every-move-to-done-queues-a-repository-sync.md) | Every move to Done queues a repository sync | Accepted |

@@ -42,6 +42,9 @@ every open point is a DECISION line below. Contract: `contract.md` (section 2 ve
 | WS | Agent | Task | Dispatch | Worktree |
 |---|---|---|---|---|
 | 0 | Claude Code | task_f53c1f2e6d34 | ctx_3fbc03f9d9ea | `done-sync-ws0` (from 742ab17) |
+| 1 | Codex | task_0e97017aa7eb | ctx_47a8c82be8c5 | `done-sync-ws1` (from 54e8ae5) |
+| 1 (send-back) | Codex | task_7caf4bb9b427 | ctx_2f94e5bc6667 | same worktree |
+| 2 (A, B) | Claude Code | task_d374400eced9 | ctx_c0302759a4ab | `done-sync-ws2` (from 54e8ae5) |
 
 ## BLOCKED
 
@@ -72,3 +75,10 @@ every open point is a DECISION line below. Contract: `contract.md` (section 2 ve
   handler, the move and the collector together. Codex itself ran without a quota error (D3).
 - WS2 parts A and B done (abcd50d, 7b57981, 110178e), waits for WS1 in the integration order. S5 cause as in `lead-notes.md`; project
   settings has the same defect with a long member list. `shell-scroll.spec.ts`: 8 of 12 fail on the base code, 12 of 12 pass after.
+- DECISION D6 (WS1 integration, c6ac10c): second pass (1f18e1a) restores the lost coverage and runs move, handler and collector together.
+  Accepted: a Move that loses three saves answers 412, not 409, because it is a conditional write; the module rule lets
+  `Projects.Repositories` read the Tasks port, because the event has no project id. The lead ran the live PostgreSQL tests, which WS1
+  could not: `DoneMoveSurvivesAConcurrentLinkWriteOnPostgres` first failed on its own setup (a reporter that is not stored), fixed by the
+  lead; it passes with the retry and fails without it. ADR row 0160.
+- DECISION D7 (WS2 A + B integration, 202eccc): merged without conflict; ADR 0161 not used, because no documented layout rule changed.
+  Build 0 warnings, format clean, Domain 2448, Api 939 with the live PostgreSQL tests. Stack rebuilt from this code for part C.
