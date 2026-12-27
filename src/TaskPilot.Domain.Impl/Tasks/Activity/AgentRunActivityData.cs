@@ -49,6 +49,7 @@ internal static class AgentRunActivityData
         string? promptTemplate,
         PipelineProfile? profile = null,
         int? reviewCycles = null,
+        int? testCycles = null,
         string? followUp = null) => Build(w =>
     {
         w.WriteString("kind", kind.ToString());
@@ -83,6 +84,12 @@ internal static class AgentRunActivityData
         if (reviewCycles is { } cycles)
         {
             w.WriteNumber("reviewCycles", cycles);
+        }
+
+        // Full runs only: a Minimal run has no tester.
+        if (testCycles is { } testLoops)
+        {
+            w.WriteNumber("testCycles", testLoops);
         }
 
         if (!string.IsNullOrWhiteSpace(followUp))

@@ -13,7 +13,7 @@ namespace TaskPilot.Domain.Tasks.Activity;
 /// <c>TokenUsage</c> is the run total, <c>Model</c> the run's last model and <c>EstimatedCostUsd</c> is the run's
 /// <c>ReportedCostUsd</c> when the provider reported one, else <see cref="ILlmPricing"/> with the configured provider kind (0 for Ollama). The actor is the event's: the agent, or the human
 /// who cancelled. The reason is the run's sanitized text (C4), never model output. A Pipeline run's entry adds
-/// <c>profile</c>, <c>reviewCycles</c> and, when a choreography step was not applied, <c>followUp</c> (C14, C16).
+/// <c>profile</c>, <c>reviewCycles</c>, <c>testCycles</c> (Full profile only) and, when a choreography step was not applied, <c>followUp</c> (C14, C16).
 /// </summary>
 public sealed class AgentRunFinishedActivityHandler(
     IActivityEntryRepository activity,
@@ -45,6 +45,7 @@ public sealed class AgentRunFinishedActivityHandler(
             domainEvent.Kind, domainEvent.To, domainEvent.EscalationKind, reason, usage, durationMs, run?.PromptTemplate,
             pipeline ? run?.Limits.Profile : null,
             pipeline ? run?.ReviewCycles : null,
+            pipeline && run?.Limits.Profile == PipelineProfile.Full ? run.TestCycles : null,
             pipeline ? followUps.For(domainEvent.RunId) : null);
 
         var created = ActivityEntry.Create(

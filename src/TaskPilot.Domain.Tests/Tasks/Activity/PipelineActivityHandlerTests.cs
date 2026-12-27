@@ -157,6 +157,38 @@ public class PipelineActivityHandlerTests
         Assert.Equal("not-applied:Tasks.Blocked", data.GetProperty("followUp").GetString());
     }
 
+    private async Task<string> FinishedDataAsync(AgentRun run)
+    {
+        var store = new RuntimeStore();
+        store.Runs[run.Id] = run;
+        var handler = new AgentRunFinishedActivityHandler(
+            _activity, new FakeAgentRunRepository(store, new RunTracking()), new Agents.Providers.FakeAiProviderRepository(),
+            new NoPricing(), new PipelineFollowUps());
+        TaskTestData.AssertSuccess(await handler.HandleAsync(run.DomainEvents.OfType<AgentRunStatusChanged>().Last()));
+        return Assert.Single(_activity.Entries).Data;
+    }
+
+    [Fact]
+    public async Task FinishedFullRunRecordsItsTestCycles()
+    {
+        var data = Parse(await FinishedDataAsync(PipelineRuns.Full(_task.Id, "SECRET-DESIGN", "SECRET-SUMMARY")));
+
+        Assert.Equal(["v", "kind", "status", "tokens", "durationMs", "profile", "reviewCycles", "testCycles"], Names(data));
+        Assert.Equal("Full", data.GetProperty("profile").GetString());
+        Assert.Equal(0, data.GetProperty("reviewCycles").GetInt32());
+        Assert.Equal(1, data.GetProperty("testCycles").GetInt32());
+        Assert.DoesNotContain("SECRET", data.GetRawText(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task FinishedMinimalRunDataIsUnchanged()
+    {
+        Assert.Equal(
+            "{\"v\":1,\"kind\":\"Pipeline\",\"status\":\"Succeeded\",\"tokens\":{\"input\":500,\"output\":100,\"total\":600},"
+            + "\"durationMs\":59000,\"profile\":\"Minimal\",\"reviewCycles\":1}",
+            await FinishedDataAsync(PipelineRuns.Succeeded(_task.Id)));
+    }
+
     [Fact]
     public async Task AgentRunFinishedAnalystDataHasNoPipelineFields()
     {
@@ -173,6 +205,7 @@ public class PipelineActivityHandlerTests
         var names = Names(Parse(Assert.Single(_activity.Entries).Data));
         Assert.DoesNotContain("profile", names);
         Assert.DoesNotContain("reviewCycles", names);
+        Assert.DoesNotContain("testCycles", names);
         Assert.DoesNotContain("followUp", names);
     }
 
