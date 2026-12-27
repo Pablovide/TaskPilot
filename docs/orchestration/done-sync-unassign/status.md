@@ -45,6 +45,8 @@ every open point is a DECISION line below. Contract: `contract.md` (section 2 ve
 | 1 | Codex | task_0e97017aa7eb | ctx_47a8c82be8c5 | `done-sync-ws1` (from 54e8ae5) |
 | 1 (send-back) | Codex | task_7caf4bb9b427 | ctx_2f94e5bc6667 | same worktree |
 | 2 (A, B) | Claude Code | task_d374400eced9 | ctx_c0302759a4ab | `done-sync-ws2` (from 54e8ae5) |
+| 2 (C) | Claude Code | task_623c2640e78e | ctx_f209efd2d5f2 | same worktree |
+| Review 1 | Claude Code | task_b8eff9b391c3 | ctx_2d11d7c7348d | `done-sync-review1` (from abae22e) |
 
 ## BLOCKED
 
@@ -87,3 +89,15 @@ every open point is a DECISION line below. Contract: `contract.md` (section 2 ve
   no forbidden file, package or raw SQL in the diff against `main`; web typecheck and build green.
 - DECISION D9 (review timing): review 1 starts while WS2 writes the specs of part C, because the product code is complete. Rejected: waiting,
   which adds only idle time; a product fix after the review is verified by the full suite in phase 6 anyway.
+- DECISION D10 (review 1 triage; 1 high, 4 low; all handled by the lead):
+  - R1-01 (high) fixed. Closing any task put the link in Queued, and the hand-over and the retry asked for a last sync in state Succeeded,
+    so agent work on every other task was refused. Both now use `HasSuccessfulSync`, as do the analyst, the pipeline and
+    the hand-over dialog; the web retry reason follows. ADR 0127 amended, rule in ADR 0160. Rejected: only documenting it, because S1 says
+    that a sync failure shows on screen 06 only.
+  - R1-02 fixed: `MoveRetryNeverAdoptsATaskVersionWrittenByAnother`. This and the R1-01 tests fail when the old behaviour is put back.
+  - R1-03 accepted and named in ADR 0160: C4 fixes the collector semantics, the stale rule recovers the link, and after R1-01 it no longer stops
+    agent work.
+  - R1-04, R1-05 fixed: git.md, ADR 0160, MoveTask, board-move.md, rule-coverage P-18 to P-21. The unassign rule is now T-41, because T-40
+    already existed.
+- Finding L1 (lead, not from this batch): the live test `AStaleExpectedVersionIsPreconditionFailedAndWritesNothing` took any seeded task and
+  failed when it was a Done one. It now picks an open task; the live class passed three runs in a row.
