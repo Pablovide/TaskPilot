@@ -241,3 +241,11 @@ G10 Docs. ADRs of section 3; 0009 marked superseded; 0108, 0110, 0126, 0132, 013
   `PullRequestPermissionDenied`, `PullRequestRejected`, `RateLimited`, `PullRequestUnavailable`. Any: `Interrupted`, `Unexpected`. Texts are fixed strings in the domain;
   the web has its own texts by code.
 - **C13 (locks).** The writer holds the per-link gate of the clone store while it reads the clone and pushes, so no sync swaps the folder under it.
+- **C14 (split of G4).** `Infrastructure.Impl` does not reference `Domain.Impl`, so the writer cannot call `EditSet`. The domain does that half: `IDeliveryChangeBuilder` (port in
+  `Domain.Contracts`, implementation in `Domain.Impl/Agents/Deliveries`) reads the base files through `IRepositoryFileReader`, applies the stored edits with `EditSet`, renders the
+  diff, compares it with the stored patch byte for byte, checks the CI paths, and returns the net changes (path, kind, old text, new text) or a failure code. `IRepositoryWriter`
+  gets those changes. It checks that the UTF-8 bytes of the old text equal the blob at the base (a byte order mark or an odd encoding must never be rewritten in silence:
+  `PatchMismatch`), checks the CI paths again, and builds the tree.
+- **C15 (known commit first).** `IRepositoryWriter` has a second operation that reads the remote head of one branch. When a delivery already has a commit id, the flow asks for the head
+  before it builds anything: equal = Pushed, without needing the base.
+- **C16 (sizes).** The answers of a receive-pack exchange get a limit of their own (16 MB), not the repository limit: they are buffered in memory.
