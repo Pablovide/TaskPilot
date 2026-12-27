@@ -114,7 +114,7 @@ public static class AgentErrors
 
     /// <summary>G3: with agent push enabled the working branch cannot be the default branch of the link (400).</summary>
     public static readonly DomainError WorkingBranchIsDefault = DomainError.Validation(
-        "Agents.WorkingBranchIsDefault", "The agent never pushes to the default branch. Choose another working branch.");
+        "Agents.WorkingBranchIsDefault", "The agent never pushes to the default branch. Hand the task over with another working branch.");
 
     /// <summary>C6: a hand-over or a run retry while the last delivery of the task is not finished (409).</summary>
     public static readonly DomainError DeliveryInProgress = DomainError.Conflict(
@@ -130,7 +130,8 @@ public static class AgentErrors
 
     /// <summary>C9: RetryAgentRunDelivery while the link of the delivery does not allow agents to push (409).</summary>
     public static readonly DomainError PushNotEnabled = DomainError.Conflict(
-        "Agents.PushNotEnabled", "Agents are not allowed to push to the linked repository.");
+        "Agents.PushNotEnabled",
+        "Agents are not allowed to push to the linked repository, or its address changed after this run. After a new address, run the agent again.");
 
     // The delivery aggregate's own guards (ADR 0164): domain only, no HTTP mapping.
     public static readonly DomainError DeliveryInvalid = DomainError.Validation(
