@@ -241,7 +241,7 @@ public sealed class PostgresPersistenceTests : IAsyncLifetime
     public async Task DoneMoveSurvivesAConcurrentLinkWriteOnPostgres()
     {
         await using var db = Open();
-        var actor = Actor.Human(UserId.New());
+        var actor = Actor.Human((await db.Set<User>().FirstAsync()).Id);
         var project = Project.Create(ProjectName.Create("Concurrent sync").Value, ProjectKey.Create("CSY").Value, null, false, Now).Value;
         project.LinkRepository(RepositoryUrl.Create("https://example.test/concurrent").Value, BranchName.Create("main").Value, null, Role.Admin, []);
         var task = TaskItem.Create(project.Id, TaskNumber.Create(1).Value, "done", null, actor, 1, Now).Value;
@@ -281,7 +281,8 @@ public sealed class PostgresPersistenceTests : IAsyncLifetime
         await using var check = Open();
         var savedProject = await new ProjectRepository(check).GetByIdAsync(project.Id);
         Assert.Equal(SyncStatus.Queued, savedProject!.RepositoryLink!.SyncStatus);
-        Assert.True(broker.Messages.Count <= 1);
+        Assert.Equal(Now.AddSeconds(1), savedProject.RepositoryLink.SyncStateChangedAt);
+        Assert.Empty(broker.Messages); // the second attempt found the other writer's Queued link and coalesced
     }
 
     [PostgresFact]
