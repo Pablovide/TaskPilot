@@ -145,3 +145,86 @@ is the way out of a `Conflict`: following the text on the screen ends in the sam
 - `dotnet format`, web lint and web build: not run.
 - Real GitHub, GitLab and Bitbucket behaviour. The adapters were read, not compared with the vendors' documentation.
 - Transport and secrets: the other review.
+
+# Cycle 2
+
+Reviewed `0f948b9..8c8fd64`, merged locally. All `src`, `web`, `db` and CI changes were read; of the documents and tests, the changed lines that
+concern the flow. The throwaway probes were deleted.
+
+**CB-1 to CB-7 and CB-9 are fixed (CB-2 except for CB-13); CB-8, CB-10 and CB-11 are accepted. New: 0 blocker, 0 major, 2 minor, 3 note.**
+Nothing here blocks the merge.
+
+## Findings of cycle 1
+
+| | State | Evidence |
+|---|---|---|
+| CB-1 | Fixed | Same probe: `Conflict syncs=1 link=Queued`, new run `Agents.DeliveredCommitNotSynced`; after a failed sync still refused; after a good one allowed. A sync that already ran during the conflict reports `Stale` and does not open the gate. Broker down: refused, and the state goes stale, so "Sync now" works |
+| CB-2 | Fixed for the three codes; rest in CB-13 | Same probe: `Failed TimedOut`, commit on the remote. The page now says that the commit may have arrived; the retry ends `Delivered` with one commit. A new run is still allowed, and its conflict now syncs |
+| CB-3 | Fixed; rest accepted (D13) | `EditSet.Apply` with push refuses file to folder and folder to file and names both paths; without push both stay valid; `dir` next to `dir-a` is not refused |
+| CB-4 | Fixed | Same probe: older delivery `Agents.DeliveryNotRetryable`, newest accepted |
+| CB-5 | Fixed (D10) | Same probe: `Agents.PushNotEnabled`; a retry accepted before the change ends `PushNotAllowed` with 0 pull request requests. Changing the URL back makes the retry work again. The page: CB-12 |
+| CB-6 | Fixed | `earlierDeliveryRun` returns the older run, with its retry. The panel polls it and names the run. Function called; the panel itself by reading, not in a browser |
+| CB-7 | Fixed | Service and variable are in `ci.yml`. The full Api suite passes with a PostgreSQL 17 of my own. The workflow itself was not run |
+| CB-8, CB-10, CB-11 | Accepted by the lead | Not reopened |
+| CB-9 | Fixed | `analyst.md:76` speaks only of analyst runs |
+
+## New findings
+
+### CB-12 (minor): after a URL change the page offers a retry that can never work, and its text says to try it
+
+- **Where:** `web/src/lib/api/delivery.ts:80` (`deliveryRetryDisabledReason` knows only the switch) and the `PushNotAllowed` text at `:23`.
+- **Scenario:** a delivery is Failed, or Pushed without its pull request. The project gets another URL and push is switched on again. D10 refuses this
+  delivery for good. The page keeps "Retry delivery" enabled. The click answers "Agents are not allowed to push to the linked repository", although the
+  settings show that they are. The way out of D10 (a new run, or a pull request by hand) is written only in the ADR.
+- **Verified:** server probe: `Agents.PushNotEnabled`. Page functions with push on: `canRetryDelivery` true, disabled reason null, text "... then retry."
+  The delivery on the wire has no URL, so the page cannot know.
+- **Smallest fix:** a text only: in the server's `PushNotEnabled` description, add that a delivery made for another repository address cannot be retried
+  and needs a new run.
+
+### CB-13 (minor): "may have arrived" is lost when the retry fails for another reason
+
+- **Where:** `web/src/lib/api/delivery.ts:94` decides by the last failure code; `AgentDeliveryMappings.cs:10` hides the saved commit id.
+- **Scenario:** the commit arrived and the answer was lost (`TimedOut`). The user retries, but the token has expired by now. The code becomes
+  `AuthenticationFailed`, and the proposal says again "This change has no pushed commit. You can apply the patch yourself.", which is false. The same
+  holds for every code that the head read or the re-check gives (`PermissionDenied`, `RepositoryNotFound`, `PushNotAllowed`).
+- **Verified:** probe: `Failed AuthenticationFailed commit known=True pushedAt= remote=1`; `proposalNote` for these four codes gives the old sentence.
+  A later retry with a good token ends `Delivered` with one commit, so only the text is wrong.
+- **Smallest fix:** a weaker sentence for every Failed delivery without a commit: "TaskPilot has not confirmed a pushed commit. Check the branch before
+  you apply the patch yourself."
+
+### Notes
+
+- **CB-14:** the migration was regenerated under a new id. A database that has already applied the one of cycle 1 stops at
+  `column "AllowAgentPush" ... already exists`. Only databases made from this unmerged branch are affected. Recreate them; say so in the hand-over.
+- **CB-15:** `web/e2e/api-delivery.spec.ts:205` still posts `/repository/sync` after the conflict. It passes (202, joined to the queued one), but the e2e
+  test would stay green if the automatic sync were lost. Removing that line makes it prove the way out. `AConflictQueuesASync` covers it below e2e.
+- **CB-16:** the page does not know the remote's default branch. For that branch the dialog promises a push and a pull request, then the server answers
+  400 at the field. The "Retry" of a run says "Choose another working branch" but has no such field; the page's own text for the link's default branch
+  ("Reassign the task to the agent with another branch") is the useful one. Nothing is pushed. By reading.
+
+## What the fixes brought in: checked and held
+
+| Area | Result |
+|---|---|
+| Shared save loop | The delivery and the project are loaded again on each try, and the message of a lost save is dropped with it. Ownership is checked again. After five losses the message is repeated, and the next attempt reads the remote again. A Worker stop before the loop loses nothing |
+| Ways out of the sync refusal | Good sync, "Sync now" after a failed or lost one, push off, another repository. The unit tests for all four pass; three states probed (CB-1) |
+| Conflict on another branch of the same task | Refused by the server until the sync, not announced by the page before the click; the 409 is shown with the state of the sync |
+| Check before the send | Reads the project in its own scope. The credential compares by its text, so an unchanged token never stops a push. The PostgreSQL test passes |
+| Links without a remote default branch | Switching push on queues one sync. No row can have push on before the upgrade, because the column is new and false. Until the sync ends only the link's name counts (D11), but a sync that ends before the send is seen |
+| Migration with data | Person, project with a synced link, task and run stored; migrated down, then `db/init/010-schema.sql` twice: no error, rows kept, `AllowAgentPush` false, `RemoteDefaultBranch` null, schema identical to a fresh database. The rows had no deliveries |
+
+## Commands
+
+| Command | Result |
+|---|---|
+| `dotnet build TaskPilot.slnx -c Release` | 0 warnings, 0 errors |
+| Domain tests | 2753 passed |
+| Api tests with PostgreSQL 17 (own container, removed) | 1273 passed, 19 skipped |
+| `npm run typecheck`, `npm run lint` | clean |
+| `logic.spec.ts` | 213 passed, with the temporary config of cycle 1 |
+
+## Not checked
+
+- The compose stack and the Playwright specs that need it: not run, another worker uses it. The new panel was not seen in a browser.
+- `dotnet format`, web build, the CI workflow, real Git services.
+- The changes for SA-4 to SA-8 were read for side effects on the flow only; their attacks belong to the other review.
