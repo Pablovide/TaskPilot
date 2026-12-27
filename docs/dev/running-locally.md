@@ -135,6 +135,18 @@ optional and is stored encrypted; it is never shown again. Linking queues a read
 named `repos` volume mounted at `/var/lib/taskpilot/repos` only in that service. The defaults are `Git__SyncTimeoutSeconds=300`
 and `Git__MaxRepositorySizeMB=500`.
 
+When **Allow agents to push** is enabled on the repository link, a successful agent run pushes its change to the working branch
+and opens a pull request. The stored link token is used for both Git and the pull request API. The switch is unavailable without
+a stored token. The repository's CI can run on a push before a reviewer has reviewed the change.
+
+Create a token for the linked host and grant these permissions:
+
+- **GitHub:** [create a fine-grained personal access token](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens#creating-a-fine-grained-personal-access-token) for the repository. Grant **Contents: Read and write** and **Pull requests: Read and write**. GitHub's REST API uses `Authorization: Bearer <token>`.
+- **GitLab:** [create a project or personal access token](https://docs.gitlab.com/user/profile/personal_access_tokens/) with `api` and `write_repository`. GitLab accepts the `PRIVATE-TOKEN` header for access tokens; the REST API also accepts `Authorization: Bearer <token>` for OAuth tokens. Agent push currently authenticates Git over HTTPS as `oauth2` and pull requests with the `PRIVATE-TOKEN` header.
+- **Bitbucket Cloud:** [create a repository access token](https://support.atlassian.com/bitbucket-cloud/docs/repository-access-tokens/) with `repository:write` and `pullrequest:write`. TaskPilot sends the REST token as a Bearer token and uses the Git username `x-token-auth`. The Atlassian [personal API-token guide](https://support.atlassian.com/bitbucket-cloud/docs/using-api-tokens/) documents Git's `x-token-auth`, Basic with your account email and token, and says “Bitbucket also supports Bearer authentication” for REST with `Authorization: Bearer {api_token}`. A personal API token therefore fits both current TaskPilot authentication halves. The [REST authentication reference](https://developer.atlassian.com/cloud/bitbucket/rest/intro/#authentication-methods) also says “use Basic HTTP Authentication” with the Atlassian email and API token, so Atlassian's two REST pages conflict. TaskPilot uses one REST scheme, Bearer, which the personal API-token guide documents. Keep using repository access tokens as the recommendation because the REST reference lists their `repository:write` and `pullrequest:write` scopes; personal API tokens have endpoint-specific scope names.
+
+The pull request adapter follows `Retry-After` only when the wait fits in its 60-second attempt window. Invalid credentials and insufficient permissions leave a fixed failure code on the delivery; vendor response text is not shown.
+
 `Git__SyncTimeoutSeconds` accepts 1 to 1500; a larger value stops the API and the Worker at startup. The limit stays below
 RabbitMQ's default consumer timeout (30 minutes), after which the broker closes the channel of an unacknowledged message. If a
 broker is configured with a shorter `consumer_timeout`, keep the value well below it; the Worker subscribes again when its
