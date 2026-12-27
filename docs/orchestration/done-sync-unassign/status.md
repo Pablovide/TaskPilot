@@ -35,7 +35,7 @@ every open point is a DECISION line below. Contract: `contract.md` (section 2 ve
 | 3 | WS1 + WS2; integrate | done (D6, D7, D11) |
 | 4 | Lead: ADR index, parity, docs greps | done (D8) |
 | 5 | Cross-review (max 2 cycles) | done, both cycles (D10, D12) |
-| 6 | Verification + final summary | in progress |
+| 6 | Verification + final summary | done |
 
 ## Dispatch
 
@@ -115,3 +115,52 @@ every open point is a DECISION line below. Contract: `contract.md` (section 2 ve
   - These fixes had no third review, because the contract allows two cycles; they are covered by tests of the store and the reader.
 - Finding L2 (lead, there before this batch): `board` "reordering inside a column persists after a reload" reloaded while the write was in flight,
   which cancels it. The test now waits for the answer; 6 of 6 passed. It had failed in the baseline too.
+- Finding L3 (lead, there before this batch, fixed in 3c9aebb): a run that ended while the task page was loading left the page on the old task
+  status with Reassign disabled, because only an observed active -> finished change refreshed it. It was the baseline failure of
+  `agent-handover-ui` "a successful run...". New test "a run that ends while the page loads still refreshes the task" fails on the old page.
+- Finding L4 (test only, b88e408): `project-settings` "link by keyboard..." moved the focus before the close event of the dialog.
+
+## Final summary
+
+**State:** everything in the contract is built except the two activity types (see BLOCKED). `feat/done-sync-unassign` is neither pushed nor merged.
+
+**What changed**
+- S1: every move into Done in a project with a repository link queues one sync, in the unit of work of the move; the message leaves after the
+  commit (`IPostCommitMessages`, `PostCommitUnitOfWork`). A pending sync coalesces. The move does not fail because of the sync.
+- S1 side effects, found in review: hand-over and retry need one earlier successful sync, not a finished last one (D10); the replaced
+  clone is kept for the runs that started on it (D12).
+- S2: every transition into Backlog or ToDo removes the assignee, in the domain (`TaskItem.MoveTo`), with `TaskUnassigned`. The card shows it at
+  once and goes back on an error.
+- S5: below. Also fixed: L1 to L4.
+
+**The exception as built:** `EscalateForMissingContext` passes `keepAssignee: true`, raises no `TaskUnassigned`, and
+`HandBackTaskOnMissingContext` reassigns the task from the agent to the person who delegated it, with the question as the note.
+
+**S5 root cause and fix:** `main` scrolled but was not positioned, so absolutely positioned `sr-only` elements (diff table, sync status) were
+not clipped by it and made the document taller. `main` and the sidebar are now `relative`, and the shell is exactly one viewport high.
+
+**ADRs:** new 0158, 0159, 0160. Amended: 0017, 0029, 0086, 0106, 0107, 0127, 0135. 0161 not used.
+
+**Tests**
+
+| Suite | Before | After |
+|---|---|---|
+| Domain | 2402 passed | 2456 passed |
+| Api | 897 passed, 30 skipped (live PostgreSQL tests off) | 944 passed, 18 skipped (live PostgreSQL tests on) |
+| Playwright | 323 passed, 31 skipped, 3 failed (green alone) | 353 passed, 31 skipped, 0 failed |
+
+Build 0 warnings, format, web lint, typecheck and build clean, redocly 0/0, 69 operations.
+The stack was built from empty volumes on 3c9aebb. The first suite on it had one failure (L4); after that test-only fix the whole suite was
+green in one run on the same stack. NOT RUN: the opt-in specs with real AI providers, `pipeline-live` with its changed setup included.
+
+**PostgreSQL compatibility:** no change to `EfUnitOfWork.cs`, the DbContext, Conventions, Configurations, migrations, snapshot or `db/init`; no
+raw SQL, no package. ADRs from 0158. `feat/postgres` is already in `main`, and `main` has not moved since the base, so no merge conflict is
+expected.
+
+**Known limits:** a run still fails if two syncs both move branches while it works (Retry helps); a client that disconnects during the commit
+can delay that sync until the link is stale. The fixes of D12 and L3 were made after the last review cycle and are covered by tests only.
+
+**Left for Pablo:** review and merge; allow one migration for `Unassigned` and `RepositorySyncRequested`. The local `.env` needs
+`POSTGRES_PASSWORD`. The worker branches and worktrees `Pablovide/done-sync-*` can be removed after the merge.
+
+**Docker:** `docker compose down -v` done. The old `taskpilot-sql-data` and `taskpilot-ollama-data` volumes were not touched.
