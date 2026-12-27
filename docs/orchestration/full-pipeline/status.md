@@ -39,7 +39,7 @@ is a DECISION line below. Contract: `contract.md` (section 2 verbatim + C1-C14).
 | 3 | WS1, WS3, WS4; integrate | done: Domain 2543, Api 934 + 32 opt-in skipped, stubs 33 + 22, web lint / typecheck / build green |
 | 4 | Lead: ADR index, docs greps, parity | done: 0123, 0124, 0128, 0129 marked amended; no doc says Full is unavailable; 69 operations |
 | 5 | WS5: suite on Minimal, Full specs | done: Minimal 377 passed, 41 skipped, 0 failed; Full specs 10 passed; CI step measured at about 2.2 min |
-| 6 | Cross-review (max 2 cycles) | cycle 1 answered; cycle 2 running |
+| 6 | Cross-review (max 2 cycles) | done: cycle 1 answered, cycle 2 has no new finding |
 | 7 | Verification + final summary | running |
 
 ## Dispatch
