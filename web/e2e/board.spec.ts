@@ -1,3 +1,4 @@
+import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import {
   API,
@@ -46,6 +47,9 @@ test.afterAll(async ({ playwright, baseURL }) => {
 });
 
 const title = (label: string) => `E2E ${label} ${sfx()}`;
+const SCREENS = "../docs/orchestration/done-sync-unassign/screens";
+const cardIn = (page: Page, status: Parameters<typeof column>[1], name: string) =>
+  column(page, status).locator("li[data-task-id]").filter({ has: cardLink(page, name) });
 const statusMessage = (page: Page) => page.getByRole("status");
 
 /** A card in `status` created through the API: Backlog stays, ToDo needs a score, Doing and Review also need an assignee. */
@@ -438,6 +442,85 @@ test.describe("board", () => {
     await dragCard(page, card.title, { column: "Backlog" });
     await expect(column(page, "Backlog").getByRole("link", { name: card.title, exact: true })).toBeVisible();
     await expect.poll(async () => (await apiGetTask(request, s.admin, card.id)).task.status).toBe("Backlog");
+  });
+
+  // S2 (ADR 0158): a move into Backlog or ToDo removes the assignee.
+  test("dragging an assigned card to ToDo shows Unassigned at once and after reload", async ({ page, request }) => {
+    const card = await seedCard(request, "unassign", "Doing");
+    await openProjectBoard(page, project.id);
+    await expect(cardIn(page, "Doing", card.title)).toContainText("Ada Lovelace");
+    // The answer is held back, so what the card shows is the optimistic state.
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route(`**/api/v1/tasks/${card.id}/moves`, async (route) => {
+      await held;
+      await route.continue();
+    });
+    await dragCard(page, card.title, { column: "ToDo" });
+    await expect(cardIn(page, "ToDo", card.title)).toHaveAttribute("data-pending", "");
+    await expect(cardIn(page, "ToDo", card.title).getByRole("img", { name: "Unassigned" })).toBeVisible();
+    release();
+    await expect.poll(async () => (await apiGetTask(request, s.admin, card.id)).task).toMatchObject({ status: "ToDo", assignee: null });
+
+    // The detail page agrees without a reload, and so does the board after one.
+    await cardLink(page, card.title).click();
+    await expect(page.getByRole("complementary", { name: "Task details" }).getByRole("img", { name: "Unassigned" })).toBeVisible();
+    await page.getByRole("link", { name: "Back to board" }).click();
+    await reloadApp(page);
+    await expect(cardIn(page, "ToDo", card.title).getByRole("img", { name: "Unassigned" })).toBeVisible();
+    await cardLink(page, card.title).scrollIntoViewIfNeeded();
+    await page.mouse.move(0, 0);
+    await page.screenshot({ path: path.resolve(process.cwd(), SCREENS, "card-unassigned.png") });
+  });
+
+  test("a failed move puts the assignee back", async ({ page, request }) => {
+    const card = await seedCard(request, "unassign-fail", "Doing");
+    await openProjectBoard(page, project.id);
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route(`**/api/v1/tasks/${card.id}/moves`, async (route) => {
+      await held;
+      await route.fulfill({ status: 409, contentType: "application/problem+json", json: { title: "Refused by the test.", status: 409, code: "Tasks.InvalidTransition" } });
+    });
+    await dragCard(page, card.title, { column: "ToDo" });
+    await expect(cardIn(page, "ToDo", card.title).getByRole("img", { name: "Unassigned" })).toBeVisible();
+    // The board refetch after the failure never answers: only the rollback can bring the assignee back.
+    await page.route(`**/api/v1/projects/${project.id}/board`, () => {});
+    release();
+    await expect(cardIn(page, "Doing", card.title)).toContainText("Ada Lovelace");
+    await expect(cardIn(page, "Doing", card.title).getByRole("img", { name: "Unassigned" })).toHaveCount(0);
+  });
+
+  test("dragging the unassigned card to Doing opens the assign dialog", async ({ page, request }) => {
+    const card = await seedCard(request, "unassign-again", "Doing");
+    await openProjectBoard(page, project.id);
+    await dragCard(page, card.title, { column: "ToDo" });
+    await expect.poll(async () => (await apiGetTask(request, s.admin, card.id)).task).toMatchObject({ status: "ToDo", assignee: null });
+    await dragCard(page, card.title, { column: "Doing" });
+    const dialog = page.getByRole("dialog", { name: /^Assign / });
+    await expect(dialog).toBeVisible();
+    await settleAfterDrag(page);
+    await dialog.getByRole("combobox", { name: "Assignee" }).click();
+    await dialog.getByRole("option", { name: /Grace/ }).click();
+    await dialog.getByRole("button", { name: "Assign and move to Doing" }).click();
+    await expect.poll(async () => (await apiGetTask(request, s.admin, card.id)).task).toMatchObject({ status: "Doing", assignee: { userId: s.grace.userId } });
+  });
+
+  test("score dialog says the assignee will be removed", async ({ page, request }) => {
+    const assigned = await seedCard(request, "score-assigned", "Backlog");
+    await apiAssign(request, s.admin, assigned.id, assigned.etag, s.ada.userId);
+    const free = await seedCard(request, "score-free", "Backlog");
+    await openProjectBoard(page, project.id);
+    for (const [card, says] of [[assigned, true], [free, false]] as const) {
+      const key = (await apiGetTask(request, s.admin, card.id)).task.key as string;
+      const menu = await openMoveMenu(page, `Move ${key} to…`);
+      await menu.getByRole("menuitem", { name: "ToDo" }).press("Enter");
+      const dialog = page.getByRole("dialog", { name: `Score ${key}` });
+      await expect(dialog).toBeVisible();
+      await expect(dialog.getByText("The assignee will be removed.")).toHaveCount(says ? 1 : 0);
+      await dialog.getByRole("button", { name: "Cancel" }).click();
+      await expect(dialog).toBeHidden();
+    }
   });
 });
 

@@ -203,6 +203,22 @@ test.describe("cache helpers", () => {
     expect(moved.position).toBe(0.5);
   });
 
+  test("moveCardInBoard clears the assignee into Backlog and ToDo only", () => {
+    const assigned = { assignee: { kind: "Human" as const, userId: "u1" }, assigneeDisplayName: "Ada Lovelace" };
+    const statuses: TaskStatus[] = ["Backlog", "ToDo", "Doing", "Review", "Done"];
+    for (const from of statuses) {
+      for (const to of statuses) {
+        const before: Board = { projectId: "p", columns: statuses.map((status) => ({ status, tasks: status === from ? [card(from, { id: "x", ...assigned })] : [] })) };
+        const moved = moveCardInBoard(before, "x", to, 0, 5).columns.find((c) => c.status === to)!.tasks[0];
+        // A reorder inside Backlog or ToDo is no transition and keeps the assignee.
+        const cleared = from !== to && (to === "Backlog" || to === "ToDo");
+        expect({ assignee: moved.assignee, name: moved.assigneeDisplayName }, `${from} -> ${to}`).toEqual(
+          cleared ? { assignee: null, name: null } : { assignee: assigned.assignee, name: assigned.assigneeDisplayName },
+        );
+      }
+    }
+  });
+
   test("does not mutate its input", () => {
     const before = board();
     const snapshot = JSON.stringify(before);
