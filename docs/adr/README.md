@@ -29,7 +29,7 @@ Status is `Accepted`, `Proposed` (awaiting confirmation by Pablo) or `Superseded
 | [0006](0006-plural-aggregate-namespaces-and-common-values.md) | Plural aggregate namespaces, shared value objects in Common | Accepted |
 | [0007](0007-retain-taskstatus-name.md) | Keep the `TaskStatus` name | Accepted |
 | [0008](0008-installation-wide-ai-provider-config.md) | Installation-wide AiProviderConfig singleton | Accepted |
-| [0009](0009-read-only-git-repository-access.md) | Read-only repository access with LibGit2Sharp | Accepted |
+| [0009](0009-read-only-git-repository-access.md) | Read-only repository access with LibGit2Sharp | Superseded by [0164](0164-agents-deliver-to-git.md) |
 | [0010](0010-typed-escalation.md) | Typed escalation on AgentRun | Accepted |
 | [0011](0011-token-budget-escalation.md) | Token budget exhaustion escalates the run | Accepted |
 | [0012](0012-crash-recovery-attempt.md) | Crash recovery: Attempt and Interrupt | Accepted |
@@ -125,7 +125,7 @@ Status is `Accepted`, `Proposed` (awaiting confirmation by Pablo) or `Superseded
 | [0105](0105-repository-access-ports.md) | Repository access ports | Accepted |
 | [0106](0106-repository-api-operations.md) | Repository API operations | Accepted (amended by [0159](0159-post-commit-messages-of-in-process-handlers.md)) |
 | [0107](0107-repository-clone-store-and-sync-worker.md) | Repository clone store and sync worker | Accepted (previous clone kept, [0160](0160-every-move-to-done-queues-a-repository-sync.md)) |
-| [0108](0108-repository-network-safety.md) | Repository network safety | Accepted |
+| [0108](0108-repository-network-safety.md) | Repository network safety | Accepted (amended by [0165](0165-push-from-the-shallow-clone.md)) |
 | [0109](0109-repository-context-provider.md) | Repository context provider | Accepted |
 | [0110](0110-git-clone-runtime-and-security.md) | Git clone runtime and security | Accepted |
 | [0111](0111-web-project-settings-and-repository-ui.md) | Web project settings and repository UI | Accepted |
@@ -181,3 +181,5 @@ Status is `Accepted`, `Proposed` (awaiting confirmation by Pablo) or `Superseded
 | [0161](0161-timeline-entries-for-unassignment-and-done-sync.md) | Timeline entries for the unassignment and the sync on Done | Accepted |
 | [0162](0162-full-pipeline-profile-by-configuration.md) | The Full pipeline profile, chosen by configuration | Accepted |
 | [0163](0163-architect-tester-routing-and-static-validation.md) | Architect and tester stages, feedback routing and the static-validation line | Accepted |
+| [0164](0164-agents-deliver-to-git.md) | Agents deliver to Git | Accepted |
+| [0165](0165-push-from-the-shallow-clone.md) | Push from the depth-1 clone through an own receive-pack transport | Accepted |
