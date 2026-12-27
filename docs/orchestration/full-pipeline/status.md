@@ -35,8 +35,8 @@ is a DECISION line below. Contract: `contract.md` (section 2 verbatim + C1-C14).
 | # | Phase | State |
 |---|---|---|
 | 1 | Ground | done |
-| 2 | WS0; integrate; build + test | running |
-| 3 | WS1, WS3, WS4; integrate | - |
+| 2 | WS0; integrate; build + test | done: goldens alone in the first commit (66b2e21), test green there on the base production code; merged; Domain 2492, Api 934 + 32 opt-in skipped |
+| 3 | WS1, WS3, WS4; integrate | running |
 | 4 | Lead: ADR index, docs greps, parity | - |
 | 5 | WS5: suite on Minimal, Full specs | - |
 | 6 | Cross-review (max 2 cycles) | - |
@@ -46,6 +46,7 @@ is a DECISION line below. Contract: `contract.md` (section 2 verbatim + C1-C14).
 
 | WS | Agent | Task | Dispatch | Worktree |
 |---|---|---|---|---|
+| 0 | Claude Code | task_027e1ed5f64b | ctx_9825e9152385 | full-pipeline-ws0 (done) |
 
 ## DECISION lines (lead)
 

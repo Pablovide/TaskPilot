@@ -140,8 +140,8 @@ Status is `Accepted`, `Proposed` (awaiting confirmation by Pablo) or `Superseded
 | [0120](0120-agents-api-application-services.md) | Agents API: application services for runs and refinement | Accepted |
 | [0121](0121-analyst-refinement-ui.md) | Analyst refinement UI: run polling, availability, board chip | Accepted |
 | [0122](0122-deterministic-ollama-stub-for-analyst-e2e.md) | Deterministic Ollama stub for analyst E2E | Accepted |
-| [0123](0123-pipeline-profile-and-missing-context-outcome.md) | Pipeline profile and the MissingContext stage outcome | Accepted |
-| [0124](0124-stage-records-edits-and-proposal-shape.md) | Stage records, structured edits and the proposal shape | Accepted |
+| [0123](0123-pipeline-profile-and-missing-context-outcome.md) | Pipeline profile and the MissingContext stage outcome | Accepted (amended by [0162](0162-full-pipeline-profile-by-configuration.md)) |
+| [0124](0124-stage-records-edits-and-proposal-shape.md) | Stage records, structured edits and the proposal shape | Accepted (amended by [0162](0162-full-pipeline-profile-by-configuration.md)) |
 | [0125](0125-task-memory-domain-and-summaries.md) | Task memory domain: run summaries and the summary event | Accepted |
 | [0126](0126-ports-for-the-pipeline-and-the-hand-over.md) | Ports for the pipeline and the hand-over | Accepted |
 | [0127](0127-agent-handover-service.md) | Agent hand-over service: pre-check order, first assignment, agent -> human refusal | Accepted (context-note checks removed by [0137](0137-assignment-without-context-note.md); repository check amended by [0160](0160-every-move-to-done-queues-a-repository-sync.md)) |
@@ -179,3 +179,4 @@ Status is `Accepted`, `Proposed` (awaiting confirmation by Pablo) or `Superseded
 | [0159](0159-post-commit-messages-of-in-process-handlers.md) | Messages of in-process handlers are published after the commit by a unit-of-work decorator | Accepted |
 | [0160](0160-every-move-to-done-queues-a-repository-sync.md) | Every move to Done queues a repository sync | Accepted |
 | [0161](0161-timeline-entries-for-unassignment-and-done-sync.md) | Timeline entries for the unassignment and the sync on Done | Accepted |
+| [0162](0162-full-pipeline-profile-by-configuration.md) | The Full pipeline profile, chosen by configuration | Accepted |
