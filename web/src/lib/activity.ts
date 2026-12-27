@@ -190,6 +190,9 @@ function startedSentence(d: Json): string | undefined {
   return `started ${runName(d.kind)}${attempt}`;
 }
 
+/** ", 1 review loop", ", 2 test loops"; "" for none. */
+const loopText = (word: string, cycles: unknown) => (isCount(cycles) && cycles > 0 ? `, ${cycles} ${word} ${cycles === 1 ? "loop" : "loops"}` : "");
+
 /** "the analyst run succeeded in 12 s", "the analyst run failed: The AI provider is unavailable.", "… escalated (token budget): …". */
 function finishedSentence(d: Json): string | undefined {
   const status = typeof d.status === "string" ? STATUS_WORDS[d.status] : undefined;
@@ -198,7 +201,8 @@ function finishedSentence(d: Json): string | undefined {
   const escalation = typeof d.escalationKind === "string" && ESCALATION_WORDS[d.escalationKind] ? ` (${ESCALATION_WORDS[d.escalationKind]})` : "";
   const duration = formatDuration(d.durationMs);
   const reason = text(d.reason);
-  const loops = d.kind === "Pipeline" && isCount(d.reviewCycles) && d.reviewCycles > 0 ? `, ${d.reviewCycles} review ${d.reviewCycles === 1 ? "loop" : "loops"}` : "";
+  // `testCycles` (Full profile) is optional: entries without it, and every Minimal run, read as before.
+  const loops = d.kind === "Pipeline" ? loopText("review", d.reviewCycles) + loopText("test", d.testCycles) : "";
   return `reported ${subject} ${status}${escalation}${duration ? ` after ${duration}` : ""}${loops}${reason ? `: ${reason.trim()}` : ""}${followUpText(d.followUp)}`;
 }
 

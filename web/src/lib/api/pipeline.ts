@@ -7,17 +7,31 @@ import type {
   AgentRunStatus,
   BoardActiveRun,
   EditKind,
+  EscalationKind,
+  PipelineProfile,
   PipelineStageName,
   RepositoryLink,
   SummaryOutcome,
   TaskStatus,
 } from "./types";
 
-/** The Minimal profile (C3): the only stages the UI draws. Architect and Tester are task 9b. */
+/** The stages of the Minimal profile, in order. */
 export const MINIMAL_STAGES: readonly PipelineStageName[] = ["Planner", "Implementer", "Reviewer"];
+
+/** The stages of the Full profile, in order (F1). */
+export const FULL_STAGES: readonly PipelineStageName[] = ["Planner", "Architect", "Implementer", "Reviewer", "Tester"];
+
+/** F7: the stages to draw for a run; Minimal for a null or unknown profile. */
+export const stagesOf = (profile: PipelineProfile | null | undefined): readonly PipelineStageName[] =>
+  profile === "Full" ? FULL_STAGES : MINIMAL_STAGES;
 
 /** C2 / C26: the board has no run limits, so the review loop bound it shows is the default 3. */
 export const DEFAULT_MAX_REVIEW_CYCLES = 3;
+
+export const DEFAULT_MAX_TEST_CYCLES = 3;
+
+/** C6: the fixed label before the tester's text in the stage detail (the API sends that text without the static line). */
+export const STATIC_VALIDATION_LABEL = "Static validation, no test was executed";
 
 const ACTIVE: ReadonlySet<AgentRunStatus> = new Set(["Queued", "Running"]);
 const isActive = (status: AgentRunStatus | null | undefined) => !!status && ACTIVE.has(status);
@@ -25,16 +39,23 @@ const isActive = (status: AgentRunStatus | null | undefined) => !!status && ACTI
 const count = (value: unknown, fallback = 0) =>
   typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : fallback;
 
-/** "Review 2/3": the review pass running now (or next), bounded by the limit. */
-export function reviewLabel(reviewCycles: unknown, maxReviewCycles: unknown = DEFAULT_MAX_REVIEW_CYCLES): string {
-  const max = Math.max(count(maxReviewCycles, DEFAULT_MAX_REVIEW_CYCLES), 1);
-  const n = Math.min(count(reviewCycles) + 1, max);
-  return `Review ${n}/${max}`;
+/** "<word> <pass>/<max>": the pass running now (or next), bounded by the limit. */
+function loopLabel(word: string, cycles: unknown, maxCycles: unknown, defaultMax: number): string {
+  const max = Math.max(count(maxCycles, defaultMax), 1);
+  return `${word} ${Math.min(count(cycles) + 1, max)}/${max}`;
 }
+
+/** "Review 2/3". */
+export const reviewLabel = (reviewCycles: unknown, maxReviewCycles: unknown = DEFAULT_MAX_REVIEW_CYCLES): string =>
+  loopLabel("Review", reviewCycles, maxReviewCycles, DEFAULT_MAX_REVIEW_CYCLES);
+
+/** "Test 2/3". */
+export const testLabel = (testCycles: unknown, maxTestCycles: unknown = DEFAULT_MAX_TEST_CYCLES): string =>
+  loopLabel("Test", testCycles, maxTestCycles, DEFAULT_MAX_TEST_CYCLES);
 
 /**
  * C26: the board chip of a card's active run. Analyst: "Queued" / "Analysing…" (3.6). Pipeline while Running, from `nextStage`:
- * "Planning", "Implementing", "Reviewing n/3" (n = reviewCycles + 1); Queued -> "Queued". DECISION: a Running pipeline without a
+ * "Planning", "Designing", "Implementing", "Reviewing n/3" (n = reviewCycles + 1), "Testing" (the card has no test count, C8); Queued -> "Queued". DECISION: a Running pipeline without a
  * known next stage (older payload, or between the reviewer's pass and the success commit) reads "Running…". Terminal or no run ->
  * undefined (no chip).
  */
@@ -45,12 +66,16 @@ export function stageChipLabel(run: Pick<BoardActiveRun, "kind" | "status" | "ne
   switch (run.nextStage) {
     case "Planner":
       return "Planning";
+    case "Architect":
+      return "Designing";
     case "Implementer":
       return "Implementing";
     case "Reviewer": {
       const n = Math.min(count(run.reviewCycles) + 1, DEFAULT_MAX_REVIEW_CYCLES);
       return `Reviewing ${n}/${DEFAULT_MAX_REVIEW_CYCLES}`;
     }
+    case "Tester":
+      return "Testing";
     default:
       return "Running…";
   }
@@ -67,38 +92,48 @@ export interface StageChipView {
   executions: AgentRunStage[];
 }
 
-/** The last recorded execution of a stage, or undefined. */
-function lastOf(stages: readonly AgentRunStage[], name: PipelineStageName) {
-  for (let i = stages.length - 1; i >= 0; i--) if (stages[i]?.stage === name) return stages[i];
-  return undefined;
-}
-
 /**
- * The three PipelineStage chips of a run (P10): done, running, pending or blocked per stage.
+ * The PipelineStage chips of a run (P10, F7), one per stage of its profile: done, running, pending or blocked.
  * - Active run: the `nextStage` chip is running (Queued: pending "queued"); a stage whose last outcome is Pass is done; a reviewer
- *   whose last outcome is Bounce is pending "bounced" (the implementer reworks); a stage never recorded is pending.
+ *   or tester whose last outcome is Bounce is pending "bounced" (an earlier stage reworks); a stage never recorded is pending.
  * - Terminal run: Pass -> done; Bounce, Blocked, MissingContext -> blocked; the stage that was next when a Failed / Escalated run
  *   stopped -> blocked "stopped"; anything else pending ("not run").
+ * - Full only, the chips show the current loop: a Pass is outdated, so not done, once an earlier stage of the sequence was recorded
+ *   after it or is next. The stage that is next is outdated too: it has to run again.
+ * DECISION: the outdated rule is not applied to Minimal, whose chips must stay exactly as they were. It would differ there only for a
+ * run that stopped with the implementer next after a bounce (done today, "stopped" in Full).
  */
 export function describePipelineStages(
-  run: Pick<AgentRun, "status" | "stages" | "nextStage" | "reviewCycles" | "limits">,
+  run: Pick<AgentRun, "status" | "stages" | "nextStage" | "reviewCycles" | "limits"> & Partial<Pick<AgentRun, "profile" | "testCycles">>,
 ): StageChipView[] {
   const stages = Array.isArray(run.stages) ? run.stages : [];
   const active = isActive(run.status);
   const stopped = run.status === "Failed" || run.status === "Escalated";
-  const review = reviewLabel(run.reviewCycles, run.limits?.maxReviewCycles);
-  return MINIMAL_STAGES.map((name) => {
+  const full = run.profile === "Full";
+  const sequence = stagesOf(run.profile);
+  const loops: Partial<Record<PipelineStageName, string>> = {
+    Reviewer: reviewLabel(run.reviewCycles, run.limits?.maxReviewCycles),
+    Tester: testLabel(run.testCycles, run.limits?.maxTestCycles),
+  };
+  return sequence.map((name, position) => {
     const executions = stages.filter((s) => s?.stage === name);
-    const last = lastOf(stages, name);
+    const lastIndex = stages.findLastIndex((s) => s?.stage === name);
+    const last = stages[lastIndex];
     const isNext = run.nextStage === name;
+    const loop = loops[name];
     if (active && isNext) {
       if (run.status === "Queued") return { name, status: "pending", detail: "queued", executions };
-      return { name, status: "running", detail: name === "Reviewer" ? `running · ${review}` : "running", executions };
+      return { name, status: "running", detail: loop ? `running · ${loop}` : "running", executions };
     }
+    // A run that ended on this stage's own outcome (a loop limit, blocked) has it as its last record; otherwise the stage was to run again.
+    if (full && stopped && isNext && lastIndex !== stages.length - 1) return { name, status: "blocked", detail: "stopped", executions };
     if (last) {
+      const isEarlier = (stage: PipelineStageName | null | undefined) => !!stage && sequence.slice(0, position).includes(stage);
+      const outdated = full && (isNext || isEarlier(run.nextStage) || stages.slice(lastIndex + 1).some((s) => isEarlier(s?.stage)));
       switch (last.outcome) {
         case "Pass":
-          return { name, status: "done", detail: name === "Reviewer" ? `passed · ${review}` : "done", executions };
+          if (outdated) return { name, status: "pending", detail: active ? "pending" : "not run again", executions };
+          return { name, status: "done", detail: loop ? `passed · ${loop}` : "done", executions };
         case "Bounce":
           return { name, status: active ? "pending" : "blocked", detail: "bounced", executions };
         case "MissingContext":
@@ -110,6 +145,25 @@ export function describePipelineStages(
     if (stopped && isNext) return { name, status: "blocked", detail: "stopped", executions };
     return { name, status: "pending", detail: active ? "pending" : run.status === "Queued" ? "queued" : "not run", executions };
   });
+}
+
+/** What the panel says for each escalation; the retry form follows it for every kind. */
+export const ESCALATION_TEXT: Record<EscalationKind, string> = {
+  MissingContext: "The agent needs more context. The task went back to Backlog and to the person who handed it over.",
+  Blocked: "The agent was blocked. The task is flagged blocked and stays with the agent.",
+  ReviewLoopLimit: "The reviewer bounced the change too many times. The task is flagged blocked and stays with the agent.",
+  TestLoopLimit: "The tester bounced the change too many times. The task is flagged blocked and stays with the agent.",
+  StageLimit: "The run reached its stage limit. The task is flagged blocked and stays with the agent.",
+  TokenBudget: "The run used up its token budget. The task is flagged blocked and stays with the agent.",
+};
+
+/**
+ * The proposal's `testSummary` as its first line (the fixed sentence of the server, shown prominently) and the text after it
+ * (the tester's own words, Full only; "" in Minimal).
+ */
+export function splitTestSummary(testSummary: string): { headline: string; body: string } {
+  const [headline = "", ...rest] = testSummary.trim().split(/\r?\n/);
+  return { headline: headline.trim(), body: rest.join("\n").trim() };
 }
 
 /** The stage of the latest recorded MissingContext question, from the stage details (GetAgentRun only). */

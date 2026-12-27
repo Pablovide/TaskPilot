@@ -7,7 +7,7 @@ import { COLUMN_ORDER, REASON_BLOCKED, REASON_DONE, REASON_NOT_ALLOWED, allowedT
 import { analystRetryDisabledReason, isRetryableRun, retryDisabledReason } from "../src/lib/api/retry";
 import { isCountSection, sectionDefaults, sectionStorageKey, type SectionId } from "../src/lib/sections";
 import { toConfigureRequest, type AiProviderFormValues } from "../src/lib/api/aiProvider";
-import { describePipelineStages, gitApplyCommand, handoverBlockers, missingContextQuestion, patchFileName, parseUnifiedDiff, reviewLabel, stageChipLabel } from "../src/lib/api/pipeline";
+import { ESCALATION_TEXT, STATIC_VALIDATION_LABEL, describePipelineStages, gitApplyCommand, handoverBlockers, missingContextQuestion, patchFileName, parseUnifiedDiff, reviewLabel, splitTestSummary, stageChipLabel, testLabel } from "../src/lib/api/pipeline";
 
 // DECISION: the pure board modules (C6) are imported straight from src/ and run under the Playwright runner without a page
 // (F13). Playwright transpiles the TypeScript itself, so the Next tsconfig is not an obstacle (these modules import only
@@ -292,6 +292,11 @@ test.describe("activity.describeActivity: one sentence per ActivityType", () => 
     ["AgentRunQueued", "pipeline queued", { v: 1, kind: "Pipeline" }, "queued the pipeline"],
     ["AgentRunFinished", "reserved type", { v: 1 }, "finished an agent run"],
     ["AgentStageCompleted", "review bounce", { v: 1, stage: "Reviewer", cycle: 2, outcome: "Bounce" }, "completed the reviewer stage, cycle 2 (bounced the change back)"],
+    ["AgentStageCompleted", "architect pass", { v: 1, stage: "Architect", cycle: 1, outcome: "Pass", findings: [] }, "completed the architect stage (passed)"],
+    ["AgentStageCompleted", "architect again", { v: 1, stage: "Architect", cycle: 2, outcome: "Pass", findings: [] }, "completed the architect stage, cycle 2 (passed)"],
+    ["AgentStageCompleted", "tester pass", { v: 1, stage: "Tester", cycle: 2, outcome: "Pass", findings: [] }, "completed the tester stage, cycle 2 (passed)"],
+    ["AgentStageCompleted", "tester bounce", { v: 1, stage: "Tester", cycle: 1, outcome: "Bounce", findings: [] }, "completed the tester stage (bounced the change back)"],
+    ["AgentStageCompleted", "tester blocked", { v: 1, stage: "Tester", cycle: 1, outcome: "Blocked", findings: [] }, "completed the tester stage (was blocked)"],
     ["AgentHandover", "agent handover", { v: 1, branch: "tp-1", instruction: "Add retry", to: { kind: "Agent" } }, `handed this to AI Agent on branch tp-1: ${String.fromCharCode(0x201c)}Add retry${String.fromCharCode(0x201d)}`],
     ["AttachmentRemoved", "removed upload", { v: 1, attachmentId: "a1", fileName: "design.pdf" }, "removed the attachment design.pdf"],
     ["AgentRunRetried", "pipeline retry", { v: 1, runId: "r2", kind: "Pipeline", previousRunId: "r1" }, "retried the pipeline"],
@@ -335,6 +340,17 @@ test.describe("activity.describeActivity: one sentence per ActivityType", () => 
     expect(sentence("AgentRunFinished", { v: 1, kind: "Pipeline", status: "Succeeded", followUp: "not-applied:Future.Code" }))
       .toBe("reported the pipeline run succeeded; not applied: Future.Code");
     expect(sentence("SummaryAdded", { v: 1, authorKind: "Human", outcome: "Partial" })).toBe("added a note to the task memory (partial)");
+  });
+
+  test("a finished Full run reads with its review and test loops", () => {
+    const finished = (extra: object) => sentence("AgentRunFinished", { v: 1, kind: "Pipeline", profile: "Full", ...extra });
+    expect(finished({ status: "Succeeded", durationMs: 65000, reviewCycles: 2, testCycles: 1 }))
+      .toBe("reported the pipeline run succeeded after 1 min 05 s, 2 review loops, 1 test loop");
+    expect(finished({ status: "Succeeded", reviewCycles: 0, testCycles: 2 })).toBe("reported the pipeline run succeeded, 2 test loops");
+    // Entries without `testCycles` (the shape written today) keep the review loops only.
+    expect(finished({ status: "Succeeded", reviewCycles: 1 })).toBe("reported the pipeline run succeeded, 1 review loop");
+    expect(finished({ status: "Escalated", escalationKind: "TestLoopLimit", reviewCycles: 0, testCycles: 3, reason: "The tester bounced more than 3 times." }))
+      .toBe("reported the pipeline run escalated (test loop limit), 3 test loops: The tester bounced more than 3 times.");
   });
 
   test("an unknown type renders the generic line and is marked unknown", () => {
@@ -435,6 +451,145 @@ test.describe("agent pipeline pure helpers (P10, C20-C21, C26)", () => {
     ]);
     expect(parseUnifiedDiff("")).toEqual([]);
     expect(parseUnifiedDiff(null as unknown as string)).toEqual([]);
+  });
+});
+
+test.describe("Full pipeline profile (9b, F7)", () => {
+  type Run = Parameters<typeof describePipelineStages>[0];
+  type Name = Run["stages"][number]["stage"];
+  type Outcome = Run["stages"][number]["outcome"];
+  /** "Planner", "Reviewer:Bounce": recorded stages in order. */
+  const recorded = (...items: string[]) => items.map((item) => {
+    const [stage, outcome = "Pass"] = item.split(":") as [Name, Outcome?];
+    return { stage, outcome, cycle: 1, findings: [], tokens: { input: 0, output: 0, total: 0 }, at: "2026-12-27T10:00:00Z", promptTemplate: null, detail: null };
+  });
+  const chips = (run: Partial<Run>) => describePipelineStages({
+    status: "Running", profile: "Full", stages: [], nextStage: null, reviewCycles: 0, testCycles: 0,
+    limits: { maxReviewCycles: 3, maxTestCycles: 3, maxStageExecutions: 20, maxAttempts: 3 }, ...run,
+  });
+  const view = (run: Partial<Run>) => chips(run).map((c) => `${c.name}: ${c.status}, ${c.detail}`);
+  const FIRST_PASS = ["Planner", "Architect", "Implementer", "Reviewer"];
+
+  test("the chips come from the profile: five for Full, three for Minimal, null, missing and unknown", () => {
+    const names = (profile: unknown) => chips({ profile: profile as Run["profile"] }).map((c) => c.name);
+    expect(names("Full")).toEqual(["Planner", "Architect", "Implementer", "Reviewer", "Tester"]);
+    for (const profile of ["Minimal", null, undefined, "Future"]) expect(names(profile), String(profile)).toEqual(["Planner", "Implementer", "Reviewer"]);
+  });
+
+  test("Full first run through: each stage runs in turn", () => {
+    expect(view({ nextStage: "Planner" })).toEqual([
+      "Planner: running, running", "Architect: pending, pending", "Implementer: pending, pending", "Reviewer: pending, pending", "Tester: pending, pending",
+    ]);
+    expect(view({ nextStage: "Architect", stages: recorded("Planner") }).slice(0, 3)).toEqual([
+      "Planner: done, done", "Architect: running, running", "Implementer: pending, pending",
+    ]);
+    expect(view({ nextStage: "Tester", stages: recorded(...FIRST_PASS) })).toEqual([
+      "Planner: done, done", "Architect: done, done", "Implementer: done, done", "Reviewer: done, passed · Review 1/3", "Tester: running, running · Test 1/3",
+    ]);
+  });
+
+  test("Full design bounce: the reviewer reads bounced, the architect runs and the implementer is pending again", () => {
+    const bounced = ["Planner", "Architect", "Implementer", "Reviewer:Bounce"];
+    expect(view({ nextStage: "Architect", reviewCycles: 1, stages: recorded(...bounced) })).toEqual([
+      "Planner: done, done", "Architect: running, running", "Implementer: pending, pending", "Reviewer: pending, bounced", "Tester: pending, pending",
+    ]);
+    expect(view({ nextStage: "Implementer", reviewCycles: 1, stages: recorded(...bounced, "Architect") })).toEqual([
+      "Planner: done, done", "Architect: done, done", "Implementer: running, running", "Reviewer: pending, bounced", "Tester: pending, pending",
+    ]);
+  });
+
+  test("Full other bounce: the architect stays done and the implementer runs", () => {
+    expect(view({ nextStage: "Implementer", reviewCycles: 1, stages: recorded("Planner", "Architect", "Implementer", "Reviewer:Bounce") })).toEqual([
+      "Planner: done, done", "Architect: done, done", "Implementer: running, running", "Reviewer: pending, bounced", "Tester: pending, pending",
+    ]);
+  });
+
+  test("Full tester bounce: the tester reads bounced and the reviewer is pending, not done", () => {
+    expect(view({ nextStage: "Implementer", testCycles: 1, stages: recorded(...FIRST_PASS, "Tester:Bounce") })).toEqual([
+      "Planner: done, done", "Architect: done, done", "Implementer: running, running", "Reviewer: pending, pending", "Tester: pending, bounced",
+    ]);
+  });
+
+  test("Full tester bounce then review running, then test running", () => {
+    const again = [...FIRST_PASS, "Tester:Bounce", "Implementer"];
+    expect(view({ nextStage: "Reviewer", testCycles: 1, stages: recorded(...again) })).toEqual([
+      "Planner: done, done", "Architect: done, done", "Implementer: done, done", "Reviewer: running, running · Review 1/3", "Tester: pending, bounced",
+    ]);
+    expect(view({ nextStage: "Tester", testCycles: 1, stages: recorded(...again, "Reviewer") }).slice(3)).toEqual([
+      "Reviewer: done, passed · Review 1/3", "Tester: running, running · Test 2/3",
+    ]);
+  });
+
+  test("Full TestLoopLimit: only the tester is blocked", () => {
+    const loop = ["Implementer", "Reviewer", "Tester:Bounce"];
+    expect(view({ status: "Escalated", nextStage: "Tester", testCycles: 3, stages: recorded("Planner", "Architect", ...loop, ...loop, ...loop, ...loop) })).toEqual([
+      "Planner: done, done", "Architect: done, done", "Implementer: done, done", "Reviewer: done, passed · Review 1/3", "Tester: blocked, bounced",
+    ]);
+    expect(ESCALATION_TEXT.TestLoopLimit).toBe("The tester bounced the change too many times. The task is flagged blocked and stays with the agent.");
+    expect(isRetryableRun({ kind: "Pipeline", status: "Escalated" })).toBe(true);
+  });
+
+  test("Full StageLimit: the stage that was next is stopped and the outdated review is not done", () => {
+    expect(view({ status: "Escalated", nextStage: "Implementer", testCycles: 1, stages: recorded(...FIRST_PASS, "Tester:Bounce") })).toEqual([
+      "Planner: done, done", "Architect: done, done", "Implementer: blocked, stopped", "Reviewer: pending, not run again", "Tester: blocked, bounced",
+    ]);
+    // The review that was to run again reads stopped, not the bounce of the loop before.
+    expect(view({ status: "Failed", nextStage: "Reviewer", reviewCycles: 1, stages: recorded("Planner", "Architect", "Implementer", "Reviewer:Bounce", "Implementer") }).slice(2, 4))
+      .toEqual(["Implementer: done, done", "Reviewer: blocked, stopped"]);
+  });
+
+  test("Full succeeded and queued", () => {
+    expect(view({ status: "Succeeded", stages: recorded(...FIRST_PASS, "Tester:Bounce", "Implementer", "Reviewer", "Tester"), testCycles: 1 })).toEqual([
+      "Planner: done, done", "Architect: done, done", "Implementer: done, done", "Reviewer: done, passed · Review 1/3", "Tester: done, passed · Test 2/3",
+    ]);
+    expect(view({ status: "Queued", nextStage: "Planner" })).toEqual([
+      "Planner: pending, queued", "Architect: pending, pending", "Implementer: pending, pending", "Reviewer: pending, pending", "Tester: pending, pending",
+    ]);
+    // Queued again after a Worker restart in the middle of a test loop.
+    expect(view({ status: "Queued", nextStage: "Implementer", stages: recorded(...FIRST_PASS, "Tester:Bounce"), testCycles: 1 }).slice(2)).toEqual([
+      "Implementer: pending, queued", "Reviewer: pending, pending", "Tester: pending, bounced",
+    ]);
+  });
+
+  test("Minimal chips are unchanged through every loop state", () => {
+    const minimal = (run: Partial<Run>) => view({ profile: "Minimal", ...run });
+    const bounced = recorded("Planner", "Implementer", "Reviewer:Bounce");
+    expect(minimal({ status: "Queued", nextStage: "Planner" })).toEqual(["Planner: pending, queued", "Implementer: pending, pending", "Reviewer: pending, pending"]);
+    expect(minimal({ nextStage: "Reviewer", reviewCycles: 1, stages: [...bounced, ...recorded("Implementer")] }))
+      .toEqual(["Planner: done, done", "Implementer: done, done", "Reviewer: running, running · Review 2/3"]);
+    expect(minimal({ status: "Succeeded", stages: recorded("Planner", "Implementer", "Reviewer") }))
+      .toEqual(["Planner: done, done", "Implementer: done, done", "Reviewer: done, passed · Review 1/3"]);
+    expect(minimal({ status: "Escalated", nextStage: "Reviewer", reviewCycles: 3, stages: bounced }))
+      .toEqual(["Planner: done, done", "Implementer: done, done", "Reviewer: blocked, bounced"]);
+    expect(minimal({ status: "Escalated", nextStage: "Implementer", reviewCycles: 1, stages: bounced }))
+      .toEqual(["Planner: done, done", "Implementer: done, done", "Reviewer: blocked, bounced"]);
+    expect(minimal({ status: "Failed", nextStage: "Reviewer", reviewCycles: 1, stages: [...bounced, ...recorded("Implementer")] }))
+      .toEqual(["Planner: done, done", "Implementer: done, done", "Reviewer: blocked, bounced"]);
+    expect(minimal({ status: "Cancelled", nextStage: "Implementer", stages: recorded("Planner") }))
+      .toEqual(["Planner: done, done", "Implementer: pending, not run", "Reviewer: pending, not run"]);
+  });
+
+  test("testLabel stays between 1 and the limit and falls back to 3", () => {
+    expect(testLabel(0)).toBe("Test 1/3");
+    expect(testLabel(1, 3)).toBe("Test 2/3");
+    expect(testLabel(99, 3)).toBe("Test 3/3");
+    expect(testLabel(0, 5)).toBe("Test 1/5");
+    expect(testLabel(0, 0)).toBe("Test 1/1");
+    for (const bad of [undefined, null, -1, 1.5, "2"]) expect(testLabel(bad, bad), String(bad)).toBe("Test 1/3");
+  });
+
+  test("board labels: Designing for the architect and Testing for the tester", () => {
+    const label = (nextStage: Name) => stageChipLabel({ kind: "Pipeline", status: "Running", nextStage, reviewCycles: 1 });
+    expect(label("Architect")).toBe("Designing");
+    expect(label("Tester")).toBe("Testing");
+  });
+
+  test("the validation text splits into the server's fixed first line and the tester's words", () => {
+    const line = "Static validation by the tester agent. No test was executed.";
+    expect(splitTestSummary(`${line}\n\nTraced Charge.\n<b>Not</b> checked: delays.`)).toEqual({ headline: line, body: "Traced Charge.\n<b>Not</b> checked: delays." });
+    expect(splitTestSummary("Tests not executed (container test execution is a later feature)"))
+      .toEqual({ headline: "Tests not executed (container test execution is a later feature)", body: "" });
+    expect(STATIC_VALIDATION_LABEL).toBe("Static validation, no test was executed");
   });
 });
 

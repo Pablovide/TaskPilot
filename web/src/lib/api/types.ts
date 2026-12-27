@@ -619,11 +619,24 @@ export interface ReviewerStageDetail {
   comments: ReviewComment[];
 }
 
+/** Full profile only. */
+export interface ArchitectStageDetail {
+  designNotes: string;
+}
+
+/** Full profile only. `testSummary` is the tester's own text, without the static-validation line (C6): the UI adds its label. */
+export interface TesterStageDetail {
+  outcome: StageOutcome;
+  testSummary: string;
+}
+
 /** Exactly one member is set, the one of the stage. Model output: rendered as text, never as markup. */
 export interface AgentRunStageDetail {
   planner: PlannerStageDetail | null;
+  architect: ArchitectStageDetail | null;
   implementer: ImplementerStageDetail | null;
   reviewer: ReviewerStageDetail | null;
+  tester: TesterStageDetail | null;
 }
 
 export interface AgentRunStage {
@@ -649,11 +662,14 @@ export interface ProposalFile {
 export interface ChangeProposal {
   runId: string;
   plan: string;
+  /** The architect's last design notes; "" in a Minimal run. */
+  designNotes: string;
   steps: string[];
   files: ProposalFile[];
   diff: string;
   baseCommit: string;
   branch: string;
+  /** Minimal: a fixed sentence. Full: the fixed static-validation line, a blank line and the tester's text. */
   testSummary: string;
   createdAt: string;
 }

@@ -6,7 +6,15 @@ import { FormMessage } from "@/components/common/FormMessage";
 import { Badge, Button, PipelineStage } from "@/components/ui";
 import { useAgentRun, useCancelAgentRun, useTaskAgentRuns } from "@/lib/api/agents";
 import { formatElapsed, formatTokens, isRunActive } from "@/lib/api/analyst";
-import { describePipelineStages, missingContextQuestion, reviewLabel, stageChipLabel } from "@/lib/api/pipeline";
+import {
+  ESCALATION_TEXT,
+  STATIC_VALIDATION_LABEL,
+  describePipelineStages,
+  missingContextQuestion,
+  reviewLabel,
+  stageChipLabel,
+  testLabel,
+} from "@/lib/api/pipeline";
 import type { AgentRun, AgentRunStage, TaskWithEtag } from "@/lib/api/types";
 import { isRetryableRun } from "@/lib/api/retry";
 import { sectionDefaults } from "@/lib/sections";
@@ -37,14 +45,6 @@ const STATUS_TONE: Record<AgentRun["status"], "neutral" | "agent" | "success" | 
   Cancelled: "neutral",
 };
 
-const ESCALATION_TEXT: Record<string, string> = {
-  MissingContext: "The agent needs more context. The task went back to Backlog and to the person who handed it over.",
-  Blocked: "The agent was blocked. The task is flagged blocked and stays with the agent.",
-  ReviewLoopLimit: "The reviewer bounced the change too many times. The task is flagged blocked and stays with the agent.",
-  StageLimit: "The run reached its stage limit. The task is flagged blocked and stays with the agent.",
-  TokenBudget: "The run used up its token budget. The task is flagged blocked and stays with the agent.",
-};
-
 const OUTCOME_WORD: Record<AgentRunStage["outcome"], string> = {
   Pass: "passed",
   Bounce: "bounced",
@@ -68,7 +68,7 @@ function List({ label, items, mono }: { label: string; items: string[]; mono?: b
   );
 }
 
-/** One recorded stage, expandable (P10: plan, steps, files; notes and edited paths; rationale and comments). Model output = text. */
+/** One recorded stage, expandable (P10: plan, steps, files; design notes; notes and edited paths; rationale and comments; test summary). Model output = text. */
 function StageDetails({ stage }: { stage: AgentRunStage }) {
   const d = stage.detail;
   return (
@@ -89,6 +89,7 @@ function StageDetails({ stage }: { stage: AgentRunStage }) {
             {d.planner.missingContext ? <Question text={d.planner.missingContext} /> : null}
           </>
         ) : null}
+        {d?.architect ? <p className="whitespace-pre-wrap break-words text-text-secondary">{d.architect.designNotes}</p> : null}
         {d?.implementer ? (
           <>
             {d.implementer.notes ? <p className="whitespace-pre-wrap text-text-secondary">{d.implementer.notes}</p> : null}
@@ -103,6 +104,12 @@ function StageDetails({ stage }: { stage: AgentRunStage }) {
               <p className="text-caption text-text-muted">Findings: {d.reviewer.findings.join(", ")}</p>
             ) : null}
             <List label="Comments" items={d.reviewer.comments.map((c) => (c.path ? `${c.path}: ${c.note}` : c.note))} />
+          </>
+        ) : null}
+        {d?.tester ? (
+          <>
+            <p className="text-caption-medium text-text-warning">{STATIC_VALIDATION_LABEL}</p>
+            <p className="whitespace-pre-wrap break-words text-text-secondary">{d.tester.testSummary}</p>
           </>
         ) : null}
         {stage.promptTemplate ? <p className="text-caption text-text-muted">Template {stage.promptTemplate}</p> : null}
@@ -137,8 +144,8 @@ function announce(run: AgentRun) {
 }
 
 /**
- * Agent run panel (P10, Figma 2:257 "Agent run" block): the latest pipeline run of the task with the Planner / Implementer /
- * Reviewer chips, "Review n/3", elapsed time, tokens vs budget and Cancel; polled every 2 s while active (C27, `useAgentRun`), the
+ * Agent run panel (P10, Figma 2:257 "Agent run" block): the latest pipeline run of the task with one chip per stage of its
+ * profile (three in Minimal, five in Full), "Review n/3", "Test n/3", elapsed time, tokens vs budget and Cancel; polled every 2 s while active (C27, `useAgentRun`), the
  * page's task / summaries / proposal / activity / board queries are refreshed once when it ends. Expandable stage outputs, the
  * escalation or failure reason with its detail, "Retry" (F4) and, in its own section, the proposal when the run has one. The
  * polling hook lives here, outside the collapsible content, so it runs while the section is collapsed (F1).
@@ -184,6 +191,9 @@ export function AgentRunPanel({ task }: { task: TaskWithEtag }) {
       <p className="text-caption text-text-muted">
         {run.nextStage === "Reviewer" || run.stages.some((s) => s.stage === "Reviewer")
           ? `${reviewLabel(run.reviewCycles, run.limits?.maxReviewCycles)} · `
+          : null}
+        {run.profile === "Full" && (run.nextStage === "Tester" || run.stages.some((s) => s.stage === "Tester"))
+          ? `${testLabel(run.testCycles, run.limits?.maxTestCycles)} · `
           : null}
         Tokens {formatTokens(run.tokenUsage.total)} / {formatTokens(run.tokenBudget)} budget · {elapsedOf(run, now)} · attempt{" "}
         {Math.max(run.attempt, 1)}/{run.limits.maxAttempts}
