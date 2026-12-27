@@ -4,13 +4,20 @@ import type { Board, TaskStatus } from "../api/types";
 /**
  * Returns a new Board with the card moved to column `toStatus` at `index` (counted in that column WITHOUT the card itself, clamped).
  * `position` null keeps the card's current position (Done ignores position, F5; an exhausted gap sends none). The card's `status`
- * follows the column. Unknown task or column: the same board object is returned.
+ * follows the column, and a card that changes column into Backlog or ToDo loses its assignee, as on the server (ADR 0158).
+ * Unknown task or column: the same board object is returned.
  */
 export function moveCardInBoard(board: Board, taskId: string, toStatus: TaskStatus, index: number, position: number | null): Board {
   const source = board.columns.find((c) => c.tasks.some((t) => t.id === taskId));
   const card = source?.tasks.find((t) => t.id === taskId);
   if (!source || !card || !board.columns.some((c) => c.status === toStatus)) return board;
-  const moved = { ...card, status: toStatus, position: position ?? card.position };
+  const unassigns = source.status !== toStatus && (toStatus === "Backlog" || toStatus === "ToDo");
+  const moved = {
+    ...card,
+    status: toStatus,
+    position: position ?? card.position,
+    ...(unassigns ? { assignee: null, assigneeDisplayName: null } : {}),
+  };
   return {
     ...board,
     columns: board.columns.map((column) => {

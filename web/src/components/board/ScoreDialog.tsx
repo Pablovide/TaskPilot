@@ -9,19 +9,21 @@ import type { TaskScore } from "@/lib/api/types";
 export interface ScoreDialogProps {
   /** Task key of the card being promoted, or null when closed. */
   taskKey: string | null;
+  /** The card has an assignee, which the move removes (ADR 0158): the dialog says so. */
+  assigned: boolean;
   onConfirm: (score: TaskScore) => void;
   onCancel: () => void;
   returnFocusRef?: RefObject<HTMLElement | null>;
 }
 
 /** Backlog -> ToDo (F4, ADR 0069): the person picks the score; the analyst step is optional. Cancel leaves the card where it was. */
-export function ScoreDialog({ taskKey, onConfirm, onCancel, returnFocusRef }: ScoreDialogProps) {
+export function ScoreDialog({ taskKey, assigned, onConfirm, onCancel, returnFocusRef }: ScoreDialogProps) {
   return (
     <Dialog
       open={taskKey !== null}
       onClose={onCancel}
       title={`Score ${taskKey ?? ""}`}
-      description="Choose a score to move this task to ToDo. The analyst agent is optional: you can score it yourself now, and no refinement round is needed."
+      description={`Choose a score to move this task to ToDo. The analyst agent is optional: you can score it yourself now, and no refinement round is needed.${assigned ? " The assignee will be removed." : ""}`}
       returnFocusRef={returnFocusRef}
     >
       <ScoreForm taskKey={taskKey ?? ""} onConfirm={onConfirm} onCancel={onCancel} />
