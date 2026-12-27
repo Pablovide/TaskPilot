@@ -29,8 +29,10 @@ function output(body) { return JSON.parse(body.message.content); }
 
 const schemas = {
   planner: { type: 'object', properties: { plan: { type: 'string' }, steps: { type: 'array' }, filesToRead: { type: 'array' }, filesToChange: { type: 'array' }, missingContext: { type: ['string', 'null'] } }, required: ['plan', 'steps', 'filesToRead', 'filesToChange', 'missingContext'] },
+  architect: { type: 'object', properties: { designNotes: { type: 'string' } }, required: ['designNotes'] },
   implementer: { type: 'object', properties: { edits: { type: 'array' }, notes: { type: 'string' }, missingContext: { type: ['string', 'null'] } }, required: ['edits', 'notes', 'missingContext'] },
   reviewer: { type: 'object', properties: { outcome: { type: 'string' }, findings: { type: 'array' }, rationale: { type: 'string' }, comments: { type: 'array' } }, required: ['outcome', 'findings', 'rationale', 'comments'] },
+  tester: { type: 'object', properties: { outcome: { type: 'string' }, testSummary: { type: 'string' } }, required: ['outcome', 'testSummary'] },
 };
 async function pipelineChat(stage, marker, taskKey = 'TP-12', extras = '') {
   const response = await fetch(`${base}/api/chat`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'test-model', stream: false, format: { type: 'object', name: 'deliberately-ignored', schema: schemas[stage] }, messages: [{ role: 'user', content: `<section name="task">\nKey: ${taskKey}\nTitle: ${marker}\n</section>\n${extras}` }] }) });
@@ -141,9 +143,9 @@ test('CallsCounterAndReset', async () => {
   assert.ok(Object.values(counts).every((count) => count === 0));
 });
 
-test('pipeline pass: planner, implementer, reviewer outputs match their schemas', async () => {
+test('pipeline pass: planner, architect, implementer, reviewer, tester outputs match their schemas', async () => {
   for (const stage of Object.keys(schemas)) {
-    const result = await pipelineOutput(stage, '[stub:pipeline-pass]');
+    const result = await pipelineOutput(stage, '[stub:pipeline-full-pass]');
     assert.deepEqual(Object.keys(result).sort(), schemas[stage].required.slice().sort());
   }
   assert.deepEqual((await pipelineOutput('planner', '[stub:pipeline-pass]')).filesToChange, ['README', 'docs/taskpilot-e2e.md']);
@@ -155,6 +157,36 @@ test('pipeline stage is detected from the schema name', async () => {
   assert.equal((await pipelineOutput('planner', '[stub:pipeline-pass]')).steps.length, 2);
   assert.equal((await pipelineOutput('implementer', '[stub:pipeline-pass]')).edits.length, 2);
   assert.equal((await pipelineOutput('reviewer', '[stub:pipeline-pass]')).outcome, 'pass');
+  assert.ok((await pipelineOutput('architect', '[stub:pipeline-full-pass]')).designNotes.length > 0);
+  assert.equal((await pipelineOutput('tester', '[stub:pipeline-full-pass]')).outcome, 'pass');
+});
+
+test('pipeline-full-design changes design and edit after the review bounce', async () => {
+  await reset();
+  const firstDesign = (await pipelineOutput('architect', '[stub:pipeline-full-design]', 'TP-FD')).designNotes;
+  const bounced = await pipelineChat('reviewer', '[stub:pipeline-full-design]', 'TP-FD');
+  assert.equal(output(bounced.body).outcome, 'bounce');
+  const feedback = '<section name="review-feedback">Revise the design.</section><section name="previous-design">' + firstDesign + '</section>';
+  const secondDesign = output((await pipelineChat('architect', '[stub:pipeline-full-design]', 'TP-FD', feedback)).body).designNotes;
+  assert.notEqual(secondDesign, firstDesign);
+  const edited = output((await pipelineChat('implementer', '[stub:pipeline-full-design]', 'TP-FD', feedback)).body);
+  assert.equal(edited.edits[0].replace, 'TaskPilot reworked greeting.');
+  assert.equal(output((await pipelineChat('reviewer', '[stub:pipeline-full-design]', 'TP-FD', feedback)).body).outcome, 'pass');
+});
+
+test('pipeline-full-test-bounce reworks, reviews, and passes the next tester call', async () => {
+  await reset();
+  assert.equal(output((await pipelineChat('tester', '[stub:pipeline-full-test-bounce]', 'TP-FT')).body).outcome, 'bounce');
+  const feedback = '<section name="test-feedback">Add the reworked greeting.</section>';
+  assert.equal(output((await pipelineChat('implementer', '[stub:pipeline-full-test-bounce]', 'TP-FT', feedback)).body).edits[0].replace, 'TaskPilot reworked greeting.');
+  assert.equal(output((await pipelineChat('reviewer', '[stub:pipeline-full-test-bounce]', 'TP-FT', feedback)).body).outcome, 'pass');
+  const diff = '<section name="diff">TaskPilot reworked greeting.</section>';
+  assert.equal(output((await pipelineChat('tester', '[stub:pipeline-full-test-bounce]', 'TP-FT', diff)).body).outcome, 'pass');
+});
+
+test('pipeline-full-test-loop always bounces', async () => {
+  assert.equal(output((await pipelineChat('tester', '[stub:pipeline-full-test-loop]', 'TP-FL')).body).outcome, 'bounce');
+  assert.equal(output((await pipelineChat('tester', '[stub:pipeline-full-test-loop]', 'TP-FL', '<section name="diff">TaskPilot reworked greeting.</section>')).body).outcome, 'bounce');
 });
 
 test('pipeline bounce1: first review bounces then passes', async () => {

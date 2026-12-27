@@ -9,7 +9,9 @@ worker run (`Ai__ClaudeCode__ExecutablePath=/opt/fake-claude/claude`); `cli.mjs`
 - `--version` prints `2.1.339 (Claude Code)`.
 - Prints one JSON object in the A2 shape. Exit 1 when `is_error` is true.
 
-Scenarios are those of `../llm-stub` (see its README): the fake posts stdin, system prompt and `--json-schema` to
+Scenarios are those of `../llm-stub` (see its README), including architect and tester detection by schema property and the four
+Full pipeline scenarios. Retry scripts derive their answers from prompt feedback and diff sections, so they survive a Worker
+restart. The fake posts stdin, system prompt and `--json-schema` to
 `http://llm-stub:11434/api/chat`, so counters (`/__stub/calls`, `/__stub/reset`) cover both. The connection probe (`ok`
 schema) is answered locally.
 

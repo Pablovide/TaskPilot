@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 
 const MODEL = process.env.LLM_STUB_MODEL ?? 'qwen2.5:0.5b';
 const SCENARIOS = ['ask2', 'ready', 'garbage', 'slow', 'ask1', 'maxrounds', 'analyst-late'];
-const PIPELINE_SCENARIOS = ['pipeline-pass', 'pipeline-bounce1', 'pipeline-loop', 'pipeline-missing', 'pipeline-bad-edit', 'pipeline-slow', 'pipeline-retry-pass', 'pipeline-whole-file'];
+const PIPELINE_SCENARIOS = ['pipeline-pass', 'pipeline-bounce1', 'pipeline-loop', 'pipeline-missing', 'pipeline-bad-edit', 'pipeline-slow', 'pipeline-retry-pass', 'pipeline-whole-file', 'pipeline-full-pass', 'pipeline-full-design', 'pipeline-full-test-bounce', 'pipeline-full-test-loop'];
 
 function sendJson(response, status, value) {
   response.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });
@@ -25,6 +25,8 @@ function messageText(messages) { return (Array.isArray(messages) ? messages : []
 function schemaStage(format) {
   const properties = format?.schema?.properties ?? format?.properties ?? {};
   if ('steps' in properties) return 'planner';
+  if ('designNotes' in properties) return 'architect';
+  if ('testSummary' in properties) return 'tester';
   if ('edits' in properties) return 'implementer';
   if ('comments' in properties) return 'reviewer';
   return null;
@@ -42,6 +44,14 @@ function memoryContent(messages) {
 }
 function pipelineScenario(title) { return PIPELINE_SCENARIOS.find((s) => title.includes(`[stub:${s}]`)) ?? 'pipeline-pass'; }
 function pipelineOutput(stage, scenario, bounceCount) {
+  const prompt = typeof bounceCount === 'object' ? bounceCount : {};
+  const feedback = prompt.text ?? '';
+  const hasReviewFeedback = /<section name="review-feedback">/i.test(feedback);
+  const hasTestFeedback = /<section name="test-feedback">/i.test(feedback);
+  const reworked = /TaskPilot reworked greeting\./.test(feedback);
+  if (stage === 'architect') return { designNotes: scenario === 'pipeline-full-design' && /<section name="previous-design">/i.test(feedback)
+    ? 'Use the existing README greeting and add the fixture note as a separate documentation file.'
+    : 'Update the README greeting in place and create the TaskPilot E2E note.' };
   if (stage === 'planner') return {
     plan: 'Update the greeting and add the TaskPilot E2E note.',
     steps: ['Update README greeting', 'Create the E2E note'], filesToRead: ['README'],
@@ -52,12 +62,25 @@ function pipelineOutput(stage, scenario, bounceCount) {
     edits: [
       ...(scenario === 'pipeline-whole-file'
         ? [{ path: 'README', kind: 'replaceFile', search: null, replace: null, content: '# TaskPilot\n\nHello TaskPilot!\n\nTaskPilot end-to-end fixture note.\n' }]
-        : [{ path: 'README', kind: 'modify', search: scenario === 'pipeline-bad-edit' ? 'This text is not in README.' : 'Hello World!', replace: 'Hello TaskPilot!', content: null },
+        : [{ path: 'README', kind: 'modify', search: scenario === 'pipeline-bad-edit' ? 'This text is not in README.' : 'Hello World!', replace: (scenario === 'pipeline-full-design' || scenario === 'pipeline-full-test-bounce') && (hasReviewFeedback || hasTestFeedback) ? 'TaskPilot reworked greeting.' : 'Hello TaskPilot!', content: null },
       { path: 'docs/taskpilot-e2e.md', kind: 'create', search: null, replace: null, content: 'TaskPilot end-to-end fixture note.' },
         ]),
     ], notes: 'Applied the requested greeting update.', missingContext: null,
   };
-  const bounce = scenario === 'pipeline-loop' || (scenario === 'pipeline-bounce1' && bounceCount === 0);
+  if (stage === 'tester') {
+    const bounce = scenario === 'pipeline-full-test-loop' || (scenario === 'pipeline-full-test-bounce' && !reworked);
+    return { outcome: bounce ? 'bounce' : 'pass', testSummary: bounce
+      ? 'The README edit does not yet include the required reworked greeting text.'
+      : 'The changed README and fixture note match the requested content and paths.' };
+  }
+  if (stage === 'reviewer' && scenario === 'pipeline-full-design') {
+    const bounce = !hasReviewFeedback;
+    return { outcome: bounce ? 'bounce' : 'pass', findings: bounce ? ['design'] : [], rationale: bounce ? 'Revise the design to preserve the existing greeting wording.' : 'The revised design and changes match the task.', comments: [{ path: 'README', note: 'Greeting update is clear.' }] };
+  }
+  if (stage === 'reviewer' && scenario === 'pipeline-full-test-bounce' && hasTestFeedback) {
+    return { outcome: 'pass', findings: [], rationale: 'The test feedback has been addressed in the reworked change.', comments: [{ path: 'README', note: 'Reworked greeting is clear.' }] };
+  }
+  const bounce = scenario === 'pipeline-loop' || (scenario === 'pipeline-bounce1' && (prompt.callCount ?? bounceCount) === 0);
   return { outcome: bounce ? 'bounce' : 'pass', findings: bounce ? ['other'] : [], rationale: bounce ? 'Please adjust the proposed change.' : 'The changes match the task and are reviewable.', comments: [{ path: 'README', note: 'Greeting update is clear.' }] };
 }
 
@@ -144,7 +167,7 @@ export function createStubServer() {
         const respond = () => {
           if (response.destroyed) return;
           const effectiveScenario = scenario === 'pipeline-retry-pass' && taskRuns.runs > 1 ? 'pipeline-pass' : scenario;
-          const result = pipelineOutput(stage, effectiveScenario, callCount);
+          const result = pipelineOutput(stage, effectiveScenario, { text: messageText(payload.messages), callCount });
           if (scenario === 'pipeline-retry-pass' && taskRuns.runs === 1 && stage === 'implementer') result.edits[0].search = 'This text is not in README.';
           const content = JSON.stringify(result);
           sendJson(response, 200, { model: payload.model ?? MODEL, created_at: new Date(0).toISOString(), message: { role: 'assistant', content }, done: true, prompt_eval_count: 100, eval_count: 50 });

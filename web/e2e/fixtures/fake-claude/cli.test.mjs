@@ -24,8 +24,10 @@ const object = (...names) => ({ type: 'object', properties: Object.fromEntries(n
 const SCHEMAS = {
   analyst: object('questions', 'proposedScore', 'isReady', 'rationale'),
   planner: object('plan', 'steps', 'filesToRead', 'filesToChange', 'missingContext'),
+  architect: object('designNotes'),
   implementer: object('edits', 'notes', 'missingContext'),
   reviewer: object('outcome', 'findings', 'rationale', 'comments'),
+  tester: object('outcome', 'testSummary'),
   probe: object('ok'),
 };
 const OAUTH = { CLAUDE_CODE_OAUTH_TOKEN: 'fake-token' };
@@ -148,6 +150,45 @@ test('pipeline-pass answers planner implementer and reviewer', async () => {
   assert.ok(answers.planner.steps.length > 0);
   assert.ok(answers.implementer.edits.length > 0);
   assert.equal(answers.reviewer.outcome, 'pass');
+});
+
+test('pipeline full stage detection returns architect and tester shapes before reviewer matching', async () => {
+  const design = await run(args({ schema: SCHEMAS.architect }), { stdin: task('[stub:pipeline-full-pass]', 'TP-FULL') });
+  assert.equal(design.code, 0);
+  assert.ok(design.json().structured_output.designNotes.length > 0);
+  const validation = await run(args({ schema: SCHEMAS.tester }), { stdin: task('[stub:pipeline-full-pass]', 'TP-FULL') });
+  assert.equal(validation.code, 0);
+  assert.deepEqual(Object.keys(validation.json().structured_output).sort(), ['outcome', 'testSummary']);
+  assert.equal(validation.json().structured_output.outcome, 'pass');
+});
+
+test('pipeline-full-design derives the second architect and implementer answers from feedback sections', async () => {
+  const first = await run(args({ schema: SCHEMAS.architect }), { stdin: task('[stub:pipeline-full-design]', 'TP-FDES') });
+  const feedback = `<section name="review-feedback">Change the approach.</section><section name="previous-design">${first.json().structured_output.designNotes}</section>`;
+  const review = await run(args({ schema: SCHEMAS.reviewer }), { stdin: task('[stub:pipeline-full-design]', 'TP-FDES') });
+  assert.equal(review.json().structured_output.outcome, 'bounce');
+  const second = await run(args({ schema: SCHEMAS.architect }), { stdin: `${task('[stub:pipeline-full-design]', 'TP-FDES')}\n${feedback}` });
+  assert.notEqual(second.json().structured_output.designNotes, first.json().structured_output.designNotes);
+  const edit = await run(args({ schema: SCHEMAS.implementer }), { stdin: `${task('[stub:pipeline-full-design]', 'TP-FDES')}\n${feedback}` });
+  assert.equal(edit.json().structured_output.edits[0].replace, 'TaskPilot reworked greeting.');
+  assert.equal((await run(args({ schema: SCHEMAS.reviewer }), { stdin: `${task('[stub:pipeline-full-design]', 'TP-FDES')}\n${feedback}` })).json().structured_output.outcome, 'pass');
+});
+
+test('pipeline-full-test-bounce reworks then passes reviewer and tester', async () => {
+  const first = await run(args({ schema: SCHEMAS.tester }), { stdin: task('[stub:pipeline-full-test-bounce]', 'TP-FTB') });
+  assert.equal(first.json().structured_output.outcome, 'bounce');
+  const feedback = '<section name="test-feedback">Update the greeting.</section>';
+  const edit = await run(args({ schema: SCHEMAS.implementer }), { stdin: `${task('[stub:pipeline-full-test-bounce]', 'TP-FTB')}\n${feedback}` });
+  assert.equal(edit.json().structured_output.edits[0].replace, 'TaskPilot reworked greeting.');
+  assert.equal((await run(args({ schema: SCHEMAS.reviewer }), { stdin: `${task('[stub:pipeline-full-test-bounce]', 'TP-FTB')}\n${feedback}` })).json().structured_output.outcome, 'pass');
+  const next = await run(args({ schema: SCHEMAS.tester }), { stdin: `${task('[stub:pipeline-full-test-bounce]', 'TP-FTB')}\n<section name="diff">TaskPilot reworked greeting.</section>` });
+  assert.equal(next.json().structured_output.outcome, 'pass');
+});
+
+test('pipeline-full-test-loop always bounces', async () => {
+  for (const prompt of [task('[stub:pipeline-full-test-loop]', 'TP-FTL'), `${task('[stub:pipeline-full-test-loop]', 'TP-FTL')}\n<section name="diff">TaskPilot reworked greeting.</section>`]) {
+    assert.equal((await run(args({ schema: SCHEMAS.tester }), { stdin: prompt })).json().structured_output.outcome, 'bounce');
+  }
 });
 
 test('pipeline-bounce1 bounces once across processes', async () => {
