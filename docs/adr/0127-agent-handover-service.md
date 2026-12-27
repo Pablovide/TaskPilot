@@ -1,6 +1,6 @@
 # ADR 0127 - Agent hand-over service: pre-check order, first assignment, agent -> human refusal
 
-- Status: Accepted (amended by 0137: the context note checks of the 400 steps and the "First assignment" placeholder note are removed)
+- Status: Accepted (amended by 0137: the context note checks of the 400 steps and the "First assignment" placeholder note are removed; see [0158](0158-a-move-into-backlog-or-todo-unassigns-the-task.md) for the hand-back of row 4)
 - Date: 2026-12-04
 - Implements: P3, P5, C12, C13, C16, C20 of tasks 3.7 + 3.8
 - Relates to: [0040](0040-assignee-resource-and-agent-handover.md), [0044](0044-run-cancellation-and-single-active-run.md),
@@ -40,7 +40,7 @@ so it reaches the service through the `IAgentAssignment` port (ADR 0126). The 3.
   `StartTaskOnRunStarted` follow-up always finds ToDo or Doing.
 - **Choreography** (P5, C16, `Domain.Impl/Agents/Choreography`): rows 1 (`StartTaskOnRunStarted`), 2
   (`SendTaskToReviewOnRunSucceeded`), 4 (`HandBackTaskOnMissingContext`: Backlog, reassigned to the human who handed over, the
-  planner's question in the note), 5 (`FlagTaskBlockedOnRunEscalated`) and 6 (`CancelRunOnTaskBlocked`, human blocks only, via
+  planner's question in the note; the escalation keeps the assignee so that `Reassign` can move it, ADR 0158), 5 (`FlagTaskBlockedOnRunEscalated`) and 6 (`CancelRunOnTaskBlocked`, human blocks only, via
   `RequestCancellation`). Pipeline runs only; idempotent; a business failure is a Warning plus a `followUp` on the run's
   `AgentRunFinished` entry, never a rollback. The follow-up travels through the scoped `PipelineFollowUps`; the dispatcher runs
   handlers in full type-name order, so the choreography handlers run before `Tasks.Activity`.

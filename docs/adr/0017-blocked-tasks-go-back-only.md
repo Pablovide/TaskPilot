@@ -1,6 +1,6 @@
 # ADR 0017 - A blocked task may move backwards but not forwards
 
-- Status: Accepted
+- Status: Accepted (amended by [0158](0158-a-move-into-backlog-or-todo-unassigns-the-task.md): `ReturnToBacklog` removes the Assignee)
 - Date: 2026-10-20
 
 ## Context

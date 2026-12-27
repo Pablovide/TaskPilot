@@ -1,6 +1,6 @@
 # ADR 0029 - Publish agent work after commit
 
-- Status: Accepted
+- Status: Accepted (amended by [0159](0159-post-commit-messages-of-in-process-handlers.md): messages of in-process handlers go through an after-commit collector)
 - Date: 2026-10-20
 
 ## Context

@@ -66,6 +66,10 @@ text of `data`.
 | 19 | `AttachmentRemoved` | `AttachmentRemoved` (ADR 0136) | `attachmentId` (id), `fileName` (string, as stored on the removed attachment) | `{"v":1,"attachmentId":"1b4d7e92-0a68-4c3f-8e5b-d2f9a1c6b377","fileName":"design.pdf"}` |
 | 20 | `AgentRunRetried` | `AgentRunQueued` with `Trigger = Retry` (ADR 0138); replaces `AgentRunQueued` / `AgentHandover` for that run; actor = the human | `runId` (id), `kind` (`"Analyst"` or `"Pipeline"`), `previousRunId?` (the retried run) | `{"v":1,"runId":"5c7e1a2b-9d34-4f60-8b1e-2a3c4d5e6f70","kind":"Pipeline","previousRunId":"0e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3a4b"}` |
 
+**Pending: two types without a value yet.** `Unassigned` (from `TaskUnassigned`, ADR 0158) and `RepositorySyncRequested` (a task moved
+to Done queued a sync) are designed but do not exist. The enum generates the check constraint `CK_ActivityEntries_Type`, so a new
+value needs a migration. Until then nothing is written for them, and no other type stands in.
+
 Decisions behind the rows:
 
 - **`Blocked` stores no reason.** The block reason is free text written by a person and can hold anything (names, secrets pasted by
