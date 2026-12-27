@@ -251,7 +251,7 @@ public sealed class AgentHandoverServiceTests
         var f = new HandoverFixture { Options = PipelineOptions.Default with { Profile = PipelineProfile.Full } };
         var service = new AgentHandoverService(
             new ProjectAccessGuard(f.Projects, f.Tasks, f.Access), f.Runs, f.Tasks, f.Providers, f.Uow, f.ReadStore, f.Dispatcher,
-            f.Log, f.Options);
+            f.Log, f.Options, f.DeliveryCheck);
 
         var run = (await service.AssignAsync(f.Task.Id, 1, HandoverFixture.ToAgent(), f.User, HandoverFixture.Now)).Value.Run!;
 
@@ -428,7 +428,7 @@ public sealed class AgentHandoverServiceTests
             _competitorRun = competitorRun;
             Service = new AgentHandoverService(
                 new ProjectAccessGuard(f.Projects, f.Tasks, f.Access), this, f.Tasks, f.Providers, f.Uow, f.ReadStore, f.Dispatcher,
-                f.Log, f.Options);
+                f.Log, f.Options, f.DeliveryCheck);
         }
 
         public AgentHandoverService Service { get; }

@@ -15,6 +15,7 @@ using Microsoft.IdentityModel.Tokens;
 using TaskPilot.Api.Auth;
 using TaskPilot.Api.Controllers.Agents;
 using TaskPilot.Api.Http;
+using TaskPilot.Domain.Agents.Deliveries;
 using TaskPilot.Domain.Agents.Providers;
 using TaskPilot.Domain.Agents.Refinement;
 using TaskPilot.Domain.Agents.Runs;
@@ -58,6 +59,9 @@ internal sealed class AgentApiHarness : IAsyncDisposable
         builder.Services.AddSingleton<IAgentRunLog>(store); builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddSingleton(AnalystOptions.Default); builder.Services.AddSingleton(PipelineOptions.Default);
         builder.Services.AddScoped<TaskPilot.Domain.Agents.Retry.RetryAgentRunService>();
+        builder.Services.AddSingleton<IAgentDeliveryRepository>(store.Deliveries); builder.Services.AddSingleton<IPostCommitMessages>(store.Messages);
+        builder.Services.AddSingleton(new AgentDeliveryTiming(TimeSpan.FromMinutes(14), TimeSpan.FromSeconds(30)));
+        builder.Services.AddScoped<NewRunDeliveryCheck>(); builder.Services.AddScoped<AgentDeliveryQueries>(); builder.Services.AddScoped<RetryAgentRunDeliveryService>();
         builder.Services.AddScoped<ProjectAccessGuard>(); builder.Services.AddScoped<AnalystRunQueuer>();
         builder.Services.AddScoped<AgentRunCommands>(); builder.Services.AddScoped<AgentRunQueries>();
         builder.Services.AddScoped<RefinementCommands>(); builder.Services.AddScoped<RefinementQueries>();
@@ -95,6 +99,8 @@ internal sealed class AgentApiStore : IProjectRepository, ITaskItemRepository, I
     public readonly TaskItem Task;
     public readonly List<RefinementRound> Rounds = [];
     public readonly List<AgentRun> Runs = [];
+    public readonly StoredDeliveries Deliveries = new();
+    public readonly SentMessages Messages = new();
     public readonly List<AgentRunId> Published = [];
     public bool CanAccess { get; set; } = true;
     public AiProviderConfig? Provider { get; set; }

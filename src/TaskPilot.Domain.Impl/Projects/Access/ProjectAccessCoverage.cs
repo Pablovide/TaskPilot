@@ -55,6 +55,7 @@ public static class ProjectAccessCoverage
         ["GetAgentRun"] = AccessEnforcement.Guard,
         ["CancelAgentRun"] = AccessEnforcement.Guard,
         ["RetryAgentRun"] = AccessEnforcement.Guard,
+        ["RetryAgentRunDelivery"] = AccessEnforcement.Guard,
         ["GetAgentRunProposal"] = AccessEnforcement.Guard,
         ["DownloadAgentRunProposalPatch"] = AccessEnforcement.Guard,
         ["ListTaskSummaries"] = AccessEnforcement.Guard,

@@ -1,5 +1,6 @@
 using TaskPilot.Domain.Agents;
 using TaskPilot.Domain.Agents.Choreography;
+using TaskPilot.Domain.Agents.Deliveries;
 using TaskPilot.Domain.Agents.Retry;
 using TaskPilot.Domain.Agents.Runs;
 using TaskPilot.Domain.Common.Ids;
@@ -10,6 +11,7 @@ using TaskPilot.Domain.Projects.Projects;
 using TaskPilot.Domain.Tasks;
 using TaskPilot.Domain.Tasks.Activity;
 using TaskPilot.Domain.Tasks.TaskItems;
+using TaskPilot.Domain.Tests.Agents.Deliveries;
 using TaskPilot.Domain.Tests.Agents.Runs;
 using TaskPilot.Domain.Tests.Tasks.Activity;
 using TaskPilot.Domain.Tests.Tasks.Commands.Fakes;
@@ -45,7 +47,8 @@ public class RetryAgentRunServiceTests
     private static void Ok(Result result) => Assert.True(result.IsSuccess, result.IsFailure ? result.Error.Code : null);
 
     private RetryAgentRunService Service() => new(
-        _f.Guard, _f.Runs, _f.Tasks, _f.Providers, _f.Uow, _f.Dispatcher, _f.Log, PipelineOptions.Default);
+        _f.Guard, _f.Runs, _f.Tasks, _f.Providers, _f.Uow, _f.Dispatcher, _f.Log, PipelineOptions.Default,
+        new NewRunDeliveryCheck(new FakeAgentDeliveryRepository(), FakeAgentDeliveryRepository.Timing));
 
     private Task<Result<AgentRun>> Retry(AgentRun run, string? instruction = null) =>
         Service().RetryAsync(run.Id, instruction, _f.User, Now.AddMinutes(5));

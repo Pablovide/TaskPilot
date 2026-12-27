@@ -28,7 +28,6 @@ public class AuthorizationParityTests
     /// </summary>
     private static readonly Dictionary<string, string> PendingProjectAccess = new(StringComparer.Ordinal)
     {
-        ["RetryAgentRunDelivery"] = "git delivery WS3",
         ["ListTaskCheckpoints"] = "task 3.7",
         ["AddTaskCheckpoint"] = "task 3.7",
     };

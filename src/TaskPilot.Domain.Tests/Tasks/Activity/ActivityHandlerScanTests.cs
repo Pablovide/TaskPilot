@@ -93,6 +93,15 @@ public class ActivityHandlerScanTests
     }
 
     [Fact]
+    public void AgentDeliveryStatusChangedHasItsActivityHandler()
+    {
+        var found = Assert.Single(Handlers(), h => h.Event == typeof(TaskPilot.Domain.Agents.Deliveries.AgentDeliveryStatusChanged));
+
+        Assert.Equal(nameof(AgentDeliveryActivityHandler), found.Handler.Name);
+        Assert.Equal(typeof(TaskCreatedActivityHandler).Namespace, found.Handler.Namespace);
+    }
+
+    [Fact]
     public void RefinementRoundEvaluatedHasItsActivityHandler()
     {
         var found = Assert.Single(Handlers(), h => h.Event == typeof(RefinementRoundEvaluated));

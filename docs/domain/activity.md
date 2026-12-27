@@ -67,6 +67,8 @@ text of `data`.
 | 20 | `AgentRunRetried` | `AgentRunQueued` with `Trigger = Retry` (ADR 0138); replaces `AgentRunQueued` / `AgentHandover` for that run; actor = the human | `runId` (id), `kind` (`"Analyst"` or `"Pipeline"`), `previousRunId?` (the retried run) | `{"v":1,"runId":"5c7e1a2b-9d34-4f60-8b1e-2a3c4d5e6f70","kind":"Pipeline","previousRunId":"0e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3a4b"}` |
 | 21 | `Unassigned` | `TaskUnassigned` (ADR 0158); actor = who moved the task, the agent for the analyst's promotion | `from` (`ref`, the former assignee), `reason` (`"MovedToBacklog"` or `"MovedToToDo"`) | `{"v":1,"from":{"kind":"Human","id":"3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10","name":"Priya Nair"},"reason":"MovedToToDo"}` |
 | 22 | `RepositorySyncRequested` | `TaskStatusChanged` into Done in a project with a repository link (ADR 0160); written by `QueueRepositorySyncOnTaskDone` | `coalesced` (boolean, true when a pending sync already covered the request, so no new one was queued) | `{"v":1,"coalesced":false}` |
+| 23 | `AgentChangesDelivered` | `AgentDeliveryStatusChanged` into Delivered (ADR 0168); actor = the agent | `runId` (id), `branch` (the working branch), `commit` (first 7 characters of the commit id), `pullRequestNumber?` (integer), `pullRequestUrl?` (https only); both are absent on a host without pull request support | `{"v":1,"runId":"5c7e1a2b-9d34-4f60-8b1e-2a3c4d5e6f70","branch":"tp-42-greeting","commit":"9fceb02","pullRequestNumber":12,"pullRequestUrl":"https://github.com/org/repo/pull/12"}` |
+| 24 | `AgentDeliveryFailed` | `AgentDeliveryStatusChanged` with a failure code (ADR 0168); actor = the agent | `runId` (id), `status` (`"Failed"`, `"Conflict"`, or `"Pushed"` when only the pull request failed), `failureCode` (`AgentDeliveryFailure` name) | `{"v":1,"runId":"5c7e1a2b-9d34-4f60-8b1e-2a3c4d5e6f70","status":"Conflict","failureCode":"BranchMoved"}` |
 
 Decisions behind the rows:
 
@@ -77,6 +79,8 @@ Decisions behind the rows:
   moved to ToDo" needs no second entry.
 - **`Assigned` exists only for the first assignment** (`TaskAssigned`); later changes are `Reassigned`.
 - **`DetailsEdited` names fields, not values**: the old and new text are not stored.
+- **One entry per final state of a delivery attempt.** The creation, the push itself, an automatic new attempt and a manual retry write
+  nothing. A failure is stored as its code; readers have the texts.
 - **Titles are not stored.** The `LinkAdded` and `AttachmentAdded` lines show a key and a file name, which are short labels the
   attachments and links sections show anyway.
 - **Comment entries link to the comment by id** (`commentId`) so the UI can scroll to it; the body is never copied.
