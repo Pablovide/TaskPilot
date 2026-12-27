@@ -51,6 +51,53 @@ public sealed class TaskSummaryComposerTests
     }
 
     [Fact]
+    public void FullRunSummaryIncludesDesignNotesAndStaticValidation()
+    {
+        var run = PipelineRuns.Full(_task.Id, "Keep the `greeting`\non line one.", "All tests pass.\nRead README.");
+
+        var summary = TaskSummaryComposer.Compose(run, _task, _handover);
+
+        var lines = summary.Body.Split('\n');
+        Assert.Equal("Plan: Change the greeting in README. Add an e2e note file. Keep the rest.", lines[4]);
+        Assert.Equal("Design: Keep the greeting on line one.", lines[5]);
+        Assert.StartsWith("Files: ", lines[6], StringComparison.Ordinal);
+        Assert.Equal("Review loops: 0 of 3", lines[8]);
+        Assert.Equal("Validation: " + ChangeProposal.StaticValidationOnly + " Pass. All tests pass. Read README.", lines[9]);
+        Assert.Equal("Test loops: 1 of 3", lines[10]);
+
+        // Long model text is cut; the stored summary passes the domain cap.
+        var longRun = PipelineRuns.Full(_task.Id, new string('d', 6000), new string('t', 3000));
+        var body = TaskSummaryComposer.Compose(longRun, _task, _handover).Body;
+        Assert.True(body.Length <= TaskSummary.BodyMaxLength);
+        Assert.Contains("\nDesign: " + new string('d', TaskSummaryComposer.RationaleMaxLength - 3) + "...\n", body, StringComparison.Ordinal);
+        Assert.Contains(new string('t', TaskSummaryComposer.RationaleMaxLength - 3) + "...\n", body, StringComparison.Ordinal);
+
+        // A run that ends before those stages says so.
+        var early = PipelineRuns.Running(_task.Id, profile: PipelineProfile.Full);
+        PipelineRuns.Stage(early, PipelineStage.Planner, PipelineRuns.PlannerOutput);
+        TaskTestData.AssertSuccess(early.Fail(AgentRunReasons.TimedOut, PipelineRuns.Start.AddMinutes(5)));
+        var earlyBody = TaskSummaryComposer.Compose(early, _task, _handover).Body;
+        Assert.Contains("\nDesign: none\n", earlyBody, StringComparison.Ordinal);
+        Assert.Contains("\nValidation: none\n", earlyBody, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void MinimalRunSummaryIsUnchanged()
+    {
+        var body = TaskSummaryComposer.Compose(PipelineRuns.Succeeded(_task.Id), _task, _handover).Body;
+
+        Assert.Equal(
+            "Pipeline run completed: proposal changes 2 files, review passed after 1 review loop.\n"
+            + "Outcome: Completed\nRun status: Succeeded\nInstruction: Fix the login redirect after sign-in.\n"
+            + "Plan: Change the greeting in README. Add an e2e note file. Keep the rest.\n"
+            + "Files: README (Modify, 2 edits); docs/taskpilot-e2e.md (Create, 1 edit)\n"
+            + "Review: Pass. The change matches the plan. No risk.\nReview loops: 1 of 3\n"
+            + "Tokens: 600 (input 500, output 100) of 10000\nModel: qwen2.5-coder:7b\n"
+            + "Base commit: " + PipelineRuns.Commit + "\nBranch: tp-1-fix",
+            body);
+    }
+
+    [Fact]
     public void SummaryEscalatedWithStagesPartial()
     {
         var run = PipelineRuns.EscalatedLoopLimit(_task.Id);

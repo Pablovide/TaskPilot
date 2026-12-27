@@ -106,8 +106,9 @@ internal sealed class PipelineHarness
 
     public static void Ok(Result result) => Assert.True(result.IsSuccess, result.IsFailure ? result.Error.Code : null);
 
-    public AgentRun Queue(int budget = 100_000) =>
-        Store.Add(AgentRun.Queue(Task.Id, AgentRunKind.Pipeline, budget, RunLimits.Default, Actor.Human(Delegator), Now()).Value);
+    public AgentRun Queue(int budget = 100_000, PipelineProfile profile = PipelineProfile.Minimal) =>
+        Store.Add(AgentRun.Queue(
+            Task.Id, AgentRunKind.Pipeline, budget, RunLimits.Create(profile: profile).Value, Actor.Human(Delegator), Now()).Value);
 
     public AgentRun Row(AgentRun run) => Store.Runs[run.Id];
 
@@ -166,6 +167,13 @@ internal sealed class PipelineHarness
     public static ReviewerOutput Bounce(string note = "Keep the exclamation mark and add a trailing period comment.") =>
         new(StageOutcome.Bounce, ReviewFindingKinds.Other, "One detail is missing.", [new ReviewComment("README", note)]);
 
+    public static ArchitectOutput Design(string notes = "Keep the greeting on the first line of README.") => new(notes);
+
+    public static TesterOutput Validated(string summary = "Read README: the greeting names TaskPilot.") => new(StageOutcome.Pass, summary);
+
+    public static TesterOutput TestBounce(string summary = "README: the greeting has no final period, expected one.") =>
+        new(StageOutcome.Bounce, summary);
+
     public static string ExpectedDiff(string replace = "Hello TaskPilot!") =>
         "diff --git a/README b/README\n--- a/README\n+++ b/README\n@@ -1 +1 @@\n-Hello World!\n+" + replace + "\n";
 }
@@ -192,6 +200,22 @@ internal sealed class PipelineLlmClient(RuntimeStore store) : ILlmClient
         }
 
         queue.Enqueue(new Step(output, usage, before));
+        return this;
+    }
+
+    /// <summary>Scripts outputs of any stages in run order.</summary>
+    public PipelineLlmClient Script(params object[] outputs)
+    {
+        foreach (var output in outputs)
+        {
+            if (!_steps.TryGetValue(output.GetType(), out var queue))
+            {
+                _steps[output.GetType()] = queue = new Queue<Step>();
+            }
+
+            queue.Enqueue(new Step(output, null, null));
+        }
+
         return this;
     }
 
