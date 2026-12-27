@@ -134,7 +134,16 @@ test.describe("Kanban write API", () => {
       etag = etagOf(res);
       expect((await res.json()).status).toBe(status);
       const t = await expectConsistent(request, id, etag, { status });
-      if (status === "ToDo") expect(t.score).toBe(5);
+      if (status !== "ToDo") {
+        expect(t.assignee).toEqual({ kind: "Human", userId: ada.userId });
+        continue;
+      }
+      expect(t.score).toBe(5);
+      // The promotion removed the assignee (ADR 0158); Doing needs one again.
+      expect(t.assignee).toBeNull();
+      const again = await assignAda(request, id, etag);
+      expect(again.status(), await again.text()).toBe(200);
+      etag = etagOf(again);
     }
   });
 
@@ -143,17 +152,9 @@ test.describe("Kanban write API", () => {
     await expectProblem(await move(request, task.id, etag, { to: "Doing" }), 409, "Tasks.InvalidTransition");
     await expectProblem(await move(request, task.id, etag, { to: "ToDo" }), 400, "Tasks.ScoreRequired", true);
 
-    let e = etag;
-    const a = await assignAda(request, task.id, e);
-    expect(a.status(), await a.text()).toBe(200);
-    e = etagOf(a);
-    for (const data of [{ to: "ToDo", score: 3 }, { to: "Doing" }, { to: "Review" }, { to: "Done" }]) {
-      const r = await move(request, task.id, e, data);
-      expect(r.status(), await r.text()).toBe(200);
-      e = etagOf(r);
-    }
+    const done = await taskIn(request, "Done");
     for (const to of ["Doing", "Review"]) {
-      await expectProblem(await move(request, task.id, e, { to }), 409, "Tasks.InvalidTransition");
+      await expectProblem(await move(request, done.id, done.etag, { to }), 409, "Tasks.InvalidTransition");
     }
   });
 
@@ -210,13 +211,12 @@ test.describe("Kanban write API", () => {
   test("blocked task: forward move 409, back allowed, unblock 200", async ({ request }) => {
     const { task, etag } = await createTask(request);
     const id = task.id as string;
-    let e = etag;
-    const a = await assignAda(request, id, e);
-    expect(a.status(), await a.text()).toBe(200);
-    e = etagOf(a);
-    const todo = await move(request, id, e, { to: "ToDo", score: 3 });
+    // Assigned after the promotion: a move into ToDo removes the assignee (ADR 0158).
+    const todo = await move(request, id, etag, { to: "ToDo", score: 3 });
     expect(todo.status(), await todo.text()).toBe(200);
-    e = etagOf(todo);
+    const a = await assignAda(request, id, etagOf(todo));
+    expect(a.status(), await a.text()).toBe(200);
+    let e = etagOf(a);
 
     const block = await request.post(`${API}/tasks/${id}/block`, { headers: as(admin, { "If-Match": e }), data: { reason: "waiting for upstream" } });
     expect(block.status(), await block.text()).toBe(200);
@@ -296,16 +296,19 @@ test.describe("Kanban write API", () => {
     expect(afterEtag).toBe(etag);
   });
 
-  /** A scored task assigned to Ada, walked forward to `status`. */
+  /** A scored task assigned to Ada in ToDo (a move into ToDo removes an earlier assignee, ADR 0158), walked forward to `status`. */
   async function taskIn(request: APIRequestContext, status: "ToDo" | "Doing" | "Review" | "Done") {
     const created = await createTask(request);
-    const assigned = await assignAda(request, created.task.id, created.etag);
-    expect(assigned.status(), await assigned.text()).toBe(200);
-    let etag = etagOf(assigned);
+    let etag = created.etag;
     for (const to of ["ToDo", "Doing", "Review", "Done"]) {
       const res = await move(request, created.task.id, etag, { to, ...(to === "ToDo" ? { score: 3 } : {}) });
       expect(res.status(), await res.text()).toBe(200);
       etag = etagOf(res);
+      if (to === "ToDo") {
+        const assigned = await assignAda(request, created.task.id, etag);
+        expect(assigned.status(), await assigned.text()).toBe(200);
+        etag = etagOf(assigned);
+      }
       if (to === status) break;
     }
     return { id: created.task.id as string, etag };
@@ -320,7 +323,7 @@ test.describe("Kanban write API", () => {
     for (const [from, to] of [["Doing", "ToDo"], ["Review", "ToDo"], ["Done", "ToDo"], ["Done", "Backlog"]] as const) {
       const t = await taskIn(request, from);
       const result = await moved(request, t.id, t.etag, { to });
-      expect(result.task, `${from}>${to}`).toMatchObject({ status: to, score: 3, assignee: { kind: "Human", userId: ada.userId } });
+      expect(result.task, `${from}>${to}`).toMatchObject({ status: to, score: 3, assignee: null });
       await expectConsistent(request, t.id, result.etag, { status: to });
     }
   });

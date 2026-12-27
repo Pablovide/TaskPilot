@@ -466,6 +466,7 @@ test.describe("board", () => {
     await cardLink(page, card.title).click();
     await expect(page.getByRole("complementary", { name: "Task details" }).getByRole("img", { name: "Unassigned" })).toBeVisible();
     await page.getByRole("link", { name: "Back to board" }).click();
+    await expect(cardIn(page, "ToDo", card.title)).toBeVisible(); // the navigation is over: reload the board, not the task
     await reloadApp(page);
     await expect(cardIn(page, "ToDo", card.title).getByRole("img", { name: "Unassigned" })).toBeVisible();
     await cardLink(page, card.title).scrollIntoViewIfNeeded();

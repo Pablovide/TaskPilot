@@ -321,6 +321,9 @@ export type DragTarget = { column: (typeof COLUMNS)[number]; before?: string };
  */
 export async function dragCard(page: Page, title: string, target: DragTarget, opts: { release?: boolean } = {}) {
   const source = cardLink(page, title);
+  // The overlay of the previous drop (the only card outside a list item) lands on the card during its 250 ms animation and would
+  // take the press.
+  await expect(page.locator("article:not(li article)"), "the previous drop animation is over").toHaveCount(0);
   // A card with a move in flight (F5, data-pending) is not draggable: the press would start nothing. The previous drop is shown
   // optimistically before its response, so a chained drag waits here for that move to finish.
   await expect(page.locator("li[data-task-id]").filter({ has: source })).not.toHaveAttribute("data-pending", "");
@@ -521,6 +524,14 @@ export function stubCalls(): Record<string, number> {
 export function stubMemoryHash(taskKey: string): string | null {
   const script = "fetch('http://127.0.0.1:11434/__stub/last-memory-hash?taskKey='+encodeURIComponent(process.argv[1])).then(r=>r.text()).then(t=>process.stdout.write(t))";
   return (JSON.parse(docker(["exec", STUB_CONTAINER, "node", "-e", script, taskKey])) as { hash: string | null }).hash;
+}
+
+/** The repository messages the Worker handled for a project, from its log of the last ten minutes. */
+export function handledRepositoryMessages(projectId: string): string[] {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { execFileSync } = require("node:child_process") as typeof import("node:child_process");
+  const log = execFileSync("docker", ["logs", "--since", "10m", WORKER_CONTAINER], { encoding: "utf8", timeout: 60_000, maxBuffer: 512 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] });
+  return log.split("\n").filter((line) => line.includes("Handled ") && line.includes(projectId));
 }
 
 /** Restarts the Worker container (the lead's override shortens the sweep: interval 5 s, heartbeat timeout 20 s). */
