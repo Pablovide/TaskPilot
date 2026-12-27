@@ -54,7 +54,7 @@ Lead: Claude Code. Contract: `contract.md`. Rules: `shared-rules.md`. Resume: `/
 | 5 | Claude Code | task_01de0c85ad92 | ctx_0f0185ad4617 | git-delivery-ws5 (done, merged 93e588b) |
 | 6a security | Claude Code | task_1d4b122ad524 | ctx_2b6cb8178fbf | git-delivery-review-security |
 | 6b correctness | Claude Code | task_139822df9cf2 | ctx_0d493df5770a | git-delivery-review-correctness |
-| 6 fixes | WS1 / WS3 / WS4 workers | task_caa2d25b331c / task_9948cfbcbbfe / task_8f517b3f3e43 | ctx_89af999ee0e9 / ctx_f0db20b8b9bf / ctx_43f730530762 (web done, merged) | their own worktrees |
+| 6 fixes | WS1 / WS3 / WS4 workers | task_caa2d25b331c / task_9948cfbcbbfe / task_8f517b3f3e43 | ctx_89af999ee0e9 / ctx_f0db20b8b9bf / ctx_43f730530762 (web and flow done, merged; after the flow merge: Domain 2710, Api 1248 passed, 19 skipped) | their own worktrees |
 
 ## DECISION lines (lead)
 
@@ -76,3 +76,4 @@ Lead: Claude Code. Contract: `contract.md`. Rules: `shared-rules.md`. Resume: `/
 - DECISION D12 (SA-6, beyond C11): well-known files of other CI services are refused as well.
 - Review, fixed by the lead: SA-7 (API adapters only for the default port), SA-8 first part, CB-7 (PostgreSQL tests in CI), CB-9. Accepted: CB-8 (one constant query more), CB-10 (one Worker only,
   documented), CB-11 (shows only while no Worker runs). SA-6 rest (CODEOWNERS, .gitmodules, build scripts): documented in git.md.
+- DECISION D13 (CB-3, rest): an edit of a symbolic link, or a new path below a file nobody edits, is refused by the writer only, after the review. The file state does not show links; the delivery fails with a visible reason.

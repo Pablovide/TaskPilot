@@ -249,3 +249,6 @@ G10 Docs. ADRs of section 3; 0009 marked superseded; 0108, 0110, 0126, 0132, 013
 - **C15 (known commit first).** `IRepositoryWriter` has a second operation that reads the remote head of one branch. When a delivery already has a commit id, the flow asks for the head
   before it builds anything: equal = Pushed, without needing the base.
 - **C16 (sizes).** The answers of a receive-pack exchange get a limit of their own (16 MB), not the repository limit: they are buffered in memory.
+- **C17 (after review cycle 1; replaces the older text where they differ).** C6: a new run also waits for the sync that follows a Conflict of the task's newest delivery. C8: the re-check also
+  runs under the lock, directly before the send, and compares the repository URL stored on the delivery (D10) and the credential. C9: only the newest delivery of a task can be retried. G3: the default
+  branch that the remote itself names is refused like the one of the link (D11). C11: the CI files of other well-known services are refused too (D12).
