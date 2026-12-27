@@ -78,11 +78,12 @@ async function problem(request: APIRequestContext, who: ApiSession, method: Meth
   return { res, body };
 }
 
-const LINK_KEYS = ["defaultBranch", "hasCredentials", "headCommit", "id", "lastSyncError", "lastSyncedAt", "repositorySizeBytes", "syncStale", "syncStatus", "url"];
+const LINK_KEYS = ["allowAgentPush", "defaultBranch", "hasCredentials", "headCommit", "id", "lastSyncError", "lastSyncedAt", "repositorySizeBytes", "syncStale", "syncStatus", "url"];
 
 /** The response is exactly the contract's RepositoryLink: no property that could carry a credential. */
 function expectLinkShape(body: Json) {
   expect(Object.keys(body).sort()).toEqual(LINK_KEYS);
+  expect(body.allowAgentPush, "nobody asked for agent push").toBe(false);
 }
 
 /** Polls GetProjectRepository until the sync is over and returns the link. */
