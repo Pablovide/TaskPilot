@@ -205,6 +205,26 @@ test.describe("agent hand-over UI (P10, C20-C27)", () => {
     await expect(memory.getByRole("list", { name: "Summaries, newest first" }).getByRole("listitem").first()).toContainText("Completed");
   });
 
+  test("a run that ends while the page loads still refreshes the task", async ({ page, request }) => {
+    test.setTimeout(180_000);
+    const task = await seed(request, "pipeline-pass");
+    const run = await apiHandOver(request, task);
+    expect((await waitAgentRun(request, admin, run.id as string, 120_000)).status).toBe("Succeeded");
+    // The page reads the run list just before the run ends, and the run itself just after.
+    let lists = 0;
+    await page.route(`**/api/v1/tasks/${task.id}/agent-runs*`, async (route) => {
+      const response = await route.fetch();
+      const body = (await response.json()) as { items: Json[] };
+      if (lists++ === 0) body.items = body.items.map((r) => (r.id === run.id ? { ...r, status: "Running" } : r));
+      await route.fulfill({ response, json: body });
+    });
+    await gotoApp(page, `/projects/${project.id}/tasks/${task.id}`);
+    await expandSection(page, "Agent run");
+    await expect(runPanel(page).getByText("Succeeded", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Reassign", exact: true })).toBeEnabled();
+    expect(lists).toBeGreaterThan(1);
+  });
+
   test("reassign dialog and hand-over dialog have no context note textbox", async ({ page, request }) => {
     const task = await seed(request, "pipeline-slow");
     await gotoApp(page, `/projects/${project.id}/tasks/${task.id}`);

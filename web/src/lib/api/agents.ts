@@ -173,7 +173,8 @@ export const useTaskAgentRuns = (taskId: string) =>
 /**
  * GetAgentRun polled every 2 s while Queued or Running (`refetchInterval` returns false on a terminal status; TanStack stops it on
  * unmount since no observer is left). A final 4xx (lost access, 404) stops polling too; 429 and 5xx keep it. When the run moves
- * from active to terminal while observed, `invalidateAfterRun` refreshes the task page and the board.
+ * from active to terminal while observed, `invalidateAfterRun` refreshes the task page and the board. The same when the first answer is
+ * already terminal but the run list of the page still has it active: the run ended while the page was loading.
  */
 export function useAgentRun(runId: string | null, projectId: string, taskId: string) {
   const qc = useQueryClient();
@@ -192,7 +193,9 @@ export function useAgentRun(runId: string | null, projectId: string, taskId: str
   const previous = useRef<{ id: string | null; status: typeof status }>({ id: null, status: undefined });
   useEffect(() => {
     const prev = previous.current;
-    if (prev.id === runId && isRunActive(prev.status) && status !== undefined && !isRunActive(status)) {
+    const known = prev.id === runId ? prev.status : undefined;
+    const before = known ?? qc.getQueryData<AgentRun[]>(agentKeys.runs(taskId))?.find((r) => r.id === runId)?.status;
+    if (isRunActive(before) && status !== undefined && !isRunActive(status)) {
       void invalidateAfterRun(qc, projectId, taskId);
     }
     previous.current = { id: runId, status };
