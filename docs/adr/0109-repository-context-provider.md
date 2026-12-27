@@ -1,6 +1,7 @@
 # ADR 0109 - Repository context provider
 
-- Status: Accepted
+- Status: Accepted (amended by [0164](0164-agents-deliver-to-git.md): the context stays read-only and the agent still has no tool, but TaskPilot can push the
+  validated edits of a succeeded run)
 - Date: 2026-11-30
 
 ## Context

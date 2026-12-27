@@ -1,6 +1,6 @@
 # ADR 0126 - Ports for the pipeline and the hand-over
 
-- Status: Accepted
+- Status: Accepted (amended by [0164](0164-agents-deliver-to-git.md): writing has its own ports, the ones described here still only read)
 - Date: 2026-12-04
 - Implements: P3, P7, C7, C11, C12, C18 of tasks 3.7 + 3.8
 - Relates to: [0009](0009-read-only-git-repository-access.md), [0040](0040-assignee-resource-and-agent-handover.md),

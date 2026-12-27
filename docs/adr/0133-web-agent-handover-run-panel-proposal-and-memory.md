@@ -1,6 +1,7 @@
 # ADR 0133 - Web: agent hand-over, run panel, proposal diff and task memory
 
-- Status: Accepted
+- Status: Accepted (amended by [0164](0164-agents-deliver-to-git.md): with agent push on, the UI shows the commit and the pull request, and the `git apply` steps only
+  without a pushed commit)
 - Date: 2026-12-04
 - Implements: P10, C20, C21, C26, C27 of tasks 3.7 + 3.8 (WS4)
 - Relates to: [0092](0092-web-attachments-links-timeline.md) (blob download), ADRs 0123-0126 (pipeline contract)

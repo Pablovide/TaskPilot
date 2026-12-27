@@ -1,6 +1,6 @@
 # ADR 0045 - Typed read-only agent outputs and explicit proposal approval
 
-- Status: Proposed
+- Status: Proposed; the approval endpoint is dropped by [0164](0164-agents-deliver-to-git.md) (the approval is the review of the pull request)
 - Date: 2026-10-22
 
 ## Context

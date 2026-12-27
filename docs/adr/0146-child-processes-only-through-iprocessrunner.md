@@ -15,7 +15,7 @@ run an executable.
   stdin, output is capped, and timeout and cancellation stop the process tree.
 - The rule is amended: `Process.Start` and `ProcessStartInfo` may appear only in the one `IProcessRunner` implementation
   in Infrastructure.Impl, and only the Claude Code adapter uses that port.
-- Git is still never executed. ADR 0009 (read-only repository access) is unchanged.
+- Git is still never executed. The push of ADR 0164 uses LibGit2Sharp too, not a process.
 - The request and the result are plain classes, not records, so no generated `ToString` can print a credential.
 
 ## Options considered
