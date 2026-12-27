@@ -29,13 +29,17 @@ internal static class AgentMappings
         {
             return stage.Stage switch
             {
-                PipelineStage.Planner => new(JsonSerializer.Deserialize<PlannerOutput>(stage.Output, JsonOptions) is { } p
-                    ? new PlannerStageDetailDto(p.Plan, p.Steps, p.FilesToRead, p.FilesToChange, p.MissingContext) : null, null, null),
-                PipelineStage.Implementer => new(null, JsonSerializer.Deserialize<ImplementerOutput>(stage.Output, JsonOptions) is { } i
-                    ? new ImplementerStageDetailDto(i.Notes, i.Edits.Select(e => new StageEditSummaryDto(e.Path, e.Kind)).ToList(), i.MissingContext) : null, null),
-                PipelineStage.Reviewer => new(null, null, JsonSerializer.Deserialize<ReviewerOutput>(stage.Output, JsonOptions) is { } r
+                PipelineStage.Planner => new(Planner: JsonSerializer.Deserialize<PlannerOutput>(stage.Output, JsonOptions) is { } p
+                    ? new PlannerStageDetailDto(p.Plan, p.Steps, p.FilesToRead, p.FilesToChange, p.MissingContext) : null),
+                PipelineStage.Architect => new(Architect: JsonSerializer.Deserialize<ArchitectOutput>(stage.Output, JsonOptions) is { } a
+                    ? new ArchitectStageDetailDto(a.DesignNotes) : null),
+                PipelineStage.Implementer => new(Implementer: JsonSerializer.Deserialize<ImplementerOutput>(stage.Output, JsonOptions) is { } i
+                    ? new ImplementerStageDetailDto(i.Notes, i.Edits.Select(e => new StageEditSummaryDto(e.Path, e.Kind)).ToList(), i.MissingContext) : null),
+                PipelineStage.Reviewer => new(Reviewer: JsonSerializer.Deserialize<ReviewerOutput>(stage.Output, JsonOptions) is { } r
                     ? new ReviewerStageDetailDto(r.Outcome, ToKinds(r.Findings), r.Rationale,
                         r.Comments.Select(c => new ReviewCommentDto(c.Path, c.Note)).ToList()) : null),
+                PipelineStage.Tester => new(Tester: JsonSerializer.Deserialize<TesterOutput>(stage.Output, JsonOptions) is { } t
+                    ? new TesterStageDetailDto(t.Outcome, t.TestSummary) : null),
                 _ => null
             };
         }
