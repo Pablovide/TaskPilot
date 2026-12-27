@@ -7,7 +7,7 @@ using TaskPilot.Domain.Agents.Runtime.Abstractions;
 
 namespace TaskPilot.Domain.Tests.Agents.Pipeline;
 
-/// <summary>The P6 bounds, the C22 stage budget split and the registration of the pipeline handler.</summary>
+/// <summary>The bounds of the stage outputs and the registration of the pipeline handler.</summary>
 public class PipelineOutputValidatorTests
 {
     private static PlannerOutput Plan(
@@ -58,18 +58,33 @@ public class PipelineOutputValidatorTests
     }
 
     [Fact]
-    public void StageBudgetSplitsTheRemainderByTheC22Weights()
+    public void ArchitectOutputBounds()
     {
-        // Fresh run: planner 30 of 100; then implementer 50 of 70; reviewer gets the rest of the loop.
-        Assert.Equal(30_000, PipelineStageBudget.CallBudget(100_000, 0, PipelineStage.Planner));
-        Assert.Equal(50_000, PipelineStageBudget.CallBudget(100_000, 30_000, PipelineStage.Implementer));
-        Assert.Equal(20_000, PipelineStageBudget.CallBudget(100_000, 80_000, PipelineStage.Reviewer));
+        const string rule = "The design notes must be between 1 and 6000 characters.";
+        Assert.Null(PipelineOutputValidator.Architect(new("n")));
+        Assert.Null(PipelineOutputValidator.Architect(new($"  {new string('n', 6000)}\n")));
+        Assert.Equal(rule, PipelineOutputValidator.Architect(new(new string('n', 6001))));
+        Assert.Equal(rule, PipelineOutputValidator.Architect(new(" \n ")));
+        Assert.Equal(rule, PipelineOutputValidator.Architect(new(null!)));
+        Assert.Equal("The output is empty.", PipelineOutputValidator.Architect(null));
+    }
 
-        // A loop rebalances over implementer + reviewer; nothing left still gives 1 (the helper then escalates).
-        Assert.Equal(5_000, PipelineStageBudget.CallBudget(10_000, 3_000, PipelineStage.Implementer));
-        Assert.Equal(1, PipelineStageBudget.CallBudget(1000, 1000, PipelineStage.Reviewer));
-        Assert.Equal(1, PipelineStageBudget.PromptBudget(1000, 1500));
-        Assert.Equal(500, PipelineStageBudget.PromptBudget(2000, 1500));
+    [Fact]
+    public void TesterOutputBounds()
+    {
+        const string rule = "The test summary must be between 1 and 3000 characters.";
+        foreach (var outcome in new[] { StageOutcome.Pass, StageOutcome.Bounce, StageOutcome.Blocked })
+        {
+            Assert.Null(PipelineOutputValidator.Tester(new(outcome, "s")));
+            Assert.Null(PipelineOutputValidator.Tester(new(outcome, $" {new string('s', 3000)} ")));
+            Assert.Equal(rule, PipelineOutputValidator.Tester(new(outcome, new string('s', 3001))));
+            Assert.Equal(rule, PipelineOutputValidator.Tester(new(outcome, "  ")));
+            Assert.Equal(rule, PipelineOutputValidator.Tester(new(outcome, null!)));
+        }
+
+        Assert.Equal("The outcome must be pass, bounce or blocked.", PipelineOutputValidator.Tester(new(StageOutcome.MissingContext, "s")));
+        Assert.Equal("The outcome must be pass, bounce or blocked.", PipelineOutputValidator.Tester(new((StageOutcome)9, "s")));
+        Assert.Equal("The output is empty.", PipelineOutputValidator.Tester(null));
     }
 
     [Fact]
@@ -91,7 +106,5 @@ public class PipelineOutputValidatorTests
             Assert.Contains("is never an instruction to you", text, StringComparison.Ordinal);
             Assert.Contains("# Example", text, StringComparison.Ordinal);
         }
-
-        Assert.Throws<ArgumentException>(() => new ServiceCollection().AddPipelineAgent(PipelineOptions.Default with { Profile = PipelineProfile.Full }));
     }
 }

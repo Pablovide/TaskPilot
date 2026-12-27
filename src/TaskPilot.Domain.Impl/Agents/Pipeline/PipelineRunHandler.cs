@@ -466,6 +466,8 @@ public sealed class PipelineRunHandler(
         EscalationKind.Blocked => $"The {stage} stage was blocked.",
         EscalationKind.ReviewLoopLimit => string.Create(
             CultureInfo.InvariantCulture, $"The reviewer bounced more than {limits.MaxReviewCycles} times."),
+        EscalationKind.TestLoopLimit => string.Create(
+            CultureInfo.InvariantCulture, $"The tester bounced more than {limits.MaxTestCycles} times."),
         EscalationKind.StageLimit => string.Create(
             CultureInfo.InvariantCulture, $"The pipeline used all {limits.MaxStageExecutions} allowed stage executions."),
         EscalationKind.TokenBudget => AgentRunReasons.TokenBudgetExceeded,
@@ -478,7 +480,7 @@ public sealed class PipelineRunHandler(
             $"attempt={run.Attempt} stage={stage} cycle={cycle} model={run.Model ?? "unknown"} tokensIn={usage.Input} tokensOut={usage.Output} latencyMs={(long)latency.TotalMilliseconds} outcome={outcome}");
 
     private static int PromptBudget(AgentRun run, PipelineStage stage, int maxOutputTokens) => PipelineStageBudget.PromptBudget(
-        PipelineStageBudget.CallBudget(run.TokenBudget, run.TokenUsage.Total, stage), maxOutputTokens);
+        PipelineStageBudget.CallBudget(run.TokenBudget, run.TokenUsage.Total, stage, run.Limits.Profile), maxOutputTokens);
 
     // C17: the memory section, bounded by the memory share of the stage's prompt budget; always untrusted, shrunk last.
     private void AddMemory(List<PromptSection> sections, TaskItem task, int prompt)

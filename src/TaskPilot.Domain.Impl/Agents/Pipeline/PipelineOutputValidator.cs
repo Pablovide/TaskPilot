@@ -6,7 +6,7 @@ using TaskPilot.Domain.Agents.Runs;
 namespace TaskPilot.Domain.Agents.Pipeline;
 
 /// <summary>
-/// The P6 bounds of the three stage outputs, checked after parsing (the records themselves carry no bounds, C9). A violation is a
+/// The bounds of the stage outputs (P6; architect and tester: ADR 0162), checked after parsing (the records themselves carry no bounds, C9). A violation is a
 /// short fixed message the structured-call helper appends for the retry (it counts as an invalid output); it never quotes model
 /// text, except an edit's path in the <see cref="EditSet"/> message the brief asks for (control characters dropped, capped).
 /// </summary>
@@ -22,6 +22,8 @@ public static class PipelineOutputValidator
     public const int NotesMaxLength = 2000;
     public const int RationaleMaxLength = 3000;
     public const int MaxComments = 20;
+    public const int DesignNotesMaxLength = 6000;
+    public const int TestSummaryMaxLength = 3000;
 
     // DECISION: P6 gives no bound for one step or one review note; 1000 and 2000 characters keep a single item from flooding the
     // next prompt. Rejected: unbounded items.
@@ -163,6 +165,38 @@ public static class PipelineOutputValidator
         }
 
         return null;
+    }
+
+    /// <summary>The bounds of an architect output; a valid one is always a Pass (it cannot bounce, block or ask).</summary>
+    public static string? Architect(ArchitectOutput? output)
+    {
+        if (output is null)
+        {
+            return "The output is empty.";
+        }
+
+        var notes = output.DesignNotes?.Trim().Length ?? 0;
+        return notes is 0 or > DesignNotesMaxLength
+            ? Text($"The design notes must be between 1 and {DesignNotesMaxLength} characters.")
+            : null;
+    }
+
+    public static string? Tester(TesterOutput? output)
+    {
+        if (output is null)
+        {
+            return "The output is empty.";
+        }
+
+        if (output.Outcome is not (StageOutcome.Pass or StageOutcome.Bounce or StageOutcome.Blocked))
+        {
+            return "The outcome must be pass, bounce or blocked.";
+        }
+
+        var summary = output.TestSummary?.Trim().Length ?? 0;
+        return summary is 0 or > TestSummaryMaxLength
+            ? Text($"The test summary must be between 1 and {TestSummaryMaxLength} characters.")
+            : null;
     }
 
     private static string? QuestionRule(string? missingContext)

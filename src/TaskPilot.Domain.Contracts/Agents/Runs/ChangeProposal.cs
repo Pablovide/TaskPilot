@@ -14,6 +14,12 @@ public sealed class ChangeProposal : Entity<ChangeProposalId>
     /// <summary>The <see cref="TestSummary"/> of a Minimal pipeline proposal (P7): tests are not executed yet (M13).</summary>
     public const string TestsNotExecuted = "Tests not executed (container test execution is a later feature)";
 
+    /// <summary>
+    /// The first line of the <see cref="TestSummary"/> of a Full pipeline proposal (ADR 0162): the tester agent only reads the change.
+    /// It stands before the tester's text wherever the product shows or stores that text for people.
+    /// </summary>
+    public const string StaticValidationOnly = "Static validation by the tester agent. No test was executed.";
+
     private ChangeProposal()
     {
         Plan = string.Empty;

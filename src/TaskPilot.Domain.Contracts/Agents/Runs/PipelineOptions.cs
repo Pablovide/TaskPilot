@@ -11,6 +11,12 @@ public sealed record PipelineOptions
     public const int DefaultImplementerMaxOutputTokens = 4096;
     public const int DefaultReviewerMaxOutputTokens = 1024;
 
+    /// <summary>Output cap of the architect call, used by the Full profile only (ADR 0162).</summary>
+    public const int DefaultArchitectMaxOutputTokens = 1500;
+
+    /// <summary>Output cap of the tester call, used by the Full profile only (ADR 0162).</summary>
+    public const int DefaultTesterMaxOutputTokens = 1024;
+
     /// <summary>Cap of one file read through <c>IRepositoryFileReader</c> (C11): 64 KiB.</summary>
     public const int DefaultMaxFileBytes = 65_536;
 
@@ -27,12 +33,9 @@ public sealed record PipelineOptions
     /// <summary>Upper bound of <see cref="Temperature"/>, the usual provider range (as <see cref="AnalystOptions"/>).</summary>
     public const float MaxTemperature = 2f;
 
-    /// <summary>The startup message for <see cref="PipelineProfile.Full"/> (C18).</summary>
-    public const string FullProfileNotAvailable =
-        "Agents:Pipeline:Profile Full needs the architect and tester stages (task 9b); use Minimal.";
-
     public static PipelineOptions Default { get; } = new();
 
+    /// <summary>The profile of newly queued runs only; a queued run keeps its own <see cref="RunLimits.Profile"/> (ADR 0162).</summary>
     public PipelineProfile Profile { get; init; } = PipelineProfile.Minimal;
 
     public float Temperature { get; init; } = DefaultTemperature;
@@ -42,6 +45,10 @@ public sealed record PipelineOptions
     public int ImplementerMaxOutputTokens { get; init; } = DefaultImplementerMaxOutputTokens;
 
     public int ReviewerMaxOutputTokens { get; init; } = DefaultReviewerMaxOutputTokens;
+
+    public int ArchitectMaxOutputTokens { get; init; } = DefaultArchitectMaxOutputTokens;
+
+    public int TesterMaxOutputTokens { get; init; } = DefaultTesterMaxOutputTokens;
 
     public int MaxFileBytes { get; init; } = DefaultMaxFileBytes;
 
@@ -55,19 +62,14 @@ public sealed record PipelineOptions
     /// <summary>Share of each call budget given to the repository-context section, strictly between 0 and 1.</summary>
     public double RepositoryContextShare { get; init; } = DefaultRepositoryContextShare;
 
-    /// <summary>Every problem of the configuration (empty when valid). <see cref="PipelineProfile.Full"/> is refused until task 9b.</summary>
+    /// <summary>Every problem of the configuration (empty when valid).</summary>
     public IReadOnlyList<string> Validate()
     {
         var problems = new List<string>();
 
         if (!Enum.IsDefined(Profile))
         {
-            problems.Add($"{nameof(Profile)} must be {nameof(PipelineProfile.Minimal)}.");
-        }
-        else if (Profile == PipelineProfile.Full)
-        {
-            // DECISION (P2, C18): Full stays in the domain (its five-stage rules are tested) but cannot be configured before 9b.
-            problems.Add(FullProfileNotAvailable);
+            problems.Add($"{nameof(Profile)} must be {nameof(PipelineProfile.Minimal)} or {nameof(PipelineProfile.Full)}.");
         }
 
         if (float.IsNaN(Temperature) || Temperature < 0 || Temperature > MaxTemperature)
@@ -78,6 +80,8 @@ public sealed record PipelineOptions
         RequirePositive(problems, PlannerMaxOutputTokens, nameof(PlannerMaxOutputTokens));
         RequirePositive(problems, ImplementerMaxOutputTokens, nameof(ImplementerMaxOutputTokens));
         RequirePositive(problems, ReviewerMaxOutputTokens, nameof(ReviewerMaxOutputTokens));
+        RequirePositive(problems, ArchitectMaxOutputTokens, nameof(ArchitectMaxOutputTokens));
+        RequirePositive(problems, TesterMaxOutputTokens, nameof(TesterMaxOutputTokens));
         RequirePositive(problems, MaxFileBytes, nameof(MaxFileBytes));
         RequirePositive(problems, MaxEditBytes, nameof(MaxEditBytes));
         RequirePositive(problems, WholeFileMaxBytes, nameof(WholeFileMaxBytes));

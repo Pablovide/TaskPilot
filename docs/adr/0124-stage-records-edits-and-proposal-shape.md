@@ -1,6 +1,6 @@
 # ADR 0124 - Stage records, structured edits and the proposal shape
 
-- Status: Accepted
+- Status: Accepted (amended by [0162](0162-full-pipeline-profile-by-configuration.md): the API proposal gains `designNotes`; a Full test summary starts with a fixed static-validation line)
 - Date: 2026-12-04
 - Implements: P6, P7, C6, C9, C10, C21 of tasks 3.7 + 3.8
 - Relates to: [0009](0009-read-only-git-repository-access.md), [0045](0045-typed-read-only-agent-outputs.md), [0095](0095-structured-output-schemas.md)

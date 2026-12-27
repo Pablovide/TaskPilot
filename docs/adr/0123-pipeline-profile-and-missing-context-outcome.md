@@ -1,6 +1,6 @@
 # ADR 0123 - Pipeline profile and the MissingContext stage outcome
 
-- Status: Accepted
+- Status: Accepted (amended by [0162](0162-full-pipeline-profile-by-configuration.md): `Validate()` accepts Full, the startup refusal is gone)
 - Date: 2026-12-04
 - Implements: P2, C2-C5 of tasks 3.7 + 3.8 (`docs/orchestration/agent-pipeline/contract.md`)
 - Relates to: [0010](0010-typed-escalation.md), [0113](0113-agent-run-lifecycle-additions.md)
