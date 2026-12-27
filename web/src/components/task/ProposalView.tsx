@@ -4,19 +4,30 @@ import { useState } from "react";
 import { FormMessage } from "@/components/common/FormMessage";
 import { Badge, Button, DownloadIcon } from "@/components/ui";
 import { saveProposalPatch, useAgentRunProposal } from "@/lib/api/agents";
+import { hasPushedCommit, proposalNote } from "@/lib/api/delivery";
 import { gitApplyCommand, splitTestSummary } from "@/lib/api/pipeline";
-import type { TaskWithEtag } from "@/lib/api/types";
+import type { AgentRunDelivery, TaskWithEtag } from "@/lib/api/types";
+import { DeliveryLine, type DeliveryRetry } from "./DeliveryLine";
 import { DiffViewer } from "./DiffViewer";
 import { useWriteFeedback } from "./useWriteFeedback";
 
 const KIND_TONE = { Create: "success", Modify: "neutral", Delete: "danger", ReplaceFile: "neutral" } as const;
 
+export interface ProposalViewProps {
+  task: TaskWithEtag;
+  runId: string;
+  delivery: AgentRunDelivery | null;
+  /** Host of the linked repository. */
+  host: string | undefined;
+  retry: DeliveryRetry;
+}
+
 /**
  * Proposal view (P10, C21): the plan and steps, the design notes (Full), the validation text with its fixed first line, the files with their edit kind and +/- counts, the in-house diff viewer, "Download
- * patch" (blob through the request wrapper, as 3.4 downloads), the copyable `git apply TP-<n>-run-<id>.diff`, and the note that a
- * human applies the patch (nothing is written to Git, ADR 0009).
+ * patch" (blob through the request wrapper, as 3.4 downloads), the delivery line when the run is delivered to Git (ADR 0164), and
+ * without a pushed commit the copyable `git apply TP-<n>-run-<id>.diff`.
  */
-export function ProposalView({ task, runId }: { task: TaskWithEtag; runId: string }) {
+export function ProposalView({ task, runId, delivery, host, retry }: ProposalViewProps) {
   const proposal = useAgentRunProposal(task.id, runId, true);
   const fail = useWriteFeedback();
   const [downloading, setDownloading] = useState(false);
@@ -68,23 +79,27 @@ export function ProposalView({ task, runId }: { task: TaskWithEtag; runId: strin
         </Button>
       </div>
       <p className="text-caption text-text-secondary">
-        Applying the patch to the repository is done by a human. Branch{" "}
+        {proposalNote(delivery)} Branch{" "}
         <span className="font-mono text-mono-sm">{p.branch}</span> · base{" "}
         <span className="font-mono text-mono-sm">{p.baseCommit.slice(0, 12)}</span>
       </p>
       <FormMessage message={error} />
 
-      <div className="flex flex-wrap items-center gap-2">
-        <code className="min-w-0 flex-1 truncate rounded-md border border-border-default bg-bg-surface px-3 py-2 font-mono text-mono-sm text-text-primary">
-          {command}
-        </code>
-        <Button variant="secondary" onClick={() => void copy()} aria-label={`Copy the command ${command}`}>
-          Copy
-        </Button>
-        <span role="status" aria-live="polite" className="text-caption text-text-muted">
-          {copied}
-        </span>
-      </div>
+      {delivery ? <DeliveryLine delivery={delivery} host={host} retry={retry} /> : null}
+
+      {hasPushedCommit(delivery) ? null : (
+        <div className="flex flex-wrap items-center gap-2">
+          <code className="min-w-0 flex-1 truncate rounded-md border border-border-default bg-bg-surface px-3 py-2 font-mono text-mono-sm text-text-primary">
+            {command}
+          </code>
+          <Button variant="secondary" onClick={() => void copy()} aria-label={`Copy the command ${command}`}>
+            Copy
+          </Button>
+          <span role="status" aria-live="polite" className="text-caption text-text-muted">
+            {copied}
+          </span>
+        </div>
+      )}
 
       <div className="flex flex-col gap-1">
         <h3 className="text-caption-medium text-text-secondary">Plan</h3>

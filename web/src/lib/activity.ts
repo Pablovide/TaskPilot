@@ -1,6 +1,8 @@
 // The ONE place that parses ActivityEntry.data (docs/domain/activity.md, ADR 0088 / 0092). Pure: no React, no DOM, never throws.
 // The timeline renders `describeActivity(entry).sentence` after the actor's name ("Ada" + "moved from ToDo to Doing").
 
+import { deliveryFailureText } from "./api/delivery";
+
 export interface ActivityInput {
   type: string;
   /** Compact JSON text (`v: 1`); may be empty or garbage: the reader never trusts it. */
@@ -16,6 +18,8 @@ export interface ActivityView {
   known: boolean;
   /** AgentRunFinished: `data.tokens`, the chip's fallback when the entry's `tokenUsage` column is null (C16). */
   tokens?: { input: number; output: number; total: number };
+  /** AgentChangesDelivered: shown after the sentence, as a link only when the URL passes `pullRequestHref`. */
+  pullRequest?: { number: number; url: string | undefined };
 }
 
 export interface ActivityMetaInput {
@@ -297,6 +301,24 @@ function refinementSentence(d: Json): string | undefined {
   return `evaluated ${round}: ${outcome}${parts.length > 0 ? ` (${parts.join(", ")})` : ""}`;
 }
 
+/** "pushed commit 7fd1a60 to tp-12-x" and the pull request (ADR 0164). */
+function deliveredView(d: Json | null): ActivityView {
+  const commit = text(d?.commit);
+  const branch = text(d?.branch);
+  const pullRequest = isCount(d?.pullRequestNumber) && d.pullRequestNumber > 0 ? { number: d.pullRequestNumber, url: text(d.pullRequestUrl) } : undefined;
+  return {
+    sentence: `pushed ${commit ? `commit ${commit}` : "the change"}${branch ? ` to ${branch}` : " to the repository"}`,
+    ...(pullRequest ? { pullRequest } : {}),
+    known: true,
+  };
+}
+
+/** "could not deliver the change: …"; for Pushed the commit did arrive. */
+function deliveryFailedSentence(d: Json | null): string {
+  const what = d?.status === "Pushed" ? "pushed the change but could not create the pull request" : "could not deliver the change";
+  return text(d?.failureCode) ? `${what}: ${deliveryFailureText(d?.failureCode)}` : what;
+}
+
 const generic = (): ActivityView => ({ sentence: GENERIC_SENTENCE, known: false });
 
 /** One timeline line (A7) from the entry's type and `data`. Never throws: unknown type, bad JSON, wrong `v`, missing fields -> generic. */
@@ -335,6 +357,10 @@ function describe({ type, data }: ActivityInput): ActivityView {
         : { sentence: (d && stageSentence(d)) ?? "completed a pipeline stage", tokens: d ? tokensOf(d.tokens) : undefined, known: true };
     case "AgentHandover":
       return wrongVersion ? generic() : { sentence: d ? handoverSentence(d) : "handed this to AI Agent", known: true };
+    case "AgentChangesDelivered":
+      return wrongVersion ? generic() : deliveredView(d);
+    case "AgentDeliveryFailed":
+      return wrongVersion ? generic() : { sentence: deliveryFailedSentence(d), known: true };
     case "SummaryAdded":
       return wrongVersion ? generic() : { sentence: d ? summarySentence(d) : "added a summary to the task memory", known: true };
   }

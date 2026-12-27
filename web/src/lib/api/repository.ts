@@ -39,8 +39,8 @@ export const repositoryKeys = {
 export const SYNC_POLL_MS = 3000;
 export const isSyncInProgress = (status: RepositorySyncStatus | undefined) => status === "Queued" || status === "Syncing";
 
-export const useProject = (projectId: string) =>
-  useQuery({ queryKey: repositoryKeys.project(projectId), queryFn: () => getProject(projectId) });
+export const useProject = (projectId: string, enabled = true) =>
+  useQuery({ queryKey: repositoryKeys.project(projectId), queryFn: () => getProject(projectId), enabled });
 
 /**
  * The repository link, polled every 3 s while a sync is queued or running (G11). Polling stops on a terminal status, on unmount
@@ -58,6 +58,13 @@ export const useProjectRepository = (projectId: string, enabled = true) =>
       return isSyncInProgress(query.state.data?.syncStatus) ? SYNC_POLL_MS : false;
     },
   });
+
+/** The project's link when the page may not have one: null = none linked, undefined = not known (yet, or the request failed). */
+export function useLinkedRepository(projectId: string, enabled = true): RepositoryLink | null | undefined {
+  const linked = useProject(projectId, enabled).data?.hasRepository;
+  const repository = useProjectRepository(projectId, enabled && linked === true);
+  return linked === false ? null : repository.isSuccess ? repository.data : undefined;
+}
 
 /**
  * Branches of the last successful sync. Asked only when the link has one (`lastSyncedAt`), which avoids the expected 409. The key

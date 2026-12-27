@@ -25,7 +25,9 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type RefObject } from "react";
 import { useStatusMessage } from "@/components/common/StatusMessage";
 import { etagFromVersion } from "@/lib/api/client";
+import { pullRequestChip, repositoryHost } from "@/lib/api/delivery";
 import { describeWriteError } from "@/lib/api/problem";
+import { useProjectRepository } from "@/lib/api/repository";
 import { boardKeys } from "@/lib/api/tasks";
 import { useAssignTask, useMoveTask } from "@/lib/api/taskMutations";
 import type { Board as BoardDto, ProjectMember, TaskCard, TaskScore, TaskStatus } from "@/lib/api/types";
@@ -85,6 +87,9 @@ export function Board({ projectId, board, matches, onAddTask, focusTaskId, onFoc
   const dndId = useId();
   const { move, pendingIds, error: moveError, clearError } = useMoveTask(projectId);
   const assign = useAssignTask(projectId);
+  // One request for the board, and only when a card has a pull request to link to.
+  const hasPullRequest = board.columns.some((c) => c.tasks.some((t) => pullRequestChip(t, undefined) !== undefined));
+  const linkHost = repositoryHost(useProjectRepository(projectId, hasPullRequest).data);
 
   const cardById = useMemo(() => {
     const map = new Map<string, TaskCard>();
@@ -469,6 +474,7 @@ export function Board({ projectId, board, matches, onAddTask, focusTaskId, onFoc
               over={overStatus === column}
               pendingIds={pendingIds}
               reducedMotion={reducedMotion}
+              repositoryHost={linkHost}
               registerLink={registerLink}
               onMoveTo={(taskId, to) => requestMove(taskId, to, "end")}
               onAddTask={onAddTask}

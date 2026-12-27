@@ -119,6 +119,7 @@ export function LinkedRepository({ projectId, link, archived, syncPending, syncE
         <Detail term="Access">
           {link.hasCredentials ? <Badge tone="success">Token stored</Badge> : <span className="text-text-muted">No token</span>}
         </Detail>
+        {link.allowAgentPush ? <Detail term="Agent push">Allowed. Agents push to working branches, never to {link.defaultBranch}.</Detail> : null}
         <Detail term="Sync status">
           <span className="flex flex-wrap items-center gap-2">
             <Badge tone={status.tone}>{status.label}</Badge>
@@ -130,7 +131,11 @@ export function LinkedRepository({ projectId, link, archived, syncPending, syncE
         <Detail term="Size">{link.repositorySizeBytes === null ? "Not available" : formatBytes(link.repositorySizeBytes)}</Detail>
       </dl>
       <div className="flex flex-wrap items-center gap-2">
-        <p className="mr-auto text-caption text-text-muted">Read-only clone. TaskPilot never writes to the repository.</p>
+        <p className="mr-auto text-caption text-text-muted">
+          {link.allowAgentPush
+            ? "Agents push commits to working branches. TaskPilot never merges."
+            : "Read-only clone. TaskPilot never writes to the repository."}
+        </p>
         {/* aria-disabled keeps keyboard focus on the button while the sync it started is queued or running. */}
         <Button
           variant="secondary"
