@@ -155,7 +155,7 @@ public sealed class AgentRunsController(AgentRunCommands commands, AgentRunQueri
         var counts = DiffCounts(proposal.Patch);
         var files = edits.GroupBy(e => e.Path, StringComparer.Ordinal).Select(g =>
             new ProposalFileDto(g.Key, g.Last().Kind, counts.GetValueOrDefault(g.Key).Added, counts.GetValueOrDefault(g.Key).Removed)).ToList();
-        return Ok(new ChangeProposalDto(run.Id.Value, proposal.Plan, steps, files, proposal.Patch, proposal.BaseCommit,
+        return Ok(new ChangeProposalDto(run.Id.Value, proposal.Plan, proposal.DesignNotes, steps, files, proposal.Patch, proposal.BaseCommit,
             proposal.Branch.Value, proposal.TestSummary, proposal.CreatedAt));
     }
 

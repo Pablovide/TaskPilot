@@ -196,14 +196,14 @@ port = repository / unit-of-work interface, errors = static error catalog, infra
 | StageExecution | entity | Agents | spec |
 | PipelineStage (Planner, Architect, Implementer, Reviewer, Tester) | enum | Agents | spec |
 | StageOutcome (Pass, Bounce, Blocked, MissingContext) | enum | Agents | spec; MissingContext 3.8 (C4, ADR 0123) |
-| PipelineProfile (Minimal, Full) | enum | Agents | 3.8 (C3, ADR 0123): on `RunLimits.Profile`, default Minimal |
+| PipelineProfile (Minimal, Full) | enum | Agents | 3.8 (C3, ADR 0123): on `RunLimits.Profile`, default Minimal; Full configurable since 9b (ADR 0162) |
 | AgentStageRecorded | event | Agents | 3.8 (C6, ADR 0124): raised by `RecordStage` for every stored stage |
 | PlannerOutput, ImplementerOutput (ProposedEdit, EditKind), ReviewerOutput (ReviewComment) | stage records | Agents.Llm | 3.8 (C9, ADR 0124) |
 | IRepositoryFileReader (RepositoryBase, RepositoryFileState, FileStatus) | port | Agents.Llm | 3.8 (C11, ADR 0126): read-only blobs at a commit |
-| PipelineOptions | options record | Agents | 3.8 (C18): `Agents__Pipeline__*`, Full rejected by `Validate()` |
+| PipelineOptions | options record | Agents | 3.8 (C18), 9b (ADR 0162): `Agents__Pipeline__*`; both profiles accepted, output limits for architect and tester |
 | TaskSummaryAdded | event | Tasks | 3.7 (C14, ADR 0125): raised by `TaskItem.AddSummary` |
 | ReviewFindingKinds | enum (flags) | Agents | proposed (A-9) |
-| ChangeProposal | entity | Agents | spec |
+| ChangeProposal | entity | Agents | spec; `TestsNotExecuted` is the Minimal test summary, `StaticValidationOnly` the first line of the Full one (ADR 0162) |
 | RunLimits | VO | Agents | proposed (A-9) |
 | IAgentRunRepository | port | Agents | proposed |
 | AgentRunStatusChanged | event | Agents | spec |
@@ -1289,7 +1289,8 @@ Unspecified: how a "design/pattern item" is represented, what the global cap def
   bounce with `Findings & (Design | Pattern) != 0` => next stage Architect; else Implementer. The agent
   passes the classification when calling `RecordStage`; the domain does not parse free text.
   A bounce with `Findings == None` from the Reviewer is treated as "other" (back to Implementer).
-- Pass path: Planner -> Architect -> Implementer -> Reviewer -> Tester -> (all pass) completed.
+- Pass path (Full profile): Planner -> Architect -> Implementer -> Reviewer -> Tester -> (all pass) completed.
+  Minimal profile: Planner -> Implementer -> Reviewer -> completed (ADR 0123).
   `AgentRun.NextStage` exposes the computed next stage so callers need not duplicate this.
 - `ReviewCycles` counts Reviewer bounces; `TestCycles` counts Tester bounces; a bounce that would make
   the counter exceed `MaxReviewCycles` / `MaxTestCycles` (`RunLimits`, default 3) instead sets
@@ -1298,7 +1299,7 @@ Unspecified: how a "design/pattern item" is represented, what the global cap def
 - `Cycle` on `StageExecution` is the iteration number of that stage kind (1-based).
 - `StageOutcome.Blocked` effect not specified: `DECISION`, proposed => run `Escalated`.
 - Analyst runs have no stages (`RecordStage` fails with `AgentErrors.NotPipelineRun`).
-- `Succeed(ChangeProposal)` is accepted only on Pipeline runs after the Tester passed; Analyst runs
+- `Succeed(ChangeProposal)` is accepted only on Pipeline runs after the last stage of the profile passed; Analyst runs
   succeed with no proposal (`AgentErrors.ProposalNotAllowed`).
 - Token budget: `AddUsage` that would exceed the budget returns `AgentErrors.TokenBudgetExceeded` and
   leaves state unchanged; whether the run then auto-fails is the caller's choice (`DECISION`).

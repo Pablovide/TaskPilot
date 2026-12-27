@@ -190,6 +190,42 @@ public sealed class AgentApiHttpTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task StageDetailOfArchitectAndTesterIsMapped()
+    {
+        var run = _h.Store.AddFullPipelineRun();
+        using var r = await Send(HttpMethod.Get, RunPath(run.Id.Value)); using var j = await Body(r);
+        Assert.Equal("Full", j.RootElement.GetProperty("profile").GetString());
+        var stages = j.RootElement.GetProperty("stages");
+        Assert.Equal(["Planner", "Architect", "Implementer", "Reviewer", "Tester"], stages.EnumerateArray().Select(s => s.GetProperty("stage").GetString()));
+
+        // Exactly one member is set on every stage: the one of the stage.
+        foreach (var stage in stages.EnumerateArray())
+        {
+            var set = Assert.Single(stage.GetProperty("detail").EnumerateObject(), p => p.Value.ValueKind != JsonValueKind.Null);
+            Assert.Equal(stage.GetProperty("stage").GetString(), set.Name, ignoreCase: true);
+        }
+
+        Assert.Equal("Keep the greeting on one line.", stages[1].GetProperty("detail").GetProperty("architect").GetProperty("designNotes").GetString());
+        var tester = stages[4].GetProperty("detail").GetProperty("tester");
+        Assert.Equal("Pass", tester.GetProperty("outcome").GetString());
+        Assert.Equal("The greeting is traced.", tester.GetProperty("testSummary").GetString());
+    }
+
+    [Fact]
+    public async Task ProposalCarriesTheDesignNotes()
+    {
+        var full = _h.Store.AddFullPipelineRun();
+        using var r = await Send(HttpMethod.Get, $"{RunPath(full.Id.Value)}/proposal"); using var j = await Body(r);
+        Assert.Equal("Keep the greeting on one line.", j.RootElement.GetProperty("designNotes").GetString());
+        Assert.Equal("Static validation by the tester agent. No test was executed.\n\nThe greeting is traced.", j.RootElement.GetProperty("testSummary").GetString());
+
+        var minimal = _h.Store.AddPipelineRun(proposal: true);
+        using var r2 = await Send(HttpMethod.Get, $"{RunPath(minimal.Id.Value)}/proposal"); using var j2 = await Body(r2);
+        Assert.Equal(string.Empty, j2.RootElement.GetProperty("designNotes").GetString());
+        Assert.Equal(ChangeProposal.TestsNotExecuted, j2.RootElement.GetProperty("testSummary").GetString());
+    }
+
+    [Fact]
     public async Task ListTaskAgentRunsStagesWithoutDetail()
     {
         _h.Store.AddPipelineRun(proposal: true); using var r = await Send(HttpMethod.Get, $"{TaskPath}/agent-runs"); using var j = await Body(r);

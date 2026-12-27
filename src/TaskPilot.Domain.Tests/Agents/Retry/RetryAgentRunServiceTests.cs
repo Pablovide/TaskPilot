@@ -303,6 +303,40 @@ public class RetryAgentRunServiceTests
         Assert.Equal(doing ? 0 : 1, _f.Task.DomainEvents.OfType<TaskStatusChanged>().Count());
     }
 
+    // 9b F1: the tester loop limit follows the same task choreography as the reviewer one.
+    [Fact]
+    public async Task TestLoopLimitFlagsTheTaskBlockedAndCanBeRetried()
+    {
+        Ok(_f.Task.StartDoing(_human, Now));
+        var run = AgentRun.Queue(
+            _f.Task.Id, AgentRunKind.Pipeline, 100_000, RunLimits.Create(profile: PipelineProfile.Full).Value, _human, Now).Value;
+        Ok(run.Start(Now));
+        RunTestData.Pass(run, PipelineStage.Planner, PipelineStage.Architect, PipelineStage.Implementer, PipelineStage.Reviewer);
+        for (var bounce = 1; bounce <= 3; bounce++)
+        {
+            Ok(RunTestData.Record(run, PipelineStage.Tester, StageOutcome.Bounce));
+            RunTestData.Pass(run, PipelineStage.Implementer, PipelineStage.Reviewer);
+        }
+
+        Ok(RunTestData.Record(run, PipelineStage.Tester, StageOutcome.Bounce));
+        Assert.Equal(EscalationKind.TestLoopLimit, run.EscalationKind);
+        _f.Runs.Items.Add(run);
+
+        Ok(await new FlagTaskBlockedOnRunEscalated(_f.Tasks, _f.Runs, _f.Log, new PipelineFollowUps())
+            .HandleAsync(run.DomainEvents.OfType<AgentRunStatusChanged>().Last()));
+
+        Assert.Equal("The tester bounced more than 3 times.", _f.Task.Blocked!.Text);
+        Assert.True(_f.Task.Blocked.SetByAgent);
+        Assert.Equal(Actor.Agent(), _f.Task.Assignee);
+        Assert.Equal(TaskStatus.Doing, _f.Task.Status);
+
+        var retry = await Retry(run);
+
+        Ok(retry);
+        Assert.Null(_f.Task.Blocked);
+        Assert.Equal((AgentRunTrigger.Retry, run.Id), (retry.Value.Trigger, retry.Value.RetryOf!.Value));
+    }
+
     [Fact]
     public async Task ActivityAnalystRetryWithoutPreviousRunOmitsPreviousRunId()
     {
