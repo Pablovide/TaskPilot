@@ -32,10 +32,11 @@ internal static class GitAdvertisement
         {
             if (flush)
             {
-                return true;
+                // libgit2 would read on and fail on what follows.
+                return answer.IsEmpty;
             }
 
-            if (!line.StartsWith("shallow "u8) && !IsRef(line))
+            if (!IsShallow(line) && !IsRef(line))
             {
                 return false;
             }
@@ -87,6 +88,14 @@ internal static class GitAdvertisement
         && line.TrimEnd((byte)'\n').SequenceEqual(Encoding.ASCII.GetBytes("# service=" + service))
         && TryReadLine(ref rest, out _, out flush)
         && flush;
+
+    private static bool IsShallow(ReadOnlySpan<byte> line)
+    {
+        var prefix = "shallow "u8;
+        return line.StartsWith(prefix)
+            && line[prefix.Length..].TrimEnd((byte)'\n') is { Length: IdLength } id
+            && !id.ContainsAnyExcept(HexDigits);
+    }
 
     private static bool IsRef(ReadOnlySpan<byte> line) =>
         line.Length > IdLength + 1 && line[IdLength] == (byte)' ' && !line[..IdLength].ContainsAnyExcept(HexDigits);
