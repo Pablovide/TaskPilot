@@ -1,9 +1,11 @@
 using System.Buffers;
 using System.Text;
 using System.Text.Json;
+using TaskPilot.Domain.Agents.Deliveries;
 using TaskPilot.Domain.Agents.Runs;
 using TaskPilot.Domain.Common.Ids;
 using TaskPilot.Domain.Common.ValueObjects;
+using TaskPilot.Domain.Projects.Projects;
 
 namespace TaskPilot.Domain.Tasks.Activity;
 
@@ -14,6 +16,9 @@ namespace TaskPilot.Domain.Tasks.Activity;
 /// </summary>
 internal static class AgentRunActivityData
 {
+    /// <summary>Characters of a commit id shown to people.</summary>
+    public const int ShortCommitLength = 7;
+
     private const int SchemaVersion = 1;
 
     public static string Queued(AgentRunKind kind, int tokenBudget) => Build(w =>
@@ -134,6 +139,32 @@ internal static class AgentRunActivityData
         {
             w.WriteString("promptTemplate", promptTemplate);
         }
+    });
+
+    /// <summary>AgentChangesDelivered (G7): <c>{runId, branch, commit, pullRequestNumber?, pullRequestUrl?}</c>, the commit shortened.</summary>
+    public static string Delivered(AgentRunId runId, BranchName branch, CommitSha commit, int? pullRequestNumber, Uri? pullRequestUrl) =>
+        Build(w =>
+        {
+            w.WriteString("runId", runId.Value.ToString("D"));
+            w.WriteString("branch", branch.Value);
+            w.WriteString("commit", commit.Value[..ShortCommitLength]);
+            if (pullRequestNumber is { } number)
+            {
+                w.WriteNumber("pullRequestNumber", number);
+            }
+
+            if (pullRequestUrl is not null)
+            {
+                w.WriteString("pullRequestUrl", pullRequestUrl.AbsoluteUri);
+            }
+        });
+
+    /// <summary>AgentDeliveryFailed (G7): <c>{runId, status, failureCode}</c>, both by name; readers have the texts.</summary>
+    public static string DeliveryFailed(AgentRunId runId, AgentDeliveryStatus status, AgentDeliveryFailure failureCode) => Build(w =>
+    {
+        w.WriteString("runId", runId.Value.ToString("D"));
+        w.WriteString("status", status.ToString());
+        w.WriteString("failureCode", failureCode.ToString());
     });
 
     private static string Build(Action<Utf8JsonWriter> body)

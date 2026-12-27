@@ -22,6 +22,7 @@ public class StronglyTypedIdTests
             { nameof(RefinementRoundId), g => RefinementRoundId.From(g), () => RefinementRoundId.New(), o => ((RefinementRoundId)o).Value },
             { nameof(RefinementQuestionId), g => RefinementQuestionId.From(g), () => RefinementQuestionId.New(), o => ((RefinementQuestionId)o).Value },
             { nameof(AgentRunId), g => AgentRunId.From(g), () => AgentRunId.New(), o => ((AgentRunId)o).Value },
+            { nameof(AgentDeliveryId), g => AgentDeliveryId.From(g), () => AgentDeliveryId.New(), o => ((AgentDeliveryId)o).Value },
             { nameof(StageExecutionId), g => StageExecutionId.From(g), () => StageExecutionId.New(), o => ((StageExecutionId)o).Value },
             { nameof(ChangeProposalId), g => ChangeProposalId.From(g), () => ChangeProposalId.New(), o => ((ChangeProposalId)o).Value },
             { nameof(RefreshTokenId), g => RefreshTokenId.From(g), () => RefreshTokenId.New(), o => ((RefreshTokenId)o).Value },

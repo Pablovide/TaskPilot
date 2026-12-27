@@ -57,6 +57,29 @@ public sealed class RepositoryHttpTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.NoContent, unlink.StatusCode);
     }
 
+    [Fact]
+    public async Task RepositoryLinkApiRoundTripsAllowAgentPush()
+    {
+        const string link = "\"url\":\"https://github.com/org/repo.git\",\"defaultBranch\":\"main\"";
+
+        var (refused, refusedBody) = await Send(HttpMethod.Post, "", $"{{{link},\"allowAgentPush\":true}}");
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        Assert.Equal("Projects.AgentPushNeedsCredential", Parse(refusedBody).GetProperty("code").GetString());
+        Assert.True(Parse(refusedBody).GetProperty("errors").TryGetProperty("allowAgentPush", out _), refusedBody);
+
+        var (created, createdBody) = await Send(HttpMethod.Post, "", $"{{{link},\"credentials\":\"token\"}}");
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        Assert.False(Allowed(createdBody));
+
+        Assert.True(Allowed((await Send(HttpMethod.Put, "", $"{{{link},\"allowAgentPush\":true}}")).Body));
+        Assert.True(Allowed((await Send(HttpMethod.Get, "")).Body));
+        Assert.True(Allowed((await Send(HttpMethod.Put, "", $"{{{link}}}")).Body));
+        Assert.True(Allowed((await Send(HttpMethod.Put, "", $"{{{link},\"allowAgentPush\":null}}")).Body));
+        Assert.False(Allowed((await Send(HttpMethod.Put, "", $"{{{link},\"allowAgentPush\":false}}")).Body));
+
+        static bool Allowed(string body) => Parse(body).GetProperty("allowAgentPush").GetBoolean();
+    }
+
     [Theory]
     [InlineData("http://github.com/o/r", "Projects.RepositoryUrlSchemeNotAllowed")]
     [InlineData("https://unlisted.example/o/r", "Projects.RepositoryHostNotAllowed")]

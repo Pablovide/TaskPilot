@@ -130,8 +130,8 @@ paths:
     $ref: './modules/agents.yaml#/paths/~1agent-runs~1{runId}~1proposal'
   /agent-runs/{runId}/proposal/patch:
     $ref: './modules/agents.yaml#/paths/~1agent-runs~1{runId}~1proposal~1patch'
-  /agent-runs/{runId}/proposal/approval:
-    $ref: './modules/agents.yaml#/paths/~1agent-runs~1{runId}~1proposal~1approval'
+  /agent-runs/{runId}/delivery/retry:
+    $ref: './modules/agents.yaml#/paths/~1agent-runs~1{runId}~1delivery~1retry'
   /tasks/{taskId}/checkpoints:
     $ref: './modules/agents.yaml#/paths/~1tasks~1{taskId}~1checkpoints'
   /tasks/{taskId}/summaries:

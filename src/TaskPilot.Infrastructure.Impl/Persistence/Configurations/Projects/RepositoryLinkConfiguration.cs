@@ -26,6 +26,8 @@ internal sealed class RepositoryLinkConfiguration : IEntityTypeConfiguration<Rep
             c.IsRequired(false);
             c.Property(s => s.Ciphertext).HasColumnName("CredentialCiphertext").HasMaxLength(4000);
         });
+        // ADR 0164: false for every link from before the column.
+        builder.Property(l => l.AllowAgentPush).HasDefaultValue(false);
         builder.Property(l => l.LastSyncedAt);
         builder.Property(l => l.SyncStatus);
         builder.HasEnumCheck<RepositoryLink, SyncStatus>(nameof(RepositoryLink.SyncStatus));

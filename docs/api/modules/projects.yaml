@@ -443,6 +443,7 @@ paths:
                     url: https://github.com/Pablovide/TaskPilot.git
                     defaultBranch: main
                     hasCredentials: true
+                    allowAgentPush: false
                     syncStatus: Succeeded
                     syncStale: false
                     lastSyncedAt: '2026-10-21T18:00:00Z'
@@ -455,6 +456,7 @@ paths:
                     url: https://github.com/Pablovide/TaskPilot.git
                     defaultBranch: main
                     hasCredentials: true
+                    allowAgentPush: false
                     syncStatus: Failed
                     syncStale: false
                     lastSyncedAt: null
@@ -474,14 +476,17 @@ paths:
       description: |
         Domain command `Project.LinkRepository` (P-10, P-13). Members of a team with access and administrators
         may both configure the repository (R4); a caller without access sees 404 (the domain's
-        `Projects.NoAccess` is masked by R4). Access to the repository is read-only (ADR 0009). One link per
+        `Projects.NoAccess` is masked by R4). TaskPilot only reads the repository unless
+        `allowAgentPush` is true (ADR 0164). One link per
         project (`Projects.RepositoryAlreadyLinked`, 409). Allowed on an archived project (P-09).
         The URL must be `https` without user information, query or fragment, on a host the installation allows. A port other
         than 443 is refused with `Projects.RepositoryHostNotAllowed` unless the allow-list names that exact `host:port`. An
-        omitted, null, empty or whitespace-only `credentials` links without one. After the link is saved a sync is queued
+        omitted, null, empty or whitespace-only `credentials` links without one. `allowAgentPush: true` needs a token
+        (`Projects.AgentPushNeedsCredential`, 400); omitted or null means false. After the link is saved a sync is queued
         (`Project.MarkSyncQueued`, then the `SyncRepository` message), so the response normally says `syncStatus: Queued`.
         Errors: `Projects.RepositoryUrlInvalid`, `Projects.RepositoryUrlSchemeNotAllowed`,
-        `Projects.RepositoryHostNotAllowed`, `Common.BranchNameInvalid` (400), `Projects.RepositoryAlreadyLinked`,
+        `Projects.RepositoryHostNotAllowed`, `Common.BranchNameInvalid`, `Projects.AgentPushNeedsCredential` (400),
+        `Projects.RepositoryAlreadyLinked`,
         `Concurrency.Conflict` (409, a parallel request linked the project first).
       x-authz: ProjectAccess
       x-moscow: must
@@ -519,6 +524,7 @@ paths:
                     url: https://github.com/Pablovide/TaskPilot.git
                     defaultBranch: main
                     hasCredentials: true
+                    allowAgentPush: false
                     syncStatus: Queued
                     syncStale: false
                     lastSyncedAt: null
@@ -549,8 +555,13 @@ paths:
         when either changes, the stored token is removed (`hasCredentials: false`), so a stored token is never sent to another
         server. `null`, an empty or a whitespace-only string removes it; another string replaces it; any other JSON type is
         400 `Validation.Failed`.
+        **Agent push (ADR 0164):** omitting `allowAgentPush` (or null) leaves it unchanged. A different URL turns it off, even when
+        the request sends true: allowing agents to push to the new repository is a request of its own. Removing the token turns
+        it off. Turning it on without a stored token is 400 `Projects.AgentPushNeedsCredential` and nothing is saved. A
+        change of this switch alone queues no sync.
         Errors: `Projects.RepositoryNotLinked` (404), `Projects.RepositoryUrlInvalid`,
-        `Projects.RepositoryUrlSchemeNotAllowed`, `Projects.RepositoryHostNotAllowed`, `Common.BranchNameInvalid` (400),
+        `Projects.RepositoryUrlSchemeNotAllowed`, `Projects.RepositoryHostNotAllowed`, `Common.BranchNameInvalid`,
+        `Projects.AgentPushNeedsCredential` (400),
         `Concurrency.Conflict` (409, the link changed while the request was applied; nothing was saved).
       # DECISION (task 3.5b G3, ADR 0103; supersedes ADR 0036; narrowed by review 1 R1-03): omitting `credentials` KEEPS the
       # stored credential unless the URL's host or port changes; an explicit `null` or blank string CLEARS it; any other string
@@ -579,6 +590,11 @@ paths:
                   url: https://github.com/Pablovide/TaskPilot.git
                   defaultBranch: develop
                   credentials: null
+              allowAgentPush:
+                value:
+                  url: https://github.com/Pablovide/TaskPilot.git
+                  defaultBranch: develop
+                  allowAgentPush: true
       responses:
         '200':
           description: The updated repository link.
@@ -593,6 +609,7 @@ paths:
                     url: https://github.com/Pablovide/TaskPilot.git
                     defaultBranch: develop
                     hasCredentials: true
+                    allowAgentPush: false
                     syncStatus: Queued
                     syncStale: false
                     lastSyncedAt: '2026-10-21T18:00:00Z'
@@ -672,6 +689,7 @@ paths:
                     url: https://github.com/Pablovide/TaskPilot.git
                     defaultBranch: main
                     hasCredentials: true
+                    allowAgentPush: false
                     syncStatus: Queued
                     syncStale: false
                     lastSyncedAt: '2026-10-21T18:00:00Z'
@@ -1099,9 +1117,9 @@ components:
         - teamId: 0a7e4e52-0b1e-4d7a-8f33-5b9f1c2d3e44
     RepositoryLink:
       type: object
-      description: Read-only git access settings of a project (ADR 0009) and the state of its clone. The credential is never returned (R10).
+      description: Git access settings of a project and the state of its clone. The credential is never returned (R10).
       additionalProperties: false
-      required: [id, url, defaultBranch, hasCredentials, syncStatus, syncStale, lastSyncedAt, lastSyncError, headCommit, repositorySizeBytes]
+      required: [id, url, defaultBranch, hasCredentials, allowAgentPush, syncStatus, syncStale, lastSyncedAt, lastSyncError, headCommit, repositorySizeBytes]
       properties:
         id:
           $ref: '../components/common.yaml#/components/schemas/Id'
@@ -1115,6 +1133,11 @@ components:
           maxLength: 255
         hasCredentials:
           type: boolean
+        allowAgentPush:
+          type: boolean
+          description: >-
+            True when agents may push a commit to the working branch of a task and open a pull request (ADR 0164). Never true
+            while `hasCredentials` is false.
         syncStatus:
           $ref: '#/components/schemas/RepositorySyncStatus'
         syncStale:
@@ -1160,6 +1183,7 @@ components:
           url: https://github.com/Pablovide/TaskPilot.git
           defaultBranch: main
           hasCredentials: true
+          allowAgentPush: false
           syncStatus: NeverSynced
           syncStale: false
           lastSyncedAt: null
@@ -1238,6 +1262,12 @@ components:
             send null or a blank string) for a public repository. On `UpdateProjectRepository`, OMIT it to keep the stored
             token (it is removed anyway when the URL's host or port changes), send null or a blank string to remove it, send a
             value to replace it. A blank string is empty or whitespace only.
+        allowAgentPush:
+          type: [boolean, 'null']
+          description: >-
+            Whether agents may push to this repository (ADR 0164). Omitted or null: false on `LinkProjectRepository`,
+            unchanged on `UpdateProjectRepository`. True needs a stored token. A change of the URL and removing the token turn
+            it off.
       examples:
         - url: https://github.com/Pablovide/TaskPilot.git
           defaultBranch: main

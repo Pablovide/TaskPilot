@@ -1,5 +1,6 @@
 using TaskPilot.Domain.Common.Ids;
 using TaskPilot.Domain.Common.Primitives;
+using TaskPilot.Domain.Common.Results;
 using TaskPilot.Domain.Common.ValueObjects;
 
 namespace TaskPilot.Domain.Projects.Projects;
@@ -19,12 +20,13 @@ public sealed class RepositoryLink : Entity<RepositoryLinkId>
         DefaultBranch = null!;
     }
 
-    private RepositoryLink(RepositoryUrl url, BranchName defaultBranch, EncryptedSecret? credential)
+    private RepositoryLink(RepositoryUrl url, BranchName defaultBranch, EncryptedSecret? credential, bool allowAgentPush)
         : base(RepositoryLinkId.New())
     {
         Url = url;
         DefaultBranch = defaultBranch;
         Credential = credential;
+        AllowAgentPush = allowAgentPush;
     }
 
     public RepositoryUrl Url { get; private set; }
@@ -32,6 +34,12 @@ public sealed class RepositoryLink : Entity<RepositoryLinkId>
     public BranchName DefaultBranch { get; private set; }
 
     public EncryptedSecret? Credential { get; private set; }
+
+    /// <summary>
+    /// True when agents may push to this repository (ADR 0164). Never true without a credential; off by default, after a change of
+    /// the URL and after the credential is gone.
+    /// </summary>
+    public bool AllowAgentPush { get; private set; }
 
     public SyncStatus SyncStatus { get; private set; }
 
@@ -67,10 +75,15 @@ public sealed class RepositoryLink : Entity<RepositoryLinkId>
         SyncStatus is SyncStatus.Queued or SyncStatus.Syncing
         && (SyncStateChangedAt is not { } since || now - since > staleAfter);
 
-    internal static RepositoryLink Create(RepositoryUrl url, BranchName defaultBranch, EncryptedSecret? credential) =>
-        new(url, defaultBranch, credential);
+    internal static Result<RepositoryLink> Create(
+        RepositoryUrl url, BranchName defaultBranch, EncryptedSecret? credential, bool allowAgentPush) =>
+        allowAgentPush && credential is null
+            ? Result.Failure<RepositoryLink>(ProjectErrors.AgentPushNeedsCredential)
+            : Result.Success(new RepositoryLink(url, defaultBranch, credential, allowAgentPush));
 
-    internal bool Update(RepositoryUrl url, BranchName defaultBranch, RepositoryCredentialUpdate credentialUpdate)
+    /// <summary>Applies the update, or changes nothing when agent push is refused. The value is true when a sync is needed.</summary>
+    internal Result<bool> Update(
+        RepositoryUrl url, BranchName defaultBranch, RepositoryCredentialUpdate credentialUpdate, bool? allowAgentPush)
     {
         // DECISION (3.5b review 1 R1-03, narrows G3, ADR 0103): a stored token never follows the link to another authority
         // (host or port): whoever may edit the link cannot read the token, so must not be able to choose where it is sent.
@@ -81,6 +94,16 @@ public sealed class RepositoryLink : Entity<RepositoryLinkId>
         var urlChanged = url != Url;
         var branchChanged = defaultBranch != DefaultBranch;
         var changed = urlChanged || branchChanged || credential != Credential;
+
+        // DECISION (ADR 0164, G2): permission to write is given to one repository. Another URL turns it off even when this request
+        // asks for true: the client may only repeat what it read, so allowing the new repository is a request of its own.
+        // Without a credential a switch that was on goes off with it; asking to turn it on is refused.
+        if (allowAgentPush == true && !AllowAgentPush && !urlChanged && credential is null)
+        {
+            return Result.Failure<bool>(ProjectErrors.AgentPushNeedsCredential);
+        }
+
+        AllowAgentPush = !urlChanged && credential is not null && (allowAgentPush ?? AllowAgentPush);
 
         // DECISION (3.5b, ADR 0103): a different URL is a different repository (its clone is recreated, C12), so everything the
         // last sync reported is dropped. A new default branch keeps the snapshot and LastSyncedAt but drops HeadCommit, which was
@@ -103,7 +126,7 @@ public sealed class RepositoryLink : Entity<RepositoryLinkId>
         Url = url;
         DefaultBranch = defaultBranch;
         Credential = credential;
-        return changed;
+        return Result.Success(changed);
     }
 
     internal void MarkSyncQueued(DateTimeOffset now)

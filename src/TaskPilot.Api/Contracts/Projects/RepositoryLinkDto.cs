@@ -1,6 +1,6 @@
 namespace TaskPilot.Api.Contracts.Projects;
 
-/// <summary>Read-only git access settings of a project. The credential is never returned.</summary>
+/// <summary>Git access settings of a project. The credential is never returned.</summary>
 public sealed record RepositoryLinkDto
 {
     public required Guid Id { get; init; }
@@ -10,6 +10,9 @@ public sealed record RepositoryLinkDto
     public required string DefaultBranch { get; init; }
 
     public required bool HasCredentials { get; init; }
+
+    /// <summary>True when agents may push commits to this repository (ADR 0164).</summary>
+    public required bool AllowAgentPush { get; init; }
 
     public required DateTimeOffset? LastSyncedAt { get; init; }
     public required string SyncStatus { get; init; }

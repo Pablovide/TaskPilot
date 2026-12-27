@@ -48,11 +48,12 @@ public sealed class PostCommitUnitOfWorkTests
             h.Messages.Add(Sync(link));
             h.Messages.Add(new DeleteRepositoryClone(ProjectId.New(), link));
             h.Messages.Add(new RunAgentRun(AgentRunId.New(), 2));
+            h.Messages.Add(new DeliverAgentRun(AgentDeliveryId.New(), 3));
         };
 
         await h.SaveAsync(save);
 
-        Assert.Equal(["commit", nameof(SyncRepository), nameof(DeleteRepositoryClone), "RunAgentRun 2"], h.Log);
+        Assert.Equal(["commit", nameof(SyncRepository), nameof(DeleteRepositoryClone), "RunAgentRun 2", "DeliverAgentRun 3"], h.Log);
         Assert.Equal(link, Assert.Single(h.Broker.Syncs).LinkId);
     }
 
@@ -233,7 +234,7 @@ public sealed class PostCommitUnitOfWorkTests
         {
             Inner = new InnerUnit(Log);
             Broker = new FakeBroker(Log);
-            Messages = new PostCommitMessages(Broker, Broker, Logger);
+            Messages = new PostCommitMessages(Broker, Broker, Broker, Logger);
             Unit = new PostCommitUnitOfWork(Inner, Messages);
         }
 
@@ -311,7 +312,7 @@ public sealed class PostCommitUnitOfWorkTests
         }
     }
 
-    private sealed class FakeBroker(List<string> log) : IRepositorySyncDispatcher, IAgentRunDispatcher
+    private sealed class FakeBroker(List<string> log) : IRepositorySyncDispatcher, IAgentRunDispatcher, IAgentDeliveryDispatcher
     {
         public List<SyncRepository> Syncs { get; } = [];
 
@@ -327,6 +328,12 @@ public sealed class PostCommitUnitOfWorkTests
         public Task DispatchAsync(DeleteRepositoryClone message, CancellationToken cancellationToken = default)
         {
             log.Add(nameof(DeleteRepositoryClone));
+            return Task.CompletedTask;
+        }
+
+        public Task DispatchAsync(DeliverAgentRun message, CancellationToken cancellationToken = default)
+        {
+            log.Add($"DeliverAgentRun {message.Attempt}");
             return Task.CompletedTask;
         }
 

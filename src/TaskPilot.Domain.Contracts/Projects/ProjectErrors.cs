@@ -54,6 +54,9 @@ public static class ProjectErrors
     public static readonly DomainError RepositoryAlreadyLinked = DomainError.Conflict(
         "Projects.RepositoryAlreadyLinked", "The project already has a linked repository.");
 
+    public static readonly DomainError AgentPushNeedsCredential = DomainError.Validation(
+        "Projects.AgentPushNeedsCredential", "Agents can only push to a repository with a stored token.");
+
     public static readonly DomainError Archived = DomainError.Conflict(
         "Projects.Archived", "The project is archived.");
 

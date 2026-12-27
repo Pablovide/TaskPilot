@@ -34,5 +34,9 @@ public static class BoardMappings
             Enum.Parse<TaskPilot.Domain.Agents.Runs.AgentRunKind>(task.ActiveRun.Kind),
             Enum.Parse<TaskPilot.Domain.Agents.Runs.AgentRunStatus>(task.ActiveRun.Status),
             task.ActiveRun.NextStage is { } next ? Enum.Parse<TaskPilot.Domain.Agents.Runs.PipelineStage>(next) : null,
-            task.ActiveRun.ReviewCycles));
+            task.ActiveRun.ReviewCycles),
+        task.Delivery is null ? null : new BoardDelivery(
+            Enum.Parse<TaskPilot.Domain.Agents.Deliveries.AgentDeliveryStatus>(task.Delivery.Status),
+            task.Delivery.PullRequestNumber,
+            task.Delivery.PullRequestUrl));
 }

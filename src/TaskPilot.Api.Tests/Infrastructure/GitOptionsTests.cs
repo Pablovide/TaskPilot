@@ -24,6 +24,7 @@ public sealed class GitOptionsTests
         Assert.Equal(["github.com", "gitlab.com", "bitbucket.org"], options.AllowedHostList);
         Assert.True(Path.IsPathFullyQualified(options.ClonesRoot));
         Assert.Equal(TimeSpan.FromSeconds(300), options.SyncTimeout);
+        Assert.Equal(TimeSpan.FromSeconds(120), options.PushTimeout);
         Assert.Equal(500L * 1024 * 1024, options.MaxRepositorySizeBytes);
     }
 
@@ -60,6 +61,8 @@ public sealed class GitOptionsTests
     [InlineData("ClonesRoot", "relative/repos")]
     [InlineData("SyncTimeoutSeconds", "0")]
     [InlineData("SyncTimeoutSeconds", "1501")]
+    [InlineData("PushTimeoutSeconds", "0")]
+    [InlineData("PushTimeoutSeconds", "301")]
     [InlineData("MaxRepositorySizeMB", "0")]
     public void AnInvalidValueIsRefused(string key, string value) =>
         Assert.Throws<OptionsValidationException>(() => Bind((key, value)));

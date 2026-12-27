@@ -28,7 +28,7 @@ public class AuthorizationParityTests
     /// </summary>
     private static readonly Dictionary<string, string> PendingProjectAccess = new(StringComparer.Ordinal)
     {
-        ["ApproveAgentRunProposal"] = "task 3.7",
+        ["RetryAgentRunDelivery"] = "git delivery WS3",
         ["ListTaskCheckpoints"] = "task 3.7",
         ["AddTaskCheckpoint"] = "task 3.7",
     };
@@ -140,6 +140,17 @@ public class AuthorizationParityTests
         }
 
         Assert.True(mismatches.Count == 0, "Authorization parity broken:\n" + string.Join("\n", mismatches));
+    }
+
+    [Fact]
+    public void ApprovalOperationIsGone()
+    {
+        // ADR 0164: the approval happens in the pull request; RetryAgentRunDelivery took its place in the count.
+        const string removed = "ApproveAgentRunProposal";
+
+        Assert.DoesNotContain(removed, ContractLevels().Keys);
+        Assert.DoesNotContain(removed, Actions().Keys);
+        Assert.Contains("RetryAgentRunDelivery", Actions().Keys);
     }
 
     [Fact]

@@ -105,6 +105,8 @@ public class ActivityHandlersDispatchTests
         public void Add(DeleteRepositoryClone message) { }
 
         public void Add(RunAgentRun message) { }
+
+        public void Add(DeliverAgentRun message) { }
     }
 
     private static (ServiceProvider Provider, MemoryActivity Activity, Project Project, List<TaskItem> Tasks) Build()

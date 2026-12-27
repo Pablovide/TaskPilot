@@ -34,4 +34,5 @@ public sealed record AgentRunResponse(
     DateTimeOffset? LastHeartbeatAt,
     AgentRunTrigger Trigger,
     Guid? RetryOf,
-    [property: StringLength(500)] string? FailureDetail);
+    [property: StringLength(500)] string? FailureDetail,
+    AgentRunDeliveryDto? Delivery);

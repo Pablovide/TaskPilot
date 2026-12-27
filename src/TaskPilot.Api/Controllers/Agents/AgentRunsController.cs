@@ -180,16 +180,19 @@ public sealed class AgentRunsController(AgentRunCommands commands, AgentRunQueri
         return File(new System.Text.UTF8Encoding(false).GetBytes(run.Proposal!.Patch), "text/x-diff; charset=utf-8");
     }
 
-    /// <summary>Explicitly approve the change proposal of a run.</summary>
-    /// <remarks>moscow: could; command: AgentRun.ApproveProposal (requested); authz: ProjectAccess</remarks>
-    [HttpPost("agent-runs/{runId:guid}/proposal/approval", Name = "ApproveAgentRunProposal")]
-    [ProducesResponseType<ProposalApproval>(StatusCodes.Status200OK)]
+    /// <summary>Retry the delivery of a run to the repository.</summary>
+    /// <remarks>
+    /// moscow: must; command: AgentDelivery.Retry; authz: ProjectAccess.
+    /// Response headers: Location (the run), Retry-After (seconds).
+    /// </remarks>
+    [HttpPost("agent-runs/{runId:guid}/delivery/retry", Name = "RetryAgentRunDelivery")]
+    [ProducesResponseType<AgentRunResponse>(StatusCodes.Status202Accepted)]
     [ProblemResponse(StatusCodes.Status401Unauthorized)]
     [ProblemResponse(StatusCodes.Status404NotFound)]
     [ProblemResponse(StatusCodes.Status409Conflict)]
     [ProblemResponse(StatusCodes.Status429TooManyRequests)]
     [ProblemResponse(StatusCodes.Status501NotImplemented)]
-    public ActionResult<ProposalApproval> ApproveAgentRunProposal(Guid runId)
+    public ActionResult<AgentRunResponse> RetryAgentRunDelivery(Guid runId)
     {
         return NotImplementedYet();
     }

@@ -42,7 +42,7 @@ public sealed class PostgresModelTests
             .Where(t => AggregateRootConvention.IsAggregateRoot(t.ClrType) || t.ClrType == typeof(RepositoryLink))
             .ToList();
 
-        Assert.Equal(9, versioned.Count);
+        Assert.Equal(10, versioned.Count);
         Assert.All(versioned, type =>
         {
             var version = type.FindProperty(AggregateRootConvention.VersionPropertyName)!;
@@ -62,7 +62,7 @@ public sealed class PostgresModelTests
 
         Assert.False(context.Database.HasPendingModelChanges());
         Assert.Equal(
-            ["InitialPostgres", "ActivityTypeUnassignedAndSyncRequested"],
+            ["InitialPostgres", "ActivityTypeUnassignedAndSyncRequested", "AgentDeliveries"],
             context.Database.GetMigrations().Select(m => m[(m.IndexOf('_', StringComparison.Ordinal) + 1)..]));
         Assert.DoesNotContain("xmin", script, StringComparison.Ordinal);
         Assert.DoesNotContain("\"Version\"", script, StringComparison.Ordinal);

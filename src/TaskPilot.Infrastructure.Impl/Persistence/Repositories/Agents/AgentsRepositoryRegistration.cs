@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using TaskPilot.Domain.Agents.Deliveries;
 using TaskPilot.Domain.Agents.Providers;
 using TaskPilot.Domain.Agents.Refinement;
 using TaskPilot.Domain.Agents.Runs;
@@ -13,6 +14,7 @@ internal static class AgentsRepositoryRegistration
         services.AddScoped<IAiProviderConfigRepository, AiProviderConfigRepository>();
         services.AddScoped<IRefinementRoundRepository, RefinementRoundRepository>();
         services.AddScoped<IAgentRunRepository, AgentRunRepository>();
+        services.AddScoped<IAgentDeliveryRepository, AgentDeliveryRepository>();
         return services;
     }
 }

@@ -11,7 +11,7 @@ using TaskPilot.Domain.Projects.Repositories;
 
 namespace TaskPilot.Domain.Projects.Repositories;
 
-/// <summary>Project-scoped application operations for the read-only repository link.</summary>
+/// <summary>Project-scoped application operations for the repository link.</summary>
 public sealed class ProjectRepositoryService(
     ProjectAccessGuard guard, IProjectRepository projects, IOptimisticUnitOfWork unitOfWork,
     IRepositoryUrlPolicy urlPolicy, IRepositoryCredentialProtector protector, IRepositorySyncDispatcher dispatcher,
@@ -40,7 +40,8 @@ public sealed class ProjectRepositoryService(
     }
 
     public async Task<Result<ProjectRepositorySnapshot>> LinkAsync(ProjectId id, string? urlText, string? branchText,
-        string? credentialText, Role role, IReadOnlyCollection<TeamId> teams, DateTimeOffset now, CancellationToken ct = default)
+        string? credentialText, Role role, IReadOnlyCollection<TeamId> teams, DateTimeOffset now, bool allowAgentPush = false,
+        CancellationToken ct = default)
     {
         var loaded = await guard.GetProjectAsync(id, ct);
         if (loaded.IsFailure) return Result.Failure<ProjectRepositorySnapshot>(loaded.Error);
@@ -58,7 +59,8 @@ public sealed class ProjectRepositoryService(
             credential = protectedValue.Value;
         }
         var project = loaded.Value;
-        var linked = project.LinkRepository(url.Value, branch.Value, credential, role, project.Accesses.Select(a => a.Id).ToArray());
+        var linked = project.LinkRepository(url.Value, branch.Value, credential, role, project.Accesses.Select(a => a.Id).ToArray(),
+            allowAgentPush);
         if (linked.IsFailure) return Result.Failure<ProjectRepositorySnapshot>(linked.Error);
         var link = project.RepositoryLink!;
         project.MarkSyncQueued(link.Id, now);
@@ -69,7 +71,8 @@ public sealed class ProjectRepositoryService(
     }
 
     public async Task<Result<ProjectRepositorySnapshot>> UpdateAsync(ProjectId id, string? urlText, string? branchText,
-        CredentialInput credentialInput, Role role, IReadOnlyCollection<TeamId> teams, DateTimeOffset now, CancellationToken ct = default)
+        CredentialInput credentialInput, Role role, IReadOnlyCollection<TeamId> teams, DateTimeOffset now, bool? allowAgentPush = null,
+        CancellationToken ct = default)
     {
         var loaded = await guard.GetProjectAsync(id, ct);
         if (loaded.IsFailure) return Result.Failure<ProjectRepositorySnapshot>(loaded.Error);
@@ -89,15 +92,18 @@ public sealed class ProjectRepositoryService(
         else update = credentialInput is CredentialInput.ClearInput
             ? RepositoryCredentialUpdate.Clear : RepositoryCredentialUpdate.Keep;
         var project = loaded.Value;
-        var changed = project.UpdateRepositoryLink(url.Value, branch.Value, update, role, project.Accesses.Select(a => a.Id).ToArray());
+        var pushAllowedBefore = project.RepositoryLink?.AllowAgentPush;
+        var changed = project.UpdateRepositoryLink(url.Value, branch.Value, update, role, project.Accesses.Select(a => a.Id).ToArray(),
+            allowAgentPush);
         if (changed.IsFailure) return Result.Failure<ProjectRepositorySnapshot>(changed.Error);
         var link = project.RepositoryLink!;
-        if (!changed.Value) return Result.Success(ToSnapshot(link, now));
-        project.MarkSyncQueued(link.Id, now);
+        if (!changed.Value && link.AllowAgentPush == pushAllowedBefore) return Result.Success(ToSnapshot(link, now));
+        // DECISION (ADR 0164): the switch alone says nothing about the content of the repository: saved, no sync.
+        if (changed.Value) project.MarkSyncQueued(link.Id, now);
         await projects.UpdateAsync(project, ct);
         var saved = await CommitAsync();
         if (saved.IsFailure) return Result.Failure<ProjectRepositorySnapshot>(saved.Error);
-        return Result.Success(await PublishOrRecordFailureAsync(project, link, now));
+        return Result.Success(changed.Value ? await PublishOrRecordFailureAsync(project, link, now) : ToSnapshot(link, now));
     }
 
     public async Task<Result> UnlinkAsync(ProjectId id, Role role, IReadOnlyCollection<TeamId> teams, CancellationToken ct = default)
@@ -182,5 +188,5 @@ public sealed class ProjectRepositoryService(
 
     private ProjectRepositorySnapshot ToSnapshot(RepositoryLink link, DateTimeOffset now) => new(link.Id.Value, link.Url.Value,
         link.DefaultBranch.Value, link.Credential is not null, link.SyncStatus, link.LastSyncedAt, link.LastSyncError,
-        link.HeadCommit?.Value, link.RepositorySizeBytes, link.IsSyncStale(now, timing.StaleAfter));
+        link.HeadCommit?.Value, link.RepositorySizeBytes, link.IsSyncStale(now, timing.StaleAfter), link.AllowAgentPush);
 }

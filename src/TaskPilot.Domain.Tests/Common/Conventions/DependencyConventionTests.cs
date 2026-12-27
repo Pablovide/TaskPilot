@@ -131,6 +131,9 @@ public class DependencyConventionTests
             // DECISION (3.6 WS3): agent API application services join run/refinement, provider, project and task ports for one use case.
             [AgentRunsServicesNamespace] = ["Agents", "Providers", "Projects", "Tasks"],
             [AgentRefinementServicesNamespace] = ["Agents", "Providers", "Projects", "Tasks"],
+            // DECISION (ADR 0164): a delivery carries the change of a task's run to the repository of its project, so the aggregate, its
+            // rules and ports, and the services in this namespace use both models.
+            ["TaskPilot.Domain.Agents.Deliveries"] = ["Tasks", "Projects"],
             // DECISION (ADR 0127, tasks 3.7/3.8 WS1): the hand-over service implements the Tasks port IAgentAssignment (C12): it
             // loads the task through the project access guard, applies Assign/Reassign and answers the task read model.
             ["TaskPilot.Domain.Agents.Handover"] = ["Tasks", "Projects"],

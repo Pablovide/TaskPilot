@@ -56,6 +56,7 @@ public static class InfrastructureServiceCollectionExtensions
             .AddTaskPilotMessaging(configuration)
             .AddGitOptions(configuration)
             .AddRepositorySyncTiming()
+            .AddAgentDeliveryTiming()
             .AddRepositoryCloneStore()
             .AddReadQueries();
     }

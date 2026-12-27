@@ -1,6 +1,6 @@
 # Flow: repository link
 
-Configures the read-only git repository of a project (ADR 0009). Operations are in `docs/api/modules/projects.yaml`. Credentials are write-only (R10); reads expose `hasCredentials` only. Members of a team with access and administrators can both configure the repository (R4).
+Configures the git repository of a project (ADR 0103). TaskPilot only reads it unless `allowAgentPush` is on (ADR 0164). Operations are in `docs/api/modules/projects.yaml`. Credentials are write-only (R10); reads expose `hasCredentials` only. Members of a team with access and administrators can both configure the repository (R4).
 
 ## Link, update, unlink
 
@@ -86,7 +86,7 @@ sequenceDiagram
     Api-->>Web: 200 items, or 409 Projects.RepositoryNotSynced
 ```
 
-`MarkSyncStarted` and the two `RecordSync*` commands are called only by the Worker and have no endpoint. Nothing ever writes to the remote (ADR 0009).
+`MarkSyncStarted` and the two `RecordSync*` commands are called only by the Worker and have no endpoint. None of them writes to the remote; only the delivery of an agent run does, when `allowAgentPush` is on (ADR 0164).
 
 Review 1 (3.5b) additions: a `Queued` or `Syncing` state older than `Git:SyncTimeoutSeconds` plus a margin is stale
 (`syncStale: true` in the response); Sync then queues again instead of answering with the stranded state, and the UI enables

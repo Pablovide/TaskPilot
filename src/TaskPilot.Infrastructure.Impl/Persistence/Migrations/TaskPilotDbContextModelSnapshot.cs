@@ -24,6 +24,121 @@ namespace TaskPilot.Infrastructure.Persistence.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("TaskPilot.Domain.Agents.Deliveries.AgentDelivery", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AgentRunId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Attempt")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("AttemptStartedAt")
+                        .HasPrecision(3)
+                        .HasColumnType("timestamp(3) with time zone");
+
+                    b.Property<int>("AutomaticAttempts")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("BaseCommit")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<string>("Branch")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .UseCollation("C");
+
+                    b.Property<string>("CommitSha")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<string>("CommitSubject")
+                        .IsRequired()
+                        .HasMaxLength(72)
+                        .HasColumnType("character varying(72)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasPrecision(3)
+                        .HasColumnType("timestamp(3) with time zone");
+
+                    b.Property<byte?>("FailureCode")
+                        .HasColumnType("smallint");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int?>("PullRequestNumber")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("PullRequestUrl")
+                        .HasMaxLength(2048)
+                        .HasColumnType("character varying(2048)");
+
+                    b.Property<DateTimeOffset?>("PushedAt")
+                        .HasPrecision(3)
+                        .HasColumnType("timestamp(3) with time zone");
+
+                    b.Property<Guid>("RepositoryLinkId")
+                        .HasColumnType("uuid");
+
+                    b.Property<byte>("Status")
+                        .HasColumnType("smallint");
+
+                    b.Property<string>("TargetBranch")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .UseCollation("C");
+
+                    b.Property<Guid>("TaskItemId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasPrecision(3)
+                        .HasColumnType("timestamp(3) with time zone");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AgentRunId")
+                        .IsUnique();
+
+                    b.HasIndex("ProjectId");
+
+                    b.HasIndex("Status", "UpdatedAt");
+
+                    b.HasIndex("TaskItemId", "CreatedAt");
+
+                    b.HasIndex("RepositoryLinkId", "Branch", "PushedAt");
+
+                    b.ToTable("AgentDeliveries", "agents", t =>
+                        {
+                            t.HasCheckConstraint("CK_AgentDeliveries_Attempt", "\"Attempt\" >= 1");
+
+                            t.HasCheckConstraint("CK_AgentDeliveries_AutomaticAttempts", "\"AutomaticAttempts\" >= 1 AND \"AutomaticAttempts\" <= 3");
+
+                            t.HasCheckConstraint("CK_AgentDeliveries_FailureCode", "\"FailureCode\" IN (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19)");
+
+                            t.HasCheckConstraint("CK_AgentDeliveries_PullRequest", "(\"PullRequestNumber\" IS NULL AND \"PullRequestUrl\" IS NULL) OR (\"PullRequestNumber\" IS NOT NULL AND \"PullRequestNumber\" >= 1 AND \"PullRequestUrl\" IS NOT NULL AND \"Status\" = 2)");
+
+                            t.HasCheckConstraint("CK_AgentDeliveries_PushedCommit", "\"PushedAt\" IS NULL OR \"CommitSha\" IS NOT NULL");
+
+                            t.HasCheckConstraint("CK_AgentDeliveries_Status", "\"Status\" IN (0, 1, 2, 3, 4)");
+
+                            t.HasCheckConstraint("CK_AgentDeliveries_StatusData", "(\"Status\" = 0 AND \"PushedAt\" IS NULL AND \"FailureCode\" IS NULL) OR (\"Status\" = 1 AND \"PushedAt\" IS NOT NULL AND (\"FailureCode\" IS NULL OR \"FailureCode\" IN (14, 15, 16, 17, 18, 19))) OR (\"Status\" = 2 AND \"PushedAt\" IS NOT NULL AND \"FailureCode\" IS NULL) OR (\"Status\" = 3 AND \"FailureCode\" IS NOT NULL AND \"FailureCode\" = 0) OR (\"Status\" = 4 AND \"FailureCode\" IS NOT NULL AND \"FailureCode\" IN (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 18, 19))");
+                        });
+                });
+
             modelBuilder.Entity("TaskPilot.Domain.Agents.Providers.AiProviderConfig", b =>
                 {
                     b.Property<Guid>("Id")
@@ -755,6 +870,11 @@ namespace TaskPilot.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("AllowAgentPush")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
                     b.Property<string>("HeadCommit")
                         .HasMaxLength(40)
                         .HasColumnType("character varying(40)");
@@ -906,7 +1026,7 @@ namespace TaskPilot.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_ActivityEntries_Tokens", "(\"TokensIn\" IS NULL AND \"TokensOut\" IS NULL) OR (\"TokensIn\" IS NOT NULL AND \"TokensOut\" IS NOT NULL)");
 
-                            t.HasCheckConstraint("CK_ActivityEntries_Type", "\"Type\" IN (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22)");
+                            t.HasCheckConstraint("CK_ActivityEntries_Type", "\"Type\" IN (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24)");
                         });
                 });
 
@@ -1384,6 +1504,27 @@ namespace TaskPilot.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_TaskSummaries_Outcome", "\"Outcome\" IN (0, 1, 2)");
                         });
+                });
+
+            modelBuilder.Entity("TaskPilot.Domain.Agents.Deliveries.AgentDelivery", b =>
+                {
+                    b.HasOne("TaskPilot.Domain.Agents.Runs.AgentRun", null)
+                        .WithMany()
+                        .HasForeignKey("AgentRunId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("TaskPilot.Domain.Projects.Projects.Project", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("TaskPilot.Domain.Tasks.TaskItems.TaskItem", null)
+                        .WithMany()
+                        .HasForeignKey("TaskItemId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("TaskPilot.Domain.Agents.Providers.AiProviderConfig", b =>
