@@ -209,7 +209,7 @@ Location: /api/v1/agent-runs/9b0f6c2e-...
 
 ## 6. Optimistic concurrency: ETag / If-Match (R8, tasks)
 
-Task responses carry `ETag` (derived from the aggregate rowversion, `"<version>"`); every board card carries the same `version`. Task
+Task responses carry `ETag` (derived from the aggregate's `xmin` version, `"<version>"`); every board card carries the same `version`. Task
 operations that change the task's own fields (`UpdateTask`, `MoveTask`, `PromoteTask`, `BlockTask`, `UnblockTask`, `AssignTask`)
 and the destructive child edits `EditComment`, `RemoveLink` and `RemoveAttachment` require `If-Match`; mismatch gives 412
 `Concurrency.PreconditionFailed`, absence gives 428. `If-Match` is exactly one strong entity tag with the version, `"<version>"`,

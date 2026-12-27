@@ -9,7 +9,7 @@ sequenceDiagram
     actor Web
     participant Api
     participant Domain
-    participant SQL as SQL Server
+    participant SQL as PostgreSQL
     participant Broker as RabbitMQ repository-sync
 
     Web->>Api: LinkProjectRepository { url, defaultBranch, credentials? }
@@ -58,7 +58,7 @@ sequenceDiagram
 sequenceDiagram
     actor Web
     participant Api
-    participant SQL as SQL Server
+    participant SQL as PostgreSQL
     participant Broker as RabbitMQ repository-sync
     participant Worker
     participant Remote as Git remote

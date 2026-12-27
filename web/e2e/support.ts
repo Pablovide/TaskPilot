@@ -587,17 +587,20 @@ export async function apiRemoveAttachment(request: APIRequestContext, s: ApiSess
   return request.delete(`${API}/tasks/${taskId}/attachments/${attachmentId}`, { headers: as(s, etag ? { "If-Match": etag } : {}) });
 }
 
-export const SQL_CONTAINER = process.env.E2E_SQL_CONTAINER ?? "taskpilot-sqlserver-1";
+export const SQL_CONTAINER = process.env.E2E_SQL_CONTAINER ?? "taskpilot-postgres-1";
 
 /**
  * Test-only: writes ToDo straight into the database of the compose stack. The API refuses a Move while an agent run is active
- * (C4), so this is the only way to make a task leave Backlog during an analyst call (F6). The password stays in the container.
+ * (C4), so this is the only way to make a task leave Backlog during an analyst call (F6). Inside the
+ * container psql uses the local socket, which needs no password.
  */
 export function forceTaskToToDoInDatabase(taskId: string) {
   if (!/^[0-9a-f-]{36}$/i.test(taskId)) throw new Error("not a task id");
-  const sql = `UPDATE tasks.TaskItems SET Status = 1 WHERE Id = '${taskId}'`;
-  docker(["exec", SQL_CONTAINER, "sh", "-c",
-    `/opt/mssql-tools18/bin/sqlcmd -C -b -I -S localhost -U sa -P "${"$"}{MSSQL_SA_PASSWORD:-$SA_PASSWORD}" -d TaskPilot -Q "${sql}"`]);
+  const sql = `UPDATE tasks."TaskItems" SET "Status" = 1 WHERE "Id" = '${taskId}'`;
+  // DECISION: psql is executed directly, without a shell, so the quoted identifiers need no escaping. An UPDATE that matches no
+  // row still exits 0, so the command tag is checked: the fixture must fail loudly.
+  const tag = docker(["exec", SQL_CONTAINER, "psql", "-X", "-v", "ON_ERROR_STOP=1", "-U", "taskpilot", "-d", "taskpilot", "-c", sql]).trim();
+  if (tag !== "UPDATE 1") throw new Error(`forcing task ${taskId} to ToDo answered "${tag}"`);
 }
 
 // ---- Claude Code CLI provider helpers (api-ai-claude-code.spec.ts, admin-ai-claude-code.spec.ts, WS5b, ADR 0153) ----

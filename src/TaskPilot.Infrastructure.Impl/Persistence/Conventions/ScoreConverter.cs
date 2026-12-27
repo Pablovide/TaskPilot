@@ -3,7 +3,7 @@ using TaskPilot.Domain.Common.ValueObjects;
 
 namespace TaskPilot.Infrastructure.Persistence.Conventions;
 
-/// <summary>Stores a <see cref="Score"/> as tinyint; EF cannot map a nullable struct as a complex type.</summary>
+/// <summary>Stores a <see cref="Score"/> as smallint; EF cannot map a nullable struct as a complex type.</summary>
 public sealed class ScoreConverter : ValueConverter<Score, byte>
 {
     public ScoreConverter()

@@ -8,7 +8,7 @@ namespace TaskPilot.Api.Tests.Infrastructure;
 public sealed class AiProviderEndpointMappingTests
 {
     private static TaskPilotDbContext Context() => new(new DbContextOptionsBuilder<TaskPilotDbContext>()
-        .UseSqlServer("Server=127.0.0.1,1;Database=none;User Id=x;Password=x;Connect Timeout=1")
+        .UseNpgsql("Host=127.0.0.1;Port=1;Database=none;Username=x;Password=x;Timeout=1")
         .Options);
 
     [Theory]

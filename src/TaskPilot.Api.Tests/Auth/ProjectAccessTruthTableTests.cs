@@ -15,7 +15,7 @@ namespace TaskPilot.Api.Tests.Auth;
 /// <c>ProjectVisibility.VisibleTo</c> (the SQL twin used by the list stores) and <c>Project.HasAccess</c> also express.
 /// </summary>
 // DECISION: ProjectVisibility is an IQueryable over TaskPilotDbContext and needs a database provider; no in-memory provider is
-// allowed (no new package) and SQL Server tests belong to task 3.8. The twin is pinned here by the same table through
+// allowed (no new package) and live database tests belong to task 3.8. The twin is pinned here by the same table through
 // Project.HasAccess (which its comment says it mirrors) and checked end to end by the api-kanban e2e (member sees / does not see).
 public class ProjectAccessTruthTableTests
 {

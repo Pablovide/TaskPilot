@@ -15,7 +15,7 @@ sequenceDiagram
     participant Web
     participant Api
     participant Domain
-    participant SQL as SQL Server
+    participant SQL as PostgreSQL
     participant RabbitMQ
     participant Worker
     participant LLM
@@ -68,7 +68,7 @@ sequenceDiagram
     participant Web
     participant Api
     participant Domain
-    participant SQL as SQL Server
+    participant SQL as PostgreSQL
     Web->>Api: ConfirmRefinementScore { score }
     Api->>Domain: RefinementRound.ConfirmScore(score, human)
     alt task already promoted (left Backlog)

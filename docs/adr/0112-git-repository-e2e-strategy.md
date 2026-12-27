@@ -44,3 +44,8 @@ allows 6 requests per minute per project, and a sync of a tiny repository ends i
   stay with the Infrastructure tests (ADR 0108).
 - Test projects, teams and links accumulate (archived) until the volumes are wiped; clones of linked test projects stay on the
   `repos` volume.
+
+## Amendment (2026-12-13, PostgreSQL)
+
+The compose service `sqlserver` is now `postgres`, so that is the private name the override allow-lists and the spec expects to be
+refused ([ADR 0156](0156-postgresql-tests-and-live-sql-verification.md)).

@@ -46,7 +46,7 @@ sequenceDiagram
     participant Caller
     participant UoW as IUnitOfWork (EfUnitOfWork)
     participant Events as IDomainEventDispatcher
-    participant DB as SQL Server
+    participant DB as PostgreSQL
     participant Broker as IAgentRunDispatcher
     Caller->>UoW: SaveChangesAsync
     UoW->>Events: DispatchAsync(events) until no new events
@@ -55,7 +55,7 @@ sequenceDiagram
     UoW-->>Caller: saved
     Caller->>Broker: DispatchAsync(AgentRunId, attempt)
     Broker->>Broker: publish persistent RunAgentRun JSON
-    Note over UoW,Broker: Events are dispatched before they are cleared; the message is published by the caller only after the commit.
+    Note over UoW,Broker: Events are dispatched before they are cleared, the message is published by the caller only after the commit.
 ```
 
 ### Consumer idempotency

@@ -13,7 +13,7 @@ internal sealed class StageExecutionConfiguration : IEntityTypeConfiguration<Sta
         builder.ToTable("StageExecutions", "agents");
         builder.HasKey(s => s.Id);
 
-        builder.Property(s => s.Output).HasColumnType("nvarchar(max)");
+        builder.Property(s => s.Output).HasColumnType("text");
         builder.Property(s => s.PromptTemplate).HasMaxLength(AgentRun.PromptTemplateMaxLength);
         builder.ComplexProperty(s => s.TokenUsage, usage =>
         {

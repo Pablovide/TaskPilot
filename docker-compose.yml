@@ -1,20 +1,25 @@
 services:
-  sqlserver:
-    image: mcr.microsoft.com/mssql/server:2022-latest
+  postgres:
+    image: postgres:17-alpine
     environment:
-      ACCEPT_EULA: "Y"
-      MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD}
-      SQLCMDPASSWORD: ${MSSQL_SA_PASSWORD}
+      POSTGRES_DB: taskpilot
+      POSTGRES_USER: taskpilot
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      # DECISION: ICU root locale as the default collation. The alpine (musl) libc locale sorts by code point ("Zed" before
+      # "apple"), which would reorder the team, project and user lists. Comparison stays case-sensitive. Read by initdb only.
+      POSTGRES_INITDB_ARGS: "--locale-provider=icu --icu-locale=und"
     ports:
-      - "127.0.0.1:1433:1433"
+      - "127.0.0.1:5432:5432"
     volumes:
-      - taskpilot-sql-data:/var/opt/mssql
+      - taskpilot-pg-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -Q 'SELECT 1' -b"]
+      # DECISION: -h 127.0.0.1 (TCP). On a new volume the image first runs a temporary server that listens on the Unix socket
+      # only; a check through the socket could report healthy before the real server starts, and db-init would then fail.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U taskpilot -d taskpilot"]
       interval: 10s
       timeout: 5s
       retries: 10
-      start_period: 30s
+      start_period: 10s
 
   rabbitmq:
     image: rabbitmq:4-management
@@ -34,25 +39,24 @@ services:
       start_period: 20s
 
   db-init:
-    image: mcr.microsoft.com/mssql/server:2022-latest
+    image: postgres:17-alpine
     depends_on:
-      sqlserver:
+      postgres:
         condition: service_healthy
     environment:
-      SQLCMDPASSWORD: ${MSSQL_SA_PASSWORD}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
     volumes:
       - ./db/init:/scripts:ro
+    # The image declares this path as a VOLUME; without the tmpfs every db-init container leaves an empty anonymous volume.
+    tmpfs:
+      - /var/lib/postgresql/data
     entrypoint: ["/bin/bash", "-ec"]
     command:
       - |
         for script in /scripts/*.sql; do
           [ -e "$$script" ] || continue
-          case "$$script" in
-            */000-create-database.sql) database=master ;;
-            *) database=TaskPilot ;;
-          esac
-          echo "Applying $$(basename "$$script") to $$database"
-          /opt/mssql-tools18/bin/sqlcmd -S sqlserver -U sa -C -b -I -d "$$database" -i "$$script"
+          echo "Applying $$(basename "$$script")"
+          psql -v ON_ERROR_STOP=1 -h postgres -U taskpilot -d taskpilot -f "$$script"
         done
     restart: "no"
 
@@ -65,7 +69,7 @@ services:
     environment:
       ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT}
       ASPNETCORE_URLS: http://+:8080
-      ConnectionStrings__TaskPilot: Server=sqlserver,1433;Database=TaskPilot;User Id=sa;Password=${MSSQL_SA_PASSWORD};TrustServerCertificate=True
+      ConnectionStrings__TaskPilot: Host=postgres;Port=5432;Database=taskpilot;Username=taskpilot;Password=${POSTGRES_PASSWORD}
       Jwt__Issuer: ${Jwt__Issuer}
       Jwt__Audience: ${Jwt__Audience}
       Jwt__SigningKey: ${Jwt__SigningKey}
@@ -109,7 +113,7 @@ services:
     volumes:
       - attachments:/var/lib/taskpilot/attachments
     depends_on:
-      sqlserver:
+      postgres:
         condition: service_healthy
       db-init:
         condition: service_completed_successfully
@@ -127,7 +131,7 @@ services:
       context: src
       dockerfile: TaskPilot.Worker/Dockerfile
     environment:
-      ConnectionStrings__TaskPilot: Server=sqlserver,1433;Database=TaskPilot;User Id=sa;Password=${MSSQL_SA_PASSWORD};TrustServerCertificate=True
+      ConnectionStrings__TaskPilot: Host=postgres;Port=5432;Database=taskpilot;Username=taskpilot;Password=${POSTGRES_PASSWORD}
       # Same environment as the api (review 1, R1-04): without it the worker always ran as Production.
       ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT}
       ASPNETCORE_URLS: http://+:8081
@@ -179,6 +183,8 @@ services:
     volumes:
       - repos:/var/lib/taskpilot/repos
     depends_on:
+      postgres:
+        condition: service_healthy
       rabbitmq:
         condition: service_healthy
       db-init:
@@ -240,7 +246,7 @@ services:
 volumes:
   attachments:
   repos:
-  taskpilot-sql-data:
+  taskpilot-pg-data:
   taskpilot-rabbitmq-data:
   # Compose-managed (lead fix of the WS3 `external: true`: a clean host or CI would fail the `ai` profile until a manual
   # `docker volume create`). Removed by `docker compose --profile ai down -v`; a plain `down -v` without the profile keeps it.

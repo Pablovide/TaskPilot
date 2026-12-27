@@ -14,7 +14,7 @@ public sealed class AgentRunMappingTests
     private static readonly DateTimeOffset Now = new(2026, 12, 3, 10, 0, 0, TimeSpan.Zero);
 
     private static TaskPilotDbContext Context() => new(new DbContextOptionsBuilder<TaskPilotDbContext>()
-        .UseSqlServer("Server=unused;Database=unused")
+        .UseNpgsql("Host=unused;Database=unused")
         .Options);
 
     [Fact]
@@ -24,11 +24,11 @@ public sealed class AgentRunMappingTests
 
         var script = context.Database.GenerateCreateScript();
 
-        Assert.Contains("[LastHeartbeatAt] datetimeoffset(3) NULL", script, StringComparison.Ordinal);
-        Assert.Contains("[Model] nvarchar(200) NULL", script, StringComparison.Ordinal);
-        Assert.Contains("[PromptTemplate] nvarchar(100) NULL", script, StringComparison.Ordinal);
-        Assert.Contains("[CancellationRequestedAt] datetimeoffset(3) NULL", script, StringComparison.Ordinal);
-        Assert.Contains("[CancellationRequestedBy] uniqueidentifier NULL", script, StringComparison.Ordinal);
+        Assert.Contains("\"LastHeartbeatAt\" timestamp(3) with time zone,", script, StringComparison.Ordinal);
+        Assert.Contains("\"Model\" character varying(200),", script, StringComparison.Ordinal);
+        Assert.Contains("\"PromptTemplate\" character varying(100),", script, StringComparison.Ordinal);
+        Assert.Contains("\"CancellationRequestedAt\" timestamp(3) with time zone,", script, StringComparison.Ordinal);
+        Assert.Contains("\"CancellationRequestedBy\" uuid,", script, StringComparison.Ordinal);
         Assert.Contains("FK_AgentRuns_Users_CancellationRequestedBy", script, StringComparison.Ordinal);
     }
 
@@ -40,7 +40,7 @@ public sealed class AgentRunMappingTests
         var script = context.Database.GenerateCreateScript();
 
         Assert.Contains(
-            $"CREATE UNIQUE INDEX [{AgentRunConfiguration.ActiveRunPerTaskIndex}] ON [agents].[AgentRuns] ([TaskItemId]) WHERE [Status] IN (0, 1);",
+            $"CREATE UNIQUE INDEX \"{AgentRunConfiguration.ActiveRunPerTaskIndex}\" ON agents.\"AgentRuns\" (\"TaskItemId\") WHERE \"Status\" IN (0, 1);",
             script,
             StringComparison.Ordinal);
     }
@@ -52,7 +52,7 @@ public sealed class AgentRunMappingTests
 
         var script = context.Database.GenerateCreateScript();
 
-        Assert.Contains("ON [agents].[AgentRuns] ([Status], [QueuedAt]);", script, StringComparison.Ordinal);
+        Assert.Contains("ON agents.\"AgentRuns\" (\"Status\", \"QueuedAt\");", script, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -62,10 +62,10 @@ public sealed class AgentRunMappingTests
 
         var script = context.Database.GenerateCreateScript();
 
-        Assert.Contains("[Rationale] nvarchar(2000) NOT NULL", script, StringComparison.Ordinal);
-        Assert.Contains("[EvaluationRationale] nvarchar(2000) NULL", script, StringComparison.Ordinal);
-        Assert.Contains("[ProducedByRunId] uniqueidentifier NULL", script, StringComparison.Ordinal);
-        Assert.Contains("[EvaluatedByRunId] uniqueidentifier NULL", script, StringComparison.Ordinal);
+        Assert.Contains("\"Rationale\" character varying(2000) NOT NULL", script, StringComparison.Ordinal);
+        Assert.Contains("\"EvaluationRationale\" character varying(2000),", script, StringComparison.Ordinal);
+        Assert.Contains("\"ProducedByRunId\" uuid,", script, StringComparison.Ordinal);
+        Assert.Contains("\"EvaluatedByRunId\" uuid,", script, StringComparison.Ordinal);
         Assert.Contains("FK_RefinementRounds_AgentRuns_ProducedByRunId", script, StringComparison.Ordinal);
         Assert.Contains("FK_RefinementRounds_AgentRuns_EvaluatedByRunId", script, StringComparison.Ordinal);
     }
@@ -78,11 +78,11 @@ public sealed class AgentRunMappingTests
 
         var sql = repository.StaleQuery(Now, Now.AddMinutes(-1), 25).ToQueryString();
 
-        Assert.Contains("COALESCE([a].[LastHeartbeatAt], [a].[StartedAt])", sql, StringComparison.Ordinal);
-        Assert.Contains("[a].[Status] = CAST(0 AS tinyint)", sql, StringComparison.Ordinal);
-        Assert.Contains("[a].[Status] = CAST(1 AS tinyint)", sql, StringComparison.Ordinal);
-        Assert.Contains("ORDER BY [a].[QueuedAt], [a].[Id]", sql, StringComparison.Ordinal);
-        Assert.Contains("TOP(@", sql, StringComparison.Ordinal);
+        Assert.Contains("COALESCE(a.\"LastHeartbeatAt\", a.\"StartedAt\")", sql, StringComparison.Ordinal);
+        Assert.Contains("a.\"Status\" = 0", sql, StringComparison.Ordinal);
+        Assert.Contains("a.\"Status\" = 1", sql, StringComparison.Ordinal);
+        Assert.Contains("ORDER BY a.\"QueuedAt\", a.\"Id\"", sql, StringComparison.Ordinal);
+        Assert.Contains("LIMIT @", sql, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -199,16 +199,16 @@ public class InProcessDomainEventDispatcherTests
         Assert.Equal(["first"], recorder.Calls);
     }
 
-    // The unit of work must save nothing when a handler throws. SaveChanges would need a live SQL Server, so the proof is the
+    // The unit of work must save nothing when a handler throws. SaveChanges would need a live PostgreSQL, so the proof is the
     // exception: EfUnitOfWork dispatches before it calls DbContext.SaveChangesAsync, so the throw surfaces from the dispatcher
-    // (a save attempt against the fake server would raise a SqlException instead) and the events stay on the aggregate.
+    // (a save attempt against the fake server would raise an NpgsqlException instead) and the events stay on the aggregate.
     [Fact]
     public async Task AHandlerExceptionAbortsTheUnitOfWorkBeforeAnySaveAndKeepsTheEvents()
     {
         var (dispatcher, _, _, provider) = Build(s => s.AddScoped<IDomainEventHandler<TaskStatusChanged>, ThrowingStatus>());
         await using var owned = provider;
         var options = new DbContextOptionsBuilder<TaskPilotDbContext>()
-            .UseSqlServer("Server=127.0.0.1,1;Database=none;User Id=x;Password=x;Connect Timeout=1")
+            .UseNpgsql("Host=127.0.0.1;Port=1;Database=none;Username=x;Password=x;Timeout=1")
             .Options;
         await using var db = new TaskPilotDbContext(options);
         var task = TaskItem.Create(ProjectId.New(), TaskNumber.Create(1).Value, "t", null, Actor.Human(UserId.New()), 1m, Now).Value;

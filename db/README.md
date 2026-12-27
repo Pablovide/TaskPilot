@@ -1,43 +1,49 @@
 # Database
 
-The development database is SQL Server 2022 in Docker Compose. Copy `.env.example`
-to `.env` and replace the sample `MSSQL_SA_PASSWORD` with a private value that
-meets SQL Server password complexity rules. The password is required: with it
-unset, the SQL Server container refuses to start.
+The development database is PostgreSQL 17 in Docker Compose (service `postgres`, image
+`postgres:17-alpine`, native on arm64 and amd64). Copy `.env.example` to `.env` and replace
+the sample `POSTGRES_PASSWORD` with a private value. The password is required: with it
+empty, the container refuses to initialize a new volume. It is applied only when the volume
+is created, so changing it later needs a reset (below).
 
-Start SQL Server and run the one-shot initialization service:
+Start PostgreSQL and run the one-shot initialization service:
 
 ```sh
-docker compose up -d sqlserver
+docker compose up -d postgres
 docker compose up db-init
 ```
 
-`db-init` waits for SQL Server health, then applies `db/init/*.sql` in lexical
-order. `000-create-database.sql` runs against `master`; subsequent scripts run
-against `TaskPilot`. `-b` makes sqlcmd stop on SQL errors and the script loop
-stops at the first failed file. Re-running `docker compose up db-init` is safe:
-the database creation and generated migration script are idempotent.
+The image creates the `taskpilot` database and user (`POSTGRES_DB`, `POSTGRES_USER`) the first
+time it starts. `db-init` waits for PostgreSQL health, then applies `db/init/*.sql` to that
+database in lexical order with `psql -v ON_ERROR_STOP=1`, so it stops at the first SQL error.
+Re-running `docker compose up db-init` is safe: the generated migration script is idempotent.
 
 `010-schema.sql` is generated from the EF migrations; never hand-edit it. From
 `src/`:
 
 ```sh
 dotnet ef migrations script --idempotent --project TaskPilot.Infrastructure.Impl -o ../db/init/010-schema.sql
-sed -i '1s/^\xEF\xBB\xBF//; s/\r$//' ../db/init/010-schema.sql   # strip BOM and CRLF the tool writes
+perl -pi -e 's/^\xEF\xBB\xBF//; s/\r$//' ../db/init/010-schema.sql   # strip BOM and CRLF the tool writes
 ```
 
-The `InitialCreate` migration contains one hand-written FK and index
-(`TaskItems.AssigneeUserId`, see `docs/db/schema.md`). The development seed contains no
+The `InitialPostgres` migration contains one hand-written FK and index
+(`TaskItems.AssigneeUserId`, see `docs/db/schema.md`). EF Core does not generate them, so keep
+them if you ever regenerate the migration. The development seed contains no
 users. See the D2 first Admin bootstrap decision note in `090-dev-seed.sql` for
 possible bootstrap approaches.
 
-To reset all local database data and start fresh:
+To open a SQL prompt (table and column names are case-sensitive and need double quotes, for
+example `SELECT "Key" FROM projects."Projects";`):
+
+```sh
+docker compose exec postgres psql -U taskpilot -d taskpilot
+```
+
+To reset all local data and start fresh (this also removes the broker, attachment and repository
+volumes):
 
 ```sh
 docker compose down -v
-docker compose up -d sqlserver
+docker compose up -d postgres
 docker compose up db-init
 ```
-
-Verified with Docker Desktop (Compose v2.15): from a clean volume `db-init` exits 0,
-and a second run on the same volume also exits 0.

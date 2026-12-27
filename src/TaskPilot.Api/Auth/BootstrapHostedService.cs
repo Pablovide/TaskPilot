@@ -5,7 +5,7 @@ namespace TaskPilot.Api.Auth;
 
 /// <summary>
 /// Creates the bootstrap administrator, then the demo data, once the schema exists. Runs in the background so the host
-/// serves /health while SQL Server is still starting; gives up after a bounded number of attempts and never crashes the host.
+/// serves /health while the database is still starting; gives up after a bounded number of attempts and never crashes the host.
 /// </summary>
 public sealed partial class BootstrapHostedService(
     IServiceScopeFactory scopeFactory,

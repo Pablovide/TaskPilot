@@ -34,8 +34,8 @@ internal sealed class TeamRepository(TaskPilotDbContext dbContext) : ITeamReposi
         return Task.CompletedTask;
     }
 
-    // DECISION: the default SQL Server collation is case-insensitive, so name uniqueness is case-insensitive here
-    // and in the unique index.
+    // DECISION (ADR 0155): Teams.Name has the nondeterministic ICU "case_insensitive" collation, so name uniqueness
+    // is case-insensitive here and in the unique index.
     public Task<bool> ExistsByNameAsync(TeamName name, CancellationToken cancellationToken = default) =>
         dbContext.Set<Team>().AnyAsync(t => t.Name.Value == name.Value, cancellationToken);
 

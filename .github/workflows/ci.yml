@@ -132,7 +132,7 @@ jobs:
           RateLimiting__Login__PermitLimit: "200"
           RateLimiting__Refresh__PermitLimit: "600"
         # host-gateway override: the F1 test's hanging provider runs on the runner (review 1, R1-12).
-        run: docker compose -f docker-compose.yml -f docker-compose.host-gateway.yml --profile ai up --build -d --wait sqlserver rabbitmq api worker web ollama
+        run: docker compose -f docker-compose.yml -f docker-compose.host-gateway.yml --profile ai up --build -d --wait postgres rabbitmq api worker web ollama
       - name: Pull the AI test model
         env:
           OLLAMA_MODEL: qwen2.5:0.5b

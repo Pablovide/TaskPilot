@@ -26,3 +26,10 @@ ADR 0039 requires `If-Match` on task writes, but comparing the header with a fre
 ## Consequences
 
 Every task command sets `UpdatedAt` (they do), so the root is always Modified and the conditional UPDATE is issued; a command that changed only child rows would skip the check. Integration tests against SQL Server (task 3.8) must prove the race; unit tests use a fake port that models the check.
+
+## Amendment (2026-12-13, PostgreSQL)
+
+The token is PostgreSQL's `xmin`, a `uint` ([ADR 0154](0154-postgresql-xmin-concurrency.md)), where this text says `rowversion` and
+big-endian `long`. The port keeps `long`: the adapter widens on read and narrows with a checked cast on save. The rule that every task
+command sets `UpdatedAt` still holds, because a write to a child row does not change the `xmin` of its root. The race is proved against
+a server by `PostgresPersistenceTests` (opt-in, `TASKPILOT_PG_TEST`).

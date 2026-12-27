@@ -42,7 +42,7 @@ internal sealed class TaskItemConfiguration : IEntityTypeConfiguration<TaskItem>
         builder.HasScoreCheck("Score");
         builder.ToTable(t => t.HasCheckConstraint(
             "CK_TaskItems_Blocked",
-            "([BlockedText] IS NULL AND [BlockedAt] IS NULL) OR ([BlockedText] IS NOT NULL AND [BlockedAt] IS NOT NULL)"));
+            "(\"BlockedText\" IS NULL AND \"BlockedAt\" IS NULL) OR (\"BlockedText\" IS NOT NULL AND \"BlockedAt\" IS NOT NULL)"));
 
         builder.HasIndex(t => new { t.ProjectId, t.Status, t.Position });
         builder.HasIndex(t => new { t.ProjectId, t.Number }).IsUnique();

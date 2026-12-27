@@ -7,7 +7,8 @@ using TaskPilot.Domain.Common.Primitives;
 namespace TaskPilot.Infrastructure.Persistence.Conventions;
 
 /// <summary>
-/// Every aggregate root gets the optimistic concurrency token (shadow rowversion property "Version") and
+/// Every aggregate root gets the optimistic concurrency token (shadow property "Version", mapped to the
+/// PostgreSQL system column xmin, ADR 0154) and
 /// never persists its transient domain events.
 /// </summary>
 public sealed class AggregateRootConvention : IEntityTypeAddedConvention
@@ -24,7 +25,8 @@ public sealed class AggregateRootConvention : IEntityTypeAddedConvention
         }
 
         entityTypeBuilder.Ignore(nameof(AggregateRoot<Guid>.DomainEvents));
-        entityTypeBuilder.Property(typeof(byte[]), VersionPropertyName)
+        // A uint concurrency token generated on add or update is what Npgsql maps to xmin (what IsRowVersion() sets).
+        entityTypeBuilder.Property(typeof(uint), VersionPropertyName)
             ?.IsConcurrencyToken(true)
             ?.ValueGenerated(ValueGenerated.OnAddOrUpdate);
     }

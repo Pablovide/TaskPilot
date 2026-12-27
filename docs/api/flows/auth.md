@@ -11,7 +11,7 @@ sequenceDiagram
     participant Web
     participant Api
     participant Domain
-    participant SQL as SQL Server
+    participant SQL as PostgreSQL
     Web->>Api: Login {email, password}
     Api->>SQL: GetByEmailAsync(email)
     SQL-->>Api: User (or none)
@@ -33,7 +33,7 @@ sequenceDiagram
     participant Web
     participant Api
     participant Domain
-    participant SQL as SQL Server
+    participant SQL as PostgreSQL
     Web->>Api: RefreshSession (cookie tp_refresh, X-Requested-With)
     Api->>SQL: GetByRefreshTokenHashAsync(hash)
     alt cookie missing or hash unknown
@@ -69,7 +69,7 @@ sequenceDiagram
     participant Web
     participant Api
     participant Domain
-    participant SQL as SQL Server
+    participant SQL as PostgreSQL
     Web->>Api: Logout (cookie tp_refresh, X-Requested-With)
     Api->>SQL: GetByRefreshTokenHashAsync(hash)
     opt owner found

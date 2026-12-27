@@ -13,11 +13,11 @@ internal sealed class ChangeProposalConfiguration : IEntityTypeConfiguration<Cha
         builder.ToTable("ChangeProposals", "agents");
         builder.HasKey(p => p.Id);
 
-        builder.Property(p => p.Plan).HasColumnType("nvarchar(max)");
-        builder.Property(p => p.DesignNotes).HasColumnType("nvarchar(max)");
-        builder.Property(p => p.Patch).HasColumnType("nvarchar(max)");
-        builder.Property(p => p.TestSummary).HasColumnType("nvarchar(max)");
-        builder.Property(p => p.EditsJson).HasColumnType("nvarchar(max)");
+        builder.Property(p => p.Plan).HasColumnType("text");
+        builder.Property(p => p.DesignNotes).HasColumnType("text");
+        builder.Property(p => p.Patch).HasColumnType("text");
+        builder.Property(p => p.TestSummary).HasColumnType("text");
+        builder.Property(p => p.EditsJson).HasColumnType("text");
         builder.Property(p => p.BaseCommit).HasMaxLength(AgentRun.BaseCommitLength).IsFixedLength().IsUnicode(false);
         builder.ComplexProperty(p => p.Branch, c => c.Property(b => b.Value).HasColumnName("Branch").HasMaxLength(BranchName.MaxLength));
 

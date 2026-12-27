@@ -4,7 +4,7 @@
 
 Hosts compose Domain services and Infrastructure adapters. Domain owns aggregates, application logic, and provider-neutral ports; Infrastructure implements persistence and external adapters. API handles synchronous HTTP requests. Worker is a separate host for queued long-running agent work.
 
-Since ADR 0066 each layer is two projects. `TaskPilot.Domain.Contracts` (model, value objects, events, `Result`, ports, read models) has no project or package references. `TaskPilot.Domain.Impl` (application services, `AddDomain()`) references it plus Microsoft.Extensions.DependencyInjection.Abstractions. `TaskPilot.Infrastructure.Contracts` (options, outcomes, `IDemoDataSeeder`, `IDependencyProbe`) references Domain.Contracts. `TaskPilot.Infrastructure.Impl` (EF Core, repositories, migrations, RabbitMQ and identity adapters) references both contracts projects plus the EF Core SQL Server provider, EF Core design-time tooling, Identity.Core and RabbitMQ.Client. `TaskPilot.Api` and `TaskPilot.Worker` reference all four. The Domain projects have no reference to EF Core, Microsoft.Extensions.AI, RabbitMQ.Client, or LibGit2Sharp. Source namespaces stay `TaskPilot.Domain.*` and `TaskPilot.Infrastructure.*`.
+Since ADR 0066 each layer is two projects. `TaskPilot.Domain.Contracts` (model, value objects, events, `Result`, ports, read models) has no project or package references. `TaskPilot.Domain.Impl` (application services, `AddDomain()`) references it plus Microsoft.Extensions.DependencyInjection.Abstractions. `TaskPilot.Infrastructure.Contracts` (options, outcomes, `IDemoDataSeeder`, `IDependencyProbe`) references Domain.Contracts. `TaskPilot.Infrastructure.Impl` (EF Core, repositories, migrations, RabbitMQ and identity adapters) references both contracts projects plus the EF Core Npgsql (PostgreSQL) provider, EF Core design-time tooling, Identity.Core and RabbitMQ.Client. `TaskPilot.Api` and `TaskPilot.Worker` reference all four. The Domain projects have no reference to EF Core, Microsoft.Extensions.AI, RabbitMQ.Client, or LibGit2Sharp. Source namespaces stay `TaskPilot.Domain.*` and `TaskPilot.Infrastructure.*`.
 
 All projects target net10.0 with nullable and implicit usings enabled, warnings as errors, and latest-recommended analysis. Package versions are centrally managed in `src/Directory.Packages.props`.
 
@@ -18,7 +18,7 @@ flowchart LR
   IImpl -->|implements ports| DC
   IImpl --> IC[Infrastructure.Contracts]
   IC --> DC
-  IImpl --> SQL[(SQL Server / EF Core)]
+  IImpl --> SQL[(PostgreSQL / EF Core)]
 ```
 
 ## Components
@@ -30,7 +30,7 @@ flowchart LR
   Worker[Worker host] --> Domain
   Domain --> Ports[Domain-owned ports]
   Ports -.implemented by.-> Infra[Infrastructure adapters]
-  Infra --> SQL[(SQL Server)]
+  Infra --> SQL[(PostgreSQL)]
   Api --> MQ[(RabbitMQ)]
   Worker --> MQ
   Api --> Ollama[Ollama]
@@ -49,13 +49,13 @@ The `ClaudeCodeCli` provider (ADRs 0145-0151, [ai-claude-code-cli.md](ai-claude-
 
 ## Deployment
 
-The current `docker-compose.yml` defines web, api, worker, sqlserver, rabbitmq (management image, health-checked, `taskpilot-rabbitmq-data` volume) and one-shot db-init services; the optional `ai` profile adds `ollama` (pinned image, `taskpilot-ollama-data` model volume, health-checked with `ollama list`) and the one-shot `ollama-pull` (ADR 0100). Neither api nor worker depends on Ollama: a stopped provider is a runtime condition that `TestAiProvider` reports. Every long-running service has a health check and `depends_on` waits for `service_healthy`. The Worker waits for RabbitMQ and db-init and serves `/health` (database and RabbitMQ checks) on 8081. Since 3.5b the Worker also consumes `repository-sync` and owns the named volume `repos` (Git clones at `Git__ClonesRoot`, mounted only in the worker; the Api never runs Git). Published ports are bound to `127.0.0.1` (development only).
+The current `docker-compose.yml` defines web, api, worker, postgres, rabbitmq (management image, health-checked, `taskpilot-rabbitmq-data` volume) and one-shot db-init services; the optional `ai` profile adds `ollama` (pinned image, `taskpilot-ollama-data` model volume, health-checked with `ollama list`) and the one-shot `ollama-pull` (ADR 0100). Neither api nor worker depends on Ollama: a stopped provider is a runtime condition that `TestAiProvider` reports. Every long-running service has a health check and `depends_on` waits for `service_healthy`. The Worker waits for RabbitMQ and db-init and serves `/health` (database and RabbitMQ checks) on 8081. Since 3.5b the Worker also consumes `repository-sync` and owns the named volume `repos` (Git clones at `Git__ClonesRoot`, mounted only in the worker; the Api never runs Git). Published ports are bound to `127.0.0.1` (development only).
 
 ```mermaid
 flowchart TB
   Browser --> Web[web :3000]
   Web -->|rewrite /api/*, destination fixed at image build| Api[api :8080]
-  Api --> SQL[(sqlserver :1433)]
+  Api --> SQL[(postgres :5432)]
   Worker[worker, health :8081] --> SQL
   DbInit[db-init one-shot] --> SQL
   Worker --> MQ[(rabbitmq :5672 / UI :15672)]
@@ -66,7 +66,7 @@ flowchart TB
 
 The api and worker images carry the Claude Code CLI at a pinned version (`/usr/local/bin/claude`, auto-update off, run by the non-root user; ADR 0151). With the `ClaudeCodeCli` provider both containers need outbound HTTPS to Anthropic.
 
-SQL Server uses a persistent `taskpilot-sql-data` volume. db-init waits for SQL Server health and applies scripts from `db/init`.
+PostgreSQL uses a persistent `taskpilot-pg-data` volume and creates the `taskpilot` database on first start. db-init waits for PostgreSQL health and applies the scripts from `db/init` with `psql`.
 
 ## Request flows
 
@@ -82,7 +82,7 @@ sequenceDiagram
   participant B as Browser (in-memory token)
   participant N as Next.js (rewrite /api/*)
   participant A as Api
-  participant DB as SQL Server
+  participant DB as PostgreSQL
   U->>B: Open app
   B->>N: POST /api/v1/auth/refresh (cookie tp_refresh, X-Requested-With)
   N->>A: Proxied request
@@ -105,7 +105,7 @@ sequenceDiagram
   participant S as Domain service
   participant R as Domain repository port
   participant I as Infrastructure adapter
-  participant DB as SQL Server
+  participant DB as PostgreSQL
   U->>W: Submit command
   W->>A: HTTP request
   A->>S: Validate and execute command
@@ -227,7 +227,7 @@ sequenceDiagram
 sequenceDiagram
   actor U as Member
   participant A as Api
-  participant DB as SQL Server
+  participant DB as PostgreSQL
   participant Q as RabbitMQ
   participant W as Worker
   participant L as Ollama (LLM)

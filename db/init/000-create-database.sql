@@ -1,5 +1,0 @@
-IF DB_ID(N'TaskPilot') IS NULL
-BEGIN
-    CREATE DATABASE [TaskPilot];
-END;
-GO

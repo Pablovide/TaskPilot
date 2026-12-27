@@ -13,7 +13,7 @@ sequenceDiagram
     participant Web
     participant Api
     participant Domain
-    participant SQL as SQL Server
+    participant SQL as PostgreSQL
     Web->>Api: GetBoard (projectId)
     Api->>SQL: read five columns, cards by position
     Api-->>Web: 200 Board (cards with version, e.g. 7)
@@ -35,7 +35,7 @@ sequenceDiagram
     participant Web
     participant Api
     participant Domain
-    participant SQL as SQL Server
+    participant SQL as PostgreSQL
     Web->>Api: MoveTask {to: Doing} If-Match "7"
     Api->>Domain: TaskTransitions.ForDrag(Backlog, Doing)
     Domain-->>Api: Failure Tasks.InvalidTransition
@@ -63,7 +63,7 @@ sequenceDiagram
     participant Web
     participant Api
     participant Domain
-    participant SQL as SQL Server
+    participant SQL as PostgreSQL
     Web->>Api: PromoteTask {refinementRoundId} If-Match "3"
     Api->>SQL: load TaskItem and RefinementRound
     Api->>Domain: RefinementRound.ToReadyRefinement()
