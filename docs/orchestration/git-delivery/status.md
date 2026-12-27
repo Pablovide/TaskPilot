@@ -51,6 +51,7 @@ Lead: Claude Code. Contract: `contract.md`. Rules: `shared-rules.md`. Resume: `/
 | 2 | Codex | task_768500d4b750 | ctx_583ec8af13af | git-delivery-ws2 (merged; follow-up ctx_484acb76c69d fixes the lead's findings) |
 | 3 | Claude Code | task_06795773f3b0 | ctx_a1e47f8b1778 | git-delivery-ws3 (done) |
 | 4 | Claude Code | task_76186ed7c1dc | ctx_6aeb96d272f2 | git-delivery-ws4 (done) |
+| 5 | Claude Code | task_01de0c85ad92 | ctx_0f0185ad4617 | git-delivery-ws5 |
 
 ## DECISION lines (lead)
 
