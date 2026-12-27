@@ -34,8 +34,8 @@ Lead: Claude Code. Contract: `contract.md`. Rules: `shared-rules.md`. Resume: `/
 | # | Phase | State |
 |---|---|---|
 | 1 | Ground | done |
-| 2 | Spike; plan fixed; WS0; integrate; migration on an empty and an existing volume | spike done (plan A works); WS0 running |
-| 3 | WS1-WS4; integrate | |
+| 2 | Spike; plan fixed; WS0; integrate; migration on an empty and an existing volume | done: plan A; WS0 merged; Domain 2658, Api 978 passed, 18 skipped (live PostgreSQL on); schema script twice on an empty database and on the schema of 51fc462 |
+| 3 | WS1-WS4; integrate | running |
 | 4 | Lead: ADR index, docs greps, parity, both profiles | |
 | 5 | WS5: suite with push off, delivery specs | |
 | 6 | Cross-review, two reviewers, max 2 cycles | |
@@ -46,6 +46,7 @@ Lead: Claude Code. Contract: `contract.md`. Rules: `shared-rules.md`. Resume: `/
 | WS | Agent | Task | Dispatch | Worktree |
 |---|---|---|---|---|
 | S | Claude Code | task_e05dc8410448 | ctx_e6c77454d7fe | git-delivery-spike (done) |
+| 0 | Claude Code | task_23e11d4bf56a | ctx_039305f6e0bc | git-delivery-ws0 (done) |
 
 ## DECISION lines (lead)
 
@@ -53,3 +54,4 @@ Lead: Claude Code. Contract: `contract.md`. Rules: `shared-rules.md`. Resume: `/
 - DECISION D2 (contract): C3 to C13 settle what section 2 leaves open and WS1-WS4 build in parallel: own aggregate, frozen subject and saved commit id, sync after push, scope and
   ways out of the pre-checks, attempts, failure codes, pull request idempotency, CI paths. Reasons in `contract.md`.
 - DECISION D3 (spike): plan A, on evidence from `git http-backend` over HTTPS on Windows and Linux. A push to a real host stays unproved until Pablo's live test.
+- DECISION D4 (WS0 outside its files): the push timeout in `GitOptions.cs` and one DI line are accepted; the staleness rule needs them in the Api and the Worker.
