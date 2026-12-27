@@ -323,6 +323,8 @@ test.describe("repository lifecycle (needs outbound network)", () => {
     await button(dialog, "Cancel").click();
     await expect(dialog).toBeHidden();
     await expect(edit).toBeFocused(); // the dialog hands focus back after it closes
+    // The browser gives the focus back at once and the dialog's close event does it again a moment later: let that pass first.
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 
     // Sync now, by keyboard: the focus stays on the button.
     const sync = button(section(page), "Sync now");
