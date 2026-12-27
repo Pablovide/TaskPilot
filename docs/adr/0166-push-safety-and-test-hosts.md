@@ -62,7 +62,7 @@ Worker's own disk throws too; it is not reported as a network error.
 ## Options considered
 
 - **A timeout per try.** Rejected: three tries of 600 s and a sync pass RabbitMQ's 30 minute consumer timeout. The staleness limit of ADR 0164
-  still counts three pushes, so it is longer than needed and never too short.
+  counts two operations: reading the head for a known commit, and the push.
 - **Reading the head with the fetch transport.** Rejected: it follows redirects and reports a missing permission as an authentication failure.
 - **Parsing the server's refusal text.** Rejected: each host has its own.
 - **A switch that turns the address filter off.** Rejected: it would open every host, not one.

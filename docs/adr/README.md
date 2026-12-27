@@ -124,10 +124,10 @@ Status is `Accepted`, `Proposed` (awaiting confirmation by Pablo) or `Superseded
 | [0104](0104-repository-sync-queue-and-messages.md) | Repository sync queue and messages | Accepted |
 | [0105](0105-repository-access-ports.md) | Repository access ports | Accepted |
 | [0106](0106-repository-api-operations.md) | Repository API operations | Accepted (amended by [0159](0159-post-commit-messages-of-in-process-handlers.md)) |
-| [0107](0107-repository-clone-store-and-sync-worker.md) | Repository clone store and sync worker | Accepted (previous clone kept, [0160](0160-every-move-to-done-queues-a-repository-sync.md)) |
-| [0108](0108-repository-network-safety.md) | Repository network safety | Accepted (amended by [0165](0165-push-from-the-shallow-clone.md)) |
+| [0107](0107-repository-clone-store-and-sync-worker.md) | Repository clone store and sync worker | Accepted (amended by [0160](0160-every-move-to-done-queues-a-repository-sync.md), [0166](0166-push-safety-and-test-hosts.md)) |
+| [0108](0108-repository-network-safety.md) | Repository network safety | Accepted (amended by [0165](0165-push-from-the-shallow-clone.md), [0166](0166-push-safety-and-test-hosts.md)) |
 | [0109](0109-repository-context-provider.md) | Repository context provider | Accepted |
-| [0110](0110-git-clone-runtime-and-security.md) | Git clone runtime and security | Accepted |
+| [0110](0110-git-clone-runtime-and-security.md) | Git clone runtime and security | Accepted (amended by [0164](0164-agents-deliver-to-git.md), [0166](0166-push-safety-and-test-hosts.md)) |
 | [0111](0111-web-project-settings-and-repository-ui.md) | Web project settings and repository UI | Accepted |
 | [0112](0112-git-repository-e2e-strategy.md) | Git repository E2E strategy | Accepted |
 | [0113](0113-agent-run-lifecycle-additions.md) | Agent run lifecycle additions: queued event, heartbeat, cancellation request, overrun accounting | Accepted |
@@ -147,9 +147,9 @@ Status is `Accepted`, `Proposed` (awaiting confirmation by Pablo) or `Superseded
 | [0127](0127-agent-handover-service.md) | Agent hand-over service: pre-check order, first assignment, agent -> human refusal | Accepted (context-note checks removed by [0137](0137-assignment-without-context-note.md); repository check amended by [0160](0160-every-move-to-done-queues-a-repository-sync.md)) |
 | [0128](0128-task-memory-summary-writer-composer-provider.md) | Task memory: summary writer, composer and memory provider | Accepted (amended by [0163](0163-architect-tester-routing-and-static-validation.md)) |
 | [0129](0129-pipeline-handler-stage-flow-and-resume.md) | Pipeline handler: stage flow, budgets and resume | Accepted (amended by [0163](0163-architect-tester-routing-and-static-validation.md)) |
-| [0130](0130-edit-model-validation-and-diff.md) | Edit model, validation and unified diff | Accepted |
+| [0130](0130-edit-model-validation-and-diff.md) | Edit model, validation and unified diff | Accepted (amended by [0140](0140-tolerant-edit-matching-and-retry-feedback.md), [0166](0166-push-safety-and-test-hosts.md)) |
 | [0131](0131-per-stage-side-scope-commit.md) | Per-stage side-scope commit (RecordStageAsync) | Accepted |
-| [0132](0132-read-only-agent-file-reader.md) | Read-only agent file access and review APIs | Accepted |
+| [0132](0132-read-only-agent-file-reader.md) | Read-only agent file access and review APIs | Accepted (amended by [0164](0164-agents-deliver-to-git.md), [0166](0166-push-safety-and-test-hosts.md)) |
 | [0133](0133-web-agent-handover-run-panel-proposal-and-memory.md) | Web: agent hand-over, run panel, proposal diff and task memory | Accepted |
 | [0134](0134-deterministic-ollama-stub-for-agent-pipeline.md) | Deterministic Ollama stub for agent pipeline | Accepted |
 | [0135](0135-move-back-from-any-status.md) | Tasks move back to ToDo or Backlog from any status; Done can be reopened | Accepted (assignee part amended by [0158](0158-a-move-into-backlog-or-todo-unassigns-the-task.md)) |
@@ -183,3 +183,4 @@ Status is `Accepted`, `Proposed` (awaiting confirmation by Pablo) or `Superseded
 | [0163](0163-architect-tester-routing-and-static-validation.md) | Architect and tester stages, feedback routing and the static-validation line | Accepted |
 | [0164](0164-agents-deliver-to-git.md) | Agents deliver to Git | Accepted |
 | [0165](0165-push-from-the-shallow-clone.md) | Push from the depth-1 clone through an own receive-pack transport | Accepted |
+| [0166](0166-push-safety-and-test-hosts.md) | Network and ref safety of the push, and test hosts | Accepted |

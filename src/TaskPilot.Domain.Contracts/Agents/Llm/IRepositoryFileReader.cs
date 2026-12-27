@@ -7,7 +7,7 @@ namespace TaskPilot.Domain.Agents.Llm;
 /// <summary>
 /// Read-only access to whole files of a project's clone at one commit, for the pipeline's Implementer and Reviewer (P7, C11,
 /// ADR 0126). Provider neutral; implemented in Infrastructure over the clone store and registered in the Worker only. It never
-/// fetches, checks out, writes or applies anything (ADR 0009). Paths are repository-relative with '/' separators; file content is
+/// fetches, checks out, writes or applies anything (ADR 0132). Paths are repository-relative with '/' separators; file content is
 /// repository data, untrusted, and goes into a prompt only delimited and escaped.
 /// </summary>
 public interface IRepositoryFileReader

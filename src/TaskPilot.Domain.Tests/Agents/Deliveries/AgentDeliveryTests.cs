@@ -285,7 +285,7 @@ public sealed class AgentDeliveryTests
     {
         var timing = AgentDeliveryTiming.From(pushTimeout: TimeSpan.FromSeconds(120), syncTimeout: TimeSpan.FromSeconds(300));
 
-        Assert.Equal(TimeSpan.FromSeconds((3 * 120) + 300 + 60 + 120), timing.StaleAfter);
+        Assert.Equal(TimeSpan.FromSeconds((2 * 120) + 300 + 60 + 120), timing.StaleAfter);
         Assert.Equal(TimeSpan.FromSeconds(60), timing.PullRequestLimit);
     }
 }
