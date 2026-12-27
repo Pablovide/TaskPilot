@@ -15,6 +15,19 @@ permissions:
 jobs:
   backend:
     runs-on: ubuntu-latest
+    # For the LiveSql tests (ADR 0156): constraints, concurrency and query counts on a real database. A throwaway password.
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: ci-only
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -23,6 +36,8 @@ jobs:
       - run: dotnet restore src/TaskPilot.slnx --locked-mode
       - run: dotnet build src/TaskPilot.slnx -c Release --no-restore
       - run: dotnet test src/TaskPilot.slnx -c Release --no-build
+        env:
+          TASKPILOT_PG_TEST: Host=127.0.0.1;Port=5432;Username=postgres;Password=ci-only
 
   web:
     runs-on: ubuntu-latest
