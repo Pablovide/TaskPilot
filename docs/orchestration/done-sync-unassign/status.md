@@ -67,3 +67,8 @@ every open point is a DECISION line below. Contract: `contract.md` (section 2 ve
   919 (30 skipped), build 0 warnings. Accepted: typed `Add` overloads on `IPostCommitMessages`; messages left when the 2 s limit is
   used up are logged, not tried. Accepted consequence: Retry of an agent run on a task that a human moved back answers 409
   `Tasks.AgentNotAssigned`; the human hands the task over again. ADR rows 0158, 0159; 0017, 0029, 0086, 0106, 0127, 0135 amended.
+- Finding W1 (WS1, Codex, 69dbba8): handler, retry and ADR 0160 match the contract; the tests are sent back. `move` was removed from the
+  shared guard theory, seven existing tests were renamed instead of adding new ones, and the "Done move" tests did not run the
+  handler, the move and the collector together. Codex itself ran without a quota error (D3).
+- WS2 parts A and B done (abcd50d, 7b57981, 110178e), waits for WS1 in the integration order. S5 cause as in `lead-notes.md`; project
+  settings has the same defect with a long member list. `shell-scroll.spec.ts`: 8 of 12 fail on the base code, 12 of 12 pass after.

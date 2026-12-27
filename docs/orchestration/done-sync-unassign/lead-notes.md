@@ -37,4 +37,4 @@ diff viewer, and check the sidebar the same way. The spec needs a task with a re
 
 Group 3: 186 passed, 1 skipped. Group 2: 27 passed, 2 failed (`board.spec.ts` "reordering inside a column persists after a reload" and
 "keyboard drag into an empty column"), both 3/3 green when repeated with less load: drag timing suffers when three groups run at once.
-Rerun a failed drag test alone before calling it a defect. Group 1: see status.md.
+Rerun a failed drag test alone before calling it a defect. Group 1: 110 passed, 30 skipped, 1 failed (`agent-handover-ui` "a successful run shows the proposal and its diff", already recorded as flaky by the PostgreSQL batch).
