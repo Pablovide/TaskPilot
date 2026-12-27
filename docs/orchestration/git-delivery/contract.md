@@ -209,3 +209,33 @@ G10 Docs. ADRs of section 3; 0009 marked superseded; 0108, 0110, 0126, 0132, 013
 - **C1 (base).** PR #22 is merged: base = `main` @ 51fc462, tree identical to `feat/full-pipeline` @ 7643eef. ADRs 0164-0168 are free on every branch.
   The design doc named in the prompt (`docs/agent-git-delivery-design.md`) is not in the repository; section 2 is the only source.
 - **C2 (spike).** The plan (A, B or C) is fixed here after the spike.
+- **C3 (aggregate, G1).** `AgentDelivery` is an aggregate of its own: a run is final when it succeeds, and the delivery needs its own concurrency token. One row per run
+  (unique index on the run). It raises `AgentDeliveryStatusChanged`.
+- **C4 (frozen data, G4).** A task title can change between two attempts, and that would change the commit id. So the delivery stores the commit subject
+  (`<TASK-KEY>: <title>`, cleaned and cut) when it is created; commit and pull request use the stored one. The commit id is also saved BEFORE the push, while the status is still
+  Pending. A later attempt first compares the remote head with the saved id: equal means already pushed, even when the base is gone from both clones or
+  `Git__CommitEmail` changed. The API returns `commitSha` only from Pushed on.
+- **C5 (sync after push, G3).** The save that records Pushed also queues the sync, in the same unit of work. It coalesces only with a `Queued` sync, never with a `Syncing` one:
+  that one may have fetched before the push. Marking a Syncing link Queued makes the domain drop its result (`SyncTransition.Stale`), and the new message syncs again.
+  `PushedAt` is the time of that save, so "last pushed commit newer than `LastSyncedAt`" is exact. A lost race on the project row is retried.
+- **C6 (pre-checks, G3).** Both apply only while the link has agent push enabled, to the link of the delivery.
+  "Delivery in progress": Pending, or Pushed without a failure code, and not stale. "Syncing the last agent commit": some delivery of this link and this branch (any task) was
+  pushed after `LastSyncedAt`; a run on another branch is not refused. Ways out, always at least one: the sync succeeds, "Sync now", switch agent push off,
+  another repository. The error order goes after `Projects.RepositoryNotSynced`; the default-branch check is a 400 with the request checks of the hand-over, and in retry it uses
+  the task's working branch, after `Projects.RepositoryNotSynced`.
+- **C7 (attempts, G1).** `Attempt` starts at 1. A broker redelivery or a sweep after a crash starts the next attempt; after 3 automatic attempts in a row the delivery is Failed
+  (`Interrupted`), or keeps Pushed with that failure code. A manual retry adds 1 and resets the automatic count. Stale = no change for longer than the longest attempt plus a
+  margin, one value in the domain, derived from the options as `RepositorySyncTiming` does.
+- **C8 (checked again when delivering).** The Worker loads project and link again: archived, no link, another link id, push off, no credential, branch = default branch -> Failed
+  with the matching code, nothing pushed. An archived project gets no delivery when the run succeeds.
+- **C9 (manual retry, G7).** `RetryAgentRunDelivery`: 404 -> `Projects.Archived` -> not retryable (none, in progress, Delivered, Conflict) -> push not enabled -> an active run on
+  the task (`Agents.RunAlreadyActive`), because its base would move. A stale Pending or Pushed delivery may be retried.
+- **C10 (pull request idempotency, G5).** Body and comment name the run id. When an open pull request is found, its body and its comments are searched for that id; found means a
+  retry after a crash, so no second comment. Only a source branch of the same repository counts, never a fork.
+- **C11 (CI files, G6).** Refused: a path with a segment `.github` or `.gitlab`, or whose file name is `.gitlab-ci.yml` or `bitbucket-pipelines.yml`, at any depth, any case. A
+  superset of what the hosts read, on purpose. Applies to create, modify, delete.
+- **C12 (failure codes).** Conflict: `BranchMoved`. Push: `PushNotAllowed`, `DefaultBranchRefused`, `CiFileRefused`, `BaseNotAvailable`, `PatchMismatch`, `AuthenticationFailed`,
+  `PermissionDenied`, `RepositoryNotFound`, `HostNotAllowed`, `PushRejected` (protected branch, server rule), `RepositoryTooLarge`, `NetworkError`, `TimedOut`. Pull request:
+  `PullRequestPermissionDenied`, `PullRequestRejected`, `RateLimited`, `PullRequestUnavailable`. Any: `Interrupted`, `Unexpected`. Texts are fixed strings in the domain;
+  the web has its own texts by code.
+- **C13 (locks).** The writer holds the per-link gate of the clone store while it reads the clone and pushes, so no sync swaps the folder under it.
