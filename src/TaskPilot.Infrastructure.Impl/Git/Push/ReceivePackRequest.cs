@@ -10,7 +10,6 @@ namespace TaskPilot.Infrastructure.Git.Push;
 internal static class ReceivePackRequest
 {
     private const int LengthDigits = 4;
-    private const string MissingId = "0000000000000000000000000000000000000000";
 
     /// <summary>
     /// True when the request is one command, the one of <paramref name="target"/>, followed by a pack. Compared as a whole
@@ -35,10 +34,10 @@ internal static class ReceivePackRequest
         }
 
         return request[length..].StartsWith("0000PACK"u8)
-            && (Matches(command, MissingId, target) || Matches(command, target.BaseCommit, target));
+            && (Matches(command, GitPushTarget.MissingId, target) || Matches(command, target.BaseCommit, target));
     }
 
     private static bool Matches(ReadOnlySpan<byte> command, string oldId, GitPushTarget target) =>
-        target.NewCommit != MissingId
+        target.NewCommit != GitPushTarget.MissingId
         && command.SequenceEqual(Encoding.UTF8.GetBytes($"{oldId} {target.NewCommit} {target.Reference}"));
 }

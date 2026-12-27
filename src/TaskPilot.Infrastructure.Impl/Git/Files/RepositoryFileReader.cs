@@ -94,7 +94,7 @@ internal sealed class RepositoryFileReader(IProjectRepository projects, IReposit
         return null;
     }
 
-    private static bool ValidPath(string? path) => !string.IsNullOrWhiteSpace(path)
+    internal static bool ValidPath(string? path) => !string.IsNullOrWhiteSpace(path)
         && !Path.IsPathRooted(path) && !path.StartsWith('/') && !path.StartsWith('\\')
         // Path.IsPathRooted knows drive letters only on Windows; the Worker runs on Linux.
         && !(path.Length > 1 && char.IsAsciiLetter(path[0]) && path[1] == ':')

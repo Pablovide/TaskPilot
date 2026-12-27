@@ -1,6 +1,7 @@
 # ADR 0107 - Repository clone store and sync worker
 
-- Status: Accepted (amended by [0160](0160-every-move-to-done-queues-a-repository-sync.md): the replaced clone is kept as `<linkId>.old`)
+- Status: Accepted (amended by [0160](0160-every-move-to-done-queues-a-repository-sync.md): the replaced clone is kept as `<linkId>.old`;
+  and by [0166](0166-push-safety-and-test-hosts.md): a push holds the link's lock and borrows the clone from `<linkId>.push`; the clone itself is still only read)
 - Date: 2026-11-30
 
 ## Context

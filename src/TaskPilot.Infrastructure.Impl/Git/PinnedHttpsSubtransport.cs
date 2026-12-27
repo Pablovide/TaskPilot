@@ -10,7 +10,7 @@ namespace TaskPilot.Infrastructure.Git;
 /// <summary>
 /// The smart HTTP protocol of git over <see cref="HttpClient"/>, registered for <c>https</c> in place of libgit2's own
 /// transport (3.5b G2, ADR 0108), because libgit2 would resolve the host again and LibGit2Sharp 0.32.0 does not expose its
-/// redirect option. It implements fetch only: a push has no implementation, so nothing can write to a remote.
+/// redirect option. It implements fetch only: a push has no implementation here, so a fetch can never write to a remote (ADR 0165).
 /// </summary>
 internal sealed class PinnedHttpsSubtransport : RpcSmartSubtransport
 {

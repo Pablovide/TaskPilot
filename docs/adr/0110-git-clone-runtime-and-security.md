@@ -1,6 +1,7 @@
 # ADR 0110: Git clone runtime and security boundaries
 
-- **Status:** Accepted
+- **Status:** Accepted (amended by [0164](0164-agents-deliver-to-git.md) and [0166](0166-push-safety-and-test-hosts.md): the Worker can push one commit to one
+  working branch when the project allows it, so "must not write to a remote" and "no remote write operation" hold for the sync only)
 - **Date:** 2026-11-30
 - **Decision owners:** TaskPilot maintainers
 
