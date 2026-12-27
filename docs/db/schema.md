@@ -25,7 +25,7 @@ see `docs/orchestration/postgres-migration/status.md` DECISION L8): missing colu
 | Child entities | Own tables, `ON DELETE CASCADE` from the aggregate root only. |
 | Strings | Explicit max lengths (below); `text` for Description, comment/summary bodies, Patch, Output, Data and LLM text. |
 
-## 2. Tables (22 + `__EFMigrationsHistory`)
+## 2. Tables (23 + `__EFMigrationsHistory`)
 
 `R` = aggregate root (version from the system column `xmin`, ADR 0154). `PK` primary key, `FK` foreign key, `UQ` unique index, `IX` index.
 
@@ -47,7 +47,7 @@ migration are history: the migrations they describe were replaced by the single 
 |---|---|---|
 | **Projects** R | Id, Name varchar(100) COLLATE "und-x-icu" (list order only), Key varchar(10), Description varchar(4000), CreatedAt, Archived boolean, NextTaskNumber int | UQ Key; CK NextTaskNumber >= 1 |
 | ProjectAccess | ProjectId, TeamId (the entity `Id`), GrantedBy, GrantedAt | PK (ProjectId, TeamId) = required unique pair; FK ProjectId -> Projects CASCADE; FK TeamId -> Teams NO ACTION; FK GrantedBy -> Users NO ACTION; IX TeamId, IX GrantedBy |
-| RepositoryLinks | Id, ProjectId, Url varchar(2048), DefaultBranch varchar(255), CredentialCiphertext varchar(4000) NULL, SyncStatus smallint (default 0 NeverSynced for existing rows), LastSyncedAt NULL, LastSyncError varchar(500) NULL, HeadCommit varchar(40) NULL, RepositorySizeBytes bigint NULL (task 3.5b), SyncStateChangedAt timestamp(3) with time zone NULL (when Queued/Syncing began; stale detection), version of its own from `xmin` (concurrency token, ADR 0154; review 1 R1-02, R1-05) | FK ProjectId -> Projects CASCADE; UQ ProjectId (one link per project); CK SyncStatus |
+| RepositoryLinks | Id, ProjectId, Url varchar(2048), DefaultBranch varchar(255), CredentialCiphertext varchar(4000) NULL, SyncStatus smallint (default 0 NeverSynced for existing rows), LastSyncedAt NULL, LastSyncError varchar(500) NULL, HeadCommit varchar(40) NULL, RepositorySizeBytes bigint NULL (task 3.5b), SyncStateChangedAt timestamp(3) with time zone NULL (when Queued/Syncing began; stale detection), AllowAgentPush boolean default false (ADR 0164), version of its own from `xmin` (concurrency token, ADR 0154; review 1 R1-02, R1-05) | FK ProjectId -> Projects CASCADE; UQ ProjectId (one link per project); CK SyncStatus |
 | RepositoryBranches | RepositoryLinkId, Name varchar(255) COLLATE "C" (git names are case-sensitive), HeadCommit varchar(40), LastCommitAt (task 3.5b, ADR 0103; owned by RepositoryLinks, replaced on every successful sync, at most 500 per link) | PK (RepositoryLinkId, Name) = the required unique pair; FK RepositoryLinkId -> RepositoryLinks CASCADE |
 
 ### tasks (8)
@@ -61,9 +61,9 @@ migration are history: the migrations they describe were replaced by the single 
 | Reassignments | Id, TaskItemId, From (FromKind, FromUserId), To (ToKind, ToUserId), ContextNote varchar(4000) NULL (ADR 0137), Instruction varchar(4000) NULL, Branch varchar(255), By (ByKind, ByUserId), At | FK TaskItemId CASCADE; IX TaskItemId, FromUserId, ToUserId, ByUserId; CK From, To, By |
 | Checkpoints | Id, TaskItemId, Kind smallint, Note varchar(4000), Author (AuthorKind, AuthorUserId), At | FK TaskItemId CASCADE; IX TaskItemId, AuthorUserId; CK Kind, Author |
 | TaskSummaries | Id, TaskItemId, Author (AuthorKind, AuthorUserId), Body varchar(4000) (3.7, was unlimited), Outcome smallint, At, RunId uuid NULL (3.7, C15: the pipeline run the summary closes; no FK, Tasks never references the Agents tables) | FK TaskItemId CASCADE; IX TaskItemId, AuthorUserId, RunId; CK Outcome, Author |
-| **ActivityEntries** R (append-only) | Id, TaskItemId, Actor (ActorKind, ActorUserId), Type smallint, Data text, TokensIn bigint NULL, TokensOut bigint NULL, Model varchar(200) NULL, EstimatedCostUsd numeric(18,6) NULL (R12, task 3.5a), OccurredAt | FK TaskItemId -> TaskItems NO ACTION; IX (TaskItemId, OccurredAt DESC); IX ActorUserId; CK Type (0..22: ActivityType, last widened by the migration `ActivityTypeUnassignedAndSyncRequested`, ADR 0161), Actor; CK tokens both NULL or both set; CK EstimatedCostUsd NULL or >= 0 |
+| **ActivityEntries** R (append-only) | Id, TaskItemId, Actor (ActorKind, ActorUserId), Type smallint, Data text, TokensIn bigint NULL, TokensOut bigint NULL, Model varchar(200) NULL, EstimatedCostUsd numeric(18,6) NULL (R12, task 3.5a), OccurredAt | FK TaskItemId -> TaskItems NO ACTION; IX (TaskItemId, OccurredAt DESC); IX ActorUserId; CK Type (0..24: ActivityType, last widened by the migration `AgentDeliveries`, ADR 0164), Actor; CK tokens both NULL or both set; CK EstimatedCostUsd NULL or >= 0 |
 
-### agents (6)
+### agents (7)
 
 | Table | Columns | Keys / indexes / checks |
 |---|---|---|
@@ -73,8 +73,9 @@ migration are history: the migrations they describe were replaced by the single 
 | **AgentRuns** R | Id, TaskItemId, Kind smallint, Status smallint, QueuedAt, StartedAt NULL, FinishedAt NULL, TokensIn bigint, TokensOut bigint, TokenBudget int, FailureReason varchar(2000) NULL, LimitsMaxReviewCycles / LimitsMaxTestCycles / LimitsMaxStageExecutions / LimitsMaxAttempts int, Limits_Profile smallint (3.8, C3: PipelineProfile, Minimal = 0 for existing rows), ReviewCycles int, TestCycles int, NextStage smallint NULL, Attempt int, EscalationKind smallint NULL, LastHeartbeatAt NULL, Model varchar(200) NULL, PromptTemplate varchar(100) NULL, CancellationRequestedAt NULL, CancellationRequestedBy NULL (3.6), BaseCommit char(40) NULL, Branch varchar(255) NULL (3.8, C10), Trigger int default 0, RetryOf uuid NULL (no FK), FailureDetail varchar(500) NULL (ADR 0138) | FK TaskItemId -> TaskItems NO ACTION; FK CancellationRequestedBy -> Users NO ACTION (indexed); IX (TaskItemId, Status) (active runs, runs of a task); UX_AgentRuns_TaskItemId_Active UNIQUE (TaskItemId) WHERE "Status" IN (0, 1) (single active run, ADR 0044; violation -> `Agents.RunAlreadyActive`); IX (Status, QueuedAt) (sweeper stale query); CK Kind, Status, NextStage, EscalationKind (0..5), Attempt >= 0, Trigger (0, 1) |
 | StageExecutions | Id, AgentRunId, Stage smallint, Cycle int, Output text (3.8: camelCase JSON of the stage record, C6), Outcome smallint, Findings smallint, TokensIn bigint, TokensOut bigint, At, PromptTemplate varchar(100) NULL (3.8, C6) | FK AgentRunId CASCADE; IX AgentRunId; CK Stage, Outcome (0..3, MissingContext added in 3.8), Findings (0..7) |
 | ChangeProposals | Id, AgentRunId, Plan, DesignNotes, Patch, TestSummary, EditsJson (all text; EditsJson 3.8), BaseCommit char(40), Branch varchar(255) (3.8, C10), CreatedAt | FK AgentRunId CASCADE; UQ AgentRunId (0..1 per run) |
+| **AgentDeliveries** R (ADR 0164) | Id, AgentRunId, TaskItemId, ProjectId, RepositoryLinkId (no FK: the delivery outlives the link), Branch / TargetBranch varchar(255) COLLATE "C", BaseCommit varchar(40), CommitSubject varchar(72), CommitSha varchar(40) NULL (saved before the push), PullRequestNumber int NULL, PullRequestUrl varchar(2048) NULL, Status smallint, FailureCode smallint NULL, Attempt int, AutomaticAttempts int, AttemptStartedAt NULL, CreatedAt, UpdatedAt, PushedAt NULL | FK AgentRunId -> AgentRuns, TaskItemId -> TaskItems, ProjectId -> Projects, all NO ACTION; UQ AgentRunId (one per run); IX (TaskItemId, CreatedAt), ProjectId, (RepositoryLinkId, Branch, PushedAt) (last push of a branch), (Status, UpdatedAt) (sweep); CK Status (0..4), FailureCode (0..19), Attempt >= 1, AutomaticAttempts 1..3; CK PushedCommit (PushedAt needs CommitSha); CK PullRequest (number and URL together, number >= 1, only Delivered); CK StatusData (Pending: not pushed, no failure; Pushed: pushed, failure NULL or 14..19; Delivered: pushed, no failure; Conflict: failure 0; Failed: failure 1..13, 18 or 19) |
 
-Totals: identity 4, projects 4, tasks 8, agents 6 = **22 tables** (+ `__EFMigrationsHistory`).
+Totals: identity 4, projects 4, tasks 8, agents 7 = **23 tables** (+ `__EFMigrationsHistory`).
 
 ## 3. Entity-relationship diagram
 
@@ -135,6 +136,7 @@ erDiagram
         varchar500 LastSyncError
         varchar40 HeadCommit
         bigint RepositorySizeBytes
+        boolean AllowAgentPush
     }
     projects_RepositoryBranches {
         uuid RepositoryLinkId PK, FK
@@ -327,6 +329,28 @@ erDiagram
         varchar255 Branch
         timestamptz CreatedAt
     }
+    agents_AgentDeliveries {
+        uuid Id PK
+        uuid AgentRunId FK, UK
+        uuid TaskItemId FK
+        uuid ProjectId FK
+        uuid RepositoryLinkId
+        varchar255 Branch
+        varchar255 TargetBranch
+        varchar40 BaseCommit
+        varchar72 CommitSubject
+        varchar40 CommitSha
+        int PullRequestNumber
+        varchar2048 PullRequestUrl
+        smallint Status
+        smallint FailureCode
+        int Attempt
+        int AutomaticAttempts
+        timestamptz AttemptStartedAt
+        timestamptz CreatedAt
+        timestamptz UpdatedAt
+        timestamptz PushedAt
+    }
 
     identity_Users ||--o{ identity_RefreshTokens : "cascade"
     identity_Teams ||--o{ identity_TeamMembers : "cascade"
@@ -359,6 +383,9 @@ erDiagram
     tasks_TaskItems ||--o{ agents_AgentRuns : "no action"
     agents_AgentRuns ||--o{ agents_StageExecutions : "cascade"
     agents_AgentRuns ||--o| agents_ChangeProposals : "cascade"
+    agents_AgentRuns ||--o| agents_AgentDeliveries : "no action"
+    tasks_TaskItems ||--o{ agents_AgentDeliveries : "no action"
+    projects_Projects ||--o{ agents_AgentDeliveries : "no action"
 ```
 
 ## 4. Decisions to confirm at the gate

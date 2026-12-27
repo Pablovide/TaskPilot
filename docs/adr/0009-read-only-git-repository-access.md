@@ -1,6 +1,6 @@
 # ADR 0009 - Read-only repository access with LibGit2Sharp
 
-- Status: Accepted
+- Status: Superseded by 0164 (agents can deliver to Git; the read-only context port stays)
 - Date: 2026-10-20
 
 ## Context
