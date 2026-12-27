@@ -3,9 +3,12 @@
 This test-only Node HTTP server implements the Ollama subset used by `MeaiLlmClient`: non-streaming `POST /api/chat`, plus
 `GET /api/tags` for the configured model. It uses only Node built-ins and listens on port 11434. Chat output is selected from
 `[stub:ask2]`, `[stub:ready]`, `[stub:garbage]`, `[stub:slow]`, `[stub:ask1]`, or `[stub:maxrounds]` in request messages.
-Pipeline requests are detected from the properties in Ollama's schema body (`steps`, `edits`, or `comments`) and use task-title
+Pipeline requests are detected from the properties in Ollama's schema body (`steps`, `designNotes`, `edits`, `testSummary`, or `comments`) and use task-title
 markers `[stub:pipeline-pass]`, `[stub:pipeline-bounce1]`, `[stub:pipeline-loop]`, `[stub:pipeline-missing]`,
-`[stub:pipeline-bad-edit]`, `[stub:pipeline-slow]`, `[stub:pipeline-retry-pass]`, and `[stub:pipeline-whole-file]`. The
+`[stub:pipeline-bad-edit]`, `[stub:pipeline-slow]`, `[stub:pipeline-retry-pass]`, `[stub:pipeline-whole-file]`,
+`[stub:pipeline-full-pass]`, `[stub:pipeline-full-design]`, `[stub:pipeline-full-test-bounce]`, and
+`[stub:pipeline-full-test-loop]`. The Full design and test scenarios read their feedback sections and changed diff from each prompt,
+so their retry behavior survives a Worker restart. The
 pipeline slow delay is `STUB_SLOW_MS` (default 8000). The retry-pass scenario returns a README search that never matches on
 every implementer attempt in the first run; the first Planner call starts a run, and a later Planner call starts the passing run.
 Its run counter is isolated by task key (or title if no key is present), and `/__stub/reset` clears it.

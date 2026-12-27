@@ -29,12 +29,18 @@ function output(body) { return JSON.parse(body.message.content); }
 
 const schemas = {
   planner: { type: 'object', properties: { plan: { type: 'string' }, steps: { type: 'array' }, filesToRead: { type: 'array' }, filesToChange: { type: 'array' }, missingContext: { type: ['string', 'null'] } }, required: ['plan', 'steps', 'filesToRead', 'filesToChange', 'missingContext'] },
+  architect: { type: 'object', properties: { designNotes: { type: 'string' } }, required: ['designNotes'] },
   implementer: { type: 'object', properties: { edits: { type: 'array' }, notes: { type: 'string' }, missingContext: { type: ['string', 'null'] } }, required: ['edits', 'notes', 'missingContext'] },
   reviewer: { type: 'object', properties: { outcome: { type: 'string' }, findings: { type: 'array' }, rationale: { type: 'string' }, comments: { type: 'array' } }, required: ['outcome', 'findings', 'rationale', 'comments'] },
+  tester: { type: 'object', properties: { outcome: { type: 'string' }, testSummary: { type: 'string' } }, required: ['outcome', 'testSummary'] },
 };
 async function pipelineChat(stage, marker, taskKey = 'TP-12', extras = '') {
   const response = await fetch(`${base}/api/chat`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'test-model', stream: false, format: { type: 'object', name: 'deliberately-ignored', schema: schemas[stage] }, messages: [{ role: 'user', content: `<section name="task">\nKey: ${taskKey}\nTitle: ${marker}\n</section>\n${extras}` }] }) });
   return { response, body: await response.json() };
+}
+function sections(...values) { return values.map(([name, value]) => `<section name="${name}">\n${value}\n</section>`).join('\n'); }
+async function stageCall(stage, marker, taskKey, sectionList = []) {
+  return output((await pipelineChat(stage, marker, taskKey, sections(...sectionList))).body);
 }
 const pipelineOutput = async (stage, marker, taskKey) => output((await pipelineChat(stage, marker, taskKey)).body);
 
@@ -141,9 +147,9 @@ test('CallsCounterAndReset', async () => {
   assert.ok(Object.values(counts).every((count) => count === 0));
 });
 
-test('pipeline pass: planner, implementer, reviewer outputs match their schemas', async () => {
+test('pipeline pass: planner, architect, implementer, reviewer, tester outputs match their schemas', async () => {
   for (const stage of Object.keys(schemas)) {
-    const result = await pipelineOutput(stage, '[stub:pipeline-pass]');
+    const result = await pipelineOutput(stage, '[stub:pipeline-full-pass]');
     assert.deepEqual(Object.keys(result).sort(), schemas[stage].required.slice().sort());
   }
   assert.deepEqual((await pipelineOutput('planner', '[stub:pipeline-pass]')).filesToChange, ['README', 'docs/taskpilot-e2e.md']);
@@ -155,6 +161,69 @@ test('pipeline stage is detected from the schema name', async () => {
   assert.equal((await pipelineOutput('planner', '[stub:pipeline-pass]')).steps.length, 2);
   assert.equal((await pipelineOutput('implementer', '[stub:pipeline-pass]')).edits.length, 2);
   assert.equal((await pipelineOutput('reviewer', '[stub:pipeline-pass]')).outcome, 'pass');
+  assert.ok((await pipelineOutput('architect', '[stub:pipeline-full-pass]')).designNotes.length > 0);
+  assert.equal((await pipelineOutput('tester', '[stub:pipeline-full-pass]')).outcome, 'pass');
+});
+
+test('pipeline-full-design follows contract sections through bounce and pass', async () => {
+  await reset();
+  const marker = '[stub:pipeline-full-design]';
+  const order = [];
+  const planner = await stageCall('planner', marker, 'TP-FD', [['task', marker], ['instruction', 'Make the requested README and note.']]);
+  order.push('planner:plan');
+  const design1 = await stageCall('architect', marker, 'TP-FD', [['task', marker], ['instruction', 'Make the requested README and note.'], ['plan', planner.plan], ['files', 'README base content'], ['repository-context', 'README is public project documentation.'], ['memory', '']]);
+  order.push('architect:designNotes');
+  const edit1 = await stageCall('implementer', marker, 'TP-FD', [['task', marker], ['instruction', 'Make the requested README and note.'], ['plan', planner.plan], ['design', design1.designNotes], ['files', 'README base content']]);
+  order.push('implementer:edits');
+  const diff1 = edit1.edits[0].replace;
+  const review1 = await stageCall('reviewer', marker, 'TP-FD', [['task', marker], ['design', design1.designNotes], ['diff', diff1]]);
+  order.push(`reviewer:${review1.outcome}`);
+  assert.equal(review1.outcome, 'bounce');
+  const design2 = await stageCall('architect', marker, 'TP-FD', [['task', marker], ['previous-design', design1.designNotes], ['diff', diff1], ['review-feedback', review1.rationale]]);
+  order.push('architect:designNotes');
+  assert.notEqual(design2.designNotes, design1.designNotes);
+  const edit2 = await stageCall('implementer', marker, 'TP-FD', [['task', marker], ['design', design2.designNotes], ['previous-diff', diff1], ['review-feedback', review1.rationale]]);
+  order.push('implementer:edits');
+  assert.equal(edit2.edits[0].replace, 'TaskPilot reworked greeting.');
+  const falsePositiveReview = await stageCall('reviewer', marker, 'TP-FD', [['task', marker], ['design', 'TaskPilot reworked greeting.'], ['diff', diff1]]);
+  assert.equal(falsePositiveReview.outcome, 'bounce', 'design text alone must not satisfy the reviewer');
+  const review2 = await stageCall('reviewer', marker, 'TP-FD', [['task', marker], ['design', design2.designNotes], ['diff', edit2.edits[0].replace]]);
+  order.push(`reviewer:${review2.outcome}`);
+  const tester = await stageCall('tester', marker, 'TP-FD', [['task', marker], ['design', design2.designNotes], ['diff', edit2.edits[0].replace], ['changed-files', 'README now has the reworked greeting.'], ['implementer-notes', edit2.notes], ['repository-context', 'README is public project documentation.'], ['memory', '']]);
+  order.push(`tester:${tester.outcome}`);
+  assert.deepEqual(order, ['planner:plan', 'architect:designNotes', 'implementer:edits', 'reviewer:bounce', 'architect:designNotes', 'implementer:edits', 'reviewer:pass', 'tester:pass']);
+});
+
+test('pipeline-full-test-bounce follows contract sections through tester retry', async () => {
+  await reset();
+  const marker = '[stub:pipeline-full-test-bounce]';
+  const order = [];
+  const planner = await stageCall('planner', marker, 'TP-FT', [['task', marker], ['instruction', 'Make the requested README and note.']]);
+  order.push('planner:plan');
+  const design = await stageCall('architect', marker, 'TP-FT', [['task', marker], ['plan', planner.plan], ['files', 'README base content']]);
+  order.push('architect:designNotes');
+  const edit1 = await stageCall('implementer', marker, 'TP-FT', [['task', marker], ['plan', planner.plan], ['design', design.designNotes], ['files', 'README base content']]);
+  order.push('implementer:edits');
+  const review1 = await stageCall('reviewer', marker, 'TP-FT', [['task', marker], ['design', design.designNotes], ['diff', edit1.edits[0].replace]]);
+  order.push(`reviewer:${review1.outcome}`);
+  const tester1 = await stageCall('tester', marker, 'TP-FT', [['task', marker], ['design', design.designNotes], ['diff', edit1.edits[0].replace], ['changed-files', 'README has Hello TaskPilot!'], ['implementer-notes', edit1.notes], ['repository-context', 'README is public project documentation.'], ['memory', '']]);
+  order.push(`tester:${tester1.outcome}`);
+  assert.equal(tester1.outcome, 'bounce');
+  const edit2 = await stageCall('implementer', marker, 'TP-FT', [['task', marker], ['design', design.designNotes], ['previous-diff', edit1.edits[0].replace], ['test-feedback', tester1.testSummary]]);
+  order.push('implementer:edits');
+  assert.equal(edit2.edits[0].replace, 'TaskPilot reworked greeting.');
+  const falsePositiveTester = await stageCall('tester', marker, 'TP-FT', [['task', marker], ['design', 'TaskPilot reworked greeting.'], ['diff', edit1.edits[0].replace], ['changed-files', 'No reworked greeting in changed files.'], ['implementer-notes', edit2.notes], ['repository-context', 'README is public project documentation.'], ['memory', '']]);
+  assert.equal(falsePositiveTester.outcome, 'bounce', 'design text alone must not satisfy the tester');
+  const review2 = await stageCall('reviewer', marker, 'TP-FT', [['task', marker], ['design', design.designNotes], ['diff', edit2.edits[0].replace], ['test-feedback', tester1.testSummary]]);
+  order.push(`reviewer:${review2.outcome}`);
+  const tester2 = await stageCall('tester', marker, 'TP-FT', [['task', marker], ['design', design.designNotes], ['diff', edit2.edits[0].replace], ['changed-files', 'README has the reworked greeting.'], ['implementer-notes', edit2.notes], ['repository-context', 'README is public project documentation.'], ['memory', '']]);
+  order.push(`tester:${tester2.outcome}`);
+  assert.deepEqual(order, ['planner:plan', 'architect:designNotes', 'implementer:edits', 'reviewer:pass', 'tester:bounce', 'implementer:edits', 'reviewer:pass', 'tester:pass']);
+});
+
+test('pipeline-full-test-loop always bounces', async () => {
+  assert.equal(output((await pipelineChat('tester', '[stub:pipeline-full-test-loop]', 'TP-FL')).body).outcome, 'bounce');
+  assert.equal(output((await pipelineChat('tester', '[stub:pipeline-full-test-loop]', 'TP-FL', '<section name="diff">TaskPilot reworked greeting.</section>')).body).outcome, 'bounce');
 });
 
 test('pipeline bounce1: first review bounces then passes', async () => {
