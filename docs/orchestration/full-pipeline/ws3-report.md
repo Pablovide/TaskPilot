@@ -20,12 +20,12 @@ Added schema-property stage detection and deterministic Full pipeline scripts to
 
 - llm-stub `pipeline pass: planner, architect, implementer, reviewer, tester outputs match their schemas`
 - llm-stub `pipeline stage is detected from the schema name`
-- llm-stub `pipeline-full-design changes design and edit after the review bounce`
-- llm-stub `pipeline-full-test-bounce reworks, reviews, and passes the next tester call`
+- llm-stub `pipeline-full-design follows contract sections through bounce and pass`
+- llm-stub `pipeline-full-test-bounce follows contract sections through tester retry`
 - llm-stub `pipeline-full-test-loop always bounces`
 - fake Claude `pipeline full stage detection returns architect and tester shapes before reviewer matching`
-- fake Claude `pipeline-full-design derives the second architect and implementer answers from feedback sections`
-- fake Claude `pipeline-full-test-bounce reworks then passes reviewer and tester`
+- fake Claude `pipeline-full-design follows contract sections through bounce and pass`
+- fake Claude `pipeline-full-test-bounce follows contract sections through tester retry`
 - fake Claude `pipeline-full-test-loop always bounces`
 
 ## ADRs
@@ -47,8 +47,8 @@ Not run: .NET build, format, and test commands because this workstream owns only
 
 ## DECISION items
 
-1. Full design feedback is detected from `review-feedback` and `previous-design`; the design script changes when `previous-design` exists, while the implementer changes the README replacement when either review or tester feedback is present.
-2. The test bounce is prompt-only: the first tester call sees no reworked phrase in the prompt diff and bounces; the implementer changes the replacement text, the reviewer passes with `test-feedback`, and the next tester passes by seeing the reworked phrase in `diff`. The test-loop marker always bounces.
+1. Architect design revision is detected from `previous-design`; the implementer changes the README replacement when either `review-feedback` or `test-feedback` is present.
+2. Reviewer and tester inspect only the contents of `diff` for the reworked phrase. The test-bounce reviewer also requires `test-feedback` to distinguish its retry review from the initial review; `design`, `previous-diff`, and other sections cannot satisfy the phrase check. `pipeline-full-test-loop` always bounces.
 3. Full scenarios use the same README `modify` edit as existing scenarios, preserving a public repository path and valid search text.
 
 ## Requests outside owned files

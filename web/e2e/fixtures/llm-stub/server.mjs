@@ -38,6 +38,9 @@ function taskDetails(messages) {
     ?? section.match(/\b([A-Z]{2,}-\d+)\b/)?.[1] ?? 'unknown';
   return { section, key, title: section.match(/^\s*title\s*:\s*(.*)$/im)?.[1] ?? section };
 }
+function sectionText(text, name) {
+  return text.match(new RegExp(`<section name="${name}">([\\s\\S]*?)<\\/section>`, 'i'))?.[1] ?? '';
+}
 function memoryContent(messages) {
   const match = messageText(messages).match(/<section name="memory">([\s\S]*?)<\/section>/i);
   return match?.[1]?.trim() ?? '';
@@ -48,7 +51,7 @@ function pipelineOutput(stage, scenario, bounceCount) {
   const feedback = prompt.text ?? '';
   const hasReviewFeedback = /<section name="review-feedback">/i.test(feedback);
   const hasTestFeedback = /<section name="test-feedback">/i.test(feedback);
-  const reworked = /TaskPilot reworked greeting\./.test(feedback);
+  const reworked = /TaskPilot reworked greeting\./.test(sectionText(feedback, 'diff'));
   if (stage === 'architect') return { designNotes: scenario === 'pipeline-full-design' && /<section name="previous-design">/i.test(feedback)
     ? 'Use the existing README greeting and add the fixture note as a separate documentation file.'
     : 'Update the README greeting in place and create the TaskPilot E2E note.' };
@@ -74,11 +77,12 @@ function pipelineOutput(stage, scenario, bounceCount) {
       : 'The changed README and fixture note match the requested content and paths.' };
   }
   if (stage === 'reviewer' && scenario === 'pipeline-full-design') {
-    const bounce = !hasReviewFeedback;
+    const bounce = !reworked;
     return { outcome: bounce ? 'bounce' : 'pass', findings: bounce ? ['design'] : [], rationale: bounce ? 'Revise the design to preserve the existing greeting wording.' : 'The revised design and changes match the task.', comments: [{ path: 'README', note: 'Greeting update is clear.' }] };
   }
-  if (stage === 'reviewer' && scenario === 'pipeline-full-test-bounce' && hasTestFeedback) {
-    return { outcome: 'pass', findings: [], rationale: 'The test feedback has been addressed in the reworked change.', comments: [{ path: 'README', note: 'Reworked greeting is clear.' }] };
+  if (stage === 'reviewer' && scenario === 'pipeline-full-test-bounce') {
+    const bounce = hasTestFeedback && !reworked;
+    return { outcome: bounce ? 'bounce' : 'pass', findings: bounce ? ['other'] : [], rationale: bounce ? 'The change still needs the required reworked greeting.' : 'The reworked change addresses the reported test issue.', comments: [{ path: 'README', note: 'Reworked greeting is clear.' }] };
   }
   const bounce = scenario === 'pipeline-loop' || (scenario === 'pipeline-bounce1' && (prompt.callCount ?? bounceCount) === 0);
   return { outcome: bounce ? 'bounce' : 'pass', findings: bounce ? ['other'] : [], rationale: bounce ? 'Please adjust the proposed change.' : 'The changes match the task and are reviewable.', comments: [{ path: 'README', note: 'Greeting update is clear.' }] };

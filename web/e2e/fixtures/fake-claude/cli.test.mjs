@@ -56,6 +56,8 @@ async function run(argv, { stdin = '', env = OAUTH } = {}) {
 }
 
 const task = (marker, key) => `<<<USER>>>\n<section name="task">\nKey: ${key}\nTitle: ${marker}\n</section>\n\nAnswer with the JSON object only.`;
+const sections = (...values) => values.map(([name, value]) => `<section name="${name}">\n${value}\n</section>`).join('\n');
+const stagePrompt = (marker, key, values = []) => `${task(marker, key)}\n${sections(...values)}`;
 
 test('version prints pinned version', async () => {
   const done = await run(['--version'], { env: {} });
@@ -162,27 +164,57 @@ test('pipeline full stage detection returns architect and tester shapes before r
   assert.equal(validation.json().structured_output.outcome, 'pass');
 });
 
-test('pipeline-full-design derives the second architect and implementer answers from feedback sections', async () => {
-  const first = await run(args({ schema: SCHEMAS.architect }), { stdin: task('[stub:pipeline-full-design]', 'TP-FDES') });
-  const feedback = `<section name="review-feedback">Change the approach.</section><section name="previous-design">${first.json().structured_output.designNotes}</section>`;
-  const review = await run(args({ schema: SCHEMAS.reviewer }), { stdin: task('[stub:pipeline-full-design]', 'TP-FDES') });
-  assert.equal(review.json().structured_output.outcome, 'bounce');
-  const second = await run(args({ schema: SCHEMAS.architect }), { stdin: `${task('[stub:pipeline-full-design]', 'TP-FDES')}\n${feedback}` });
-  assert.notEqual(second.json().structured_output.designNotes, first.json().structured_output.designNotes);
-  const edit = await run(args({ schema: SCHEMAS.implementer }), { stdin: `${task('[stub:pipeline-full-design]', 'TP-FDES')}\n${feedback}` });
-  assert.equal(edit.json().structured_output.edits[0].replace, 'TaskPilot reworked greeting.');
-  assert.equal((await run(args({ schema: SCHEMAS.reviewer }), { stdin: `${task('[stub:pipeline-full-design]', 'TP-FDES')}\n${feedback}` })).json().structured_output.outcome, 'pass');
+test('pipeline-full-design follows contract sections through bounce and pass', async () => {
+  const marker = '[stub:pipeline-full-design]';
+  const order = [];
+  const call = async (stage, values) => (await run(args({ schema: SCHEMAS[stage] }), { stdin: stagePrompt(marker, 'TP-FDES', values) })).json().structured_output;
+  const planner = await call('planner', [['instruction', 'Make the requested README and note.']]);
+  order.push('planner:plan');
+  const design1 = await call('architect', [['instruction', 'Make the requested README and note.'], ['plan', planner.plan], ['files', 'README base content'], ['repository-context', 'README is public project documentation.'], ['memory', '']]);
+  order.push('architect:designNotes');
+  const edit1 = await call('implementer', [['plan', planner.plan], ['design', design1.designNotes], ['files', 'README base content']]);
+  order.push('implementer:edits');
+  const review1 = await call('reviewer', [['design', design1.designNotes], ['diff', edit1.edits[0].replace]]);
+  order.push(`reviewer:${review1.outcome}`);
+  assert.equal(review1.outcome, 'bounce');
+  const design2 = await call('architect', [['previous-design', design1.designNotes], ['diff', edit1.edits[0].replace], ['review-feedback', review1.rationale]]);
+  order.push('architect:designNotes');
+  assert.notEqual(design2.designNotes, design1.designNotes);
+  const edit2 = await call('implementer', [['design', design2.designNotes], ['previous-diff', edit1.edits[0].replace], ['review-feedback', review1.rationale]]);
+  order.push('implementer:edits');
+  assert.equal(edit2.edits[0].replace, 'TaskPilot reworked greeting.');
+  assert.equal((await call('reviewer', [['design', 'TaskPilot reworked greeting.'], ['diff', edit1.edits[0].replace]])).outcome, 'bounce');
+  const review2 = await call('reviewer', [['design', design2.designNotes], ['diff', edit2.edits[0].replace]]);
+  order.push(`reviewer:${review2.outcome}`);
+  const tester = await call('tester', [['design', design2.designNotes], ['diff', edit2.edits[0].replace], ['changed-files', 'README has the reworked greeting.'], ['implementer-notes', edit2.notes], ['repository-context', 'README is public project documentation.'], ['memory', '']]);
+  order.push(`tester:${tester.outcome}`);
+  assert.deepEqual(order, ['planner:plan', 'architect:designNotes', 'implementer:edits', 'reviewer:bounce', 'architect:designNotes', 'implementer:edits', 'reviewer:pass', 'tester:pass']);
 });
 
-test('pipeline-full-test-bounce reworks then passes reviewer and tester', async () => {
-  const first = await run(args({ schema: SCHEMAS.tester }), { stdin: task('[stub:pipeline-full-test-bounce]', 'TP-FTB') });
-  assert.equal(first.json().structured_output.outcome, 'bounce');
-  const feedback = '<section name="test-feedback">Update the greeting.</section>';
-  const edit = await run(args({ schema: SCHEMAS.implementer }), { stdin: `${task('[stub:pipeline-full-test-bounce]', 'TP-FTB')}\n${feedback}` });
-  assert.equal(edit.json().structured_output.edits[0].replace, 'TaskPilot reworked greeting.');
-  assert.equal((await run(args({ schema: SCHEMAS.reviewer }), { stdin: `${task('[stub:pipeline-full-test-bounce]', 'TP-FTB')}\n${feedback}` })).json().structured_output.outcome, 'pass');
-  const next = await run(args({ schema: SCHEMAS.tester }), { stdin: `${task('[stub:pipeline-full-test-bounce]', 'TP-FTB')}\n<section name="diff">TaskPilot reworked greeting.</section>` });
-  assert.equal(next.json().structured_output.outcome, 'pass');
+test('pipeline-full-test-bounce follows contract sections through tester retry', async () => {
+  const marker = '[stub:pipeline-full-test-bounce]';
+  const order = [];
+  const call = async (stage, values) => (await run(args({ schema: SCHEMAS[stage] }), { stdin: stagePrompt(marker, 'TP-FTB', values) })).json().structured_output;
+  const planner = await call('planner', [['instruction', 'Make the requested README and note.']]);
+  order.push('planner:plan');
+  const design = await call('architect', [['plan', planner.plan], ['files', 'README base content']]);
+  order.push('architect:designNotes');
+  const edit1 = await call('implementer', [['plan', planner.plan], ['design', design.designNotes], ['files', 'README base content']]);
+  order.push('implementer:edits');
+  const review1 = await call('reviewer', [['design', design.designNotes], ['diff', edit1.edits[0].replace]]);
+  order.push(`reviewer:${review1.outcome}`);
+  const tester1 = await call('tester', [['design', design.designNotes], ['diff', edit1.edits[0].replace], ['changed-files', 'README has Hello TaskPilot!'], ['implementer-notes', edit1.notes], ['repository-context', 'README is public project documentation.'], ['memory', '']]);
+  order.push(`tester:${tester1.outcome}`);
+  assert.equal(tester1.outcome, 'bounce');
+  const edit2 = await call('implementer', [['design', design.designNotes], ['previous-diff', edit1.edits[0].replace], ['test-feedback', tester1.testSummary]]);
+  order.push('implementer:edits');
+  assert.equal(edit2.edits[0].replace, 'TaskPilot reworked greeting.');
+  assert.equal((await call('tester', [['design', 'TaskPilot reworked greeting.'], ['diff', edit1.edits[0].replace], ['changed-files', 'No reworked greeting here.'], ['implementer-notes', edit2.notes], ['repository-context', 'README is public project documentation.'], ['memory', '']])).outcome, 'bounce');
+  const review2 = await call('reviewer', [['design', design.designNotes], ['diff', edit2.edits[0].replace], ['test-feedback', tester1.testSummary]]);
+  order.push(`reviewer:${review2.outcome}`);
+  const tester2 = await call('tester', [['design', design.designNotes], ['diff', edit2.edits[0].replace], ['changed-files', 'README has the reworked greeting.'], ['implementer-notes', edit2.notes], ['repository-context', 'README is public project documentation.'], ['memory', '']]);
+  order.push(`tester:${tester2.outcome}`);
+  assert.deepEqual(order, ['planner:plan', 'architect:designNotes', 'implementer:edits', 'reviewer:pass', 'tester:bounce', 'implementer:edits', 'reviewer:pass', 'tester:pass']);
 });
 
 test('pipeline-full-test-loop always bounces', async () => {
