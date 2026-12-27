@@ -196,5 +196,6 @@ public sealed class QueueRepositorySyncOnTaskDoneTests
         public void Add(SyncRepository message) => Syncs.Add(message);
         public void Add(DeleteRepositoryClone message) { }
         public void Add(RunAgentRun message) { }
+        public void Add(DeliverAgentRun message) { }
     }
 }

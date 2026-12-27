@@ -18,7 +18,7 @@ recorded in ADRs 0030-0034.
   `x-moscow: must|should|could`, `x-domain-command: <Aggregate.Method>` (or `query`) and `x-authz`.
 - `x-domain-command` may list alternatives separated by ` | ` when the API picks the command from the state (`AssignTask`:
   `TaskItem.Assign | TaskItem.Reassign`; `ConfigureAiProvider`: `AiProviderConfig.Configure | AiProviderConfig.Update`). A command
-  that does not exist in the domain yet is marked `(requested)` (`AgentRun.ApproveProposal (requested)`). `MoveTask` names the
+  that does not exist in the domain yet is marked `(requested)`. `MoveTask` names the
   policy `TaskTransitions.ForDrag`; its description lists the seven commands it can run.
 - Schemas set `additionalProperties: false`, list `required`, mark `readOnly` / `writeOnly`, and carry at least one example.
 - Actors are `Actor { kind, userId? }` and carry ids only. A non-administrator resolves an id to a display name with
@@ -128,7 +128,13 @@ and each condition has exactly one code.
 | `Tasks.SummaryBodyTooLong` | 400 | Domain (kind Validation, tasks 3.7/3.8) | `TaskItem.AddSummary`: the body has more than 4000 characters. Over HTTP the request validation answers first with `Validation.Failed` (`errors.body`) |
 | `Tasks.SummaryOutcomeRequired` | 400 | Domain (kind Validation, tasks 3.7/3.8) | `TaskItem.AddSummary` without an outcome. Over HTTP a missing `outcome` fails JSON binding first: `Validation.Failed`, `errors.body` naming `outcome` |
 | `Agents.StageCannotAskForContext`, `Agents.BaseAlreadyRecorded` | none | Domain (kinds Validation, Conflict; tasks 3.7/3.8) | A Reviewer (or Architect / Tester) stage recorded with outcome MissingContext; a second, different base commit or branch recorded on a pipeline run. Internal to the Worker's pipeline handler, no endpoint |
-| `Agents.ProposalAlreadyApproved` | 409 | Application | The proposal was already approved (request) |
+| `Agents.WorkingBranchIsDefault` | 400 | Domain (kind Validation, ADR 0164) | `AssignTask` to the agent, `RetryAgentRun`: the link allows agents to push and the working branch is its default branch (`errors.workingBranch` on `AssignTask`) |
+| `Agents.DeliveryInProgress` | 409 | Domain (kind Conflict, ADR 0164) | `AssignTask` to the agent, `RetryAgentRun` (after `Projects.RepositoryNotSynced`, only while the link allows agents to push): the last delivery of the task is not finished |
+| `Agents.DeliveredCommitNotSynced` | 409 | Domain (kind Conflict, ADR 0164) | Same operations, after `Agents.DeliveryInProgress`: the last agent commit on this branch is newer than the last successful sync |
+| `Agents.DeliveryNotRetryable` | 409 | Domain (kind Conflict, ADR 0164) | `RetryAgentRunDelivery`: the run has no delivery, or it is in progress, Delivered or in Conflict |
+| `Agents.PushNotEnabled` | 409 | Domain (kind Conflict, ADR 0164) | `RetryAgentRunDelivery`: the link of the delivery does not allow agents to push, or is no longer the project's link |
+| `Agents.DeliveryInvalid`, `Agents.DeliveryInvalidTransition`, `Agents.DeliveryCommitRequired`, `Agents.DeliveryFailureInvalid`, `Agents.DeliveryPullRequestRequired`, `Agents.PullRequestReferenceInvalid`, `Agents.CommitSubjectInvalid` | none | Domain (ADR 0164) | Guards of the delivery aggregate; internal to the Worker |
+| `AgentDelivery.<code>` | none | Domain (`AgentDeliveryFailures`) | Never a response code: the delivery ports return it and the run shows the code as `delivery.failureCode` |
 | `Agents.RunAlreadyActive` | 409 | Domain (kind Conflict, task 3.6) | `AssignTask` to the agent (last 409 pre-check, tasks 3.7/3.8), `QueueAnalystRun` (and the re-evaluation): a Queued or Running run exists for the task, a pending cancellation request included; also the answer when the filtered unique index on the active run wins a race (the `Concurrency.PreconditionFailed` of that save is mapped to this code, C13) |
 | `Agents.RunNotActive` | 409 | Domain (kind Conflict, task 3.6) | `CancelAgentRun` on a run that already finished (Succeeded, Failed, Escalated or Cancelled); replaces `Agents.InvalidTransition` there (C5) |
 | `Refinement.QuestionsUnanswered` | 409 | Domain (kind Conflict) | `QueueAnalystRun`: the Open round still has unanswered questions (task 3.6, C11) |
@@ -158,6 +164,7 @@ and each condition has exactly one code.
 | `Projects.RepositoryUrlInvalid` | 400 | Domain (kind Validation) | `LinkProjectRepository` / `UpdateProjectRepository`: not an absolute URL, or one with user information, a query or a fragment (`errors.url`) |
 | `Projects.RepositoryUrlSchemeNotAllowed` | 400 | Domain (kind Validation) | Same operations: any scheme but `https`, including scp-like `git@host:path` (`errors.url`) |
 | `Projects.RepositoryHostNotAllowed` | 400 | Domain (kind Validation), raised by `IRepositoryUrlPolicy` | Same operations: the host is not in `Git__AllowedHosts` (`errors.url`) |
+| `Projects.AgentPushNeedsCredential` | 400 | Domain (kind Validation, ADR 0164) | `LinkProjectRepository` / `UpdateProjectRepository`: `allowAgentPush` true without a stored token (`errors.allowAgentPush`) |
 | `Projects.RepositoryNotSynced` | 409 | Domain (kind Conflict) | `ListProjectRepositoryBranches` before a sync of the linked URL has succeeded; also returned internally by the repository context provider |
 | `Projects.BranchNotFound` | none | Domain (kind NotFound) | Never a response code today: the repository context provider returns it for a branch the clone does not have (agent stages, 3.6 / 3.7) |
 | `Projects.CommitShaInvalid` | none | Domain (kind Validation) | Internal: a commit id reported by the Worker is not 40 hexadecimal characters |

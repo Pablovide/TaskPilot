@@ -206,6 +206,7 @@ paths:
                   trigger: Normal
                   retryOf: null
                   failureDetail: null
+                  delivery: null
         '400':
           $ref: '../components/common.yaml#/components/responses/BadRequest'
         '401':
@@ -397,6 +398,7 @@ paths:
                     trigger: Normal
                     retryOf: null
                     failureDetail: null
+                    delivery: null
                 nextCursor: null
         '400':
           $ref: '../components/common.yaml#/components/responses/BadRequest'
@@ -504,6 +506,7 @@ paths:
                     trigger: Normal
                     retryOf: null
                     failureDetail: null
+                    delivery: null
                 fullSucceeded:
                   summary: A Full run with its five stages (ADR 0162).
                   value:
@@ -616,6 +619,7 @@ paths:
                     trigger: Normal
                     retryOf: null
                     failureDetail: null
+                    delivery: null
         '401':
           $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '404':
@@ -667,8 +671,10 @@ paths:
 
         Errors, in this order: 404 (as `GetAgentRun`), 400 `Validation.Failed` (instruction too long), 409 `Projects.Archived`,
         `Agents.RunNotRetryable` (not a Pipeline run, not Failed / Escalated / Cancelled, or not the latest run of the task),
-        `Tasks.AgentNotAssigned`, `Agents.ProviderNotConfigured`, `Projects.RepositoryNotSynced`, `Tasks.InvalidTransition`
-        (status not ToDo, Doing or Review), `Tasks.Blocked` (block set by a human), `Agents.RunAlreadyActive`.
+        `Tasks.AgentNotAssigned`, `Agents.ProviderNotConfigured`, `Projects.RepositoryNotSynced`, then only while the link
+        allows agents to push (ADR 0164) 400 `Agents.WorkingBranchIsDefault` (the task's working branch is the default branch), 409
+        `Agents.DeliveryInProgress` and `Agents.DeliveredCommitNotSynced`, then 409 `Tasks.InvalidTransition` (status not ToDo,
+        Doing or Review), `Tasks.Blocked` (block set by a human), `Agents.RunAlreadyActive`.
       tags: [agents]
       x-moscow: must
       x-domain-command: AgentRun.Queue
@@ -708,8 +714,9 @@ paths:
         `a/` `b/` prefixes), the base commit the edits were validated against, the working branch, the design notes and the test summary. No
         test is ever executed: a Minimal run has empty design notes and the summary "Tests not executed (container test execution is
         a later feature)"; in a Full run the summary starts with the fixed line "Static validation by the tester agent. No test was
-        executed.", a blank line and the tester's text (ADR 0162). It is a proposal only: nothing is
-        written to the repository (ADR 0009); applying the patch is done by a human. 404 `Agents.ProposalNotFound` when the run has
+        executed.", a blank line and the tester's text (ADR 0162). When the project allows
+        agents to push, the same change is delivered as one commit and a pull request (`delivery` of the run, ADR 0164); otherwise
+        nothing is written to the repository and a human applies the patch. 404 `Agents.ProposalNotFound` when the run has
         no proposal (any run that did not succeed, every Analyst run).
       tags: [agents]
       x-moscow: must
@@ -751,7 +758,7 @@ paths:
         `text/x-diff; charset=utf-8` with `Content-Disposition: attachment; filename="TP-<n>-run-<short id>.diff"` (`TP-<n>` is the
         task key as the board shows it, the short id the first 8 hex characters of the run id, e.g. `TP-12-run-1a2b3c4d.diff`) and
         `X-Content-Type-Options: nosniff`, same helpers as the attachment download. Apply it locally with
-        `git apply TP-12-run-1a2b3c4d.diff`; TaskPilot never applies it. 404 `Agents.ProposalNotFound` when the run has no proposal.
+        `git apply TP-12-run-1a2b3c4d.diff` when the change was not delivered as a commit (ADR 0164). 404 `Agents.ProposalNotFound` when the run has no proposal.
       tags: [agents]
       x-moscow: must
       x-domain-command: query
@@ -783,35 +790,30 @@ paths:
           $ref: '../components/common.yaml#/components/responses/NotFound'
         '429':
           $ref: '../components/common.yaml#/components/responses/TooManyRequests'
-  /agent-runs/{runId}/proposal/approval:
+  /agent-runs/{runId}/delivery/retry:
     post:
-      operationId: ApproveAgentRunProposal
-      summary: Explicitly approve the change proposal of a run.
+      operationId: RetryAgentRunDelivery
+      summary: Retry the delivery of a run to the repository.
       description: |
-        Explicit human action, never automatic (R11, Could, #14). Records the approval by the caller. Repository access
-        is read-only (ADR 0009), so applying the patch is outside this contract: approval is the signal the application
-        or a later task acts on. Errors: `Agents.ProposalNotFound` (404, no proposal), `Agents.ProposalAlreadyApproved`
-        (409). The command does not exist in the domain yet; both codes are requests.
+        Starts another attempt of the run's delivery (ADR 0164): the push when the commit is not on the remote yet, otherwise only
+        the pull request. The delivery stays the same and its attempt grows by one. No body. `202` with the run, whose `delivery` is
+        `Pending` or `Pushed` again without a failure code; poll `GetAgentRun` (the `Location`).
+
+        Allowed for a `Failed` delivery, a `Pushed` one with a failure code, and one that has not changed for longer than an attempt
+        can take. A `Conflict` cannot be retried: run the agent again.
+
+        Precedence: 404 (no access, unknown run) -> 409 in this order: `Projects.Archived`, `Agents.DeliveryNotRetryable` (no
+        delivery, in progress, `Delivered` or `Conflict`), `Agents.PushNotEnabled` (the link does not allow agents to push, or the
+        project is linked to another repository now), `Agents.RunAlreadyActive` (a new run of the task is active; its base would move).
       tags: [agents]
-      x-moscow: could
-      x-domain-command: AgentRun.ApproveProposal (requested)
+      x-moscow: must
+      x-domain-command: AgentDelivery.Retry
       x-authz: ProjectAccess
-      # DECISION: AgentRun has no ApproveProposal method. Kept because R11 mandates the path; the domain change
-      # is listed as a request. Approval does not push or apply anything (ADR 0009).
       parameters:
         - $ref: '#/components/parameters/RunId'
       responses:
-        '200':
-          description: The approval record.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ProposalApproval'
-              example:
-                approvedBy:
-                  kind: Human
-                  userId: 3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10
-                approvedAt: '2026-10-22T11:00:00Z'
+        '202':
+          $ref: '#/components/responses/RunAccepted'
         '401':
           $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '404':
@@ -1056,6 +1058,7 @@ components:
             trigger: Normal
             retryOf: null
             failureDetail: null
+            delivery: null
   schemas:
     # AgentRun and its enums are the single run schema other modules link to.
     AgentRunKind:
@@ -1286,6 +1289,92 @@ components:
           maxLength: 4000
       examples:
         - additionalInstruction: Only change styles.css.
+    AgentDeliveryStatus:
+      type: string
+      description: |
+        Where the delivery of a run stands (ADR 0164). `Pushed` without a failure code: the commit is on the remote and the pull
+        request is on its way; with one: the pull request failed and can be retried. `Delivered`: done; without a pull request only
+        when the host has no pull request support. `Conflict`: the branch changed while the agent worked. `Failed`: see `failureCode`.
+      enum: [Pending, Pushed, Delivered, Conflict, Failed]
+    AgentDeliveryFailure:
+      type: string
+      description: |
+        Why a delivery did not go on (ADR 0164); values are appended, never renumbered. `BranchMoved` is the only code of a
+        `Conflict`. The `PullRequest*` codes and `RateLimited` leave the delivery `Pushed`; `Interrupted` and `Unexpected` leave it
+        `Pushed` or `Failed`; every other code is `Failed`.
+      enum:
+        - BranchMoved
+        - PushNotAllowed
+        - DefaultBranchRefused
+        - CiFileRefused
+        - BaseNotAvailable
+        - PatchMismatch
+        - AuthenticationFailed
+        - PermissionDenied
+        - RepositoryNotFound
+        - HostNotAllowed
+        - PushRejected
+        - RepositoryTooLarge
+        - NetworkError
+        - TimedOut
+        - PullRequestPermissionDenied
+        - PullRequestRejected
+        - RateLimited
+        - PullRequestUnavailable
+        - Interrupted
+        - Unexpected
+    AgentRunDelivery:
+      type: object
+      description: The commit and the pull request of a run (AgentDelivery aggregate, ADR 0164). Read-only.
+      additionalProperties: false
+      required: [status, branch, targetBranch, commitSha, pullRequestNumber, pullRequestUrl, failureCode, updatedAt]
+      properties:
+        status:
+          $ref: '#/components/schemas/AgentDeliveryStatus'
+        branch:
+          type: string
+          maxLength: 255
+          description: The branch the commit goes to.
+        targetBranch:
+          type: string
+          maxLength: 255
+          description: The target of the pull request, the default branch when the run succeeded.
+        commitSha:
+          type: [string, 'null']
+          pattern: '^[0-9a-f]{40}$'
+          description: The agent's commit; null until it is on the remote.
+        pullRequestNumber:
+          type: [integer, 'null']
+          minimum: 1
+        pullRequestUrl:
+          type: [string, 'null']
+          format: uri
+          maxLength: 2048
+          description: https, always on the host of the linked repository.
+        failureCode:
+          oneOf:
+            - $ref: '#/components/schemas/AgentDeliveryFailure'
+            - type: 'null'
+        updatedAt:
+          $ref: '../components/common.yaml#/components/schemas/Timestamp'
+      readOnly: true
+      examples:
+        - status: Delivered
+          branch: feature/tp-12-retry
+          targetBranch: main
+          commitSha: 7fd1a60b01f91b314f59955a4e4d4e80d8edf11d
+          pullRequestNumber: 12
+          pullRequestUrl: https://github.com/Pablovide/TaskPilot/pull/12
+          failureCode: null
+          updatedAt: '2026-10-22T10:20:04Z'
+        - status: Pushed
+          branch: feature/tp-12-retry
+          targetBranch: main
+          commitSha: 7fd1a60b01f91b314f59955a4e4d4e80d8edf11d
+          pullRequestNumber: null
+          pullRequestUrl: null
+          failureCode: PullRequestPermissionDenied
+          updatedAt: '2026-10-22T10:20:04Z'
     AgentRunTrigger:
       type: string
       description: Why the run was queued (ADR 0138).
@@ -1320,6 +1409,7 @@ components:
         - trigger
         - retryOf
         - failureDetail
+        - delivery
       properties:
         id:
           $ref: '../components/common.yaml#/components/schemas/Id'
@@ -1384,7 +1474,7 @@ components:
         branch:
           type: [string, 'null']
           maxLength: 255
-          description: The task's working branch when the base was recorded (metadata; nothing is written to Git).
+          description: The task's working branch when the base was recorded (the branch a delivery pushes to, ADR 0164).
         stages:
           type: array
           description: Recorded stages in order; empty for Analyst runs.
@@ -1426,6 +1516,13 @@ components:
           description: >-
             Sanitized detail of a Failed or Escalated run (for example `Edit #1 (styles.css): SearchNotFound`); never prompt or
             model output.
+        delivery:
+          description: |
+            The delivery of the run to the repository (ADR 0164); null when there is none: the run did not succeed, is an Analyst
+            run, or the link did not allow agents to push when it succeeded.
+          oneOf:
+            - $ref: '#/components/schemas/AgentRunDelivery'
+            - type: 'null'
       examples:
         - id: 0e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3a4b
           taskId: 3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10
@@ -1452,6 +1549,7 @@ components:
           trigger: Normal
           retryOf: null
           failureDetail: null
+          delivery: null
     AgentRunPage:
       description: Cursor page of runs (R9).
       allOf:
@@ -1681,21 +1779,9 @@ components:
           $ref: '../components/common.yaml#/components/schemas/Score'
       examples:
         - score: 8
-    ProposalApproval:
-      type: object
-      additionalProperties: false
-      required: [approvedBy, approvedAt]
-      properties:
-        approvedBy:
-          $ref: '../components/common.yaml#/components/schemas/Actor'
-        approvedAt:
-          $ref: '../components/common.yaml#/components/schemas/Timestamp'
-      examples:
-        - approvedBy: { kind: Human, userId: 3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10 }
-          approvedAt: '2026-10-22T11:00:00Z'
     ChangeProposal:
       type: object
-      description: The reviewable result of a Succeeded pipeline run (tasks 3.7/3.8, C20). Read-only; never applied by TaskPilot.
+      description: The reviewable result of a Succeeded pipeline run (tasks 3.7/3.8, C20). Read-only; with agent push enabled the same change is delivered as a commit (ADR 0164).
       additionalProperties: false
       required: [runId, plan, designNotes, steps, files, diff, baseCommit, branch, testSummary, createdAt]
       properties:

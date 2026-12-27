@@ -2,13 +2,14 @@ using System.Globalization;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using TaskPilot.Domain.Agents.Deliveries;
 using TaskPilot.Domain.Projects.Repositories;
 
 namespace TaskPilot.Infrastructure.Git;
 
 /// <summary>
 /// Bound from the "Git" section (<c>Git__AllowedHosts</c>, <c>Git__ClonesRoot</c>, <c>Git__SyncTimeoutSeconds</c>,
-/// <c>Git__MaxRepositorySizeMB</c>; 3.5b G10, C8). Configuration only: no API changes it.
+/// <c>Git__MaxRepositorySizeMB</c>, <c>Git__PushTimeoutSeconds</c>; 3.5b G10, C8). Configuration only: no API changes it.
 /// </summary>
 public sealed class GitOptions
 {
@@ -23,6 +24,14 @@ public sealed class GitOptions
     /// closes the channel of an unacknowledged delivery.
     /// </summary>
     public const int MaxSyncTimeoutSeconds = 1500;
+
+    public const int DefaultPushTimeoutSeconds = 120;
+
+    /// <summary>
+    /// DECISION (ADR 0164): an attempt pushes up to three times, so 300 keeps an attempt with the default sync timeout below
+    /// RabbitMQ's consumer timeout as well.
+    /// </summary>
+    public const int MaxPushTimeoutSeconds = 300;
 
     public const int DefaultMaxRepositorySizeMB = 500;
 
@@ -40,12 +49,17 @@ public sealed class GitOptions
 
     public int SyncTimeoutSeconds { get; set; } = DefaultSyncTimeoutSeconds;
 
+    /// <summary>The limit of one push of an agent's commit (ADR 0164).</summary>
+    public int PushTimeoutSeconds { get; set; } = DefaultPushTimeoutSeconds;
+
     public int MaxRepositorySizeMB { get; set; } = DefaultMaxRepositorySizeMB;
 
     public IReadOnlyList<string> AllowedHostList =>
         (AllowedHosts ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
     public TimeSpan SyncTimeout => TimeSpan.FromSeconds(SyncTimeoutSeconds);
+
+    public TimeSpan PushTimeout => TimeSpan.FromSeconds(PushTimeoutSeconds);
 
     public long MaxRepositorySizeBytes => MaxRepositorySizeMB * 1024L * 1024L;
 }
@@ -71,6 +85,9 @@ public static class GitOptionsServiceCollectionExtensions
             .Validate(
                 options => options.SyncTimeoutSeconds is > 0 and <= GitOptions.MaxSyncTimeoutSeconds,
                 "Git:SyncTimeoutSeconds must be between 1 and 1500.")
+            .Validate(
+                options => options.PushTimeoutSeconds is > 0 and <= GitOptions.MaxPushTimeoutSeconds,
+                "Git:PushTimeoutSeconds must be between 1 and 300.")
             .Validate(options => options.MaxRepositorySizeMB > 0, "Git:MaxRepositorySizeMB must be greater than 0.")
             .ValidateOnStart();
 
@@ -82,6 +99,14 @@ public static class GitOptionsServiceCollectionExtensions
         services.AddSingleton(provider => new RepositorySyncTiming(
             provider.GetRequiredService<IOptions<GitOptions>>().Value.SyncTimeout + RepositorySyncTiming.StaleMargin,
             RepositorySyncTiming.DefaultAfterRequestTimeout));
+
+    /// <summary>How long a delivery may take as the domain sees it (ADR 0164), from the same <c>Git</c> options in the Api and the Worker.</summary>
+    public static IServiceCollection AddAgentDeliveryTiming(this IServiceCollection services) =>
+        services.AddSingleton(provider =>
+        {
+            var options = provider.GetRequiredService<IOptions<GitOptions>>().Value;
+            return AgentDeliveryTiming.From(options.PushTimeout, options.SyncTimeout);
+        });
 
     private static bool IsAllowedHostEntry(string entry)
     {

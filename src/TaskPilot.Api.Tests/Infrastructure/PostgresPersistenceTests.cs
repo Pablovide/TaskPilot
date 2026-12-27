@@ -129,7 +129,7 @@ public sealed class PostgresPersistenceTests : IAsyncLifetime
         TaskItemId id;
         await using (var db = Open())
         {
-            id = await db.Set<TaskItem>().Select(t => t.Id).FirstAsync();
+            id = await db.Set<TaskItem>().Where(t => t.Status != TaskStatus.Done).Select(t => t.Id).FirstAsync();
         }
 
         using var ready = new Barrier(Writers);
@@ -257,7 +257,7 @@ public sealed class PostgresPersistenceTests : IAsyncLifetime
         task.ClearDomainEvents();
 
         var broker = new SyncBroker();
-        var messages = new PostCommitMessages(broker, broker, NullLogger<PostCommitMessages>.Instance);
+        var messages = new PostCommitMessages(broker, broker, broker, NullLogger<PostCommitMessages>.Instance);
         var tasks = new TaskItemRepository(db);
         var projectRepo = new ConcurrentProjectRepository(new ProjectRepository(db), async () =>
         {
@@ -394,12 +394,13 @@ public sealed class PostgresPersistenceTests : IAsyncLifetime
         }
     }
 
-    private sealed class SyncBroker : IRepositorySyncDispatcher, IAgentRunDispatcher
+    private sealed class SyncBroker : IRepositorySyncDispatcher, IAgentRunDispatcher, IAgentDeliveryDispatcher
     {
         public List<SyncRepository> Messages { get; } = [];
         public Task DispatchAsync(SyncRepository message, CancellationToken cancellationToken = default) { Messages.Add(message); return Task.CompletedTask; }
         public Task DispatchAsync(DeleteRepositoryClone message, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task DispatchAsync(AgentRunId agentRunId, int attempt, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task DispatchAsync(DeliverAgentRun message, CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 
     private sealed class OpenProjectAccess : IProjectAccessService

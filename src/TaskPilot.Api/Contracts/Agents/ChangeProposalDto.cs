@@ -2,7 +2,7 @@ using System.ComponentModel.DataAnnotations;
 
 namespace TaskPilot.Api.Contracts.Agents;
 
-/// <summary>The reviewable result of a Succeeded pipeline run (C20). Read-only; never applied by TaskPilot (ADR 0009).</summary>
+/// <summary>The reviewable result of a Succeeded pipeline run (C20). Read-only; with agent push enabled the same change is delivered as a commit (ADR 0164).</summary>
 public sealed record ChangeProposalDto(
     Guid RunId,
     string Plan,

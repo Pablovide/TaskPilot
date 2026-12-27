@@ -16,7 +16,7 @@ public class IdConventionTests
         var names = IdTypes().Select(t => t.Name).ToList();
 
         Assert.All(RequiredIds, required => Assert.Contains(required, names));
-        Assert.Equal(19, names.Count);
+        Assert.Equal(20, names.Count);
     }
 
     [Fact]

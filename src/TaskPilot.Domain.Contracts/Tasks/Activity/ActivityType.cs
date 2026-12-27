@@ -42,4 +42,10 @@ public enum ActivityType
 
     /// <summary>A move to Done asked for a repository sync (ADR 0160); <c>coalesced</c> says that one was already pending.</summary>
     RepositorySyncRequested = 22,
+
+    /// <summary>The agent's commit was delivered to the repository (ADR 0164), from <c>AgentDeliveryStatusChanged</c>.</summary>
+    AgentChangesDelivered = 23,
+
+    /// <summary>An attempt to deliver the agent's commit ended in a conflict or a failure (ADR 0164).</summary>
+    AgentDeliveryFailed = 24,
 }

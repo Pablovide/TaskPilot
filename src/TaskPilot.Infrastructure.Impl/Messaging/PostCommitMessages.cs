@@ -8,7 +8,8 @@ namespace TaskPilot.Infrastructure.Messaging;
 /// caller of <see cref="PublishAsync"/> and <see cref="Discard"/>.
 /// </summary>
 internal sealed partial class PostCommitMessages(
-    IRepositorySyncDispatcher repositories, IAgentRunDispatcher agentRuns, ILogger<PostCommitMessages> logger) : IPostCommitMessages
+    IRepositorySyncDispatcher repositories, IAgentRunDispatcher agentRuns, IAgentDeliveryDispatcher deliveries,
+    ILogger<PostCommitMessages> logger) : IPostCommitMessages
 {
     /// <summary>The longest a save waits for all its messages together (C4).</summary>
     public static readonly TimeSpan PublishLimit = TimeSpan.FromSeconds(2);
@@ -31,6 +32,12 @@ internal sealed partial class PostCommitMessages(
     {
         ArgumentNullException.ThrowIfNull(message);
         _pending.Add(new(nameof(RunAgentRun), ct => agentRuns.DispatchAsync(message.AgentRunId, message.Attempt, ct)));
+    }
+
+    public void Add(DeliverAgentRun message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        _pending.Add(new(nameof(DeliverAgentRun), ct => deliveries.DispatchAsync(message, ct)));
     }
 
     public void Discard() => _pending.Clear();

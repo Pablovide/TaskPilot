@@ -483,12 +483,15 @@ paths:
         `Tasks.InstructionRequired`); it is what the agent must do and is untrusted data in its prompt. `contextNote` is optional and
         deprecated (ADR 0137: the task itself is the context); when sent on a reassignment it is still stored. `workingBranch` is required unless the
         task already has one (`Tasks.WorkingBranchRequired`, `Common.BranchNameInvalid` for a bad git ref); for the agent it is
-        metadata for the human who applies the proposal: nothing is ever written to Git (ADR 0009). A human assignee must be a user
+        the branch the change is meant for: the agent pushes to it only when the repository link allows it (ADR 0164), and then it
+        cannot be the default branch (400 `Agents.WorkingBranchIsDefault`, `errors.workingBranch`). A human assignee must be a user
         with access to the project (400 `errors.assignee`).
 
         Precedence (C13): 404 (no access) -> 428/412 (`If-Match`) -> 400 (request validation) -> 409 pre-checks of a hand-over to
         the agent, in this order: `Projects.Archived`, `Agents.ProviderNotConfigured`, `Projects.RepositoryNotSynced` (the project's
-        repository link has had a successful sync; a later one may be pending or failed), `Tasks.AgentHandoverNotAllowed` (the task must be in ToDo or Doing: refine and
+        repository link has had a successful sync; a later one may be pending or failed), `Agents.DeliveryInProgress` and
+        `Agents.DeliveredCommitNotSynced` (only while the link allows agents to push, ADR 0164: the last run of the task is still
+        being delivered; the last agent commit on this branch is not synced yet), `Tasks.AgentHandoverNotAllowed` (the task must be in ToDo or Doing: refine and
         promote a Backlog task first, move a Review task back to Doing for rework, Done is closed), `Tasks.Blocked`,
         `Agents.RunAlreadyActive` (also the answer to a queue-time race) -> domain (`Tasks.SameAssignee`, `Tasks.TaskClosed`,
         `Tasks.WorkingBranchRequired`, ...). Agent -> human: `Tasks.AgentRunActive` after the 400s.
@@ -535,7 +538,7 @@ paths:
         '409':
           description: |
             Conflict. Hand-over pre-checks in order: `Projects.Archived`, `Agents.ProviderNotConfigured`,
-            `Projects.RepositoryNotSynced`, `Tasks.AgentHandoverNotAllowed`, `Tasks.Blocked`, `Agents.RunAlreadyActive`; agent ->
+            `Projects.RepositoryNotSynced`, `Agents.DeliveryInProgress`, `Agents.DeliveredCommitNotSynced`, `Tasks.AgentHandoverNotAllowed`, `Tasks.Blocked`, `Agents.RunAlreadyActive`; agent ->
             human: `Tasks.AgentRunActive`; domain: `Tasks.SameAssignee`, `Tasks.TaskClosed`.
           content:
             application/problem+json:
@@ -1096,6 +1099,9 @@ components:
         - `Unassigned` (actor = who moved the task to Backlog or ToDo): `{from: ActorRef, reason: MovedToBacklog | MovedToToDo}`.
         - `RepositorySyncRequested` (actor = the human who moved the task to Done): `{coalesced}`, true when a pending sync already
           covered the request.
+        Delivery entries (ADR 0164; actor = agent; all `"v": 1`), one per final state of an attempt:
+        - `AgentChangesDelivered`: `{runId, branch, commit (7 characters), pullRequestNumber?, pullRequestUrl?}`.
+        - `AgentDeliveryFailed`: `{runId, status: Pushed | Conflict | Failed, failureCode}`.
       enum:
         - TaskCreated
         - StatusChanged
@@ -1120,11 +1126,13 @@ components:
         - AgentRunRetried
         - Unassigned
         - RepositorySyncRequested
+        - AgentChangesDelivered
+        - AgentDeliveryFailed
     TaskCard:
       type: object
       description: Summary projection of a task for the board (R9).
       additionalProperties: false
-      required: [id, key, number, title, status, position, reporter, assignee, score, blocked, updatedAt, version, commentCount, attachmentCount, assigneeDisplayName, linkCount, blockedByOpen, activeRun]
+      required: [id, key, number, title, status, position, reporter, assignee, score, blocked, updatedAt, version, commentCount, attachmentCount, assigneeDisplayName, linkCount, blockedByOpen, activeRun, delivery]
       properties:
         id:
           $ref: '../components/common.yaml#/components/schemas/Id'
@@ -1187,6 +1195,30 @@ components:
           oneOf:
             - $ref: '#/components/schemas/BoardActiveRun'
             - type: 'null'
+        delivery:
+          description: The last delivery of the task to the repository (ADR 0164), for the pull request chip; null when there is none.
+          oneOf:
+            - $ref: '#/components/schemas/BoardDelivery'
+            - type: 'null'
+    BoardDelivery:
+      type: object
+      additionalProperties: false
+      required: [status, pullRequestNumber, pullRequestUrl]
+      properties:
+        status:
+          $ref: './agents.yaml#/components/schemas/AgentDeliveryStatus'
+        pullRequestNumber:
+          type: [integer, 'null']
+          minimum: 1
+        pullRequestUrl:
+          type: [string, 'null']
+          format: uri
+          maxLength: 2048
+          description: https, always on the host of the linked repository.
+      examples:
+        - status: Delivered
+          pullRequestNumber: 12
+          pullRequestUrl: https://github.com/Pablovide/TaskPilot/pull/12
     BoardActiveRun:
       type: object
       additionalProperties: false
@@ -1684,6 +1716,7 @@ components:
                 linkCount: 1
                 blockedByOpen: 0
                 activeRun: null
+                delivery: null
           - status: ToDo
             tasks: []
           - status: Doing
@@ -1706,6 +1739,7 @@ components:
                 linkCount: 1
                 blockedByOpen: 0
                 activeRun: null
+                delivery: null
           - status: Review
             tasks: []
           - status: Done

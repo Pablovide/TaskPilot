@@ -879,3 +879,109 @@ BEGIN
 END $EF$;
 COMMIT;
 
+START TRANSACTION;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261227212414_AgentDeliveries') THEN
+    ALTER TABLE tasks."ActivityEntries" DROP CONSTRAINT "CK_ActivityEntries_Type";
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261227212414_AgentDeliveries') THEN
+    ALTER TABLE projects."RepositoryLinks" ADD "AllowAgentPush" boolean NOT NULL DEFAULT FALSE;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261227212414_AgentDeliveries') THEN
+    CREATE TABLE agents."AgentDeliveries" (
+        "Id" uuid NOT NULL,
+        "AgentRunId" uuid NOT NULL,
+        "TaskItemId" uuid NOT NULL,
+        "ProjectId" uuid NOT NULL,
+        "RepositoryLinkId" uuid NOT NULL,
+        "Branch" character varying(255) COLLATE "C" NOT NULL,
+        "TargetBranch" character varying(255) COLLATE "C" NOT NULL,
+        "BaseCommit" character varying(40) NOT NULL,
+        "CommitSubject" character varying(72) NOT NULL,
+        "CommitSha" character varying(40),
+        "PullRequestNumber" integer,
+        "PullRequestUrl" character varying(2048),
+        "Status" smallint NOT NULL,
+        "FailureCode" smallint,
+        "Attempt" integer NOT NULL,
+        "AutomaticAttempts" integer NOT NULL,
+        "AttemptStartedAt" timestamp(3) with time zone,
+        "CreatedAt" timestamp(3) with time zone NOT NULL,
+        "UpdatedAt" timestamp(3) with time zone NOT NULL,
+        "PushedAt" timestamp(3) with time zone,
+        CONSTRAINT "PK_AgentDeliveries" PRIMARY KEY ("Id"),
+        CONSTRAINT "CK_AgentDeliveries_Attempt" CHECK ("Attempt" >= 1),
+        CONSTRAINT "CK_AgentDeliveries_AutomaticAttempts" CHECK ("AutomaticAttempts" >= 1 AND "AutomaticAttempts" <= 3),
+        CONSTRAINT "CK_AgentDeliveries_FailureCode" CHECK ("FailureCode" IN (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19)),
+        CONSTRAINT "CK_AgentDeliveries_PullRequest" CHECK (("PullRequestNumber" IS NULL AND "PullRequestUrl" IS NULL) OR ("PullRequestNumber" IS NOT NULL AND "PullRequestNumber" >= 1 AND "PullRequestUrl" IS NOT NULL AND "Status" = 2)),
+        CONSTRAINT "CK_AgentDeliveries_PushedCommit" CHECK ("PushedAt" IS NULL OR "CommitSha" IS NOT NULL),
+        CONSTRAINT "CK_AgentDeliveries_Status" CHECK ("Status" IN (0, 1, 2, 3, 4)),
+        CONSTRAINT "CK_AgentDeliveries_StatusData" CHECK (("Status" = 0 AND "PushedAt" IS NULL AND "FailureCode" IS NULL) OR ("Status" = 1 AND "PushedAt" IS NOT NULL AND ("FailureCode" IS NULL OR "FailureCode" IN (14, 15, 16, 17, 18, 19))) OR ("Status" = 2 AND "PushedAt" IS NOT NULL AND "FailureCode" IS NULL) OR ("Status" = 3 AND "FailureCode" IS NOT NULL AND "FailureCode" = 0) OR ("Status" = 4 AND "FailureCode" IS NOT NULL AND "FailureCode" IN (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 18, 19))),
+        CONSTRAINT "FK_AgentDeliveries_AgentRuns_AgentRunId" FOREIGN KEY ("AgentRunId") REFERENCES agents."AgentRuns" ("Id"),
+        CONSTRAINT "FK_AgentDeliveries_Projects_ProjectId" FOREIGN KEY ("ProjectId") REFERENCES projects."Projects" ("Id"),
+        CONSTRAINT "FK_AgentDeliveries_TaskItems_TaskItemId" FOREIGN KEY ("TaskItemId") REFERENCES tasks."TaskItems" ("Id")
+    );
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261227212414_AgentDeliveries') THEN
+    ALTER TABLE tasks."ActivityEntries" ADD CONSTRAINT "CK_ActivityEntries_Type" CHECK ("Type" IN (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24));
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261227212414_AgentDeliveries') THEN
+    CREATE UNIQUE INDEX "IX_AgentDeliveries_AgentRunId" ON agents."AgentDeliveries" ("AgentRunId");
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261227212414_AgentDeliveries') THEN
+    CREATE INDEX "IX_AgentDeliveries_ProjectId" ON agents."AgentDeliveries" ("ProjectId");
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261227212414_AgentDeliveries') THEN
+    CREATE INDEX "IX_AgentDeliveries_RepositoryLinkId_Branch_PushedAt" ON agents."AgentDeliveries" ("RepositoryLinkId", "Branch", "PushedAt");
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261227212414_AgentDeliveries') THEN
+    CREATE INDEX "IX_AgentDeliveries_Status_UpdatedAt" ON agents."AgentDeliveries" ("Status", "UpdatedAt");
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261227212414_AgentDeliveries') THEN
+    CREATE INDEX "IX_AgentDeliveries_TaskItemId_CreatedAt" ON agents."AgentDeliveries" ("TaskItemId", "CreatedAt");
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261227212414_AgentDeliveries') THEN
+    INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
+    VALUES ('20261227212414_AgentDeliveries', '10.0.15');
+    END IF;
+END $EF$;
+COMMIT;
+

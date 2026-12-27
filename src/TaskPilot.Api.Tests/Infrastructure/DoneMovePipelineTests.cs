@@ -141,11 +141,11 @@ public sealed class DoneMovePipelineTests
             Tasks.Items.Add(Task);
             Projects.Items.Add(Project);
             Broker = new Broker(Log);
-            _messages = new PostCommitMessages(Broker, Broker, NullLogger<PostCommitMessages>.Instance);
+            _messages = new PostCommitMessages(Broker, Broker, Broker, NullLogger<PostCommitMessages>.Instance);
             _handler = new QueueRepositorySyncOnTaskDone(Projects, Tasks, new Activity(), _messages, new RepositorySyncTiming(TimeSpan.FromMinutes(10), TimeSpan.FromSeconds(2)));
             Inner = new Inner(this);
             Unit = new PostCommitUnitOfWork(Inner, _messages);
-            OtherMessages = new PostCommitMessages(Broker, Broker, NullLogger<PostCommitMessages>.Instance);
+            OtherMessages = new PostCommitMessages(Broker, Broker, Broker, NullLogger<PostCommitMessages>.Instance);
             OtherUnit = new PostCommitUnitOfWork(new Inner(this) { Outcome = Result.Success() }, OtherMessages);
             _guard = new TaskWriteGuard(new ProjectAccessGuard(Projects, Tasks, new Access()), Unit);
             _read = new TaskReadStore(this);
@@ -221,13 +221,14 @@ public sealed class DoneMovePipelineTests
         }
     }
 
-    private sealed class Broker(List<string> log) : IRepositorySyncDispatcher, IAgentRunDispatcher
+    private sealed class Broker(List<string> log) : IRepositorySyncDispatcher, IAgentRunDispatcher, IAgentDeliveryDispatcher
     {
         public List<SyncRepository> Messages { get; } = [];
         public bool Fail { get; set; }
         public Task DispatchAsync(SyncRepository message, CancellationToken cancellationToken = default) { log.Add(nameof(SyncRepository)); Messages.Add(message); return Fail ? Task.FromException(new InvalidOperationException("broker")) : Task.CompletedTask; }
         public Task DispatchAsync(DeleteRepositoryClone message, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task DispatchAsync(AgentRunId agentRunId, int attempt, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task DispatchAsync(DeliverAgentRun message, CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 
     private sealed class Activity : IActivityEntryRepository

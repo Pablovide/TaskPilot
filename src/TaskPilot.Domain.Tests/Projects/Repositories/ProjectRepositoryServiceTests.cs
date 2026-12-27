@@ -52,7 +52,7 @@ public sealed class ProjectRepositoryServiceTests
             return Task.CompletedTask;
         };
 
-        var linked = await f.Sut.LinkAsync(project.Id, "https://github.com/org/repo.git", "main", null, Role.Admin, [], Now, request.Token);
+        var linked = await f.Sut.LinkAsync(project.Id, "https://github.com/org/repo.git", "main", null, Role.Admin, [], Now, ct: request.Token);
 
         Assert.True(linked.IsSuccess);
         Assert.True(published);
@@ -74,7 +74,7 @@ public sealed class ProjectRepositoryServiceTests
         f.Uow.OnSave = token => Assert.False(token.IsCancellationRequested);
 
         var updated = await f.Sut.UpdateAsync(project.Id, "https://github.com/org/repo.git", "develop",
-            CredentialInput.Keep, Role.Admin, [], Now, request.Token);
+            CredentialInput.Keep, Role.Admin, [], Now, ct: request.Token);
 
         Assert.True(updated.IsSuccess);
         Assert.Equal(SyncStatus.Failed, project.RepositoryLink!.SyncStatus);
@@ -321,6 +321,27 @@ public sealed class ProjectRepositoryServiceTests
         Assert.True(listed.IsSuccess);
         Assert.Equal(["main", "old"], listed.Value.Select(b => b.Name));
         Assert.True(listed.Value[0].IsDefault);
+    }
+
+    [Fact]
+    public async Task ChangingOnlyTheAgentPushSwitchIsSavedWithoutASync()
+    {
+        var f = new Fixture();
+        var project = f.AddProject();
+        await f.Link(project.Id, token: "ghp-plaintext-canary");
+        f.Order.Clear();
+
+        var enabled = await f.Sut.UpdateAsync(project.Id, "https://github.com/org/repo.git", "main", CredentialInput.Keep, Role.Admin, [], Now, true);
+
+        Assert.True(enabled.Value.AllowAgentPush);
+        Assert.Equal(["save"], f.Order);
+        f.Order.Clear();
+        Assert.True((await f.Update(project.Id)).Value.AllowAgentPush); // absent: unchanged, nothing to save
+        Assert.Empty(f.Order);
+
+        var moved = await f.Sut.UpdateAsync(project.Id, "https://github.com/org/other.git", "main", CredentialInput.Keep, Role.Admin, [], Now, true);
+        Assert.False(moved.Value.AllowAgentPush);
+        Assert.Equal(["save", "publish:sync"], f.Order);
     }
 
     private sealed class Fixture
