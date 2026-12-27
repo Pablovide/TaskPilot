@@ -173,7 +173,7 @@ same final failure escalates the run with `EscalationKind.Blocked` directly.
 
 ### Pipeline handler (task 3.8, ADR 0129)
 
-`PipelineRunHandler` (`Domain.Impl/Agents/Pipeline`, `Kind = Pipeline`, `AddPipelineAgent()`) runs the Minimal profile:
+`PipelineRunHandler` (`Domain.Impl/Agents/Pipeline`, `Kind = Pipeline`, `AddPipelineAgent()`) runs the profile of the run. Minimal:
 start checks (archived project, task ToDo/Doing, not blocked, assigned to the agent: Failed with a fixed reason, nothing
 recorded), the base commit (`IRepositoryFileReader.ResolveBaseAsync`: working branch head when the clone has it, else the default
 head; recorded once through the stage recorder), then Planner -> Implementer -> Reviewer with the review loop (fourth bounce
@@ -186,6 +186,10 @@ with `edit <n> (<path>): <rule>`), and records the stage. Call budget per stage 
 with no effects; the task moves are choreography (3.7). A resumed attempt continues at `NextStage` from the recorded outputs and
 re-validates the last edits against the recorded base. Details, failure table and prompt examples:
 [agents/pipeline.md](agents/pipeline.md); edits and diff: ADR 0130.
+
+Full (ADR 0162, 0163) runs Planner -> Architect -> Implementer -> Reviewer -> Tester with the templates `planner.v1`, `architect.v1`,
+`implementer.v3`, `reviewer.v2` and `tester.v1` and the weights 20 / 15 / 40 / 15 / 10. The design notes go to every later stage. The
+tester validates by reading only: its text always follows the line `Static validation by the tester agent. No test was executed.`
 
 ### RecordStageAsync (task 3.8, ADR 0131)
 
