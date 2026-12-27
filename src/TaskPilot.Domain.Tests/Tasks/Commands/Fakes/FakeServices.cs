@@ -122,6 +122,8 @@ internal sealed class FakeOptimisticUnitOfWork : IOptimisticUnitOfWork
 
     public Action? BeforeSave { get; set; }
 
+    public Action? OnDiscard { get; set; }
+
     public void SetVersion(object aggregate, long version) => _versions[aggregate] = version;
 
     public long GetLoadedVersion<TId>(AggregateRoot<TId> aggregate)
@@ -176,5 +178,9 @@ internal sealed class FakeOptimisticUnitOfWork : IOptimisticUnitOfWork
         return Task.FromResult(1);
     }
 
-    public void DiscardChanges() => Discards++;
+    public void DiscardChanges()
+    {
+        Discards++;
+        OnDiscard?.Invoke();
+    }
 }

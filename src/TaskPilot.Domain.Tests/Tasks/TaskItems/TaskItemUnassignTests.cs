@@ -115,6 +115,20 @@ public class TaskItemUnassignTests
         Assert.Empty(task.DomainEvents.OfType<TaskUnassigned>());
     }
 
+    [Theory]
+    [InlineData(TaskStatus.ToDo)]
+    [InlineData(TaskStatus.Doing)]
+    [InlineData(TaskStatus.Review)]
+    public void MissingContextEscalationRaisesNoTaskUnassigned(TaskStatus from)
+    {
+        var task = Assigned(from, TaskTestData.Agent);
+
+        Assert.True(task.EscalateForMissingContext(Actor.Agent(), TaskTestData.Later).IsSuccess);
+
+        Assert.NotNull(task.Assignee);
+        Assert.Empty(task.DomainEvents.OfType<TaskUnassigned>());
+    }
+
     [Fact]
     public void ForwardMovesAndReturnToDoingKeepTheAssignee()
     {

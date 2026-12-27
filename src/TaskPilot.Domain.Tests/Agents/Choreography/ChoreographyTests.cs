@@ -180,6 +180,13 @@ public sealed class ChoreographyTests
     }
 
     [Fact]
+    public async Task MissingContextEscalationHandsTheTaskBackToTheDelegator()
+    {
+        await HandBackOnMissingContextBacklogAndReassignedToDelegatorWithQuestionInNote();
+        Assert.Empty(_task.DomainEvents.OfType<TaskUnassigned>());
+    }
+
+    [Fact]
     public async Task HandBackNoteIsCappedAtTheReassignmentNoteLimit()
     {
         var run = PipelineRuns.Running(_task.Id);

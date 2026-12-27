@@ -298,6 +298,17 @@ public sealed class AgentHandoverServiceTests
     }
 
     [Fact]
+    public async Task HandoverToTheAgentFromAnUnassignedToDoTaskUsesTheFirstAssignmentPath()
+    {
+        var f = new HandoverFixture(TaskStatus.ToDo, assigned: false);
+        var result = await f.AssignAsync(HandoverFixture.ToAgent(note: null));
+
+        Assert.True(result.IsSuccess, result.IsFailure ? result.Error.Code : null);
+        Assert.Null(Assert.Single(f.Task.Reassignments).ContextNote);
+        Assert.Equal(Actor.Agent(), f.Task.Assignee);
+    }
+
+    [Fact]
     public async Task FirstAssignmentToAgentRunsTheSamePreChecks()
     {
         var f = new HandoverFixture(TaskStatus.Backlog, assigned: false);
