@@ -135,6 +135,10 @@ test("Done without a repository works and syncs nothing", async ({ request }) =>
   const res = await request.get(repositoryPath(project.id), { headers: as(s.ada) });
   expect(res.status()).toBe(404);
   expect(((await res.json()) as Json).code).toBe("Projects.RepositoryNotLinked");
+  if (noWorkerLog === null) {
+    await new Promise((resolve) => setTimeout(resolve, 3_000));
+    expect(handledRepositoryMessages(project.id)).toEqual([]);
+  }
 });
 
 test("every move into Backlog or ToDo unassigns the task", async ({ request }) => {
