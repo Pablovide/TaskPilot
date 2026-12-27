@@ -71,6 +71,7 @@ internal sealed class DeliveryHarness : IAsyncDisposable, IAgentDeliveryDispatch
         services.AddDomain();
         services.AddAgentDeliveryWorker();
         services.AddSingleton(timing ?? Timing);
+        services.AddSingleton<TimeProvider>(Waits);
         services.AddSingleton(new RepositorySyncTiming(TimeSpan.FromMinutes(7), TimeSpan.FromSeconds(2)));
         services.AddSingleton<IRepositoryWriter>(Host).AddSingleton<IPullRequestClient>(Host).AddSingleton<IDeliveryChangeBuilder>(Host);
         services.AddSingleton<IRepositoryUrlPolicy>(Host);
@@ -126,6 +127,9 @@ internal sealed class DeliveryHarness : IAsyncDisposable, IAgentDeliveryDispatch
     public List<SyncRepository> Syncs { get; } = [];
 
     public bool BrokerIsDown { get; set; }
+
+    /// <summary>The waits of the flow; each one is over at once.</summary>
+    public SkippedWaits Waits { get; } = new();
 
     public AgentDelivery Delivery => Assert.Single(Memory.Deliveries);
 
@@ -326,6 +330,17 @@ internal sealed class DeliveryHarness : IAsyncDisposable, IAgentDeliveryDispatch
         public Task<IReadOnlyList<AgentRun>> GetStaleAsync(
             DateTimeOffset queuedBefore, DateTimeOffset heartbeatBefore, int max, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
+    }
+
+    internal sealed class SkippedWaits : TimeProvider
+    {
+        public List<TimeSpan> Asked { get; } = [];
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            Asked.Add(dueTime);
+            return base.CreateTimer(callback, state, TimeSpan.Zero, period);
+        }
     }
 
     private sealed class NoProvider : IAiProviderConfigRepository

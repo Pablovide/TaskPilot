@@ -397,6 +397,54 @@ public sealed class DeliveryFlowTests
     }
 
     [Fact]
+    public async Task ABaseThatIsMissingOnceIsReadAgain()
+    {
+        await using var once = new DeliveryHarness();
+        once.Host.BuildError = AgentDeliveryFailures.ToError(AgentDeliveryFailure.BaseNotAvailable);
+        once.Host.FailedBuilds = 1;
+        await once.SucceedRunAsync();
+        await once.RunQueueAsync();
+
+        AssertDeliveredOnce(once);
+        Assert.Equal(1, once.Delivery.Attempt);
+        Assert.Equal([AgentDeliveryService.BuildAgainDelay], once.Waits.Asked);
+
+        await using var always = new DeliveryHarness();
+        always.Host.BuildError = once.Host.BuildError;
+        await always.SucceedRunAsync();
+        await always.RunQueueAsync();
+
+        Assert.Equal((AgentDeliveryStatus.Failed, AgentDeliveryFailure.BaseNotAvailable), (always.Delivery.Status, always.Delivery.FailureCode));
+        Assert.Equal(["build", "build"], always.Host.Calls);
+
+        // Any other failure of the build is final at once.
+        await using var other = new DeliveryHarness();
+        other.Host.BuildError = AgentDeliveryFailures.ToError(AgentDeliveryFailure.PatchMismatch);
+        await other.SucceedRunAsync();
+        await other.RunQueueAsync();
+
+        Assert.Equal(AgentDeliveryFailure.PatchMismatch, other.Delivery.FailureCode);
+        Assert.Equal(["build"], other.Host.Calls);
+    }
+
+    [Fact]
+    public async Task AProblemOfThisMachineIsAnInterruptedAttempt()
+    {
+        await using var h = new DeliveryHarness();
+        h.Host.DuringPush = _ => throw new IOException("No space left on device.");
+        await h.SucceedRunAsync();
+
+        await Assert.ThrowsAsync<IOException>(() => h.HandleAsync(h.Messages.Peek()));
+        Assert.True(h.Delivery.IsOpen);
+
+        // The consumer's next pass with the same message.
+        h.Host.DuringPush = null;
+        await h.RunQueueAsync();
+        AssertDeliveredOnce(h);
+        Assert.Equal(2, h.Delivery.Attempt);
+    }
+
+    [Fact]
     public async Task OneActivityEntryPerFinalState()
     {
         await using var h = new DeliveryHarness();

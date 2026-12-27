@@ -67,6 +67,9 @@ internal sealed class FakeGitHost : IRepositoryWriter, IPullRequestClient, IDeli
 
     public DomainError? BuildError { get; set; }
 
+    /// <summary>How many builds fail with <see cref="BuildError"/>; every one when null.</summary>
+    public int? FailedBuilds { get; set; }
+
     public DomainError? HeadError { get; set; }
 
     public DomainError? PushError { get; set; }
@@ -86,7 +89,8 @@ internal sealed class FakeGitHost : IRepositoryWriter, IPullRequestClient, IDeli
     public Task<Result<IReadOnlyList<DeliveryChange>>> BuildAsync(AgentRun run, ProjectId projectId, CancellationToken cancellationToken)
     {
         Calls.Add("build");
-        return Task.FromResult(BuildError is { } error
+        var fails = BuildError is not null && (FailedBuilds is not { } times || Calls.Count(c => c == "build") <= times);
+        return Task.FromResult(fails && BuildError is { } error
             ? Result.Failure<IReadOnlyList<DeliveryChange>>(error)
             : Result.Success<IReadOnlyList<DeliveryChange>>([new DeliveryChange("README", EditKind.Modify, "old\n", "new\n")]));
     }

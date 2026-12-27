@@ -35,7 +35,7 @@ stateDiagram-v2
 | `Retry` | Failed, Pushed with a code, or open and stale | next attempt; the automatic count starts again |
 
 *Open* means Pending, or Pushed without a failure code. *Stale* means open and unchanged for longer than `AgentDeliveryTiming.StaleAfter`
-(three push tries, one sync, the pull request limit and a margin). Every change of status or failure code raises
+(the longest attempt, which may first wait for a running sync, plus a margin). Every change of status or failure code raises
 `AgentDeliveryStatusChanged`.
 
 ## Sequence

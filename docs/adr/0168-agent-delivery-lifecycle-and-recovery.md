@@ -26,7 +26,7 @@ to the after-commit collector. The task moves to Review in that same save and ne
 2. Save the start of the attempt. Two workers with the same message meet here, and the concurrency token lets one through.
 3. Check the project again (C8).
 4. With a saved commit id, read the remote head first. Equal means already pushed (C15).
-5. Otherwise build the changes and push. The writer calls back with the commit id, which is saved before anything is sent (C4).
+5. Otherwise build the changes and push. When the base looks missing, build once more after three seconds. The writer calls back with the commit id, which is saved before anything is sent (C4).
 6. Discard the loaded rows, load again, and save Pushed and the queued sync together (C5). A lost race is repeated up to five times.
 7. Check the project again, ensure the pull request, save Delivered.
 
@@ -59,6 +59,14 @@ Smaller choices:
   recorded: the message stays unacknowledged and the next worker continues.
 - The pull request step has its own limit (`PullRequestLimit`). Reaching it is `PullRequestUnavailable`, not an interruption.
 - An error without a known code becomes `Unexpected`; its text is dropped, because it could repeat what the remote sent.
+- The builder reads the clone without its lock, so a sync that swaps the folder at that moment looks like a missing base. That is why
+  `BaseNotAvailable` is only believed the second time.
+- A disk error of the Worker's machine is an exception, so it interrupts the attempt and is not recorded as a failure of the remote.
+- With the largest sync and push timeouts an attempt can outlast RabbitMQ's consumer timeout of 30 minutes. The broker then closes the
+  channel and delivers the message again while the first handler still runs. `AgentDeliveryConsumer` handles one delivery at a time per
+  process, across channels, as `RepositorySyncConsumer` does. The second message waits until the first handler has ended, finds a finished
+  delivery or another attempt number, and is ignored. This gate is per process: with a second Worker process, the attempt number and the
+  concurrency token decide, and the first handler writes nothing more after it lost.
 - The consumer makes three passes with a pause, as in ADR 0107, and then dead-letters the message. That happens only when nothing can be
   saved, and the sweep recovers the delivery later. An unknown delivery id is dead-lettered too.
 
@@ -75,7 +83,7 @@ Smaller choices:
 ## Consequences
 
 - A crash at any point ends with one commit and one pull request. `ACrashAtEveryPointEndsWithOneCommitAndOnePullRequest` proves it per point.
-- A lost message is found only after `StaleAfter`: 14 minutes with the default limits. Until then the task refuses a new run.
+- A lost message is found only after `StaleAfter`, the longest attempt plus a margin. Until then the task refuses a new run.
 - A delivery that waits in the queue longer than `StaleAfter` is counted as lost, and its old message is ignored when it arrives.
 - When a worker dies right after the push and a person pushes on top before the next attempt, the delivery ends as `Conflict`, although the
   agent's commit is in the branch.

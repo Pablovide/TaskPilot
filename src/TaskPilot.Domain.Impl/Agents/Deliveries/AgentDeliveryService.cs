@@ -32,13 +32,17 @@ public sealed class AgentDeliveryService(
     IOptimisticUnitOfWork unitOfWork,
     IAgentRunLog log,
     AgentDeliveryTiming timing,
-    RepositorySyncTiming syncTiming)
+    RepositorySyncTiming syncTiming,
+    TimeProvider clock)
 {
     /// <summary>The Information event of an attempt that ended; the detail is the status and the failure code.</summary>
     public const string FinishedEvent = "Delivery.Finished";
 
     /// <summary>How often the save of Pushed is tried when the project row changes at the same time (a sync, a settings change).</summary>
     public const int PushedSaveAttempts = 5;
+
+    /// <summary>The wait before the base files are read a second time.</summary>
+    public static readonly TimeSpan BuildAgainDelay = TimeSpan.FromSeconds(3);
 
     public async Task<AgentDeliveryHandling> DeliverAsync(
         DeliverAgentRun message, Func<DateTimeOffset> now, CancellationToken cancellationToken = default)
@@ -184,6 +188,13 @@ public sealed class AgentDeliveryService(
         }
 
         var built = await changes.BuildAsync(run, delivery.ProjectId, cancellationToken);
+        if (built.IsFailure && CodeOf(built.Error) == AgentDeliveryFailure.BaseNotAvailable)
+        {
+            // The builder reads the clone without its lock, so a sync that swaps the folder right now looks like a missing base.
+            await Task.Delay(BuildAgainDelay, clock, cancellationToken);
+            built = await changes.BuildAsync(run, delivery.ProjectId, cancellationToken);
+        }
+
         if (built.IsFailure)
         {
             return Result.Failure(built.Error);
@@ -194,7 +205,8 @@ public sealed class AgentDeliveryService(
         var pushed = await writer.PushAsync(request, SaveCommitAsync, cancellationToken);
         return pushed.IsFailure ? Result.Failure(pushed.Error) : Result.Success();
 
-        // C4: the id is stored before anything is sent.
+        // C4: the id is stored before anything is sent. The writer holds the lock of the link meanwhile, so nothing here may start a
+        // sync or wait for one.
         async Task SaveCommitAsync(CommitSha commit, CancellationToken ct)
         {
             if (delivery.RecordCommit(commit, now()).IsFailure || !await SaveAsync(delivery, ct))
