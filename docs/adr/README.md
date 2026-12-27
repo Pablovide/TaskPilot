@@ -145,8 +145,8 @@ Status is `Accepted`, `Proposed` (awaiting confirmation by Pablo) or `Superseded
 | [0125](0125-task-memory-domain-and-summaries.md) | Task memory domain: run summaries and the summary event | Accepted |
 | [0126](0126-ports-for-the-pipeline-and-the-hand-over.md) | Ports for the pipeline and the hand-over | Accepted |
 | [0127](0127-agent-handover-service.md) | Agent hand-over service: pre-check order, first assignment, agent -> human refusal | Accepted (context-note checks removed by [0137](0137-assignment-without-context-note.md); repository check amended by [0160](0160-every-move-to-done-queues-a-repository-sync.md)) |
-| [0128](0128-task-memory-summary-writer-composer-provider.md) | Task memory: summary writer, composer and memory provider | Accepted |
-| [0129](0129-pipeline-handler-stage-flow-and-resume.md) | Pipeline handler: stage flow, budgets and resume | Accepted |
+| [0128](0128-task-memory-summary-writer-composer-provider.md) | Task memory: summary writer, composer and memory provider | Accepted (amended by [0163](0163-architect-tester-routing-and-static-validation.md)) |
+| [0129](0129-pipeline-handler-stage-flow-and-resume.md) | Pipeline handler: stage flow, budgets and resume | Accepted (amended by [0163](0163-architect-tester-routing-and-static-validation.md)) |
 | [0130](0130-edit-model-validation-and-diff.md) | Edit model, validation and unified diff | Accepted |
 | [0131](0131-per-stage-side-scope-commit.md) | Per-stage side-scope commit (RecordStageAsync) | Accepted |
 | [0132](0132-read-only-agent-file-reader.md) | Read-only agent file access and review APIs | Accepted |
@@ -180,3 +180,4 @@ Status is `Accepted`, `Proposed` (awaiting confirmation by Pablo) or `Superseded
 | [0160](0160-every-move-to-done-queues-a-repository-sync.md) | Every move to Done queues a repository sync | Accepted |
 | [0161](0161-timeline-entries-for-unassignment-and-done-sync.md) | Timeline entries for the unassignment and the sync on Done | Accepted |
 | [0162](0162-full-pipeline-profile-by-configuration.md) | The Full pipeline profile, chosen by configuration | Accepted |
+| [0163](0163-architect-tester-routing-and-static-validation.md) | Architect and tester stages, feedback routing and the static-validation line | Accepted |
