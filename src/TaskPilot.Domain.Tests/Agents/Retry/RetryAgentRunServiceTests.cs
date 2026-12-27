@@ -164,7 +164,8 @@ public class RetryAgentRunServiceTests
 
         if (first <= 6)
         {
-            Ok(_f.Task.ReturnToBacklog(_human, Now));
+            // The one way to Backlog that keeps the agent assigned (ADR 0158); any other fails the AgentNotAssigned check first.
+            Ok(_f.Task.EscalateForMissingContext(Actor.Agent(), Now));
         }
 
         if (first <= 5)

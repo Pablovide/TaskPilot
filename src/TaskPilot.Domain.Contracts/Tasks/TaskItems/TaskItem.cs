@@ -289,7 +289,7 @@ public sealed class TaskItem : AggregateRoot<TaskItemId>
     }
 
     // DECISION: a block is kept when the task goes back to Backlog (it must be cleared explicitly).
-    // ADR 0135: from Done this reopens the task.
+    // ADR 0135: from Done this reopens the task. ADR 0158: the assignee is removed.
     public Result ReturnToBacklog(Actor by, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(by);
@@ -305,8 +305,8 @@ public sealed class TaskItem : AggregateRoot<TaskItemId>
     }
 
     /// <summary>
-    /// A backward move to ToDo from Doing, Review or Done (ADR 0135), allowed while blocked. Block, assignee, score and working
-    /// branch are kept; from Done the task is reopened. Backlog goes to ToDo through <see cref="PromoteManually"/> only.
+    /// A backward move to ToDo from Doing, Review or Done (ADR 0135), allowed while blocked. Block, score and working branch
+    /// are kept, the assignee is removed (ADR 0158); from Done the task is reopened. Backlog goes to ToDo through <see cref="PromoteManually"/> only.
     /// </summary>
     public Result ReturnToToDo(Actor by, DateTimeOffset now)
     {
@@ -322,14 +322,15 @@ public sealed class TaskItem : AggregateRoot<TaskItemId>
         return MoveTo(TaskStatus.ToDo, by, now);
     }
 
-    // DECISION: open question in the spec - the Assignee is kept when the task goes back to Backlog.
+    // DECISION (ADR 0158): the one exception to "a move into Backlog or ToDo unassigns". The assignee stays, so the hand-back handler
+    // can Reassign the task to the human who delegated it; without a delegator the agent keeps it.
     // Score is kept too, and only ToDo, Doing and Review may escalate (A-11.7).
     public Result EscalateForMissingContext(Actor by, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(by);
 
         return Status is TaskStatus.ToDo or TaskStatus.Doing or TaskStatus.Review
-            ? MoveTo(TaskStatus.Backlog, by, now)
+            ? MoveTo(TaskStatus.Backlog, by, now, keepAssignee: true)
             : Result.Failure(TaskErrors.InvalidTransition);
     }
 
@@ -672,13 +673,38 @@ public sealed class TaskItem : AggregateRoot<TaskItemId>
         return Result.Success(summary);
     }
 
-    private Result MoveTo(TaskStatus to, Actor by, DateTimeOffset now, Score? score = null)
+    // Every status change goes through here, so the unassign rule of ADR 0158 holds for every caller.
+    private Result MoveTo(TaskStatus to, Actor by, DateTimeOffset now, Score? score = null, bool keepAssignee = false)
     {
         var from = Status;
         Status = to;
         UpdatedAt = now;
         Raise(new TaskStatusChanged(Id, from, to, by, now, score));
 
+        if (!keepAssignee)
+        {
+            switch (to)
+            {
+                case TaskStatus.Backlog:
+                    ClearAssignee(UnassignReason.MovedToBacklog, by, now);
+                    break;
+                case TaskStatus.ToDo:
+                    ClearAssignee(UnassignReason.MovedToToDo, by, now);
+                    break;
+            }
+        }
+
         return Result.Success();
+    }
+
+    private void ClearAssignee(UnassignReason reason, Actor by, DateTimeOffset now)
+    {
+        if (Assignee is not { } from)
+        {
+            return;
+        }
+
+        Assignee = null;
+        Raise(new TaskUnassigned(Id, from, by, reason, now));
     }
 }
