@@ -10,8 +10,10 @@
      `api-analyst`, `api-kanban`, `api-pipeline`, `api-repository`, `*-live` of the pipeline and Claude Code, `project-settings`,
      `screens`; never split this one;
   2. `board`, `task-attachments-links`, `task-detail-edit`;
-  3. `admin`, `analyst-live`, `analyst-logic`, `api-admin`, `api-attachments-links`, `logic`, `smoke`.
-  New specs that sync repositories or use the stub belong to group 1. The runs rewrite screenshots of older batches: restore them.
+  3. `admin`, `analyst-live`, `analyst-logic`, `api-admin`, `api-attachments-links`, `logic`.
+  Then `smoke` alone, after the three groups: its logout ends every session of the administrator (`AuthService.LogoutAsync`) and sends
+  UI specs that run beside it to `/login`.
+  New specs that sync repositories or use the stub belong to group 1 (`api-done-sync-unassign`, `shell-scroll`). The runs rewrite screenshots of older batches: restore them.
 
 ## S5 reproduction (base code, `main` @ be59d00, Chromium)
 
