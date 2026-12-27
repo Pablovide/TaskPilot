@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-27
-- Amends: [0127](0127-agent-handover-service.md) (the repository check of the hand-over; the retry of ADR 0141 uses the same one)
+- Amends: [0107](0107-repository-clone-store-and-sync-worker.md) (the replaced clone is kept) and [0127](0127-agent-handover-service.md) (the repository check of the hand-over; the retry of ADR 0141 uses the same one)
 - Relates to: [0103](0103-repository-link-rules-and-sync-state.md), [0104](0104-repository-sync-queue-and-messages.md),
   [0159](0159-post-commit-messages-of-in-process-handlers.md)
 
@@ -33,7 +33,11 @@ the task move's save.
   three saves conflict, the move returns 412 rather than the append-only 409.
 - The hand-over and the retry need one successful sync of the link (`HasSuccessfulSync`), not a last sync in state Succeeded. With the
   old check, closing any task refused both for every other task of the project until the sync ended, and after a failed sync until a
-  later one succeeded. The analyst and the pipeline already used `HasSuccessfulSync`, and the clone of the last success stays readable.
+  later one succeeded. The analyst and the pipeline already used `HasSuccessfulSync`, and the clone of the last success normally stays readable (exceptions below).
+- A sync that moved a branch keeps the clone it replaces as `<linkId>.old`, and `IRepositoryFileReader.ReadAsync` falls back to it when the
+  current clone does not have the commit. A pipeline run pins its base commit at the start, and a depth-1 clone of a merged branch no
+  longer has it, so "merge, then close the task" would fail the running agents of other tasks. A sync that moved nothing leaves the
+  previous clone in place. It is deleted with the link, on a new address and on "Repository too large".
 
 ## Options considered
 
@@ -57,6 +61,10 @@ the task move's save.
 - The move is saved on the request token. If the client disconnects while the database commits, the link can stay Queued without a
   message until it is stale (ADR 0159 accepts this); agent work continues on the last successful sync meanwhile.
 - An agent run can start on a clone that is one sync behind.
+- Only one previous clone is kept: a run still fails with "The repository is not synced." when branches move in two syncs while it runs.
+  Retry starts it again on the new base. Each link can use up to twice the size limit on disk, three times during a sync.
+- `HasSuccessfulSync` stays true after "Repository too large" (the clone is deleted) and after a change to a default branch the clone does
+  not have. A hand-over is then accepted and the run fails with the same reason, before any model call.
 - Done moves have no new HTTP rate limit and may take up to the collector's existing publish bound after the commit. Broker failure
   does not change the result of the move.
 - The activity timeline does not yet show that the sync was requested because the corresponding activity type is blocked by C2.

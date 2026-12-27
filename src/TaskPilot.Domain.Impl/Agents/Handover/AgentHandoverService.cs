@@ -105,7 +105,7 @@ public sealed class AgentHandoverService(
         }
 
         // C13: read from the project's link (not the clone): one sync has succeeded. The state of a later sync does not count,
-        // because every move to Done queues one (ADR 0160) and the clone of the last success stays readable.
+        // because every move to Done queues one. A clone that is gone all the same fails the run, not the hand-over (ADR 0160).
         if (project.RepositoryLink is not { HasSuccessfulSync: true })
         {
             return Result.Failure<AssignTaskResult>(ProjectErrors.RepositoryNotSynced);

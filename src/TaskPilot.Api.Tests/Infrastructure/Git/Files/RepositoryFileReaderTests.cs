@@ -69,6 +69,22 @@ public sealed class RepositoryFileReaderTests : IDisposable
     }
 
     [Fact]
+    public async Task FileReaderReadsTheBaseCommitFromThePreviousCloneAfterASync()
+    {
+        var sha = _fixture.Commit("main", ("README", "base")); Sync(sha);
+        using var synced = new BareRepositoryFixture();
+        var head = synced.Commit("main", ("README", "newer")); Sync(head);
+        _locator.Path = synced.Path;
+        Assert.Equal(ProjectErrors.RepositoryNotSynced, (await _reader.ReadAsync(_project.Id, sha, ["README"], 100, default)).Error);
+
+        _locator.Previous = _fixture.Path;
+
+        Assert.Equal("base", (await _reader.ReadAsync(_project.Id, sha, ["README"], 100, default)).Value.Single().Content);
+        Assert.Equal("newer", (await _reader.ReadAsync(_project.Id, head, ["README"], 100, default)).Value.Single().Content);
+        Assert.Equal(head, (await _reader.ResolveBaseAsync(_project.Id, null, default)).Value.Commit);
+    }
+
+    [Fact]
     public async Task FileReaderReadMissingPathMissing()
     {
         var sha = _fixture.Commit("main", ("README", "hello")); Sync(sha);
@@ -142,6 +158,9 @@ public sealed class RepositoryFileReaderTests : IDisposable
         public string? Path { get; set; }
         public bool TryGetClonePath(ProjectId projectId, RepositoryLinkId linkId, [MaybeNullWhen(false)] out string path)
         { path = Path; return Path is not null; }
+        public string? Previous { get; set; }
+        public bool TryGetPreviousClonePath(ProjectId projectId, RepositoryLinkId linkId, [MaybeNullWhen(false)] out string path)
+        { path = Previous; return Previous is not null; }
     }
 
     private sealed class FakeProjects(Project project) : IProjectRepository

@@ -37,6 +37,9 @@ bare clone of the remote branches into `<Git__ClonesRoot>/<projectId>/<linkId>.n
 default branch and a capped snapshot of branch names, commit ids, and dates so the API can serve branch listings without
 mounting the clone volume.
 
+The replaced clone stays as `<linkId>.old` when the sync moved a branch, so a pipeline run that started before the sync still finds its base
+commit (ADR 0160). Only one is kept, and it is deleted with the link, on a new address and on "Repository too large".
+
 ## Sync when a task is done
 
 Besides link, update and "Sync now", every move of a task into Done queues a sync of the project's repository: work that was just

@@ -124,7 +124,7 @@ Status is `Accepted`, `Proposed` (awaiting confirmation by Pablo) or `Superseded
 | [0104](0104-repository-sync-queue-and-messages.md) | Repository sync queue and messages | Accepted |
 | [0105](0105-repository-access-ports.md) | Repository access ports | Accepted |
 | [0106](0106-repository-api-operations.md) | Repository API operations | Accepted (amended by [0159](0159-post-commit-messages-of-in-process-handlers.md)) |
-| [0107](0107-repository-clone-store-and-sync-worker.md) | Repository clone store and sync worker | Accepted |
+| [0107](0107-repository-clone-store-and-sync-worker.md) | Repository clone store and sync worker | Accepted (previous clone kept, [0160](0160-every-move-to-done-queues-a-repository-sync.md)) |
 | [0108](0108-repository-network-safety.md) | Repository network safety | Accepted |
 | [0109](0109-repository-context-provider.md) | Repository context provider | Accepted |
 | [0110](0110-git-clone-runtime-and-security.md) | Git clone runtime and security | Accepted |

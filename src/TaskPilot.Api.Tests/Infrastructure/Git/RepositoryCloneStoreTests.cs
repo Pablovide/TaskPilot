@@ -220,6 +220,92 @@ public sealed class RepositoryCloneStoreTests : IDisposable
         Assert.False(Directory.Exists(harness.PathOf(target)));
     }
 
+    // A run keeps reading the commit it started on, although the branch moved and other syncs followed (done-sync R2-01).
+    [Fact]
+    public async Task ASyncThatMovedABranchKeepsTheReplacedCloneAsThePreviousOne()
+    {
+        using var moving = new SourceRepository();
+        moving.Write("a.txt", "one\n");
+        var first = moving.Commit("one");
+        var store = harness.Store();
+        var target = harness.Target();
+        await store.SyncFromAsync(target, moving.Path, CancellationToken.None);
+        Assert.False(store.TryGetPreviousClonePath(target.ProjectId, target.RepositoryLinkId, out _));
+
+        var second = Rewrite(moving);
+        await store.SyncFromAsync(target, moving.Path, CancellationToken.None);
+        // Nothing new on the remote: the previous clone stays.
+        await store.SyncFromAsync(target, moving.Path, CancellationToken.None);
+
+        Assert.True(store.TryGetClonePath(target.ProjectId, target.RepositoryLinkId, out var current));
+        Assert.True(store.TryGetPreviousClonePath(target.ProjectId, target.RepositoryLinkId, out var previous));
+        Assert.Equal((false, true), (Has(current, first), Has(current, second)));
+        Assert.True(Has(previous, first));
+
+        // Only one is kept.
+        Rewrite(moving);
+        await store.SyncFromAsync(target, moving.Path, CancellationToken.None);
+        Assert.True(store.TryGetPreviousClonePath(target.ProjectId, target.RepositoryLinkId, out previous));
+        Assert.Equal((false, true), (Has(previous, first), Has(previous, second)));
+        Assert.Equal(2, Directory.GetDirectories(Path.GetDirectoryName(current)!).Length);
+    }
+
+    [Theory]
+    [InlineData("delete")]
+    [InlineData("new address")]
+    [InlineData("too large")]
+    public async Task ThePreviousCloneGoesWithTheCurrentOne(string cause)
+    {
+        using var moving = new SourceRepository();
+        moving.Write("a.txt", "one\n");
+        moving.Commit("one");
+        var store = harness.Store(maxSizeMB: 1);
+        var target = harness.Target();
+        await store.SyncFromAsync(target, moving.Path, CancellationToken.None);
+        Rewrite(moving);
+        await store.SyncFromAsync(target, moving.Path, CancellationToken.None);
+        Assert.True(store.TryGetPreviousClonePath(target.ProjectId, target.RepositoryLinkId, out _));
+
+        if (cause == "delete")
+        {
+            await store.DeleteAsync(target.ProjectId, target.RepositoryLinkId, CancellationToken.None);
+        }
+        else if (cause == "new address")
+        {
+            await store.SyncFromAsync(target, source.Path, CancellationToken.None);
+        }
+        else
+        {
+            moving.Write("big.bin", RandomNumberGenerator.GetBytes(3 * 1024 * 1024));
+            moving.Commit("big file");
+            await store.SyncFromAsync(target, moving.Path, CancellationToken.None);
+        }
+
+        Assert.False(store.TryGetPreviousClonePath(target.ProjectId, target.RepositoryLinkId, out _));
+        Assert.False(Directory.Exists(harness.PathOf(target) + ".old"));
+    }
+
+    /// <summary>Points main at a commit without parents: a clone made afterwards does not have the earlier commit.</summary>
+    private static string Rewrite(SourceRepository repository)
+    {
+        using var open = repository.Open();
+        var author = new Signature("Test", "test@example.invalid", new DateTimeOffset(2026, 2, 1, 12, 0, 0, TimeSpan.Zero));
+        var commit = open.ObjectDatabase.CreateCommit(author, author, Guid.NewGuid().ToString("N"), open.Head.Tip.Tree, [], false);
+        var replaced = open.Head.Tip.Sha;
+        open.Refs.UpdateTarget(open.Refs["refs/heads/main"], commit.Id);
+        // A clone of a path copies every object, reachable or not; the depth-1 clone of production does not get this one.
+        var loose = Path.Combine(open.Info.Path, "objects", replaced[..2], replaced[2..]);
+        File.SetAttributes(loose, FileAttributes.Normal);
+        File.Delete(loose);
+        return commit.Sha;
+    }
+
+    private static bool Has(string path, string sha)
+    {
+        using var repository = new Repository(path);
+        return repository.Lookup<Commit>(sha) is not null;
+    }
+
     [Fact]
     public async Task ANewAddressRecreatesTheClone()
     {

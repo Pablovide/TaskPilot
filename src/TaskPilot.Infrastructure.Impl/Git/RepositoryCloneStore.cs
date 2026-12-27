@@ -26,7 +26,8 @@ internal sealed partial class RepositoryCloneStore(
     ILogger<RepositoryCloneStore> logger) : IRepositoryCloneStore, IRepositoryCloneLocator
 {
     private const string StagingSuffix = ".new";
-    private const string RetiredSuffix = ".old";
+    private const string RetiredSuffix = ".drop";
+    private const string PreviousSuffix = ".old";
     private const string RemoteName = "origin";
     private const string RemoteBranchPrefix = "refs/remotes/origin/";
 
@@ -36,11 +37,16 @@ internal sealed partial class RepositoryCloneStore(
     /// <summary>The transport of https remotes; tests replace it to answer without a network.</summary>
     internal Func<HttpMessageHandler> CreateHttpHandler { get; init; } = new PinnedConnector(resolver).CreateHandler;
 
-    public bool TryGetClonePath(ProjectId projectId, RepositoryLinkId linkId, [MaybeNullWhen(false)] out string path)
+    public bool TryGetClonePath(ProjectId projectId, RepositoryLinkId linkId, [MaybeNullWhen(false)] out string path) =>
+        TryGetValid(PathOf(projectId, linkId), out path);
+
+    public bool TryGetPreviousClonePath(ProjectId projectId, RepositoryLinkId linkId, [MaybeNullWhen(false)] out string path) =>
+        TryGetValid(PathOf(projectId, linkId) + PreviousSuffix, out path);
+
+    private static bool TryGetValid(string candidate, [MaybeNullWhen(false)] out string path)
     {
         // The reader of the clone gets the same process settings as the writer, before libgit2 opens anything.
         GitRuntime.Initialize();
-        var candidate = PathOf(projectId, linkId);
         path = Directory.Exists(candidate) && Repository.IsValid(candidate) ? candidate : null;
         return path is not null;
     }
@@ -86,6 +92,7 @@ internal sealed partial class RepositoryCloneStore(
             var path = PathOf(projectId, repositoryLinkId);
             CloneDirectory.Delete(path + StagingSuffix);
             CloneDirectory.Delete(path + RetiredSuffix);
+            CloneDirectory.Delete(path + PreviousSuffix);
             CloneDirectory.Delete(path);
 
             var project = new DirectoryInfo(ProjectPath(projectId));
@@ -113,6 +120,8 @@ internal sealed partial class RepositoryCloneStore(
     // shallow fetch into an existing clone cannot be tested without a live server (the local transport has no shallow
     // support). So a clone never grows with old history, never mixes two remotes (C12) and never inherits a stale lock file,
     // and a failed sync leaves the clone of the last success untouched. Cost: each sync downloads the branch tips again.
+    // DECISION (done-sync review 2 R2-01, ADR 0160): the replaced clone stays as the previous one, because a depth-1 clone of a moved
+    // branch no longer has the commit a running pipeline is based on. A sync that moved no branch does not push it out.
     private async Task<Result<RepositorySyncOutcome>> ReplaceCloneAsync(
         RepositorySyncTarget target, string remote, CancellationToken cancellationToken)
     {
@@ -126,6 +135,7 @@ internal sealed partial class RepositoryCloneStore(
         if (Directory.Exists(path) && !IsCloneOf(path, remote))
         {
             CloneDirectory.Delete(path);
+            CloneDirectory.Delete(path + PreviousSuffix);
         }
 
         Directory.CreateDirectory(ProjectPath(target.ProjectId));
@@ -148,12 +158,20 @@ internal sealed partial class RepositoryCloneStore(
                 return Fail(target, RepositorySyncFailure.DefaultBranchNotFound);
             }
 
-            if (Directory.Exists(path))
+            var replaced = Directory.Exists(path);
+            var moved = replaced && !ReadTips(path).SetEquals(ReadTips(staging));
+            if (replaced)
             {
                 Directory.Move(path, path + RetiredSuffix);
             }
 
             Directory.Move(staging, path);
+            if (moved)
+            {
+                CloneDirectory.Delete(path + PreviousSuffix);
+                Directory.Move(path + RetiredSuffix, path + PreviousSuffix);
+            }
+
             CloneDirectory.Delete(path + RetiredSuffix);
             return Result.Success(new RepositorySyncOutcome(snapshot.Head, size, snapshot.Branches));
         }
@@ -168,7 +186,9 @@ internal sealed partial class RepositoryCloneStore(
         // A repository over the limit may not stay on disk at all (G5), not even as the clone of an earlier, smaller state.
         if (reason == RepositorySyncFailure.RepositoryTooLarge)
         {
-            CloneDirectory.Delete(PathOf(target.ProjectId, target.RepositoryLinkId));
+            var path = PathOf(target.ProjectId, target.RepositoryLinkId);
+            CloneDirectory.Delete(path);
+            CloneDirectory.Delete(path + PreviousSuffix);
         }
 
         return Result.Failure<RepositorySyncOutcome>(RepositorySyncFailures.ToError(reason));
@@ -276,6 +296,13 @@ internal sealed partial class RepositoryCloneStore(
 
         using var repository = new Repository(path);
         return string.Equals(repository.Network.Remotes[RemoteName]?.Url, remote, StringComparison.Ordinal);
+    }
+
+    /// <summary>Every remote branch with the id it points to.</summary>
+    private static HashSet<(string Name, string Target)> ReadTips(string path)
+    {
+        using var repository = new Repository(path);
+        return repository.Refs.FromGlob(RemoteBranchPrefix + "*").Select(r => (r.CanonicalName, r.TargetIdentifier)).ToHashSet();
     }
 
     /// <summary>Strips what the clone has beyond the remote branches and reads them; null without the default branch.</summary>

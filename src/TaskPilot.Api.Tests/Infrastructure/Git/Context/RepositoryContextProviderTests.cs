@@ -149,6 +149,9 @@ public sealed class RepositoryContextProviderTests : IDisposable
             path = Path;
             return path is not null;
         }
+
+        public bool TryGetPreviousClonePath(ProjectId projectId, RepositoryLinkId linkId, [MaybeNullWhen(false)] out string path) =>
+            throw new NotSupportedException();
     }
 
     // The provider only reads: every other member fails the test if it is called.
