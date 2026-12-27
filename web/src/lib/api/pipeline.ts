@@ -1,7 +1,7 @@
 // Pure helpers of the agent pipeline UI (tasks 3.7/3.8, P10, C20, C21, C26). No React, no DOM, never throws: WS5 unit-tests
 // them in the e2e logic specs (ws4-report.md lists the functions).
 
-import { COMMIT_NOT_SYNCED_TEXT, DELIVERY_IN_PROGRESS_TEXT, type NewRunBlockerCode } from "./delivery";
+import { COMMIT_NOT_SYNCED_CODE, COMMIT_NOT_SYNCED_TEXT, DELIVERY_IN_PROGRESS_TEXT, type NewRunBlockerCode } from "./delivery";
 import type {
   AgentRun,
   AgentRunStage,
@@ -333,6 +333,8 @@ export interface HandoverCheckInput {
   blocked: boolean;
   /** C6: what `newRunBlocker` says; null or undefined = nothing. */
   delivery?: NewRunBlockerCode | null;
+  /** What `notSyncedText` says; replaces the general text of that code. */
+  notSyncedText?: string;
   /** Any Queued or Running run of the task. */
   hasActiveRun: boolean;
 }
@@ -364,7 +366,10 @@ export function handoverBlockers(input: HandoverCheckInput): HandoverBlocker[] {
   if (input.taskStatus !== "ToDo" && input.taskStatus !== "Doing") codes.push("Tasks.AgentHandoverNotAllowed");
   if (input.blocked) codes.push("Tasks.Blocked");
   if (input.hasActiveRun) codes.push("Agents.RunAlreadyActive");
-  return codes.map((code) => ({ code, text: HANDOVER_BLOCKER_TEXT[code] }));
+  return codes.map((code) => ({
+    code,
+    text: (code === COMMIT_NOT_SYNCED_CODE && input.notSyncedText) || HANDOVER_BLOCKER_TEXT[code],
+  }));
 }
 
 /** Badge tone of a summary outcome. */

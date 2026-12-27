@@ -87,14 +87,36 @@ export function deliveryRetryDisabledReason(context: DeliveryRetryContext): stri
 /** The server sends the commit only once it is on the remote. */
 export const hasPushedCommit = (delivery: Pick<AgentRunDelivery, "commitSha"> | null | undefined): boolean => !!delivery?.commitSha;
 
+/** "Run the agent again" for a succeeded run: it has no Retry, and the dialog offers the agent only for a task a person has. */
+export const RUN_AGAIN_STEPS = "Move the task to Doing, reassign it to a person, then hand it over to the agent again.";
+export const COMMIT_MAY_HAVE_ARRIVED = "The commit may have arrived in the repository: “Retry delivery” finds out.";
+
+const LOST_ANSWER_CODES: ReadonlySet<unknown> = new Set<AgentDeliveryFailure>(["TimedOut", "NetworkError", "Interrupted"]);
+
+/** Failed without an answer: the server knows no pushed commit, but the repository may have it (CB-2). */
+export const mayHavePushedCommit = (delivery: Pick<AgentRunDelivery, "commitSha" | "status" | "failureCode">): boolean =>
+  delivery.status === "Failed" && !hasPushedCommit(delivery) && LOST_ANSWER_CODES.has(delivery.failureCode);
+
+/**
+ * The run whose delivery is shown beside the newest pipeline run when that one has none (CB-6): the newest delivery of the task, the
+ * only one the server retries. `runs` is newest first.
+ */
+export function earlierDeliveryRun<T extends Pick<AgentRun, "id" | "delivery">>(runs: readonly T[] | undefined, newest: Pick<AgentRun, "id" | "delivery"> | null): T | null {
+  if (!newest || newest.delivery) return null;
+  return runs?.find((r) => r.id !== newest.id && r.delivery) ?? null;
+}
+
 export interface DeliveryView {
   label: string;
   tone: "neutral" | "agent" | "success" | "warning" | "danger";
   text: string;
 }
 
-/** The delivery line of the run panel and of the proposal. */
-export function describeDelivery(delivery: Pick<AgentRunDelivery, "status" | "failureCode" | "pullRequestNumber" | "pullRequestUrl">): DeliveryView {
+/** The delivery line of the run panel and of the proposal. `earlierRun`: a newer run exists, so the steps to run again do not apply. */
+export function describeDelivery(
+  delivery: Pick<AgentRunDelivery, "status" | "failureCode" | "commitSha" | "pullRequestNumber" | "pullRequestUrl">,
+  earlierRun = false,
+): DeliveryView {
   switch (delivery.status) {
     case "Pending":
       return { label: "Delivering", tone: "agent", text: "Pushing the commit to the repository." };
@@ -107,9 +129,9 @@ export function describeDelivery(delivery: Pick<AgentRunDelivery, "status" | "fa
         ? { label: "Delivered", tone: "success", text: "Review and merge the change in the pull request." }
         : { label: "Delivered", tone: "success", text: "Pushed. TaskPilot cannot open pull requests on this host: open one there." };
     case "Conflict":
-      return { label: "Conflict", tone: "warning", text: deliveryFailureText(delivery.failureCode ?? "BranchMoved") };
+      return { label: "Conflict", tone: "warning", text: `${deliveryFailureText(delivery.failureCode ?? "BranchMoved")}${earlierRun ? "" : ` ${RUN_AGAIN_STEPS}`}` };
     case "Failed":
-      return { label: "Failed", tone: "danger", text: deliveryFailureText(delivery.failureCode) };
+      return { label: "Failed", tone: "danger", text: `${deliveryFailureText(delivery.failureCode)}${mayHavePushedCommit(delivery) ? ` ${COMMIT_MAY_HAVE_ARRIVED}` : ""}` };
     default:
       return { label: "Unknown", tone: "neutral", text: "This page does not know the state of the delivery. Reload the page." };
   }
@@ -119,6 +141,7 @@ export function describeDelivery(delivery: Pick<AgentRunDelivery, "status" | "fa
 export function proposalNote(delivery: Pick<AgentRunDelivery, "commitSha" | "status" | "failureCode"> | null | undefined): string {
   if (!delivery) return "Applying the patch to the repository is done by a human.";
   if (hasPushedCommit(delivery)) return "The agent pushed this change. The patch stays available as a download.";
+  if (mayHavePushedCommit(delivery)) return `${COMMIT_MAY_HAVE_ARRIVED} The patch stays available as a download.`;
   return isDeliveryOpen(delivery) ? "The agent is delivering this change to the repository." : "This change has no pushed commit. You can apply the patch yourself.";
 }
 
@@ -247,9 +270,27 @@ export function handoverDeliveryText(link: PushLink | null | undefined, branch: 
 
 export const DELIVERY_IN_PROGRESS_TEXT = "The changes of the last agent run are still being delivered. Wait until the delivery ends.";
 export const COMMIT_NOT_SYNCED_TEXT = "The repository is syncing the last agent commit.";
+/** The same refusal after a Conflict: the commits it waits for are not the agent's (CB-1). */
+export const CONFLICT_NOT_SYNCED_TEXT = "The repository is syncing the latest changes of the branch.";
 export const COMMIT_NOT_SYNCED_CODE = "Agents.DeliveredCommitNotSynced";
 
 export type NewRunBlockerCode = "Agents.DeliveryInProgress" | typeof COMMIT_NOT_SYNCED_CODE;
+
+type SyncedLink = Pick<RepositoryLink, "lastSyncedAt">;
+type RunDeliveries = readonly Pick<AgentRun, "delivery">[] | undefined;
+
+const changedAfterSync = (delivery: AgentRunDelivery, link: SyncedLink): boolean =>
+  new Date(delivery.updatedAt).getTime() > (link.lastSyncedAt ? new Date(link.lastSyncedAt).getTime() : 0);
+
+/** The task's newest delivery when it ended as a Conflict that no sync has followed yet. `runs` is newest first. */
+function unsyncedConflict(link: SyncedLink, runs: RunDeliveries): AgentRunDelivery | undefined {
+  const latest = runs?.find((r) => r.delivery)?.delivery;
+  return latest?.status === "Conflict" && changedAfterSync(latest, link) ? latest : undefined;
+}
+
+/** Why `Agents.DeliveredCommitNotSynced` refuses: the sync after a Conflict, or the one after a push. */
+export const notSyncedText = (link: SyncedLink | null | undefined, runs: RunDeliveries): string =>
+  link && unsyncedConflict(link, runs) ? CONFLICT_NOT_SYNCED_TEXT : COMMIT_NOT_SYNCED_TEXT;
 
 /**
  * C6 for a new run on `branch`, as far as the page can tell; the server answers the same codes as 409.
@@ -260,7 +301,7 @@ export function newRunBlocker(
   link: Pick<RepositoryLink, "allowAgentPush" | "syncStatus" | "lastSyncedAt"> | null | undefined,
   branch: string | null | undefined,
   /** The task's runs, newest first. */
-  runs: readonly Pick<AgentRun, "delivery">[] | undefined,
+  runs: RunDeliveries,
   now: number = Date.now(),
 ): NewRunBlockerCode | null {
   if (!link?.allowAgentPush) return null;
@@ -268,8 +309,9 @@ export function newRunBlocker(
   const latest = deliveries[0];
   if (latest && isDeliveryOpen(latest) && !isStale(latest, now)) return "Agents.DeliveryInProgress";
   if (link.syncStatus !== "Queued" && link.syncStatus !== "Syncing") return null;
-  const synced = link.lastSyncedAt ? new Date(link.lastSyncedAt).getTime() : 0;
-  const unsynced = deliveries.some((d) => hasPushedCommit(d) && d.branch === branch?.trim() && new Date(d.updatedAt).getTime() > synced);
+  const name = branch?.trim();
+  const conflict = unsyncedConflict(link, runs);
+  const unsynced = deliveries.some((d) => (hasPushedCommit(d) || d === conflict) && d.branch === name && changedAfterSync(d, link));
   return unsynced ? COMMIT_NOT_SYNCED_CODE : null;
 }
 
