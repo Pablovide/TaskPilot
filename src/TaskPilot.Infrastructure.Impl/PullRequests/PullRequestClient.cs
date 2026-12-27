@@ -186,8 +186,9 @@ internal sealed partial class PullRequestClient(
             return Adapters.Single(adapter => adapter.Vendor == testApi.Vendor);
         }
 
-        return Adapters.FirstOrDefault(adapter =>
-            string.Equals(adapter.HostName, repository.Value.IdnHost, StringComparison.OrdinalIgnoreCase));
+        // Another port is another service, and the token of the link belongs only to that one.
+        return Adapters.FirstOrDefault(adapter => repository.Value.IsDefaultPort
+            && string.Equals(adapter.HostName, repository.Value.IdnHost, StringComparison.OrdinalIgnoreCase));
     }
 
     private HttpClient CreateClient(IPullRequestAdapter adapter, GitHostApi? testApi) => new(
@@ -371,8 +372,9 @@ internal sealed partial class PullRequestClient(
 
             return (default, response.StatusCode switch
             {
-                HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => AgentDeliveryFailure.PullRequestPermissionDenied,
-                HttpStatusCode.NotFound => AgentDeliveryFailure.RepositoryNotFound,
+                // The push has just worked, so the repository exists: a host answers 404 when the token may not see its pull requests.
+                HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.NotFound
+                    => AgentDeliveryFailure.PullRequestPermissionDenied,
                 HttpStatusCode.Conflict or HttpStatusCode.UnprocessableEntity => AgentDeliveryFailure.PullRequestRejected,
                 _ when (int)response.StatusCode >= 500 => AgentDeliveryFailure.PullRequestUnavailable,
                 _ => AgentDeliveryFailure.PullRequestRejected,
@@ -451,7 +453,9 @@ internal sealed partial class PullRequestClient(
             && response.Headers.TryGetValues("x-ratelimit-remaining", out var remaining)
             && remaining.SingleOrDefault() == "0"
             && response.Headers.TryGetValues("x-ratelimit-reset", out var reset)
-            && long.TryParse(reset.SingleOrDefault(), out var epoch))
+            && long.TryParse(reset.SingleOrDefault(), out var epoch)
+            && epoch >= 0
+            && epoch <= DateTimeOffset.MaxValue.ToUnixTimeSeconds())
         {
             return DateTimeOffset.FromUnixTimeSeconds(epoch) - DateTimeOffset.UtcNow;
         }

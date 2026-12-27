@@ -33,6 +33,12 @@ public sealed class RepositoryLink : Entity<RepositoryLinkId>
 
     public BranchName DefaultBranch { get; private set; }
 
+    /// <summary>
+    /// The branch that HEAD of the remote named at the last successful sync (SA-2, ADR 0168). <see cref="DefaultBranch"/> is what a
+    /// person typed and can be another one. Null when the remote did not say it, and until the first sync that reads it.
+    /// </summary>
+    public BranchName? RemoteDefaultBranch { get; private set; }
+
     public EncryptedSecret? Credential { get; private set; }
 
     /// <summary>
@@ -65,6 +71,13 @@ public sealed class RepositoryLink : Entity<RepositoryLinkId>
 
     /// <summary>True when a clone and a branch snapshot of this URL exist; a later failed sync keeps them (C7).</summary>
     public bool HasSuccessfulSync => LastSyncedAt is not null;
+
+    /// <summary>True for the default branch of the link and for the one of the remote itself: agents push to neither.</summary>
+    public bool IsDefaultBranch(BranchName branch)
+    {
+        ArgumentNullException.ThrowIfNull(branch);
+        return branch == DefaultBranch || branch == RemoteDefaultBranch;
+    }
 
     /// <summary>
     /// True when the link has been <c>Queued</c> or <c>Syncing</c> for longer than <paramref name="staleAfter"/>: its message
@@ -115,6 +128,7 @@ public sealed class RepositoryLink : Entity<RepositoryLinkId>
             LastSyncedAt = null;
             LastSyncError = null;
             HeadCommit = null;
+            RemoteDefaultBranch = null;
             RepositorySizeBytes = null;
             _branches.Clear();
         }
@@ -146,7 +160,11 @@ public sealed class RepositoryLink : Entity<RepositoryLinkId>
     }
 
     internal SyncTransition RecordSyncSucceeded(
-        CommitSha headCommit, long sizeBytes, IReadOnlyCollection<RepositoryBranch> branches, DateTimeOffset now)
+        CommitSha headCommit,
+        long sizeBytes,
+        IReadOnlyCollection<RepositoryBranch> branches,
+        DateTimeOffset now,
+        BranchName? remoteDefaultBranch)
     {
         if (SyncStatus != SyncStatus.Syncing)
         {
@@ -158,6 +176,7 @@ public sealed class RepositoryLink : Entity<RepositoryLinkId>
         LastSyncedAt = now;
         LastSyncError = null;
         HeadCommit = headCommit;
+        RemoteDefaultBranch = remoteDefaultBranch;
         RepositorySizeBytes = sizeBytes;
         ReplaceBranches(branches);
         return SyncTransition.Applied;

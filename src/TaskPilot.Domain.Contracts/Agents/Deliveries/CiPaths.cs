@@ -6,11 +6,18 @@ namespace TaskPilot.Domain.Agents.Deliveries;
 /// </summary>
 public static class CiPaths
 {
-    private static readonly string[] Folders = [".github", ".gitlab"];
+    private static readonly string[] Folders = [".github", ".gitlab", ".circleci", ".buildkite", ".woodpecker"];
 
-    private static readonly string[] Files = [".gitlab-ci.yml", "bitbucket-pipelines.yml"];
+    // The three hosts first, then the well-known files of other services that build on a push (SA-6).
+    // DECISION: with the .yaml spelling where the service has one; without it the rule would be passed by renaming.
+    private static readonly string[] Files =
+    [
+        ".gitlab-ci.yml", "bitbucket-pipelines.yml",
+        ".travis.yml", "Jenkinsfile", "azure-pipelines.yml", "azure-pipelines.yaml", ".drone.yml", ".drone.yaml",
+        ".woodpecker.yml", ".woodpecker.yaml", "appveyor.yml", ".appveyor.yml",
+    ];
 
-    /// <summary>True for a path with a segment <c>.github</c> or <c>.gitlab</c>, or whose file name is a CI file.</summary>
+    /// <summary>True for a path with a segment that is a CI folder, or whose file name is a CI file.</summary>
     public static bool IsCiFile(string path)
     {
         ArgumentNullException.ThrowIfNull(path);

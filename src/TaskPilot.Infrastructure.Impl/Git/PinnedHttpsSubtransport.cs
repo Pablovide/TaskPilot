@@ -180,6 +180,10 @@ internal sealed class PinnedHttpsSubtransport : RpcSmartSubtransport
             {
                 response = transport.Send(session, remote, baseAddress, advertisement, request.WrittenSpan.ToArray());
                 answer = response.Content.ReadAsStream(session.CancellationToken);
+                if (advertisement)
+                {
+                    session.StartAdvertisement();
+                }
             }
 
             var buffer = new byte[(int)Math.Min(length, ChunkSize)];
@@ -196,6 +200,11 @@ internal sealed class PinnedHttpsSubtransport : RpcSmartSubtransport
             if (!session.Accept(read))
             {
                 throw new InvalidOperationException(RepositorySyncFailures.RepositoryTooLarge);
+            }
+
+            if (advertisement)
+            {
+                session.KeepAdvertisement(buffer.AsSpan(0, read));
             }
 
             dataStream.Write(buffer, 0, read);

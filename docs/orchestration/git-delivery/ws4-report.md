@@ -85,7 +85,46 @@ reader, touch input.
 - The unlinked state now says "TaskPilot only clones it, unless you allow agents to push."
 - The settings help also says that an old address that redirects cannot be pushed to (request of the spike report).
 
+## Review fixes
+
+Findings of `review-correctness.md`, after a local merge of `feat/git-delivery` (`a23a469`). Web only.
+
+- **CB-1.** The Conflict line keeps the sentence of G8 and adds: "Move the task to Doing, reassign it to a person, then hand it over to the
+  agent again." While the sync after the conflict is queued or running, the dialog and "Retry" refuse with "The repository is syncing the
+  latest changes of the branch." and show its state, before submitting and after the server's 409.
+- **CB-2.** For Failed with `TimedOut`, `NetworkError` or `Interrupted`, line and proposal say "The commit may have arrived in the repository:
+  “Retry delivery” finds out." "Download patch" and the `git apply` command stay.
+- **CB-6.** When the newest pipeline run has no delivery, the panel shows the newest delivery of the task, with "Earlier run, started <time>"
+  and its own "Retry delivery". That run is polled, so the retry is followed to its end.
+- **CB-11.** Accepted, no change.
+
+Decisions:
+- "Reassign it to a person" is part of the CB-1 text because the task stays with the agent after a succeeded run, and the dialog offers the agent
+  only for a task that a person has. The steps are left out for an earlier run: there the newest run has its own way on.
+- The page refuses by itself after a Conflict only on the same branch, and leaves another branch to the server. The API contract does not say
+  which one the server compares. The text of the 409 is right in both cases.
+
+Tests added: `CB-1: after a conflict a new run waits for the sync, and the reason does not name an agent commit`; `CB-2: without an answer of the
+repository nothing claims that there is no pushed commit`; `CB-6: the newest delivery of the task is shown when the newest run has none`.
+Three existing cases changed, because they expected the old texts: `delivery line for each status`, `delivery line for the failure <code>` (the
+three codes of CB-2) and `git apply is shown only without a pushed commit` (now with `PermissionDenied`).
+
+| Command | Result |
+|---|---|
+| `npm run typecheck` | 0 errors |
+| `npm run lint` | 0 errors, 0 warnings |
+| `npm run build` | succeeded |
+| `logic.spec.ts`, throwaway config without the stack login | 196 passed |
+| browser check, production build, mocked API, 1440 and 1280 (throwaway script, removed) | 30 of 30 passed, no page error; the only console errors were two provoked 409s |
+
+**Not run:** the Playwright specs that need the stack, and the new server behaviour of CB-1, which another worker writes at the same time.
+
+Known limit: the page has no patch download for an earlier run, although some failure texts name it. The API has the patch
+(`DownloadAgentRunProposalPatch`); a button on that line would be a small addition.
+
 ## Requests outside owned files
+
+- WS5: remove the manual sync from the conflict test in `api-delivery.spec.ts` (CB-1). By reading, the text checks of `delivery-ui.spec.ts` still match.
 
 - WS5: when both sections are open, a task shows "Delivery" and "Retry delivery" twice. Scope locators to the region "Agent run" or
   "Change proposal".

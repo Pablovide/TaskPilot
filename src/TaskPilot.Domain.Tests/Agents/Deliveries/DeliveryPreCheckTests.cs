@@ -104,6 +104,106 @@ public sealed class DeliveryPreCheckTests
     }
 
     [Fact]
+    public async Task ANewRunWaitsForTheSyncAfterAConflict()
+    {
+        void Conflict(World w) => Ok(w.AddDelivery().MarkConflict(At.AddSeconds(1)));
+
+        await AssertBothAsync(AgentErrors.DeliveredCommitNotSynced, Conflict);
+        // A sync from before the conflict does not have the commit that moved the branch.
+        await AssertBothAsync(AgentErrors.DeliveredCommitNotSynced, w =>
+        {
+            Conflict(w);
+            w.Sync(At);
+        });
+        await AssertBothAsync(null, w =>
+        {
+            Conflict(w);
+            w.Sync(At.AddSeconds(2));
+        });
+    }
+
+    [Theory]
+    [InlineData("sync now")]
+    [InlineData("sync now after a lost sync")]
+    [InlineData("push off")]
+    [InlineData("new repository")]
+    public async Task AFailedSyncAfterAConflictLeavesAWayOut(string way)
+    {
+        var lost = way == "sync now after a lost sync";
+        void Locked(World w)
+        {
+            Ok(w.AddDelivery().MarkConflict(At.AddSeconds(1)));
+            if (lost)
+            {
+                // Its message never arrived: once the state is stale, "Sync now" is accepted again.
+                w.F.Project.MarkSyncQueued(w.F.Project.RepositoryLink!.Id, At.AddSeconds(1));
+                Assert.True(w.F.Project.RepositoryLink.IsSyncStale(Stale.AddSeconds(1), StaleAfter));
+            }
+            else
+            {
+                w.Sync(At.AddSeconds(2), succeeds: false);
+            }
+        }
+
+        await AssertBothAsync(AgentErrors.DeliveredCommitNotSynced, Locked);
+        await AssertBothAsync(null, w =>
+        {
+            Locked(w);
+            switch (way)
+            {
+                case "push off":
+                    w.SetPush(false);
+                    break;
+                case "new repository":
+                    w.F.RelinkWithoutSync();
+                    w.SetPush(true);
+                    w.Sync(At);
+                    break;
+                default:
+                    w.Sync(At.AddSeconds(3));
+                    break;
+            }
+        });
+    }
+
+    [Fact]
+    public async Task TheRemoteDefaultBranchIsRefusedEverywhere()
+    {
+        // The link says main, the remote says trunk. (The Worker is in DeliveryFlowTests.)
+        var known = BranchName.Create("trunk").Value;
+        foreach (var branch in new[] { "main", "trunk" })
+        {
+            var handover = new World();
+            handover.Sync(At, remoteDefault: known);
+            Assert.Equal(AgentErrors.WorkingBranchIsDefault, await handover.HandoverAsync(branch: branch));
+
+            var retry = new World();
+            retry.Sync(At, remoteDefault: known);
+            Assert.Equal(AgentErrors.WorkingBranchIsDefault, await retry.RetryRunAsync(branch: branch));
+        }
+
+        // Until a sync has read it, only the name of the link counts; and without agent push nothing is refused.
+        Assert.Null(await new World().HandoverAsync(branch: "trunk"));
+        var off = new World(push: false);
+        off.Sync(At, remoteDefault: known);
+        Assert.Null(await off.HandoverAsync(branch: "trunk"));
+    }
+
+    [Fact]
+    public async Task OnlyTheNewestDeliveryCanBeRetried()
+    {
+        var w = new World();
+        var (oldRun, old) = w.AddFailed();
+        var (newRun, _) = w.AddFailed(createdAt: At.AddMinutes(1));
+
+        Assert.Equal(AgentErrors.DeliveryNotRetryable, (await w.RetryDeliveryAsync(oldRun.Id)).Error);
+        Assert.Equal((AgentDeliveryStatus.Failed, 1), (old.Status, old.Attempt));
+        Assert.Empty(w.Messages.Deliveries);
+
+        Ok(await w.RetryDeliveryAsync(newRun.Id));
+    }
+
+    [Fact]
     public async Task ADeadDeliveryDoesNotLockTheTask()
     {
         await AssertBothAsync(null, w => w.AddDelivery(), Stale);
@@ -275,20 +375,20 @@ public sealed class DeliveryPreCheckTests
             Link.Url, Link.DefaultBranch, RepositoryCredentialUpdate.Replace(ProjectBuilder.Secret()), Role.Admin, [], allowed));
 
         /// <summary>A sync that ended at <paramref name="at"/>.</summary>
-        public void Sync(DateTimeOffset at, bool succeeds = true)
+        public void Sync(DateTimeOffset at, bool succeeds = true, BranchName? remoteDefault = null)
         {
             F.Project.MarkSyncStarted(Link.Id, at);
             var recorded = succeeds
-                ? F.Project.RecordSyncSucceeded(Link.Id, Base, 1, [], at)
+                ? F.Project.RecordSyncSucceeded(Link.Id, Base, 1, [], at, remoteDefault)
                 : F.Project.RecordSyncFailed(Link.Id, RepositorySyncFailure.NetworkError, at);
             Assert.Equal(SyncTransition.Applied, recorded);
         }
 
-        public AgentDelivery AddDelivery(AgentRunId? run = null, string branch = Branch)
+        public AgentDelivery AddDelivery(AgentRunId? run = null, string branch = Branch, DateTimeOffset? createdAt = null)
         {
             var delivery = AgentDelivery.Create(
-                run ?? AgentRunId.New(), F.Task.Id, F.Project.Id, Link.Id, BranchName.Create(branch).Value, Link.DefaultBranch, Base,
-                CommitSubject.Create("ALP-1", "Fix login").Value, At).Value;
+                run ?? AgentRunId.New(), F.Task.Id, F.Project.Id, Link.Id, Link.Url, BranchName.Create(branch).Value, Link.DefaultBranch, Base,
+                CommitSubject.Create("ALP-1", "Fix login").Value, createdAt ?? At).Value;
             F.Deliveries.Items.Add(delivery);
             return delivery;
         }
@@ -311,10 +411,10 @@ public sealed class DeliveryPreCheckTests
             return run;
         }
 
-        public (AgentRun Run, AgentDelivery Delivery) AddFailed()
+        public (AgentRun Run, AgentDelivery Delivery) AddFailed(DateTimeOffset? createdAt = null)
         {
             var run = AddFinishedRun();
-            var delivery = AddDelivery(run.Id);
+            var delivery = AddDelivery(run.Id, createdAt: createdAt);
             Ok(delivery.Fail(AgentDeliveryFailure.PermissionDenied, At));
             return (run, delivery);
         }

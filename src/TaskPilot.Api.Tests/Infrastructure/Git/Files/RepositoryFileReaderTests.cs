@@ -84,6 +84,26 @@ public sealed class RepositoryFileReaderTests : IDisposable
         Assert.Equal(head, (await _reader.ResolveBaseAsync(_project.Id, null, default)).Value.Commit);
     }
 
+    [Theory]
+    [InlineData(".git/config")]
+    [InlineData(".g\u200Cit/config")]
+    [InlineData("a/.gi\u200Dt/hooks/x")]
+    [InlineData("a\\.GIT .\\config")]
+    [InlineData(".git::$INDEX_ALLOCATION/config")]
+    [InlineData("GIT~1/config")]
+    public void PathsThatLookLikeDotGitAreRefused(string path) => Assert.False(RepositoryFileReader.ValidPath(path));
+
+    [Theory]
+    [InlineData("docs/\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645.md")]
+    [InlineData("\U0001F469\u200D\U0001F4BB/caf\u00E9.txt")]
+    [InlineData(".gitignore")]
+    public async Task FileReaderReadsOrdinaryNamesWithOtherUnicode(string path)
+    {
+        var sha = _fixture.Commit("main", (path, "hello")); Sync(sha);
+        var result = await _reader.ReadAsync(_project.Id, sha, [path], 100, default);
+        Assert.Equal((ReadStatus.Present, "hello"), (result.Value.Single().Status, result.Value.Single().Content));
+    }
+
     [Fact]
     public async Task FileReaderReadMissingPathMissing()
     {

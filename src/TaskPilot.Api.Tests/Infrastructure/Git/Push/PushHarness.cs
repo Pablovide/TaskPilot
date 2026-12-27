@@ -61,11 +61,15 @@ internal sealed class PushHarness : IAsyncDisposable
         return harness;
     }
 
+    /// <summary>The default branch that the last sync read from the remote.</summary>
+    public Domain.Common.ValueObjects.BranchName? RemoteDefault { get; private set; }
+
     public async Task SyncAsync()
     {
         var result = await Store.SyncAsync(SyncTarget, CancellationToken.None);
         Assert.True(result.IsSuccess, result.IsFailure ? result.Error.Description : null);
         Base = result.Value.HeadCommit;
+        RemoteDefault = result.Value.RemoteDefaultBranch;
     }
 
     public RepositoryWriter Writer(IGitHostConnections? connections = null, int timeoutSeconds = 60, string? email = null) => new(

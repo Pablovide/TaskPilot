@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Net;
 using TaskPilot.Domain.Projects.Projects;
 
@@ -13,6 +14,7 @@ internal sealed class GitFetchSession(HttpMessageInvoker http, long maxBytes, Ca
     [ThreadStatic]
     private static GitFetchSession? current;
 
+    private readonly ArrayBufferWriter<byte> advertisement = new();
     private long received;
 
     public static GitFetchSession? Current
@@ -27,6 +29,16 @@ internal sealed class GitFetchSession(HttpMessageInvoker http, long maxBytes, Ca
 
     /// <summary>The first business reason the fetch failed for, or null. It wins over whatever libgit2 then throws.</summary>
     public RepositorySyncFailure? Failure { get; private set; }
+
+    /// <summary>The start of the remote's advertisement, for <see cref="GitAdvertisement.DefaultBranch"/>.</summary>
+    public ReadOnlySpan<byte> Advertisement => advertisement.WrittenSpan;
+
+    /// <summary>Forgets the answer of an earlier request for the advertisement.</summary>
+    public void StartAdvertisement() => advertisement.ResetWrittenCount();
+
+    /// <summary>Keeps the first <see cref="GitAdvertisement.HeadLength"/> bytes of the advertisement.</summary>
+    public void KeepAdvertisement(ReadOnlySpan<byte> bytes) =>
+        advertisement.Write(bytes[..Math.Min(bytes.Length, GitAdvertisement.HeadLength - advertisement.WrittenCount)]);
 
     public void Fail(RepositorySyncFailure failure) => Failure ??= failure;
 

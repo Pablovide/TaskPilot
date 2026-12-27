@@ -165,7 +165,7 @@ internal sealed partial class RepositoryCloneStore(
         Directory.CreateDirectory(ProjectPath(target.ProjectId));
         try
         {
-            var failure = await CloneAsync(target, remote, staging, cancellationToken);
+            var (failure, remoteDefault) = await CloneAsync(target, remote, staging, cancellationToken);
             if (failure is { } reason)
             {
                 return Fail(target, reason);
@@ -197,7 +197,10 @@ internal sealed partial class RepositoryCloneStore(
             }
 
             CloneDirectory.Delete(path + RetiredSuffix);
-            return Result.Success(new RepositorySyncOutcome(snapshot.Head, size, snapshot.Branches));
+            return Result.Success(new RepositorySyncOutcome(snapshot.Head, size, snapshot.Branches)
+            {
+                RemoteDefaultBranch = remoteDefault,
+            });
         }
         finally
         {
@@ -218,8 +221,11 @@ internal sealed partial class RepositoryCloneStore(
         return Result.Failure<RepositorySyncOutcome>(RepositorySyncFailures.ToError(reason));
     }
 
-    /// <summary>Clones into <paramref name="destination"/>; null on success. Infrastructure problems throw.</summary>
-    private async Task<RepositorySyncFailure?> CloneAsync(
+    /// <summary>
+    /// Clones into <paramref name="destination"/>; no failure on success. Infrastructure problems throw. The default branch is what the
+    /// remote's advertisement says, because the clone's own HEAD may be a guess of libgit2 (SA-2); a local clone has none.
+    /// </summary>
+    private async Task<(RepositorySyncFailure? Failure, BranchName? RemoteDefault)> CloneAsync(
         RepositorySyncTarget target, string remote, string destination, CancellationToken cancellationToken)
     {
         // The timeout cancels the https requests themselves; the progress callbacks stop the work libgit2 does between them
@@ -281,7 +287,7 @@ internal sealed partial class RepositoryCloneStore(
             LogSyncFailed(reason, error?.GetType().Name ?? "none", target.ProjectId, target.RepositoryLinkId);
         }
 
-        return failure;
+        return (failure, GitAdvertisement.DefaultBranch(session.Advertisement));
     }
 
     // The statuses of an https remote are reported by the transport; this covers what libgit2 finds by itself.

@@ -124,7 +124,8 @@ internal static class GitPushRunner
     private static GitPushFailure Classify(GitPushSession session, Exception error) =>
         session.Failure
         ?? (session.CancellationToken.IsCancellationRequested ? GitPushFailure.TimedOut
-            : error is LibGit2SharpException && error.Data["libgit2.category"] is int category && RemoteCategories.Contains(category)
+            : session.Answered
+                || (error is LibGit2SharpException && error.Data["libgit2.category"] is int category && RemoteCategories.Contains(category))
                 ? GitPushFailure.NetworkError
                 : GitPushFailure.Local);
 }

@@ -80,6 +80,7 @@ internal sealed partial class RepositoryWriter(
         }
 
         // C4: known before anything is sent, so an attempt after a crash recognises its own commit. A failed save ends here.
+        // SA-3: under the lock and with nothing slow after it, so the caller can check here that the push is still allowed.
         await saveCommit(commit, cancellationToken);
 
         using var exchange = new Exchange(this, target, cancellationToken);
@@ -94,7 +95,8 @@ internal sealed partial class RepositoryWriter(
 
     // The rules of the domain once more, on what really arrives here (G3, G6).
     private AgentDeliveryFailure? Refusal(RepositoryPushRequest request) =>
-        request.Target.Branch == request.Target.DefaultBranch ? AgentDeliveryFailure.DefaultBranchRefused
+        request.Target.Branch == request.Target.DefaultBranch || request.Target.Branch == request.Target.RemoteDefaultBranch
+            ? AgentDeliveryFailure.DefaultBranchRefused
         : request.Changes.Any(change => CiPaths.IsCiFile(change.Path)) ? AgentDeliveryFailure.CiFileRefused
         : urlPolicy.EnsureAllowed(request.Target.Url).IsFailure ? AgentDeliveryFailure.HostNotAllowed
         : null;
@@ -129,7 +131,8 @@ internal sealed partial class RepositoryWriter(
     private static string MessageOf(RepositoryPushRequest request)
     {
         var message = $"{request.Subject.Value}\n\nAgent run: {request.AgentRunId.Value:D}\n";
-        var model = OneLine(request.Model ?? string.Empty, MaxModelLength);
+        // The name comes from the answer of the model endpoint, so it is data like the title.
+        var model = CommitSubject.BreakHostCommands(OneLine(request.Model ?? string.Empty, MaxModelLength));
         return model.Length == 0 ? message : $"{message}Model: {model}\n";
     }
 

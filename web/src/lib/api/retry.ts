@@ -1,5 +1,5 @@
 // Pure pre-checks of the manual retry buttons (F4, C9, C10). The server stays the authority and answers the same cases as 409.
-import { COMMIT_NOT_SYNCED_TEXT, DELIVERY_IN_PROGRESS_TEXT, defaultBranchError, newRunBlocker } from "./delivery";
+import { DELIVERY_IN_PROGRESS_TEXT, defaultBranchError, newRunBlocker, notSyncedText } from "./delivery";
 import type { AgentRun, AnalystQueueBlocker, Me, RefinementRound, RepositoryLink, Task } from "./types";
 
 export const RETRY_INSTRUCTION_MAX = 4000;
@@ -46,7 +46,7 @@ export function retryDisabledReason(
       return "The working branch is the default branch. Reassign the task to the agent with another branch.";
     }
     const blocker = newRunBlocker(link, task.workingBranch, runs);
-    if (blocker) return blocker === "Agents.DeliveryInProgress" ? DELIVERY_IN_PROGRESS_TEXT : COMMIT_NOT_SYNCED_TEXT;
+    if (blocker) return blocker === "Agents.DeliveryInProgress" ? DELIVERY_IN_PROGRESS_TEXT : notSyncedText(link, runs);
   }
   if (task.status !== "ToDo" && task.status !== "Doing" && task.status !== "Review") {
     return "Only a task in ToDo, Doing or Review can be retried.";

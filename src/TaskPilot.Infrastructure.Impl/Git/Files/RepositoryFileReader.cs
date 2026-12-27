@@ -99,5 +99,5 @@ internal sealed class RepositoryFileReader(IProjectRepository projects, IReposit
         // Path.IsPathRooted knows drive letters only on Windows; the Worker runs on Linux.
         && !(path.Length > 1 && char.IsAsciiLetter(path[0]) && path[1] == ':')
         && path.Split(['/', '\\'], StringSplitOptions.None).All(p => p.Length > 0 && p != "." && p != "..")
-        && !path.Replace('\\', '/').Split('/').Any(p => p.Equals(".git", StringComparison.OrdinalIgnoreCase));
+        && !GitFolderNames.IsIn(path);
 }

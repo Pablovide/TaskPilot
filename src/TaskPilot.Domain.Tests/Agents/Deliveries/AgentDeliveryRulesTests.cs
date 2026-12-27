@@ -129,21 +129,22 @@ public sealed class AgentDeliveryRulesTests
         var failed = Pending(link);
         Ok(failed.Fail(AgentDeliveryFailure.NetworkError, Now));
 
-        Ok(AgentDeliveryRules.CheckRetry(project, failed, false, Now, StaleAfter));
-        Assert.Equal(AgentErrors.RunAlreadyActive, AgentDeliveryRules.CheckRetry(project, failed, true, Now, StaleAfter).Error);
+        Ok(AgentDeliveryRules.CheckRetry(project, failed, failed, false, Now, StaleAfter));
+        Assert.Equal(AgentErrors.RunAlreadyActive, AgentDeliveryRules.CheckRetry(project, failed, failed, true, Now, StaleAfter).Error);
 
         var pushOff = Linked(push: false);
-        Assert.Equal(AgentErrors.PushNotEnabled, AgentDeliveryRules.CheckRetry(pushOff, failed, true, Now, StaleAfter).Error);
-        Assert.Equal(AgentErrors.PushNotEnabled, AgentDeliveryRules.CheckRetry(Linked(push: true), failed, false, Now, StaleAfter).Error);
-        Assert.Equal(AgentErrors.PushNotEnabled, AgentDeliveryRules.CheckRetry(ProjectBuilder.NewProject(), failed, false, Now, StaleAfter).Error);
+        Assert.Equal(AgentErrors.PushNotEnabled, AgentDeliveryRules.CheckRetry(pushOff, failed, failed, true, Now, StaleAfter).Error);
+        Assert.Equal(AgentErrors.PushNotEnabled, AgentDeliveryRules.CheckRetry(Linked(push: true), failed, failed, false, Now, StaleAfter).Error);
+        Assert.Equal(AgentErrors.PushNotEnabled, AgentDeliveryRules.CheckRetry(ProjectBuilder.NewProject(), failed, failed, false, Now, StaleAfter).Error);
 
         AgentDelivery?[] notRetryable = [null, Pending(link), Pushed(link), In(AgentDeliveryStatus.Delivered), In(AgentDeliveryStatus.Conflict)];
         Assert.All(notRetryable, d => Assert.Equal(
-            AgentErrors.DeliveryNotRetryable, AgentDeliveryRules.CheckRetry(pushOff, d, true, Now, StaleAfter).Error));
-        Ok(AgentDeliveryRules.CheckRetry(project, Pending(link), false, Now + StaleAfter + TimeSpan.FromSeconds(1), StaleAfter));
+            AgentErrors.DeliveryNotRetryable, AgentDeliveryRules.CheckRetry(pushOff, d, d, true, Now, StaleAfter).Error));
+        var stale = Pending(link);
+        Ok(AgentDeliveryRules.CheckRetry(project, stale, stale, false, Now + StaleAfter + TimeSpan.FromSeconds(1), StaleAfter));
 
         Ok(project.Archive());
-        Assert.Equal(ProjectErrors.Archived, AgentDeliveryRules.CheckRetry(project, null, true, Now, StaleAfter).Error);
+        Assert.Equal(ProjectErrors.Archived, AgentDeliveryRules.CheckRetry(project, null, null, true, Now, StaleAfter).Error);
     }
 
     [Fact]

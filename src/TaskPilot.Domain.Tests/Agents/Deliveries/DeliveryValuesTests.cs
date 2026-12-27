@@ -43,6 +43,20 @@ public sealed class DeliveryValuesTests
     [InlineData("sub/dir/Bitbucket-Pipelines.YML", true)]
     [InlineData(".github", true)]
     [InlineData("a\\.github\\workflows\\ci.yml", true)]
+    [InlineData(".circleci/config.yml", true)]
+    [InlineData("a/.Buildkite/pipeline.yml", true)]
+    [InlineData(".woodpecker/build.yaml", true)]
+    [InlineData(".travis.yml", true)]
+    [InlineData("sub/JENKINSFILE", true)]
+    [InlineData("azure-pipelines.yml", true)]
+    [InlineData("azure-pipelines.yaml", true)]
+    [InlineData(".drone.yml", true)]
+    [InlineData(".woodpecker.yml", true)]
+    [InlineData("AppVeyor.yml", true)]
+    [InlineData("a/.appveyor.yml", true)]
+    [InlineData("Jenkinsfile.md", false)]
+    [InlineData("CODEOWNERS", false)]
+    [InlineData(".gitmodules", false)]
     [InlineData("src/github/Client.cs", false)]
     [InlineData("docs/.github.md", false)]
     [InlineData(".gitlab-ci.yml.md", false)]
@@ -99,6 +113,39 @@ public sealed class DeliveryValuesTests
     }
 
     private static string Subject(string? title) => CommitSubject.Create("TP-1", title).Value.Value;
+
+    [Theory]
+    [InlineData("[skip ci] Add login", "TP-1: (skip ci) Add login")]
+    [InlineData("Add [ CI  Skip ]", "TP-1: Add ( CI Skip )")]
+    [InlineData("[no ci][skip actions][Actions-Skip]", "TP-1: (no ci)(skip actions)(Actions-Skip)")]
+    [InlineData("[[skip ci]]", "TP-1: [(skip ci)]")]
+    [InlineData("[sk\u200Bip ci] x", "TP-1: (skip ci) x")]
+    [InlineData("***NO_CI*** x", "TP-1: ***NO CI*** x")]
+    [InlineData("******no_ci****** x", "TP-1: ******no ci****** x")]
+    [InlineData("Skip-Checks : TRUE", "TP-1: Skip- Checks : TRUE")]
+    [InlineData("Fixes ABC-12", "TP-1: Fixes ABC- 12")]
+    [InlineData("closes: ABC-12, DEF-3 and GH-4", "TP-1: closes: ABC- 12, DEF- 3 and GH- 4")]
+    [InlineData("Fixes TP-1 and TP-12", "TP-1: Fixes TP-1 and TP- 12")]
+    [InlineData("Implement ABC-12 in the hotfix", "TP-1: Implement ABC- 12 in the hotfix")]
+    [InlineData("Follow up of ABC-12", "TP-1: Follow up of ABC-12")]
+    [InlineData("Read SHA-256 [optional] a[skip]", "TP-1: Read SHA-256 [optional] a[skip]")]
+    public void CommandsForTheHostAreBrokenInTheSubject(string title, string expected)
+    {
+        var subject = CommitSubject.Create("TP-1", title).Value;
+
+        Assert.Equal(expected, subject.Value);
+        Assert.Equal(subject, CommitSubject.FromStored(subject.Value).Value);
+        Assert.Equal(expected, CommitSubject.BreakHostCommands(expected, "TP-1"));
+    }
+
+    [Fact]
+    public void AKeyThatAHostReadsAsItsOwnIssueIsBroken()
+    {
+        var subject = CommitSubject.Create("GH-12", "Fix login").Value;
+
+        Assert.Equal("GH- 12: Fix login", subject.Value);
+        Assert.Equal(subject, CommitSubject.FromStored(subject.Value).Value);
+    }
 
     [Theory]
     [InlineData("Fixes #12", "TP-1: Fixes # 12")]

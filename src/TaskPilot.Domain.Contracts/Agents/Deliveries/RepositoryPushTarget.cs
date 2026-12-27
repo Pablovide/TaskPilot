@@ -20,4 +20,8 @@ public sealed record RepositoryPushTarget(
     RepositoryUrl Url,
     BranchName DefaultBranch,
     EncryptedSecret Credential,
-    BranchName Branch);
+    BranchName Branch)
+{
+    /// <summary>The default branch of the remote itself, refused like the one of the link: the branch that HEAD of the remote names; null when the remote did not say it or no sync has read it yet (SA-2).</summary>
+    public BranchName? RemoteDefaultBranch { get; init; }
+}

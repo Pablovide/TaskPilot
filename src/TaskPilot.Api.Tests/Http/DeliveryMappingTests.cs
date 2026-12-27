@@ -19,7 +19,7 @@ public sealed class DeliveryMappingTests
     {
         var commit = CommitSha.Create(new string('b', 40)).Value;
         var delivery = AgentDelivery.Create(
-            AgentRunId.New(), TaskItemId.New(), ProjectId.New(), RepositoryLinkId.New(), BranchName.Create("feature/x").Value,
+            AgentRunId.New(), TaskItemId.New(), ProjectId.New(), RepositoryLinkId.New(), RepositoryUrl.Create("https://github.com/org/repo.git").Value, BranchName.Create("feature/x").Value,
             BranchName.Create("main").Value, CommitSha.Create(new string('a', 40)).Value, CommitSubject.Create("TP-1", "x").Value, Now).Value;
         Assert.True(delivery.RecordCommit(commit, Now).IsSuccess);
 

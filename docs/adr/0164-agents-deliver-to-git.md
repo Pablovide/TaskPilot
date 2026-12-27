@@ -28,7 +28,8 @@ nothing that happens to its delivery changes the run or the task.
 | `Failed` | A person must look at it | `Pending` or `Pushed`, by a manual retry |
 
 **One permission per project.** `RepositoryLink.AllowAgentPush` is false for every new and existing link and needs a stored token. Another
-URL and removing the token turn it off.
+URL and removing the token turn it off. A delivery stores the URL it was made for and never goes to another one, and agents push neither to
+the default branch of the link nor to the one the remote itself names ([0168](0168-agent-delivery-lifecycle-and-recovery.md)).
 
 **The same commit every time.** The delivery stores the cleaned commit subject when it is created, and the commit id before the push. An
 attempt after a crash therefore recognises its own commit at the remote head, even when the base has left the clones.
@@ -51,7 +52,8 @@ Smaller choices:
 
 - A URL change turns agent push off even when the same request sends `true`. A client may only repeat what it read, so allowing another
   repository is a request of its own.
-- A change of the switch alone is saved without a sync: the content of the repository did not change.
+- A change of the switch alone is saved without a sync: the content of the repository did not change. The exception is switching it on while the
+  default branch of the remote is unknown (ADR 0168).
 - A message that never arrived counts as an attempt. Sending it again without an end would refuse the hand-over for as long as the broker is
   down.
 - A delivery whose branch became the default branch while the agent worked is created and then fails visibly.
@@ -75,4 +77,4 @@ Smaller choices:
 - The repository's own CI may run on the push, before anyone reviewed the code. The settings text must say so.
 - A new run waits until the last agent commit of its branch is synced, otherwise it would start from an old base and end in a conflict.
 - The patch stays downloadable in every case.
-- One migration: `agents."AgentDeliveries"` with checks for the data of each status, `AllowAgentPush`, activity types 23 and 24.
+- One migration: `agents."AgentDeliveries"` with checks for the data of each status, `AllowAgentPush`, `RemoteDefaultBranch`, activity types 23 and 24.

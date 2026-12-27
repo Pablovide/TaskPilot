@@ -10,7 +10,7 @@ import { toConfigureRequest, type AiProviderFormValues } from "../src/lib/api/ai
 import {
   AGENT_PUSH_CI_WARNING, DEFAULT_BRANCH_REFUSED, DELIVERY_FAILURE_TEXT, DELIVERY_POLL_MS, DELIVERY_STALE_MS, GENERIC_FAILURE_TEXT, agentPushRequest,
   agentPushSwitch, canRetryDelivery, defaultBranchError, deliveryFailureText, deliveryPollInterval, deliveryRetryDisabledReason, describeDelivery,
-  describeSyncState, handoverDeliveryText, hasPushedCommit, newRunBlocker, proposalNote, pullRequestChip, pullRequestHref, pullRequestLabel,
+  describeSyncState, earlierDeliveryRun, handoverDeliveryText, hasPushedCommit, mayHavePushedCommit, newRunBlocker, notSyncedText, proposalNote, pullRequestChip, pullRequestHref, pullRequestLabel,
   pushPermissionHelp, repositoryHost,
 } from "../src/lib/api/delivery";
 import { ESCALATION_TEXT, STATIC_VALIDATION_LABEL, describePipelineStages, gitApplyCommand, handoverBlockers, missingContextQuestion, patchFileName, parseUnifiedDiff, reviewLabel, splitTestSummary, stageChipLabel, testLabel } from "../src/lib/api/pipeline";
@@ -845,14 +845,18 @@ test.describe("delivery to Git (G2, G3, G8, C6, C9, C12)", () => {
     expect(line({ status: "Pushed", commitSha: SHA })).toEqual(["Pushed", "agent", "Pushed. The pull request is being created."]);
     expect(line({ status: "Delivered", commitSha: SHA, ...PR })).toEqual(["Delivered", "success", "Review and merge the change in the pull request."]);
     expect(line({ status: "Delivered", commitSha: SHA })).toEqual(["Delivered", "success", "Pushed. TaskPilot cannot open pull requests on this host: open one there."]);
-    expect(line({ status: "Conflict", failureCode: "BranchMoved" })).toEqual(["Conflict", "warning", "The branch changed while the agent was working. Run the agent again."]);
-    expect(line({ status: "Failed", failureCode: "NetworkError" })).toEqual(["Failed", "danger", "The repository could not be reached. Wait a moment, then retry."]);
+    expect(line({ status: "Conflict", failureCode: "BranchMoved" })).toEqual(["Conflict", "warning",
+      "The branch changed while the agent was working. Run the agent again. Move the task to Doing, reassign it to a person, then hand it over to the agent again."]);
+    expect(line({ status: "Failed", failureCode: "PermissionDenied" })).toEqual(["Failed", "danger",
+      "The stored token may not push. Give it write permission or replace it in the project settings, then retry."]);
   });
 
   for (const code of PUSH_CODES) {
     test(`delivery line for the failure ${code}`, () => {
       const text = DELIVERY_FAILURE_TEXT[code as keyof typeof DELIVERY_FAILURE_TEXT];
-      expect(describeDelivery(delivery({ status: "Failed", failureCode: code })).text).toBe(text);
+      const lost = ["TimedOut", "NetworkError", "Interrupted"].includes(code);
+      expect(describeDelivery(delivery({ status: "Failed", failureCode: code })).text)
+        .toBe(lost ? `${text} The commit may have arrived in the repository: “Retry delivery” finds out.` : text);
       // Every text says what the user can do next.
       expect(text).toMatch(/retry|run the agent again|download the patch/i);
     });
@@ -930,7 +934,7 @@ test.describe("delivery to Git (G2, G3, G8, C6, C9, C12)", () => {
     for (const status of ["Pushed", "Delivered"]) expect(hasPushedCommit(delivery({ status, commitSha: SHA })), status).toBe(true);
     expect(proposalNote(null)).toBe("Applying the patch to the repository is done by a human.");
     expect(proposalNote(delivery())).toBe("The agent is delivering this change to the repository.");
-    expect(proposalNote(delivery({ status: "Failed", failureCode: "TimedOut" }))).toBe("This change has no pushed commit. You can apply the patch yourself.");
+    expect(proposalNote(delivery({ status: "Failed", failureCode: "PermissionDenied" }))).toBe("This change has no pushed commit. You can apply the patch yourself.");
     expect(proposalNote(delivery({ status: "Delivered", commitSha: SHA }))).toBe("The agent pushed this change. The patch stays available as a download.");
   });
 
@@ -1003,6 +1007,74 @@ test.describe("delivery to Git (G2, G3, G8, C6, C9, C12)", () => {
     const handover = { taskStatus: "Doing", blocked: true, hasActiveRun: false, repository: null } as const;
     expect(handoverBlockers({ ...handover, delivery: "Agents.DeliveryInProgress" }).map((b) => b.code))
       .toEqual(["Projects.RepositoryNotSynced", "Agents.DeliveryInProgress", "Tasks.Blocked"]);
+  });
+
+  test("CB-1: after a conflict a new run waits for the sync, and the reason does not name an agent commit", () => {
+    const conflict = delivery({ status: "Conflict", failureCode: "BranchMoved" });
+    const at = (syncStatus: "Queued" | "Syncing" | "Succeeded" | "Failed", lastSyncedAt: string | null = "2026-12-27T11:00:00Z") =>
+      ({ allowAgentPush: true, defaultBranch: "main", syncStatus, lastSyncedAt }) as const;
+    const runs = [{ delivery: null }, { delivery: conflict }];
+    for (const syncStatus of ["Queued", "Syncing"] as const) {
+      expect(newRunBlocker(at(syncStatus), "tp-12-retry", runs, now), syncStatus).toBe("Agents.DeliveredCommitNotSynced");
+      expect(newRunBlocker(at(syncStatus), "another", runs, now), syncStatus).toBeNull();
+      expect(newRunBlocker({ ...at(syncStatus), allowAgentPush: false }, "tp-12-retry", runs, now), syncStatus).toBeNull();
+    }
+    // No conflict, and a task without a branch.
+    expect(newRunBlocker(at("Queued"), undefined, [{ delivery: null }], now)).toBeNull();
+    expect(newRunBlocker(at("Queued"), null, runs, now)).toBeNull();
+    // The sync has ended, or it is a later one.
+    for (const link of [at("Succeeded", "2026-12-27T11:59:30Z"), at("Failed"), at("Queued", "2026-12-27T11:59:30Z")]) {
+      expect(newRunBlocker(link, "tp-12-retry", runs, now)).toBeNull();
+    }
+    const text = "The repository is syncing the latest changes of the branch.";
+    expect(notSyncedText(at("Queued"), runs)).toBe(text);
+    expect(notSyncedText(at("Queued", null), runs)).toBe(text);
+    const agentCommit = "The repository is syncing the last agent commit.";
+    const pushed = delivery({ status: "Delivered", commitSha: SHA, ...PR });
+    expect(notSyncedText(at("Queued"), [{ delivery: pushed }, { delivery: conflict }])).toBe(agentCommit);
+    expect(notSyncedText(at("Queued", "2026-12-27T11:59:30Z"), runs)).toBe(agentCommit);
+    expect(notSyncedText(undefined, undefined)).toBe(agentCommit);
+    // The dialog and "Retry" show it.
+    const code = "Agents.DeliveredCommitNotSynced" as const;
+    const handover = { taskStatus: "Doing", blocked: false, hasActiveRun: false, delivery: code } as const;
+    expect(handoverBlockers({ ...handover, notSyncedText: text })).toEqual([{ code, text }]);
+    expect(handoverBlockers(handover)).toEqual([{ code, text: agentCommit }]);
+    const run = { id: "r2", kind: "Pipeline" as const, status: "Failed" as const, delivery: null };
+    const task = { status: "Doing" as const, assignee: { kind: "Agent" as const, userId: null }, blocked: null, workingBranch: "tp-12-retry" };
+    expect(retryDisabledReason(run, task, { id: "u1" }, { runs: [run, { id: "r1", status: "Succeeded", delivery: conflict }], repository: at("Queued") })).toBe(text);
+  });
+
+  test("CB-2: without an answer of the repository nothing claims that there is no pushed commit", () => {
+    for (const failureCode of ["TimedOut", "NetworkError", "Interrupted"]) {
+      const lost = delivery({ status: "Failed", failureCode });
+      expect(proposalNote(lost), failureCode).toBe(
+        "The commit may have arrived in the repository: “Retry delivery” finds out. The patch stays available as a download.");
+      expect(describeDelivery(lost).text, failureCode).toContain("The commit may have arrived in the repository: “Retry delivery” finds out.");
+      expect(canRetryDelivery(lost, now), failureCode).toBe(true);
+      expect(mayHavePushedCommit(delivery({ status: "Pushed", commitSha: SHA, failureCode })), failureCode).toBe(false);
+    }
+    for (const failureCode of ["PermissionDenied", "PushRejected", "Unexpected", "FutureCode", null]) {
+      expect(mayHavePushedCommit(delivery({ status: "Failed", failureCode })), String(failureCode)).toBe(false);
+    }
+  });
+
+  test("CB-6: the newest delivery of the task is shown when the newest run has none", () => {
+    const none = { id: "r3", delivery: null };
+    const second = { id: "r2", delivery: delivery({ status: "Pushed", commitSha: SHA, failureCode: "RateLimited" }) };
+    const first = { id: "r1", delivery: delivery({ status: "Failed", failureCode: "TimedOut" }) };
+    expect(earlierDeliveryRun([none, second, first], none)).toBe(second);
+    expect(canRetryDelivery(second.delivery, now)).toBe(true);
+    expect(earlierDeliveryRun([none, { id: "a1", delivery: null }, first], none)).toBe(first);
+    // The newest run shows its own, and never an older one beside it.
+    expect(earlierDeliveryRun([second, first], second)).toBeNull();
+    // The polled run is newer than the list.
+    expect(earlierDeliveryRun([{ id: "r2", delivery: null }, first], second)).toBeNull();
+    expect(earlierDeliveryRun([none], none)).toBeNull();
+    expect(earlierDeliveryRun(undefined, none)).toBeNull();
+    expect(earlierDeliveryRun([first], null)).toBeNull();
+    // A newer run exists, so the steps for a succeeded run do not apply.
+    expect(describeDelivery(delivery({ status: "Conflict", failureCode: "BranchMoved" }), true).text)
+      .toBe("The branch changed while the agent was working. Run the agent again.");
   });
 
   test("a run retry gives the same reasons with push on and none of them with push off", () => {

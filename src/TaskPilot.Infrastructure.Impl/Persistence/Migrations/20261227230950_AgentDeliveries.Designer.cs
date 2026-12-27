@@ -13,7 +13,7 @@ using TaskPilot.Infrastructure.Persistence;
 namespace TaskPilot.Infrastructure.Persistence.Migrations
 {
     [DbContext(typeof(TaskPilotDbContext))]
-    [Migration("20261227212414_AgentDeliveries")]
+    [Migration("20261227230950_AgentDeliveries")]
     partial class AgentDeliveries
     {
         /// <inheritdoc />
@@ -110,6 +110,17 @@ namespace TaskPilot.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAddOrUpdate()
                         .HasColumnType("xid")
                         .HasColumnName("xmin");
+
+                    b.ComplexProperty(typeof(Dictionary<string, object>), "RepositoryUrl", "TaskPilot.Domain.Agents.Deliveries.AgentDelivery.RepositoryUrl#RepositoryUrl", b1 =>
+                        {
+                            b1.IsRequired();
+
+                            b1.Property<string>("Value")
+                                .IsRequired()
+                                .HasMaxLength(2048)
+                                .HasColumnType("character varying(2048)")
+                                .HasColumnName("RepositoryUrl");
+                        });
 
                     b.HasKey("Id");
 
@@ -892,6 +903,10 @@ namespace TaskPilot.Infrastructure.Persistence.Migrations
 
                     b.Property<Guid>("ProjectId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("RemoteDefaultBranch")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
 
                     b.Property<long?>("RepositorySizeBytes")
                         .HasColumnType("bigint");

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using TaskPilot.Api.Contracts.Agents;
+using TaskPilot.Domain.Agents;
 using TaskPilot.Domain.Agents.Deliveries;
 using TaskPilot.Domain.Agents.Llm;
 using TaskPilot.Domain.Common.Ids;
@@ -23,6 +24,9 @@ public sealed class DeliveryFlowTests
         NoCredential,
         DefaultBranchIsTheBranch,
         HostNotAllowed,
+        OtherUrl,
+        CredentialReplaced,
+        RemoteDefaultBranchIsTheBranch,
     }
 
     public enum StopPoint
@@ -246,6 +250,8 @@ public sealed class DeliveryFlowTests
     [InlineData(Change.NoCredential, AgentDeliveryFailure.PushNotAllowed)]
     [InlineData(Change.DefaultBranchIsTheBranch, AgentDeliveryFailure.DefaultBranchRefused)]
     [InlineData(Change.HostNotAllowed, AgentDeliveryFailure.HostNotAllowed)]
+    [InlineData(Change.OtherUrl, AgentDeliveryFailure.PushNotAllowed)]
+    [InlineData(Change.RemoteDefaultBranchIsTheBranch, AgentDeliveryFailure.DefaultBranchRefused)]
     public async Task EveryPreconditionIsCheckedAgain(Change change, AgentDeliveryFailure expected)
     {
         // Before the push: nothing reaches the host.
@@ -349,6 +355,118 @@ public sealed class DeliveryFlowTests
         Assert.Equal(1, h.Delivery.Attempt);
         Assert.Single(h.Syncs); // the message of the lost save was dropped with it
         Assert.Equal(SyncStatus.Queued, h.Link.SyncStatus);
+    }
+
+    [Fact]
+    public async Task AConflictQueuesASync()
+    {
+        await using var h = new DeliveryHarness();
+        await h.SucceedRunAsync();
+        MoveBranch(h);
+
+        await h.RunQueueAsync();
+
+        Assert.Equal((AgentDeliveryStatus.Conflict, AgentDeliveryFailure.BranchMoved), (h.Delivery.Status, h.Delivery.FailureCode));
+        Assert.Equal(SyncStatus.Queued, h.Link.SyncStatus);
+        var sync = Assert.Single(h.Syncs);
+        Assert.Equal((h.Project.Id, h.Link.Id), (sync.ProjectId, sync.LinkId));
+        Assert.Single(h.DeliveryActivity);
+
+        // The next run waits for that sync, and only for that.
+        Assert.True(IsHandoverRefused(h));
+        h.ChangeProject(p => p.MarkSyncStarted(p.RepositoryLink!.Id, h.Tick()));
+        h.ChangeProject(p => p.RecordSyncSucceeded(p.RepositoryLink!.Id, h.Delivery.BaseCommit, 1, [], h.Tick()));
+        Assert.False(IsHandoverRefused(h));
+    }
+
+    [Fact]
+    public async Task ALostProjectRaceOfAConflictIsRetried()
+    {
+        await using var h = new DeliveryHarness();
+        await h.SucceedRunAsync();
+        MoveBranch(h);
+        // The first save after the commit id is the one of the conflict.
+        h.Host.AfterTheIdIsSaved = () => h.Memory.BeforeNextSave = () =>
+        {
+            h.ChangeProject(p => p.RecordSyncFailed(p.RepositoryLink!.Id, RepositorySyncFailure.NetworkError, h.Tick()));
+            return Task.CompletedTask;
+        };
+
+        await h.RunQueueAsync();
+
+        Assert.Null(h.Memory.BeforeNextSave);
+        Assert.Equal((AgentDeliveryStatus.Conflict, 1), (h.Delivery.Status, h.Delivery.Attempt));
+        Assert.Single(h.Syncs); // the message of the lost save was dropped with it
+        Assert.Single(h.DeliveryActivity);
+        Assert.Equal(SyncStatus.Queued, h.Link.SyncStatus);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ADeliveryNeverFollowsTheLinkToAnotherRepository(bool pushed)
+    {
+        await using var h = new DeliveryHarness();
+        h.Host.PushError = pushed ? null : AgentDeliveryFailures.ToError(AgentDeliveryFailure.NetworkError);
+        h.Host.PullRequestError = AgentDeliveryFailures.ToError(AgentDeliveryFailure.RateLimited);
+        await h.SucceedRunAsync();
+        await h.RunQueueAsync();
+        Assert.Equal(pushed ? AgentDeliveryStatus.Pushed : AgentDeliveryStatus.Failed, h.Delivery.Status);
+        var link = h.Link.Id;
+
+        Apply(h, Change.OtherUrl);
+        (h.Host.PushError, h.Host.PullRequestError) = (null, null);
+        h.Host.Calls.Clear();
+
+        // The same link with agent push on again, and still not the repository of this delivery.
+        Assert.Equal((link, true), (h.Link.Id, h.Link.AllowAgentPush));
+        var project = h.Memory.Read<Project>(h.Project.Id)!.Value.Row;
+        Assert.Equal(
+            AgentErrors.PushNotEnabled,
+            AgentDeliveryRules.CheckRetry(project, h.Delivery, h.Delivery, false, h.Now, DeliveryHarness.Timing.StaleAfter).Error);
+
+        // A retry that was accepted before the change.
+        h.RetryByHand();
+        await h.RunQueueAsync();
+
+        Assert.Equal((AgentDeliveryStatus.Failed, AgentDeliveryFailure.PushNotAllowed), (h.Delivery.Status, h.Delivery.FailureCode));
+        Assert.Empty(h.Host.Calls);
+    }
+
+    [Theory]
+    [InlineData(Change.PushOff, AgentDeliveryFailure.PushNotAllowed)]
+    [InlineData(Change.NoCredential, AgentDeliveryFailure.PushNotAllowed)]
+    [InlineData(Change.CredentialReplaced, AgentDeliveryFailure.PushNotAllowed)]
+    [InlineData(Change.OtherUrl, AgentDeliveryFailure.PushNotAllowed)]
+    [InlineData(Change.Archived, AgentDeliveryFailure.PushNotAllowed)]
+    [InlineData(Change.DefaultBranchIsTheBranch, AgentDeliveryFailure.DefaultBranchRefused)]
+    [InlineData(Change.RemoteDefaultBranchIsTheBranch, AgentDeliveryFailure.DefaultBranchRefused)]
+    public async Task AChangeWhileThePushWaitsStopsIt(Change change, AgentDeliveryFailure expected)
+    {
+        await using var h = new DeliveryHarness();
+        await h.SucceedRunAsync();
+        h.Host.WhileThePushWaits = () => Apply(h, change);
+
+        await h.RunQueueAsync();
+
+        Assert.Equal((AgentDeliveryStatus.Failed, expected), (h.Delivery.Status, h.Delivery.FailureCode));
+        Assert.Null(h.Delivery.PushedAt);
+        Assert.Equal(0, h.Host.CommitsOn(DeliveryHarness.Branch));
+        Assert.Empty(h.Syncs);
+    }
+
+    [Fact]
+    public async Task TheWriterGetsTheRemoteDefaultBranch()
+    {
+        await using var h = new DeliveryHarness();
+        await h.SucceedRunAsync();
+        var trunk = BranchName.Create("trunk").Value;
+        SyncWithRemoteDefault(h, trunk);
+
+        await h.RunQueueAsync();
+
+        var target = Assert.Single(h.Host.PushRequests).Target;
+        Assert.Equal(("main", trunk), (target.DefaultBranch.Value, target.RemoteDefaultBranch));
     }
 
     [Fact]
@@ -524,8 +642,24 @@ public sealed class DeliveryFlowTests
     private static bool IsHandoverRefused(DeliveryHarness h) => AgentDeliveryRules.CheckNewRun(
         h.Link, BranchName.Create(DeliveryHarness.Branch).Value, h.Delivery, h.Delivery, h.Now, DeliveryHarness.Timing.StaleAfter).IsFailure;
 
+    /// <summary>A person has pushed to the working branch.</summary>
+    private static void MoveBranch(DeliveryHarness h) =>
+        h.Host.Branches[DeliveryHarness.Branch] = [CommitSha.Create(new string('f', CommitSha.Length)).Value];
+
+    private static void SyncWithRemoteDefault(DeliveryHarness h, BranchName remoteDefault) => h.ChangeProject(p =>
+    {
+        p.MarkSyncStarted(p.RepositoryLink!.Id, h.Tick());
+        p.RecordSyncSucceeded(p.RepositoryLink.Id, h.Delivery.BaseCommit, 1, [], h.Tick(), remoteDefault);
+    });
+
     private static void Apply(DeliveryHarness h, Change change)
     {
+        if (change == Change.RemoteDefaultBranchIsTheBranch)
+        {
+            SyncWithRemoteDefault(h, BranchName.Create(DeliveryHarness.Branch).Value);
+            return;
+        }
+
         if (change == Change.HostNotAllowed)
         {
             h.Host.HostAllowed = false;
@@ -549,6 +683,16 @@ public sealed class DeliveryFlowTests
                     break;
                 case Change.PushOff:
                     DeliveryHarness.Ok(p.UpdateRepositoryLink(link.Url, link.DefaultBranch, RepositoryCredentialUpdate.Keep, Role.Admin, [], false));
+                    break;
+                case Change.OtherUrl:
+                    // On the same host, so the token stays; the new URL turns the switch off, and somebody turns it on again.
+                    var other = RepositoryUrl.Create("https://github.com/org/other.git").Value;
+                    DeliveryHarness.Ok(p.UpdateRepositoryLink(other, link.DefaultBranch, RepositoryCredentialUpdate.Keep, Role.Admin, []));
+                    DeliveryHarness.Ok(p.UpdateRepositoryLink(other, link.DefaultBranch, RepositoryCredentialUpdate.Keep, Role.Admin, [], true));
+                    break;
+                case Change.CredentialReplaced:
+                    DeliveryHarness.Ok(p.UpdateRepositoryLink(
+                        link.Url, link.DefaultBranch, RepositoryCredentialUpdate.Replace(EncryptedSecret.Create("another-cipher").Value), Role.Admin, []));
                     break;
                 case Change.NoCredential:
                     DeliveryHarness.Ok(p.UpdateRepositoryLink(link.Url, link.DefaultBranch, RepositoryCredentialUpdate.Clear, Role.Admin, []));
