@@ -5,6 +5,7 @@ import {
   API, PUBLIC_REPO_URL, SYNC_TIMEOUT_MS, apiAssign, apiCreateTask, apiGetTask, apiMove, archiveProject, as, createThrowawayProject,
   kanbanSessions, outboundSkipReason, repositoryPath, restoreProvider, waitAgentRun, type Json,
 } from "./support";
+import { stagesOf } from "../src/lib/api/pipeline";
 
 // Live pipeline smoke (tasks 3.7/3.8, contract P12): one hand-over on a small sample task against octocat/Hello-World with the
 // real Ollama model. Opt-in (`E2E_PIPELINE_LIVE=1`, `--profile ai`); the outcome is G6 data recorded in status.md, never a gate:
@@ -13,6 +14,25 @@ const ENABLED = process.env.E2E_PIPELINE_LIVE === "1";
 const MODEL = process.env.OLLAMA_MODEL ?? process.env.E2E_OLLAMA_MODEL ?? "qwen2.5:0.5b";
 const ENDPOINT = process.env.TASKPILOT_OLLAMA_URL ?? process.env.E2E_OLLAMA_ENDPOINT ?? "http://ollama:11434";
 const TERMINAL = ["Succeeded", "Failed", "Escalated", "Cancelled"];
+
+/**
+ * The profile of the observed run (never of the configuration) and one entry per stage of that profile, three or five, also for
+ * a stage that never ran, so that Minimal and Full results can be compared.
+ */
+function profileOf(run: Json) {
+  const recorded = (run.stages ?? []) as Json[];
+  return {
+    profile: run.profile ?? null,
+    stageTotals: stagesOf(run.profile).map((stage) => {
+      const executions = recorded.filter((s) => s.stage === stage);
+      return {
+        stage, executions: executions.length, outcomes: executions.map((s) => s.outcome),
+        tokens: executions.reduce((sum, s) => sum + (s.tokens?.total ?? 0), 0),
+      };
+    }),
+    reviewCycles: run.reviewCycles ?? 0, testCycles: run.testCycles ?? 0,
+  };
+}
 
 test("live pipeline smoke (the outcome is an observation, not an assertion)", async ({ request }, info) => {
   test.skip(!ENABLED, "set E2E_PIPELINE_LIVE=1 and run against the ai profile to enable the live pipeline smoke");
@@ -74,7 +94,7 @@ test("live pipeline smoke (the outcome is an observation, not an assertion)", as
     const after = (await apiGetTask(request, sessions.ada, task.id)).task;
     const observation = {
       model: MODEL, endpoint: ENDPOINT, runId, status: run.status, escalationKind: run.escalationKind ?? null, reason: run.reason ?? null,
-      stages: ((run.stages ?? []) as Json[]).map((s) => `${s.stage}:${s.outcome}`), reviewCycles: run.reviewCycles,
+      stages: ((run.stages ?? []) as Json[]).map((s) => `${s.stage}:${s.outcome}`), ...profileOf(run),
       tokens: run.tokenUsage?.total ?? 0, attempts: run.attempt, latencyMs: Date.now() - started,
       proposalValidated: !!run.hasProposal, patchLines: patch ? patch.split("\n").length : 0,
       patchTouchesReadmeOnly: patch ? /^diff --git a\/README b\/README/m.test(patch) && (patch.match(/^diff --git/gm) ?? []).length === 1 : null,
@@ -133,6 +153,7 @@ for (const sample of SAMPLES) {
         sample: sample.size, model: MODEL, runId, status: run.status, escalationKind: run.escalationKind ?? null,
         reason: run.reason ?? null, failureDetail: run.failureDetail ?? null,
         stages: ((run.stages ?? []) as Json[]).map((s) => ({ stage: s.stage, cycle: s.cycle, outcome: s.outcome, tokens: s.tokens?.total ?? 0 })),
+        ...profileOf(run),
         attempts: run.attempt, tokens: run.tokenUsage?.total ?? 0, latencyMs: Date.now() - started, proposal: !!run.hasProposal,
       };
       await info.attach(`f8-sample-${sample.size}`, { body: JSON.stringify(observation, null, 2), contentType: "application/json" });
