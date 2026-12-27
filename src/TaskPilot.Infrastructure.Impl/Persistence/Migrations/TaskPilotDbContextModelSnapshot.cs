@@ -108,6 +108,17 @@ namespace TaskPilot.Infrastructure.Persistence.Migrations
                         .HasColumnType("xid")
                         .HasColumnName("xmin");
 
+                    b.ComplexProperty(typeof(Dictionary<string, object>), "RepositoryUrl", "TaskPilot.Domain.Agents.Deliveries.AgentDelivery.RepositoryUrl#RepositoryUrl", b1 =>
+                        {
+                            b1.IsRequired();
+
+                            b1.Property<string>("Value")
+                                .IsRequired()
+                                .HasMaxLength(2048)
+                                .HasColumnType("character varying(2048)")
+                                .HasColumnName("RepositoryUrl");
+                        });
+
                     b.HasKey("Id");
 
                     b.HasIndex("AgentRunId")
@@ -889,6 +900,10 @@ namespace TaskPilot.Infrastructure.Persistence.Migrations
 
                     b.Property<Guid>("ProjectId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("RemoteDefaultBranch")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
 
                     b.Property<long?>("RepositorySizeBytes")
                         .HasColumnType("bigint");

@@ -106,7 +106,7 @@ public sealed class AgentDeliveryHttpTests : IAsyncLifetime
     {
         var run = _h.Store.AddPipelineRun(proposal: true);
         var delivery = AgentDelivery.Create(
-            run.Id, _h.Store.Task.Id, _h.Store.Project.Id, _h.Store.Project.RepositoryLink!.Id, BranchName.Create("work").Value,
+            run.Id, _h.Store.Task.Id, _h.Store.Project.Id, _h.Store.Project.RepositoryLink!.Id, _h.Store.Project.RepositoryLink.Url, BranchName.Create("work").Value,
             BranchName.Create("main").Value, CommitSha.Create(new string('a', 40)).Value, CommitSubject.Create("ALP-1", "Task").Value,
             DateTimeOffset.UtcNow).Value;
         change(delivery);

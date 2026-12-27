@@ -28,7 +28,7 @@ stateDiagram-v2
 | `RecordCommit` | open and Pending | saves the commit id before the push; no event |
 | `MarkPushed` | open and Pending, commit saved | Pushed, `PushedAt` |
 | `MarkDelivered` | open and Pushed | Delivered; without a pull request only on a host without an adapter |
-| `MarkConflict` | open | Conflict with `BranchMoved` |
+| `MarkConflict` | open | Conflict with `BranchMoved`; the same save queues a sync |
 | `Fail` | open | Failed with a code |
 | `FailPullRequest` | open and Pushed | stays Pushed, with a code |
 | `Interrupt` | open | next attempt, or `Interrupted` after three in a row: Failed from Pending, a code on Pushed |
@@ -58,6 +58,7 @@ sequenceDiagram
     end
     W->>W: build the changes, make the commit
     W->>DB: commit id
+    W->>DB: read the project again, stop when it changed
     W->>G: push
     W->>DB: Pushed + sync Queued (one save)
     W->>Q: SyncRepository, after the commit
@@ -91,3 +92,4 @@ With agent push on, a new run of the task is refused:
 |---|---|---|
 | A delivery of the task is open and not stale | 409 `Agents.DeliveryInProgress` | it ends, or it goes stale |
 | The last agent commit on the branch is newer than the last sync | 409 `Agents.DeliveredCommitNotSynced` | the sync succeeds, "Sync now", agent push off, another repository |
+| The newest delivery of the task is a conflict newer than the last sync | 409 `Agents.DeliveredCommitNotSynced` | the same |

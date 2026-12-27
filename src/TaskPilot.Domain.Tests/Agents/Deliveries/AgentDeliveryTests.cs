@@ -34,7 +34,7 @@ public sealed class AgentDeliveryTests
         var link = RepositoryLinkId.New();
         var subject = CommitSubject.Create("TP-7", "Add\r\nretry").Value;
 
-        var delivery = AgentDelivery.Create(run, task, project, link, WorkingBranch, BranchName.Create("main").Value, Base, subject, Now).Value;
+        var delivery = AgentDelivery.Create(run, task, project, link, Repository, WorkingBranch, BranchName.Create("main").Value, Base, subject, Now).Value;
 
         Assert.Equal((run, task, project, link), (delivery.AgentRunId, delivery.TaskItemId, delivery.ProjectId, delivery.RepositoryLinkId));
         Assert.Equal((AgentDeliveryStatus.Pending, 1, 1), (delivery.Status, delivery.Attempt, delivery.AutomaticAttempts));
@@ -57,10 +57,10 @@ public sealed class AgentDeliveryTests
 
         Result[] results =
         [
-            AgentDelivery.Create(default, TaskItemId.New(), ProjectId.New(), RepositoryLinkId.New(), WorkingBranch, target, Base, subject, Now),
-            AgentDelivery.Create(AgentRunId.New(), default, ProjectId.New(), RepositoryLinkId.New(), WorkingBranch, target, Base, subject, Now),
-            AgentDelivery.Create(AgentRunId.New(), TaskItemId.New(), default, RepositoryLinkId.New(), WorkingBranch, target, Base, subject, Now),
-            AgentDelivery.Create(AgentRunId.New(), TaskItemId.New(), ProjectId.New(), default, WorkingBranch, target, Base, subject, Now),
+            AgentDelivery.Create(default, TaskItemId.New(), ProjectId.New(), RepositoryLinkId.New(), Repository, WorkingBranch, target, Base, subject, Now),
+            AgentDelivery.Create(AgentRunId.New(), default, ProjectId.New(), RepositoryLinkId.New(), Repository, WorkingBranch, target, Base, subject, Now),
+            AgentDelivery.Create(AgentRunId.New(), TaskItemId.New(), default, RepositoryLinkId.New(), Repository, WorkingBranch, target, Base, subject, Now),
+            AgentDelivery.Create(AgentRunId.New(), TaskItemId.New(), ProjectId.New(), default, Repository, WorkingBranch, target, Base, subject, Now),
         ];
 
         Assert.All(results, r => Assert.Equal(AgentErrors.DeliveryInvalid, r.Error));

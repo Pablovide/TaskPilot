@@ -49,7 +49,7 @@ public sealed class CreateDeliveryOnRunSucceeded(
         }
 
         var created = AgentDelivery.Create(
-            run.Id, task.Id, project.Id, link.Id, proposal.Branch, link.DefaultBranch, baseCommit.Value, subject.Value,
+            run.Id, task.Id, project.Id, link.Id, link.Url, proposal.Branch, link.DefaultBranch, baseCommit.Value, subject.Value,
             domainEvent.OccurredAt);
         if (created.IsFailure)
         {

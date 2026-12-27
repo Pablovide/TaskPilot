@@ -116,3 +116,62 @@ push went stale, both end as `Conflict`. A message that waits longer than `Stale
 - **Lead**: `ChangeProposal.cs` still says that nothing in TaskPilot applies the proposal.
 - **Lead**: a test project that may reference `TaskPilot.Worker`, for the consumer. It needs a `*.csproj` change.
 - **WS5**: one delivery through the real broker, and a stop of the Worker during a push.
+
+## Review fixes (cycle 1)
+
+`feat/git-delivery` with both reviews is merged in. Every finding given to WS3 is fixed; the lead's decisions D10 and D11 are followed.
+
+| Finding | Fix | Tests |
+|---|---|---|
+| CB-1 | The save that records Conflict also queues the sync; Pushed and Conflict share one retry loop (`SaveWithSyncAsync`). `CheckNewRun` waits for that sync with `DeliveredCommitNotSynced` | `AConflictQueuesASync`, `ALostProjectRaceOfAConflictIsRetried`, `ANewRunWaitsForTheSyncAfterAConflict`, `AFailedSyncAfterAConflictLeavesAWayOut` (4 ways) |
+| CB-3 | `EditSet` has `willBePushed` in place of `refuseCiFiles`; it also refuses a path that is a file and a folder in one change | `AFileThatBecomesAFolderIsRefusedBeforeAPush`, `WithoutPushItIsStillAccepted` |
+| CB-4 | `CheckRetry` needs the newest delivery of the task | `OnlyTheNewestDeliveryCanBeRetried` |
+| CB-5, SA-1 | `AgentDelivery.RepositoryUrl`, compared in `CheckRetry` and in the Worker's re-check | `ADeliveryNeverFollowsTheLinkToAnotherRepository` (failed, pushed) |
+| SA-2 | `RepositoryLink.RemoteDefaultBranch`, set by a sync, dropped with a new URL, refused in the hand-over, the run retry and the re-check, passed to the writer. Switching push on queues a sync while it is unknown | `TheRemoteDefaultBranchIsRefusedEverywhere`, `SwitchingPushOnReadsTheRemoteDefaultBranch`. Extra: `TheWriterGetsTheRemoteDefaultBranch`, `ASyncStoresTheDefaultBranchOfTheRemote` |
+| SA-3 | `SaveCommitAsync` reads the project again in a scope of its own, right before the send | `AChangeWhileThePushWaitsStopsIt` (7 changes). Extra: `AChangeWhileThePushWaitsStopsItOnPostgres` |
+| CB-2, CB-8, CB-10 | ADR 0168: the lost answer, and two known limits | - |
+
+**The named tests need their fixes.** In a throwaway copy I took all the fixes out and ran the tests: each named test failed. For
+`WithoutPushItIsStillAccepted` the condition was reversed instead. The extra tests were not checked this way.
+
+**Not done from CB-3:** an edit of a symbolic link. `RepositoryFileState` does not say that a file is a link, so the writer still refuses it after
+the approval. The same holds for a new path below a file that the change does not touch.
+
+**Migration.** `AgentDeliveries` is regenerated as `20261227230950_AgentDeliveries` and still the only one of the batch. Only its layout was changed by hand
+(namespace style, static arrays); compared without white space it equals the generated file. `db/init/010-schema.sql` comes from the documented command. **A database that already has
+`20261227212414_AgentDeliveries` must be reset:** the new script fails there, because the table and the column exist. That holds for a compose
+volume of an earlier e2e run.
+
+Existing tests changed: `ChangingOnlyTheAgentPushSwitchIsSavedWithoutASync` first records a sync that read the remote's default branch, because switching push on
+without one now queues a sync. `EveryPreconditionIsCheckedAgain` has two more changes. `AgentDelivery.Create`, `CheckRetry` and `EditSet.Apply` have new
+signatures, so their callers in tests changed without a changed assertion.
+
+### DECISION items
+
+- The project is read before the send in a new scope and not with a new repository method, because every `IProjectRepository` fake would need it.
+- A replaced token ends as `PushNotAllowed`; no new failure code.
+- The wait after a conflict does not look at the branch, as the task text says: a run on another branch waits for that sync too.
+- A sync that does not learn the remote's default branch stores null, so the older value does not stay.
+
+### Verification
+
+| Command | Result |
+|---|---|
+| `dotnet build TaskPilot.slnx -c Release` | 0 warnings, 0 errors |
+| `dotnet format TaskPilot.slnx --verify-no-changes` | exit 0 |
+| `dotnet test TaskPilot.Domain.Tests` | 2710 passed |
+| `dotnet test TaskPilot.Api.Tests` in two halves, live PostgreSQL 17 | 592 + 656 passed, 0 failed, 19 skipped |
+| `dotnet ef migrations has-pending-model-changes` | no changes |
+| `db/init/010-schema.sql` on an empty database, twice | no error |
+| Schema of `51fc462` with a project, a link, a task and an activity entry, then the new script twice | no error; rows kept, push off, remote default branch null; schema dump identical to the empty database's |
+
+Not run: the compose stack, RabbitMQ, the browser tests, the web checks (no web file changed), `dotnet test` on the solution as one command.
+The first note of this report, that the Worker has no `IPullRequestClient`, is out of date: WS2 is merged.
+
+### Requests outside owned files
+
+- **WS1:** fill `RepositorySyncOutcome.RemoteDefaultBranch` and refuse `RepositoryPushTarget.RemoteDefaultBranch` in the writer. Until then the value is always null
+  and SA-2 is not closed in practice.
+- **WS5:** switching push on can now queue a sync, and a conflict always does. Remove the manual sync after the conflict in `api-delivery.spec.ts`,
+  and start from a new database volume.
+- **Lead:** C6, C8 and C9 in `contract.md` describe the rules from before these fixes.

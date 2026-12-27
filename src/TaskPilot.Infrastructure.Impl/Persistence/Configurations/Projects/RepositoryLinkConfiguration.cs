@@ -36,6 +36,10 @@ internal sealed class RepositoryLinkConfiguration : IEntityTypeConfiguration<Rep
         builder.Property(l => l.HeadCommit)
             .HasConversion(sha => sha!.Value, value => CommitSha.Create(value).Value)
             .HasMaxLength(CommitSha.Length);
+        // SA-2: null for every link from before the column, until its next sync.
+        builder.Property(l => l.RemoteDefaultBranch)
+            .HasConversion(name => name!.Value, value => BranchName.Create(value).Value)
+            .HasMaxLength(BranchName.MaxLength);
         builder.Property(l => l.RepositorySizeBytes);
         builder.Property(l => l.SyncStateChangedAt);
         // DECISION (review 1 R1-05, ADR 0103): the link has its own version (xmin, ADR 0154), because a change to it does not bump the

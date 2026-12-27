@@ -513,6 +513,7 @@ classDiagram
         +BranchName DefaultBranch
         +EncryptedSecret? Credential
         +bool AllowAgentPush
+        +BranchName? RemoteDefaultBranch
         +SyncStatus SyncStatus
         +DateTimeOffset? LastSyncedAt
         +string? LastSyncError

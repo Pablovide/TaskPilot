@@ -243,14 +243,15 @@ public sealed class Project : AggregateRoot<ProjectId>
         CommitSha headCommit,
         long sizeBytes,
         IReadOnlyCollection<RepositoryBranch> branches,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        BranchName? remoteDefaultBranch = null)
     {
         ArgumentNullException.ThrowIfNull(headCommit);
         ArgumentNullException.ThrowIfNull(branches);
         ArgumentOutOfRangeException.ThrowIfNegative(sizeBytes);
 
         return CurrentLink(linkId) is { } link
-            ? link.RecordSyncSucceeded(headCommit, sizeBytes, branches, now)
+            ? link.RecordSyncSucceeded(headCommit, sizeBytes, branches, now, remoteDefaultBranch)
             : SyncTransition.Stale;
     }
 

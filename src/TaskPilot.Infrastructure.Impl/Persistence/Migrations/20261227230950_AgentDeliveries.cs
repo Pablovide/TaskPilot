@@ -28,6 +28,14 @@ public partial class AgentDeliveries : Migration
             nullable: false,
             defaultValue: false);
 
+        migrationBuilder.AddColumn<string>(
+            name: "RemoteDefaultBranch",
+            schema: "projects",
+            table: "RepositoryLinks",
+            type: "character varying(255)",
+            maxLength: 255,
+            nullable: true);
+
         migrationBuilder.CreateTable(
             name: "AgentDeliveries",
             schema: "agents",
@@ -53,7 +61,8 @@ public partial class AgentDeliveries : Migration
                 CreatedAt = table.Column<DateTimeOffset>(type: "timestamp(3) with time zone", precision: 3, nullable: false),
                 UpdatedAt = table.Column<DateTimeOffset>(type: "timestamp(3) with time zone", precision: 3, nullable: false),
                 PushedAt = table.Column<DateTimeOffset>(type: "timestamp(3) with time zone", precision: 3, nullable: true),
-                xmin = table.Column<uint>(type: "xid", rowVersion: true, nullable: false)
+                xmin = table.Column<uint>(type: "xid", rowVersion: true, nullable: false),
+                RepositoryUrl = table.Column<string>(type: "character varying(2048)", maxLength: 2048, nullable: false)
             },
             constraints: table =>
             {
@@ -137,6 +146,11 @@ public partial class AgentDeliveries : Migration
 
         migrationBuilder.DropColumn(
             name: "AllowAgentPush",
+            schema: "projects",
+            table: "RepositoryLinks");
+
+        migrationBuilder.DropColumn(
+            name: "RemoteDefaultBranch",
             schema: "projects",
             table: "RepositoryLinks");
 

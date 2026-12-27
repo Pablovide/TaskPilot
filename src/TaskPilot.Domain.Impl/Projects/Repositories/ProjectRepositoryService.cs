@@ -98,12 +98,14 @@ public sealed class ProjectRepositoryService(
         if (changed.IsFailure) return Result.Failure<ProjectRepositorySnapshot>(changed.Error);
         var link = project.RepositoryLink!;
         if (!changed.Value && link.AllowAgentPush == pushAllowedBefore) return Result.Success(ToSnapshot(link, now));
-        // DECISION (ADR 0164): the switch alone says nothing about the content of the repository: saved, no sync.
-        if (changed.Value) project.MarkSyncQueued(link.Id, now);
+        // DECISION (ADR 0164): the switch alone says nothing about the content of the repository: saved, no sync. Except when agents may
+        // push from now on and no sync has read the default branch of the remote yet, which they must not push to (SA-2, ADR 0168).
+        var needsSync = changed.Value || (link.AllowAgentPush && pushAllowedBefore != true && link.RemoteDefaultBranch is null);
+        if (needsSync) project.MarkSyncQueued(link.Id, now);
         await projects.UpdateAsync(project, ct);
         var saved = await CommitAsync();
         if (saved.IsFailure) return Result.Failure<ProjectRepositorySnapshot>(saved.Error);
-        return Result.Success(changed.Value ? await PublishOrRecordFailureAsync(project, link, now) : ToSnapshot(link, now));
+        return Result.Success(needsSync ? await PublishOrRecordFailureAsync(project, link, now) : ToSnapshot(link, now));
     }
 
     public async Task<Result> UnlinkAsync(ProjectId id, Role role, IReadOnlyCollection<TeamId> teams, CancellationToken ct = default)

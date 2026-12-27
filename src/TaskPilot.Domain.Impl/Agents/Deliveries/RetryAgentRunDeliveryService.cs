@@ -64,8 +64,10 @@ public sealed class RetryAgentRunDeliveryService(
         }
 
         var delivery = await deliveries.GetByRunAsync(runId, ct);
+        var latest = delivery is null ? null : await deliveries.GetLatestByTaskAsync(run.TaskItemId, ct);
         var hasActiveRun = (await runs.GetActiveByTaskAsync(run.TaskItemId, ct)).Count > 0;
-        var allowed = AgentDeliveryRules.CheckRetry(accessible.Value.Project, delivery, hasActiveRun, now, timing.StaleAfter);
+        var allowed = AgentDeliveryRules.CheckRetry(
+            accessible.Value.Project, delivery, latest, hasActiveRun, now, timing.StaleAfter);
         if (allowed.IsFailure)
         {
             return Result.Failure<RetriedDelivery>(allowed.Error);
