@@ -91,12 +91,12 @@ builder renders the R3 sections first (task, conversation, repository context, m
 
 | Section | Planner | Architect (Full) | Implementer | Reviewer | Tester (Full) | Budget / shrink |
 |---|---|---|---|---|---|---|
-| `task` (key, title, status, description) | yes | yes | yes | yes | yes | prompt budget, never shrunk |
-| `instruction` (latest hand-over to the agent) | yes | yes | yes | yes | yes | prompt budget, never shrunk |
+| `task` (key, title, status, description) | yes | yes | yes | yes | yes | Minimal: cut to the prompt budget; Full: never cut |
+| `instruction` (latest hand-over to the agent) | yes | yes | yes | yes | yes | Minimal: cut to the prompt budget; Full: never cut |
 | `conversation` (comments, author kind only) | yes | - | - | - | - | prompt budget, shrink 2 (oldest first) |
 | `memory` (`ITaskMemoryProvider`, C17) | yes | yes | yes | yes | yes | `MemoryShare` (0.15) of the prompt budget, shrink 3 |
 | `repository-context` (`IRepositoryContextProvider`) | query = title + description + instruction | + path hints = files to read + files to change | as architect | as architect | as architect | `RepositoryContextShare` (0.4) of the prompt budget, shrink 1 |
-| `plan` (plan, numbered steps, files to read / change) | - | yes | yes | yes | yes | prompt budget |
+| `plan` (plan, numbered steps, files to read / change) | - | yes | yes | yes | yes | Minimal: cut to the prompt budget; Full: never cut |
 | `files` (FULL content of `FilesToChange` at the base, lines numbered `n\| text`, 64 KiB per file, or its status; says whether `replaceFile` is allowed) | - | yes | yes | - | - | never cut (a cut file breaks the edits) |
 | `design` (last design notes) | - | - | Full | Full | yes | never cut |
 | `previous-design` (the notes the reviewer rejected) | - | after a design / pattern bounce | - | - | - | never cut |
@@ -104,8 +104,12 @@ builder renders the R3 sections first (task, conversation, repository context, m
 | `previous-diff` (the rejected change; never applied, edits are written against the base) | - | - | Full, after any bounce | - | - | never cut |
 | `review-feedback` (last reviewer outcome, rationale, comments) | - | after a design / pattern bounce | after a review bounce | - | - | Minimal: prompt budget; Full: never cut |
 | `test-feedback` (the tester's bounce) | - | - | Full, after a tester bounce | Full, the first review after a tester bounce | - | never cut |
-| `implementer-notes` | - | - | - | yes | yes | prompt budget |
+| `implementer-notes` | - | - | - | yes | yes | Minimal: cut to the prompt budget; Full: never cut |
 | `changed-files` (new content, 20 lines around each change, numbered) | - | - | - | yes | yes | prompt budget, shrink 2 |
+
+In Full only `conversation`, `memory`, `repository-context` and `changed-files` can be cut. Everything else is required (C10): the
+helper's guard shrinks those four, and when the rest still does not fit the run escalates `TokenBudget` instead of working on a cut
+task or plan.
 
 Pending feedback (C4) depends on the recorded stages only. It is the last reviewer or tester stage when it bounced and no implementer
 stage followed; an architect stage in between does not clear it. The reviewer gets `test-feedback` when exactly one implementer stage
@@ -231,7 +235,8 @@ Per stage (any stage unless noted):
 | any | Worker stops | the stages already recorded stay | Running, resumed at `NextStage` (Attempt + 1) | - | unchanged |
 
 Every terminal Pipeline run adds one `TaskSummary` (P4, C15). In Full it also has the design notes and the tester's text after the
-static-validation line, each cut to 600 characters, and the test loops.
+static-validation line, each cut to 600 characters, and the test loops. It has the reason and
+the run facts before the long texts and the file list last, so a cut at 4000 characters loses only part of the long texts.
 
 ## Prompt examples
 

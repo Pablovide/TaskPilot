@@ -92,3 +92,32 @@ Full run is WS5.
 - WS3: a retried call keeps the same sections and appends messages, so counting bounces by `test-feedback` / `review-feedback` is safe.
   After a design bounce both the architect and the implementer prompts have `review-feedback`. The review after a passing review and a
   tester bounce has `test-feedback`; no reviewer prompt ever has `review-feedback`.
+
+## Cross-review fixes
+
+`feat/full-pipeline` was merged first. Findings of `review1.md`:
+
+- **R1-01.** In a Full run `task`, `instruction`, `plan` and `implementer-notes` are required sections in every stage that gets them. The
+  profile comes from the run. Minimal keeps its section budgets. Tests: `FullLateArchitectStillReceivesTheWholeTaskInstructionAndPlan`,
+  `FullBudgetTooSmallForTheRequiredSectionsEscalatesTokenBudget`, `MinimalSectionBudgetsAreUnchanged` (its numbers were read from the
+  code before the fix; the goldens use a budget where nothing is cut). The first two fail on the code before the fix.
+- **R1-02.** `FullStagesUseTheirOwnOutputCapsAndBudgetShares`. Each of the three mutations of the finding makes it fail.
+- **R1-03.** Full summary order: ending, loops, tokens, model, commit, branch, then instruction, plan, design, review, validation, files.
+  The Minimal body is the same (`MinimalRunSummaryIsUnchanged`). Test: `FullRunSummaryKeepsTheReasonWithManyFiles`, which fails before
+  the fix. `FullRunSummaryIncludesDesignNotesAndStaticValidation` now asserts the new order.
+- **R1-06.** The resume theory also runs a script with a design bounce after a tester bounce (24 cut points in total), and
+  `FullStageCapEscalatesStageLimitThroughTheHandler` is new.
+- R1-04 and R1-05: no change, as the lead decided.
+
+Documents: `pipeline.md` (section table, C10, summary) and ADR 0163. `running-locally.md` needed no change: its sentence about a budget
+that is too small is true with the fix.
+
+DECISION: the small-budget test uses 6000 tokens and a task text of about 750 tokens. With the short sample task the complete prompts now
+fit in 6000, so that run rightly succeeds; the finding's failure was the cut, not the budget.
+
+| Command (from `src/`) | Result |
+|---|---|
+| `dotnet build TaskPilot.slnx -c Release` | 0 warnings, 0 errors |
+| `dotnet format TaskPilot.slnx --verify-no-changes` | exit 0 |
+| `dotnet test` of `TaskPilot.Domain.Tests`, Release | 2560 passed, 0 failed, 0 skipped |
+| `dotnet test` of `TaskPilot.Api.Tests`, Release | 934 passed, 0 failed, 32 skipped (opt-in) |
