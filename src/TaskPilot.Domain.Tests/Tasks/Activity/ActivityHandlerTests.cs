@@ -186,6 +186,23 @@ public class ActivityHandlerTests
         Assert.Equal("Ada Lovelace", data.GetProperty("to").GetProperty("name").GetString());
     }
 
+    [Theory]
+    [InlineData(UnassignReason.MovedToBacklog)]
+    [InlineData(UnassignReason.MovedToToDo)]
+    public async Task UnassignedWritesTheFormerAssigneeAndTheReason(UnassignReason reason)
+    {
+        var by = TaskTestData.Human();
+
+        await new TaskUnassignedActivityHandler(_activity, _users).HandleAsync(
+            new TaskUnassigned(_task.Id, Actor.Human(_ada.Id), by, reason, At));
+
+        var data = Parse(Single(by, ActivityType.Unassigned).Data);
+        Assert.Equal(["v", "from", "reason"], Names(data));
+        Assert.Equal(["kind", "id", "name"], Names(data.GetProperty("from")));
+        Assert.Equal("Ada Lovelace", data.GetProperty("from").GetProperty("name").GetString());
+        Assert.Equal(reason.ToString(), data.GetProperty("reason").GetString());
+    }
+
     [Fact]
     public async Task BlockedStoresNoReason()
     {

@@ -40,8 +40,18 @@ internal sealed class RepositoryFileReader(IProjectRepository projects, IReposit
         IReadOnlyList<string> paths, int maxBytesPerFile, CancellationToken cancellationToken)
     {
         var link = (await projects.GetByIdAsync(project, cancellationToken))?.RepositoryLink;
-        if (link is not { HasSuccessfulSync: true } || !clones.TryGetClonePath(project, link.Id, out var path))
-            return Result.Failure<IReadOnlyList<RepositoryFileState>>(ProjectErrors.RepositoryNotSynced);
+        var notSynced = Result.Failure<IReadOnlyList<RepositoryFileState>>(ProjectErrors.RepositoryNotSynced);
+        if (link is not { HasSuccessfulSync: true }) return notSynced;
+        // A sync during the run replaces the clone; the commit the run is based on is then in the previous one (ADR 0160).
+        var result = clones.TryGetClonePath(project, link.Id, out var current)
+            ? await ReadFromAsync(current, commit, paths, maxBytesPerFile, cancellationToken) : notSynced;
+        return result.IsFailure && clones.TryGetPreviousClonePath(project, link.Id, out var previous)
+            ? await ReadFromAsync(previous, commit, paths, maxBytesPerFile, cancellationToken) : result;
+    }
+
+    private static async Task<Result<IReadOnlyList<RepositoryFileState>>> ReadFromAsync(string path, string commit,
+        IReadOnlyList<string> paths, int maxBytesPerFile, CancellationToken cancellationToken)
+    {
         try
         {
             using var repo = new Repository(path);

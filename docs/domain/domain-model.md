@@ -175,6 +175,7 @@ port = repository / unit-of-work interface, errors = static error catalog, infra
 | ITaskItemRepository | port | Tasks | spec |
 | TaskCreated, TaskStatusChanged, TaskReassigned, TaskBlocked, CommentAdded | event | Tasks | spec |
 | TaskUnblocked | event | Tasks | proposed |
+| TaskUnassigned, UnassignReason (MovedToBacklog, MovedToToDo) | event, enum | Tasks | ADR 0158 |
 | ActivityEntry | root | Tasks | spec |
 | ActivityType | enum | Tasks | spec |
 | IActivityEntryRepository | port | Tasks | proposed |
@@ -789,6 +790,13 @@ classDiagram
         LinkAdded
         LinkRemoved
         AgentRunQueued
+        AgentStageCompleted
+        AgentHandover
+        SummaryAdded
+        AttachmentRemoved
+        AgentRunRetried
+        Unassigned
+        RepositorySyncRequested
     }
     class ITaskItemRepository {
         <<port>>
@@ -841,6 +849,14 @@ classDiagram
         +Actor To
         +DateTimeOffset OccurredAt
     }
+    class TaskUnassigned {
+        <<event>>
+        +TaskItemId TaskItemId
+        +Actor From
+        +Actor By
+        +UnassignReason Reason
+        +DateTimeOffset OccurredAt
+    }
     class TaskBlocked {
         <<event>>
         +TaskItemId TaskItemId
@@ -883,6 +899,7 @@ classDiagram
     TaskItem ..> TaskCreated : raises
     TaskItem ..> TaskStatusChanged : raises
     TaskItem ..> TaskReassigned : raises
+    TaskItem ..> TaskUnassigned : raises
     TaskItem ..> TaskBlocked : raises
     TaskItem ..> TaskUnblocked : raises
     TaskItem ..> CommentAdded : raises
@@ -1324,7 +1341,8 @@ inventory above adds it.
    Backlog. `DECISION`.
 7. **`EscalateForMissingContext`:** moves to Backlog keeping the Assignee (already `// DECISION` in the
    brief); also unspecified whether `Score` stays (proposed: kept) and whether it is allowed from
-   `Backlog`/`Done` (proposed: only `ToDo`, `Doing`, `Review`).
+   `Backlog`/`Done` (proposed: only `ToDo`, `Doing`, `Review`). It is the only move into Backlog or ToDo that keeps the
+   Assignee; every other one unassigns the task (ADR 0158).
 8. **Reopening Done** (ADR 0135, supersedes ADR 0016): `ReturnToToDo` and `ReturnToBacklog` reopen a Done task and clear
    `ResolvedAt`; every other command still refuses it.
    `Backlog -> Backlog` is `InvalidTransition`.
@@ -1419,3 +1437,10 @@ Coordinator rulings applied after the first review of the implementation:
 - **Options.** `AnalystOptions.MaxManualRounds` (10), `PipelineOptions.WholeFileMaxBytes` (8192) and
   `ImplementerTimeoutSeconds` (600).
 - **Ports.** `IAttachmentStorage.ListKeysAsync` returns `StoredAttachmentKey(Key, StoredAt)`.
+
+## Done sync and unassign additions (ADRs 0158, 0159)
+
+- **TaskItem.** Every transition into Backlog or ToDo clears `Assignee` and raises `TaskUnassigned(TaskItemId, From, By, Reason,
+  OccurredAt)` after `TaskStatusChanged`; nothing is raised when there was no assignee. `EscalateForMissingContext` is the exception.
+- **Port.** `IPostCommitMessages` (`Common/Messaging`): `Add` for `SyncRepository`, `DeleteRepositoryClone` and `RunAgentRun`; used by
+  in-process handlers, published by the unit of work after the commit.

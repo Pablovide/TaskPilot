@@ -37,6 +37,16 @@ internal static class ActivityData
         WriteRef(w, "to", to);
     });
 
+    /// <summary>Unassigned (ADR 0161): <c>{from, reason}</c>.</summary>
+    public static string Unassigned(ActivityActorRef from, UnassignReason reason) => Build(w =>
+    {
+        WriteRef(w, "from", from);
+        w.WriteString("reason", reason.ToString());
+    });
+
+    /// <summary>RepositorySyncRequested (ADR 0161): <c>{coalesced}</c>, true when a pending sync already covers the request.</summary>
+    public static string RepositorySyncRequested(bool coalesced) => Build(w => w.WriteBoolean("coalesced", coalesced));
+
     public static string CommentAdded(CommentId commentId, CommentId? replyTo) => Build(w =>
     {
         w.WriteString("commentId", Id(commentId.Value));

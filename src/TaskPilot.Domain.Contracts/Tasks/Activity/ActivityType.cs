@@ -36,4 +36,10 @@ public enum ActivityType
 
     /// <summary>A human retried an agent (ADR 0138): written instead of <see cref="AgentRunQueued"/> or <see cref="AgentHandover"/>.</summary>
     AgentRunRetried = 20,
+
+    /// <summary>A move into Backlog or ToDo removed the assignee (ADR 0158), from <c>TaskUnassigned</c>.</summary>
+    Unassigned = 21,
+
+    /// <summary>A move to Done asked for a repository sync (ADR 0160); <c>coalesced</c> says that one was already pending.</summary>
+    RepositorySyncRequested = 22,
 }

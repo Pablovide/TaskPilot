@@ -1,6 +1,6 @@
 # ADR 0107 - Repository clone store and sync worker
 
-- Status: Accepted
+- Status: Accepted (amended by [0160](0160-every-move-to-done-queues-a-repository-sync.md): the replaced clone is kept as `<linkId>.old`)
 - Date: 2026-11-30
 
 ## Context
@@ -14,7 +14,7 @@ The Worker keeps a read-only clone of each linked repository (G4, G5, C5, C7, C9
   machine can rewrite the remote, add headers, set `core.hooksPath` or change TLS verification.
 - **Shallow.** Verified on 0.32.0 against github.com: `Repository.Clone` with `IsBare` and `FetchOptions.Depth = 1` makes a
   shallow clone (history of 1 on every branch). `Repository.Init` plus `Commands.Fetch` with a depth downloads the whole history.
-- **Every sync clones again.** It clones into `<linkId>.new` and swaps that in when it succeeds. Depth is 1 for https and 0 for
+- **Every sync clones again.** It clones into `<linkId>.new` and swaps that in when it succeeds. The clone it replaces stays as `<linkId>.old` if a branch moved (ADR 0160). Depth is 1 for https and 0 for
   the file path remotes of the tests (the local transport has no shallow support).
 - **What a failure leaves.** The clone of the last success stays, so it keeps matching the stored branch snapshot. Two cases
   delete it: the address differs from the new one (C12, removed before the fetch) and "Repository too large".
@@ -42,7 +42,7 @@ The Worker keeps a read-only clone of each linked repository (G4, G5, C5, C7, C9
 - Sharing the agent run channel: rejected, deliveries of a channel are handled one at a time.
 
 ## Consequences
-- Each sync downloads the tips of all branches again, and needs disk for two clones while it runs.
+- Each sync downloads the tips of all branches again, and needs disk for three clones while it runs and for two at rest (ADR 0160).
 - A reader sees one complete clone or, during the swap, none. On Windows the swap fails while a reader holds the folder open; the
   consumer's retry covers it.
 - After "Repository too large" the link may still report an earlier success while no clone exists; the locator answers false.

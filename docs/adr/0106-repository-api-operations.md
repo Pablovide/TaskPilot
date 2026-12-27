@@ -1,6 +1,6 @@
 # ADR 0106 - Repository API operations
 
-- Status: Accepted
+- Status: Accepted (amended by [0159](0159-post-commit-messages-of-in-process-handlers.md): messages of in-process handlers are published by a decorator of the unit of work, after the commit)
 - Date: 2026-11-30
 
 ## Context

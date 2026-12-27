@@ -48,6 +48,7 @@ export function describeActivityChip(entry: ActivityMetaInput): string {
 export const GENERIC_SENTENCE = "recorded an activity";
 
 const LINK_TYPE_LABEL: Record<string, string> = { RelatesTo: "relates to", Blocks: "blocks", DependsOn: "depends on" };
+const UNASSIGN_WORDS: Record<string, string> = { MovedToBacklog: "moved to Backlog", MovedToToDo: "moved to ToDo" };
 const STATUS_NAMES = new Set(["Backlog", "ToDo", "Doing", "Review", "Done"]);
 
 type Json = Record<string, unknown>;
@@ -355,6 +356,13 @@ function describe({ type, data }: ActivityInput): ActivityView {
       const to = refName(d.to);
       return from && to ? { sentence: `reassigned from ${from} to ${to}`, known: true } : generic();
     }
+    case "Unassigned": {
+      const who = refName(d.from);
+      const reason = typeof d.reason === "string" ? UNASSIGN_WORDS[d.reason] : undefined;
+      return who ? { sentence: `unassigned ${who}${reason ? ` (${reason})` : ""}`, known: true } : generic();
+    }
+    case "RepositorySyncRequested":
+      return { sentence: `requested a repository sync${d.coalesced === true ? " (one was already pending)" : ""}`, known: true };
     case "CommentAdded":
       return { sentence: "commented", commentId: text(d.commentId), known: true };
     case "CommentEdited":

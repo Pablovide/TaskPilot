@@ -123,7 +123,7 @@ public sealed class RetryAgentRunService(
             return Fail(AgentErrors.ProviderNotConfiguredConflict);
         }
 
-        if (project.RepositoryLink is not { SyncStatus: SyncStatus.Succeeded, LastSyncedAt: not null })
+        if (project.RepositoryLink is not { HasSuccessfulSync: true })
         {
             return Fail(ProjectErrors.RepositoryNotSynced);
         }

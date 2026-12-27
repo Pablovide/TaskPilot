@@ -181,7 +181,8 @@ internal sealed class TaskReadStore(TaskPilotDbContext db) : ITaskReadStore
 
         var rows = await db.Set<ActivityEntry>().AsNoTracking()
             .Where(a => a.TaskItemId == id)
-            .OrderByDescending(a => a.OccurredAt).ThenByDescending(a => a.Id)
+            // One move can write several entries at the same instant; the type gives them a fixed order (ADR 0161).
+            .OrderByDescending(a => a.OccurredAt).ThenByDescending(a => a.Type).ThenByDescending(a => a.Id)
             .Skip(skip).Take(take)
             .Select(a => new
             {

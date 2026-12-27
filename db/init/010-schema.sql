@@ -854,3 +854,28 @@ BEGIN
 END $EF$;
 COMMIT;
 
+START TRANSACTION;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261227160048_ActivityTypeUnassignedAndSyncRequested') THEN
+    ALTER TABLE tasks."ActivityEntries" DROP CONSTRAINT "CK_ActivityEntries_Type";
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261227160048_ActivityTypeUnassignedAndSyncRequested') THEN
+    ALTER TABLE tasks."ActivityEntries" ADD CONSTRAINT "CK_ActivityEntries_Type" CHECK ("Type" IN (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22));
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261227160048_ActivityTypeUnassignedAndSyncRequested') THEN
+    INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
+    VALUES ('20261227160048_ActivityTypeUnassignedAndSyncRequested', '10.0.15');
+    END IF;
+END $EF$;
+COMMIT;
+

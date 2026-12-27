@@ -1,6 +1,6 @@
 # Flow: board move
 
-Operations: `GetBoard`, `MoveTask`, `PromoteTask`, `UpdateTask` (tasks module). Rules: T-04..T-11, T-30, T-34; ADR 0017, 0038, 0039, 0069, 0135.
+Operations: `GetBoard`, `MoveTask`, `PromoteTask`, `UpdateTask` (tasks module). Rules: T-04..T-11, T-30, T-34; ADR 0017, 0038, 0039, 0069, 0135, 0158, 0160.
 
 ## Dragging a card between columns
 
@@ -54,6 +54,24 @@ sequenceDiagram
 Moves back to ToDo or Backlog are allowed from every status, Done included (reopen). A task with a Queued or Running agent run
 answers 409 `Tasks.AgentRunActive` (ADR 0135).
 
+Every move into Backlog or ToDo removes the assignee (ADR 0158); the 200 body has `assignee` null. The working branch, score, block and
+reassignment history stay. The client can clear the assignee on the card at once and roll it back on an error.
+
+A move to Done also queues a sync of the project's repository, if it has one and no sync is pending (ADR 0160). The answer is the same.
+
+```mermaid
+sequenceDiagram
+    participant Web
+    participant Api
+    participant Domain
+    Web->>Api: MoveTask {to: ToDo} If-Match "9" (task in Doing, assigned)
+    Api->>Domain: TaskItem.ReturnToToDo(by, now)
+    Domain-->>Api: Success, raises TaskStatusChanged then TaskUnassigned
+    Api-->>Web: 200 Task (assignee null) + ETag "10"
+    Web->>Api: MoveTask {to: Doing} If-Match "10"
+    Api-->>Web: 400 Tasks.AssigneeRequired (assign the task first)
+```
+
 A forward move of a blocked task fails with 409 `Tasks.Blocked`; `StartDoing` without an assignee fails with 400 `Tasks.AssigneeRequired`.
 
 ## Backlog to ToDo
@@ -69,7 +87,7 @@ sequenceDiagram
     Api->>Domain: RefinementRound.ToReadyRefinement()
     Domain-->>Api: ReadyRefinement (or Refinement.NotReady, 409)
     Api->>Domain: TaskItem.PromoteToToDo(ready, by, now)
-    Domain-->>Api: Success, raises TaskStatusChanged, Score = confirmed score
+    Domain-->>Api: Success, raises TaskStatusChanged, Score = confirmed score, assignee removed
     Api->>SQL: SaveChanges
     Api-->>Web: 200 Task + ETag "4"
 ```

@@ -179,8 +179,9 @@ test.describe("Claude Code CLI provider API", () => {
 
     const handover = { workingBranch: "e2e/pipeline", contextNote: "Task context" };
     let { task, etag } = await apiCreateTask(request, ada, projectId, `Claude pipeline [stub:pipeline-pass] ${Date.now()}`);
-    ({ task, etag } = await apiAssign(request, ada, task.id, etag, ada.userId, handover));
+    // Assigned after the promotion: a move into ToDo removes the assignee (ADR 0158).
     ({ task, etag } = await apiMove(request, ada, task.id, etag, { to: "ToDo", score: 5 }));
+    ({ task, etag } = await apiAssign(request, ada, task.id, etag, ada.userId, handover));
     const response = await request.put(`${API}/tasks/${task.id}/assignee`, {
       headers: as(ada, { "If-Match": etag }),
       data: { ...handover, assignee: { kind: "Agent" }, instruction: "Implement the requested change [stub:pipeline-pass]." },

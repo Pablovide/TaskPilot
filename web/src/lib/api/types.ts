@@ -223,7 +223,9 @@ export type ActivityType =
   | "AgentHandover"
   | "SummaryAdded"
   | "AttachmentRemoved"
-  | "AgentRunRetried";
+  | "AgentRunRetried"
+  | "Unassigned"
+  | "RepositorySyncRequested";
 
 /** common.yaml TokenUsage. */
 export interface TokenUsage {

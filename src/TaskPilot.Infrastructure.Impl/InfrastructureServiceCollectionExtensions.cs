@@ -32,8 +32,12 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddDbContext<TaskPilotDbContext>(options => options.UseNpgsql(
             connectionString, npgsql => npgsql.MigrationsHistoryTable(TaskPilotDbContext.MigrationsHistoryTable)));
         services.AddScoped<EfUnitOfWork>();
-        services.AddScoped<IUnitOfWork>(sp => sp.GetRequiredService<EfUnitOfWork>());
-        services.AddScoped<IOptimisticUnitOfWork>(sp => sp.GetRequiredService<EfUnitOfWork>());
+        // ADR 0159: both ports are the decorator that publishes the collected messages after the commit, never EfUnitOfWork itself.
+        services.AddScoped<PostCommitMessages>();
+        services.AddScoped<IPostCommitMessages>(sp => sp.GetRequiredService<PostCommitMessages>());
+        services.AddScoped<IOptimisticUnitOfWork>(sp => new PostCommitUnitOfWork(
+            sp.GetRequiredService<EfUnitOfWork>(), sp.GetRequiredService<PostCommitMessages>()));
+        services.AddScoped<IUnitOfWork>(sp => sp.GetRequiredService<IOptimisticUnitOfWork>());
         services.AddScoped<IDomainEventDispatcher, InProcessDomainEventDispatcher>();
         services.Configure<AttachmentOptions>(configuration.GetSection(AttachmentOptions.SectionName));
         services.AddSingleton<IAttachmentStorage, LocalFileAttachmentStorage>();

@@ -164,7 +164,7 @@ Start (before any call):
 | Situation | Run | Reason | Task (P5) |
 |---|---|---|---|
 | Project archived / task not ToDo or Doing / blocked / not assigned to the agent | Failed, nothing recorded | `The project is archived.` / `Task is not in ToDo or Doing.` / `Task is blocked.` / `Task is no longer assigned to the agent.` | unchanged |
-| No successfully synced clone (`ResolveBaseAsync` or a later `ReadAsync` answers RepositoryNotSynced) | Failed | `The repository is not synced.` | unchanged |
+| No successfully synced clone, or the base commit is in neither the current nor the previous clone (`ResolveBaseAsync` or a later `ReadAsync` answers RepositoryNotSynced; ADR 0160) | Failed | `The repository is not synced.` | unchanged |
 
 Per stage (any stage unless noted):
 

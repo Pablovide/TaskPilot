@@ -3,12 +3,19 @@ using Npgsql;
 using TaskPilot.Domain.Common;
 using TaskPilot.Domain.Common.Ids;
 using TaskPilot.Domain.Common.Messaging;
+using TaskPilot.Domain.Common.Results;
 using TaskPilot.Domain.Common.Primitives;
 using TaskPilot.Domain.Common.ValueObjects;
 using TaskPilot.Domain.Identity.Auth;
 using TaskPilot.Domain.Identity.Teams;
 using TaskPilot.Domain.Identity.Users;
 using TaskPilot.Domain.Projects.Projects;
+using TaskPilot.Domain.Projects.Repositories;
+using TaskPilot.Domain.Projects.Access;
+using TaskPilot.Domain.Tasks;
+using TaskPilot.Domain.Tasks.Activity;
+using TaskPilot.Domain.Tasks.Commands;
+using TaskPilot.Domain.Tasks.Queries;
 using TaskPilot.Domain.Tasks.TaskItems;
 using TaskPilot.Domain.Tests.Identity.Auth;
 using TaskPilot.Infrastructure.Persistence;
@@ -18,6 +25,9 @@ using TaskPilot.Infrastructure.Persistence.Repositories.Projects;
 using TaskPilot.Infrastructure.Persistence.Repositories.Tasks;
 using TaskPilot.Infrastructure.Queries;
 using TaskPilot.Infrastructure.Seeding;
+using TaskPilot.Infrastructure.Messaging;
+using Microsoft.Extensions.Logging.Abstractions;
+using TaskStatus = TaskPilot.Domain.Tasks.TaskItems.TaskStatus;
 
 namespace TaskPilot.Api.Tests.Infrastructure;
 
@@ -89,7 +99,7 @@ public sealed class PostgresPersistenceTests : IAsyncLifetime
     {
         await using var first = Open();
         await using var second = Open();
-        var id = await first.Set<TaskItem>().Select(t => t.Id).FirstAsync();
+        var id = await first.Set<TaskItem>().Where(t => t.Status != TaskStatus.Done).Select(t => t.Id).FirstAsync();
         var winner = (await new TaskItemRepository(first).GetByIdAsync(id))!;
         var loser = (await new TaskItemRepository(second).GetByIdAsync(id))!;
         var version = Unit(first).GetLoadedVersion(winner);
@@ -229,6 +239,80 @@ public sealed class PostgresPersistenceTests : IAsyncLifetime
     }
 
     [PostgresFact]
+    public async Task DoneMoveSurvivesAConcurrentLinkWriteOnPostgres()
+    {
+        await using var db = Open();
+        var actor = Actor.Human((await db.Set<User>().FirstAsync()).Id);
+        var project = Project.Create(ProjectName.Create("Concurrent sync").Value, ProjectKey.Create("CSY").Value, null, false, Now).Value;
+        project.LinkRepository(RepositoryUrl.Create("https://example.test/concurrent").Value, BranchName.Create("main").Value, null, Role.Admin, []);
+        var task = TaskItem.Create(project.Id, TaskNumber.Create(1).Value, "done", null, actor, 1, Now).Value;
+        Assert.True(task.PromoteManually(Score.Create(3).Value, actor, Now).IsSuccess);
+        Assert.True(task.Assign(actor, actor, Now).IsSuccess);
+        Assert.True(task.StartDoing(actor, Now).IsSuccess);
+        Assert.True(task.SendToReview(actor, Now).IsSuccess);
+        db.Add(project);
+        db.Add(task);
+        Assert.True((await Unit(db).SaveCheckedAsync()).IsSuccess);
+        project.ClearDomainEvents();
+        task.ClearDomainEvents();
+
+        var broker = new SyncBroker();
+        var messages = new PostCommitMessages(broker, broker, NullLogger<PostCommitMessages>.Instance);
+        var tasks = new TaskItemRepository(db);
+        var projectRepo = new ConcurrentProjectRepository(new ProjectRepository(db), async () =>
+        {
+            await using var other = Open();
+            var concurrentProject = (await new ProjectRepository(other).GetByIdAsync(project.Id))!;
+            concurrentProject.MarkSyncQueued(concurrentProject.RepositoryLink!.Id, Now.AddSeconds(1));
+            Assert.True((await Unit(other).SaveCheckedAsync()).IsSuccess);
+        });
+        var handler = new QueueRepositorySyncOnTaskDone(projectRepo, tasks, new ActivityEntryRepository(db), messages, new RepositorySyncTiming(TimeSpan.FromMinutes(10), TimeSpan.FromSeconds(2)));
+        var inner = new EfUnitOfWork(db, new OneHandler(handler));
+        var unit = new PostCommitUnitOfWork(inner, messages);
+        var access = new OpenProjectAccess();
+        var guard = new TaskWriteGuard(new ProjectAccessGuard(projectRepo, tasks, access), unit);
+        var commands = new TaskCommands(guard, tasks, projectRepo, new RefinementRoundRepository(db), access, unit,
+            new TaskReadStore(db), new NoAgentAssignment(), new AgentRunRepository(db));
+
+        var result = await commands.MoveAsync(task.Id, inner.GetLoadedVersion(task), new MoveTaskInput(TaskStatus.Done, null, null),
+            new CommandUser(actor.UserId!.Value, true), Now);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(TaskStatus.Done, result.Value.Status);
+        await using var check = Open();
+        var savedProject = await new ProjectRepository(check).GetByIdAsync(project.Id);
+        Assert.Equal(SyncStatus.Queued, savedProject!.RepositoryLink!.SyncStatus);
+        Assert.Equal(Now.AddSeconds(1), savedProject.RepositoryLink.SyncStateChangedAt);
+        Assert.Empty(broker.Messages); // the second attempt found the other writer's Queued link and coalesced
+        // The entry of the attempt that was rolled back is gone: one line, and it tells the outcome of the attempt that committed.
+        var requested = Assert.Single(await new ActivityEntryRepository(check).GetByTaskAsync(task.Id));
+        Assert.Equal((ActivityType.RepositorySyncRequested, "{\"v\":1,\"coalesced\":true}"), (requested.Type, requested.Data));
+    }
+
+    [PostgresFact]
+    public async Task EntriesOfOneMoveKeepAFixedOrder()
+    {
+        await using var db = Open();
+        var taskId = (await db.Set<TaskItem>().AsNoTracking().FirstAsync()).Id;
+        var at = Now.AddYears(1);
+        // Ten moves, because entry ids are random: ordering by id alone would pass one pair by chance.
+        for (var i = 0; i < 10; i++)
+        {
+            foreach (var type in new[] { ActivityType.Unassigned, ActivityType.StatusChanged })
+            {
+                db.Add(ActivityEntry.Create(taskId, Actor.Agent(), type, "{\"v\":1}", null, at.AddMinutes(i)).Value);
+            }
+        }
+
+        await db.SaveChangesAsync();
+
+        var listed = (await new TaskReadStore(db).ListActivityAsync(taskId.Value, Guid.Empty, true, 0, 20, default))!;
+        var expected = Enumerable.Repeat(new[] { ActivityType.Unassigned, ActivityType.StatusChanged }, 10).SelectMany(t => t).ToArray();
+        Assert.Equal(expected, listed.Select(e => e.Type));
+        Assert.Equal(expected, (await new ActivityEntryRepository(db).GetByTaskAsync(taskId, 0, 20)).Select(e => e.Type));
+    }
+
+    [PostgresFact]
     public async Task EveryReadQueryRunsOnPostgres()
     {
         await using var db = Open();
@@ -300,5 +384,48 @@ public sealed class PostgresPersistenceTests : IAsyncLifetime
     {
         public Task DispatchAsync(IReadOnlyCollection<IDomainEvent> domainEvents, CancellationToken cancellationToken = default) =>
             Task.CompletedTask;
+    }
+
+    private sealed class OneHandler(QueueRepositorySyncOnTaskDone handler) : IDomainEventDispatcher
+    {
+        public async Task DispatchAsync(IReadOnlyCollection<IDomainEvent> domainEvents, CancellationToken cancellationToken = default)
+        {
+            foreach (var e in domainEvents.OfType<TaskStatusChanged>()) await handler.HandleAsync(e, cancellationToken);
+        }
+    }
+
+    private sealed class SyncBroker : IRepositorySyncDispatcher, IAgentRunDispatcher
+    {
+        public List<SyncRepository> Messages { get; } = [];
+        public Task DispatchAsync(SyncRepository message, CancellationToken cancellationToken = default) { Messages.Add(message); return Task.CompletedTask; }
+        public Task DispatchAsync(DeleteRepositoryClone message, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task DispatchAsync(AgentRunId agentRunId, int attempt, CancellationToken cancellationToken = default) => Task.CompletedTask;
+    }
+
+    private sealed class OpenProjectAccess : IProjectAccessService
+    {
+        public Task<bool> CanAccessAsync(ProjectId projectId, CancellationToken cancellationToken = default) => Task.FromResult(true);
+        public Task<bool> CanUserAccessAsync(ProjectId projectId, UserId userId, CancellationToken cancellationToken = default) => Task.FromResult(true);
+    }
+
+    private sealed class NoAgentAssignment : IAgentAssignment
+    {
+        public Task<Result<AssignTaskResult>> AssignAsync(TaskItemId taskId, long expectedVersion, AssignTaskInput input, CommandUser user,
+            DateTimeOffset now, CancellationToken cancellationToken = default) => Task.FromResult(Result.Failure<AssignTaskResult>(TaskErrors.AgentRunActive));
+    }
+
+    private sealed class ConcurrentProjectRepository(IProjectRepository inner, Func<Task> afterFirstUpdate) : IProjectRepository
+    {
+        private int _updates;
+        public Task<Project?> GetByIdAsync(ProjectId id, CancellationToken cancellationToken = default) => inner.GetByIdAsync(id, cancellationToken);
+        public Task AddAsync(Project project, CancellationToken cancellationToken = default) => inner.AddAsync(project, cancellationToken);
+        public Task<bool> ExistsByKeyAsync(ProjectKey key, CancellationToken cancellationToken = default) => inner.ExistsByKeyAsync(key, cancellationToken);
+        public Task<IReadOnlyList<Project>> GetAccessibleToTeamsAsync(IReadOnlyCollection<TeamId> teamIds, CancellationToken cancellationToken = default) => inner.GetAccessibleToTeamsAsync(teamIds, cancellationToken);
+        public async Task UpdateAsync(Project project, CancellationToken cancellationToken = default)
+        {
+            await inner.UpdateAsync(project, cancellationToken);
+            if (Interlocked.Increment(ref _updates) == 1) await afterFirstUpdate();
+        }
+        public Task<IReadOnlyList<Project>> GetAccessibleToUserAsync(UserId userId, CancellationToken cancellationToken = default) => inner.GetAccessibleToUserAsync(userId, cancellationToken);
     }
 }

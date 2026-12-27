@@ -485,6 +485,7 @@ export function Board({ projectId, board, matches, onAddTask, focusTaskId, onFoc
       </DndContext>
       <ScoreDialog
         taskKey={scoreFor ? (cardById.get(scoreFor.taskId)?.key ?? null) : null}
+        assigned={scoreFor ? !!cardById.get(scoreFor.taskId)?.assignee : false}
         onConfirm={confirmScore}
         onCancel={() => setScoreFor(null)}
         returnFocusRef={returnFocus}

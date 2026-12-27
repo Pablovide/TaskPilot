@@ -33,6 +33,7 @@ and manual acknowledgements. The two contracts share the queue; the AMQP `type` 
 | `repository-sync` | `repository-sync.dlq` | `DeleteRepositoryClone { ProjectId, LinkId }` | Remove the local clone after unlink |
 
 Link, update (when URL, branch, or credential changes), and explicit sync requests save their unit of work before publishing.
+A task moved to Done queues a sync as well, through the after-commit collector below ([git.md](git.md)).
 Business failures are persisted as a fixed sanitized status and acknowledged; transient infrastructure failures use the normal
 retry policy and eventually the DLQ. Unlike agent runs, there is no periodic repository-sync sweep; a publish lost after commit is
 recovered by the stale rule instead (ADR 0103 amendment): a `Queued` or `Syncing` state older than the sync timeout plus a margin is
@@ -44,18 +45,24 @@ resubscriptions (review 2 R2-01).
 ```mermaid
 sequenceDiagram
     participant Caller
-    participant UoW as IUnitOfWork (EfUnitOfWork)
+    participant Post as IUnitOfWork (PostCommitUnitOfWork)
+    participant UoW as EfUnitOfWork
     participant Events as IDomainEventDispatcher
     participant DB as PostgreSQL
-    participant Broker as IAgentRunDispatcher
-    Caller->>UoW: SaveChangesAsync
+    participant Pending as IPostCommitMessages
+    participant Broker as RabbitMQ dispatchers
+    Caller->>Post: SaveChangesAsync
+    Post->>UoW: SaveChangesAsync
     UoW->>Events: DispatchAsync(events) until no new events
+    Events->>Pending: a handler adds a message (optional)
     UoW->>DB: one SaveChanges (aggregates + handler changes)
     UoW->>UoW: ClearDomainEvents
-    UoW-->>Caller: saved
+    UoW-->>Post: saved
+    Post->>Pending: take and clear
+    Post->>Broker: publish the handlers' messages (at most 2 s in total)
+    Post-->>Caller: saved
     Caller->>Broker: DispatchAsync(AgentRunId, attempt)
-    Broker->>Broker: publish persistent RunAgentRun JSON
-    Note over UoW,Broker: Events are dispatched before they are cleared, the message is published by the caller only after the commit.
+    Note over Post,Broker: Nothing is published before the commit. Handlers use the collector, services that need the publish outcome call the dispatcher themselves.
 ```
 
 ### Consumer idempotency
@@ -120,10 +127,28 @@ events. If dispatch or save throws, events stay on the aggregates; the scoped `D
 because a retry would dispatch the same events again. The loop never dispatches the same event instance twice (reference set across
 rounds), which is what makes handlers idempotent per event instance (ADR 0086, 0089).
 
-DECISION: integration messages are never published inside `SaveChangesAsync`. The caller publishes after it returns. A run queued by a
-handler (choreography row `TaskReassigned Human->Agent`) is not visible to the caller because `AgentRun.Queue` raises no event (gap G1 in
-[task-status.md](state-machines/task-status.md)); until task 2.7 decides (an `AgentRunQueued` event plus an after-commit hook, or a scoped
-pending-dispatch collection flushed after the save), such a run is published by the Queued-run sweep.
+DECISION: integration messages are never published inside `EfUnitOfWork` or by a handler, because both run before the commit. There
+are two ways to publish after it:
+
+- **A service that needs the outcome** calls the dispatcher itself once the save has returned (`ProjectRepositoryService` records a
+  failed publish on the link; the agent services answer with the run). These call sites did not move to the collector.
+- **An in-process handler** adds the message to `IPostCommitMessages`.
+
+### After-commit collector (ADR 0159)
+
+`IPostCommitMessages` (Domain.Contracts, scoped) accepts `SyncRepository`, `DeleteRepositoryClone` and `RunAgentRun`.
+`PostCommitUnitOfWork` decorates `EfUnitOfWork`; `IUnitOfWork` and `IOptimisticUnitOfWork` both resolve to it.
+
+| Moment | What happens to the collected messages |
+|---|---|
+| The save commits | Taken and cleared, then published in order, so a second save never publishes them again |
+| The save throws or returns a failure | Dropped; an exception is rethrown |
+| `DiscardChanges` | Dropped together with the changes |
+| A publish fails or takes too long | A Warning with the message type and the exception type; the result of the save does not change |
+
+Publishing does not use the request token, so a client that disconnects after the commit loses no message. All messages of one save
+share a limit of 2 seconds, which is the most a broken broker can add to a request. A lost message is not retried: whoever adds one
+relies on an existing recovery, the stale rule for a repository sync (ADR 0103) or the sweep for a Queued run.
 
 ## In-process dispatcher and handlers (task 3.4, ADR 0086 and 0089)
 
@@ -144,7 +169,7 @@ Handlers of one event run in the ordinal order of their full type name. Activity
 | `Result.Failure(error)` (business) | Logged at Warning (event type, handler type, error code, never the payload) and ignored; the unit of work still saves |
 | Exception (infrastructure, bug) | Propagates; nothing is saved (`EfUnitOfWork` aborts before `SaveChanges`) |
 
-A handler never saves, never re-raises the event it handles and writes only what its contract says.
+A handler never saves, never publishes (it adds to `IPostCommitMessages`), never re-raises the event it handles and writes only what its contract says.
 
 ### Activity handlers (Domain.Impl `Tasks/Activity`)
 

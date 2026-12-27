@@ -144,6 +144,33 @@ public class RetryAgentRunServiceTests
         Assert.Equal(TaskErrors.AgentNotAssigned, (await Retry(previous)).Error);
     }
 
+    [Theory]
+    [InlineData(SyncStatus.Queued)]
+    [InlineData(SyncStatus.Syncing)]
+    [InlineData(SyncStatus.Failed)]
+    public async Task RetryIsAllowedWhileALaterSyncIsPendingOrFailed(SyncStatus later)
+    {
+        var previous = Previous();
+        var link = _f.Project.RepositoryLink!;
+        _f.Project.MarkSyncQueued(link.Id, Now);
+        if (later != SyncStatus.Queued) _f.Project.MarkSyncStarted(link.Id, Now);
+        if (later == SyncStatus.Failed) _f.Project.RecordSyncFailed(link.Id, RepositorySyncFailure.NetworkError, Now);
+        Assert.Equal(later, link.SyncStatus);
+
+        Ok(await Retry(previous));
+    }
+
+    [Fact]
+    public async Task RetryBeforeAnySuccessfulSyncFailsRepositoryNotSynced()
+    {
+        var previous = Previous();
+        Ok(_f.Project.UnlinkRepository(Role.Admin, []));
+        Ok(_f.Project.LinkRepository(
+            RepositoryUrl.Create("https://github.com/octocat/Hello-World.git").Value, BranchName.Create("main").Value, null, Role.Admin, []));
+
+        Assert.Equal(ProjectErrors.RepositoryNotSynced, (await Retry(previous)).Error);
+    }
+
     // Each case breaks one check and every later one: the earlier code must win.
     [Theory]
     [InlineData(0, "Validation.Failed")]
@@ -164,7 +191,8 @@ public class RetryAgentRunServiceTests
 
         if (first <= 6)
         {
-            Ok(_f.Task.ReturnToBacklog(_human, Now));
+            // The one way to Backlog that keeps the agent assigned (ADR 0158); any other fails the AgentNotAssigned check first.
+            Ok(_f.Task.EscalateForMissingContext(Actor.Agent(), Now));
         }
 
         if (first <= 5)

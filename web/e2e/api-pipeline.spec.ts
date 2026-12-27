@@ -54,11 +54,11 @@ async function readyTask(request: APIRequestContext, marker: string, assigned = 
   const project = await throwaway(request);
   await linkAndSync(request, project.id);
   const created = await apiCreateTask(request, sessions.ada, project.id, `Pipeline [stub:${marker}] ${Date.now()}`);
-  let { task, etag } = created;
+  // Assigned after the promotion: a move into ToDo removes the assignee (ADR 0158).
+  let { task, etag } = await apiMove(request, sessions.ada, created.task.id, created.etag, { to: "ToDo", score: 5 });
   if (assigned) {
     ({ task, etag } = await apiAssign(request, sessions.ada, task.id, etag, sessions.ada.userId, { workingBranch: "e2e/pipeline", contextNote: "Task context" }));
   }
-  ({ task, etag } = await apiMove(request, sessions.ada, task.id, etag, { to: "ToDo", score: 5 }));
   return { project, task, etag };
 }
 

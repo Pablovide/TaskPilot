@@ -8,6 +8,7 @@ using TaskPilot.Domain.Common.Primitives;
 using TaskPilot.Domain.Common.ValueObjects;
 using TaskPilot.Domain.Identity.Users;
 using TaskPilot.Domain.Projects.Projects;
+using TaskPilot.Domain.Projects.Repositories;
 using TaskPilot.Domain.Tasks.Activity;
 using TaskPilot.Domain.Tasks.TaskItems;
 using TaskPilot.Infrastructure.Messaging;
@@ -97,6 +98,15 @@ public class ActivityHandlersDispatchTests
             throw new NotSupportedException();
     }
 
+    private sealed class NoPostCommitMessages : IPostCommitMessages
+    {
+        public void Add(SyncRepository message) { }
+
+        public void Add(DeleteRepositoryClone message) { }
+
+        public void Add(RunAgentRun message) { }
+    }
+
     private static (ServiceProvider Provider, MemoryActivity Activity, Project Project, List<TaskItem> Tasks) Build()
     {
         var project = Project.Create(ProjectName.Create("TaskPilot").Value, ProjectKey.Create("TP").Value, "d", false, Now).Value;
@@ -108,6 +118,8 @@ public class ActivityHandlersDispatchTests
         services.AddScoped<IActivityEntryRepository>(sp => sp.GetRequiredService<MemoryActivity>());
         services.AddScoped<ITaskItemRepository>(_ => new MemoryTasks(tasks));
         services.AddScoped<IProjectRepository>(_ => new MemoryProjects(project));
+        services.AddScoped<IPostCommitMessages, NoPostCommitMessages>();
+        services.AddSingleton(new RepositorySyncTiming(TimeSpan.FromMinutes(10), TimeSpan.FromSeconds(2)));
         services.AddScoped<IUserRepository, NoUsers>();
         services.AddSingleton<Microsoft.Extensions.Logging.ILogger<InProcessDomainEventDispatcher>>(NullLogger<InProcessDomainEventDispatcher>.Instance);
         services.AddScoped<IDomainEventDispatcher, InProcessDomainEventDispatcher>();
@@ -136,6 +148,25 @@ public class ActivityHandlersDispatchTests
         Assert.All(activity.Entries, e => Assert.Equal(reporter, e.Actor));
         Assert.Equal("{\"v\":1,\"key\":\"TP-9\"}", activity.Entries[0].Data);
         Assert.Equal("{\"v\":1,\"from\":\"Backlog\",\"to\":\"ToDo\",\"score\":3}", activity.Entries[1].Data);
+    }
+
+    [Fact]
+    public async Task AMoveBackWritesTheStatusChangeAndThenTheUnassignment()
+    {
+        var (provider, activity, project, tasks) = Build();
+        await using var owned = provider;
+        var human = Actor.Human(UserId.New());
+        var task = TaskItem.Create(project.Id, TaskNumber.Create(1).Value, "Title", "Description", human, 1m, Now).Value;
+        tasks.Add(task);
+        Assert.True(task.Assign(human, human, Now).IsSuccess);
+        task.ClearDomainEvents();
+        Assert.True(task.PromoteManually(Score.Create(3).Value, human, Now).IsSuccess);
+
+        await using var scope = provider.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<IDomainEventDispatcher>().DispatchAsync(task.DomainEvents);
+
+        Assert.Equal([ActivityType.StatusChanged, ActivityType.Unassigned], activity.Entries.Select(e => e.Type));
+        Assert.Equal(["v", "from", "reason"], Names(activity.Entries[1].Data));
     }
 
     [Fact]

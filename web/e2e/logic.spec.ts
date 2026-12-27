@@ -203,6 +203,22 @@ test.describe("cache helpers", () => {
     expect(moved.position).toBe(0.5);
   });
 
+  test("moveCardInBoard clears the assignee into Backlog and ToDo only", () => {
+    const assigned = { assignee: { kind: "Human" as const, userId: "u1" }, assigneeDisplayName: "Ada Lovelace" };
+    const statuses: TaskStatus[] = ["Backlog", "ToDo", "Doing", "Review", "Done"];
+    for (const from of statuses) {
+      for (const to of statuses) {
+        const before: Board = { projectId: "p", columns: statuses.map((status) => ({ status, tasks: status === from ? [card(from, { id: "x", ...assigned })] : [] })) };
+        const moved = moveCardInBoard(before, "x", to, 0, 5).columns.find((c) => c.status === to)!.tasks[0];
+        // A reorder inside Backlog or ToDo is no transition and keeps the assignee.
+        const cleared = from !== to && (to === "Backlog" || to === "ToDo");
+        expect({ assignee: moved.assignee, name: moved.assigneeDisplayName }, `${from} -> ${to}`).toEqual(
+          cleared ? { assignee: null, name: null } : { assignee: assigned.assignee, name: assigned.assigneeDisplayName },
+        );
+      }
+    }
+  });
+
   test("does not mutate its input", () => {
     const before = board();
     const snapshot = JSON.stringify(before);
@@ -280,6 +296,11 @@ test.describe("activity.describeActivity: one sentence per ActivityType", () => 
     ["AttachmentRemoved", "removed upload", { v: 1, attachmentId: "a1", fileName: "design.pdf" }, "removed the attachment design.pdf"],
     ["AgentRunRetried", "pipeline retry", { v: 1, runId: "r2", kind: "Pipeline", previousRunId: "r1" }, "retried the pipeline"],
     ["AgentRunRetried", "analyst retry", { v: 1, runId: "r2", kind: "Analyst" }, "retried the analyst"],
+    ["Unassigned", "moved to ToDo", { v: 1, from: ada, reason: "MovedToToDo" }, "unassigned Ada Lovelace (moved to ToDo)"],
+    ["Unassigned", "agent, moved to Backlog", { v: 1, from: { kind: "Agent" }, reason: "MovedToBacklog" }, "unassigned AI Agent (moved to Backlog)"],
+    ["Unassigned", "unknown reason", { v: 1, from: ada, reason: "Other" }, "unassigned Ada Lovelace"],
+    ["RepositorySyncRequested", "new sync", { v: 1, coalesced: false }, "requested a repository sync"],
+    ["RepositorySyncRequested", "coalesced", { v: 1, coalesced: true }, "requested a repository sync (one was already pending)"],
     ["SummaryAdded", "agent summary", { v: 1, authorKind: "Agent", runId: "r1", outcome: "Completed" }, "added a run summary (completed)"],
   ];
   for (const [type, label, data, expected] of cases) {
@@ -290,14 +311,14 @@ test.describe("activity.describeActivity: one sentence per ActivityType", () => 
     });
   }
 
-  test("all 21 ActivityTypes have a case", () => {
+  test("all 23 ActivityTypes have a case", () => {
     const all = [
       "TaskCreated", "StatusChanged", "Assigned", "Reassigned", "Blocked", "Unblocked", "CommentAdded", "AgentRunQueued",
       "RefinementEvaluated", "AgentRunStarted", "AgentRunFinished",
       "DetailsEdited", "CommentEdited", "AttachmentAdded", "LinkAdded", "LinkRemoved",
-      "AgentStageCompleted", "AgentHandover", "SummaryAdded", "AttachmentRemoved", "AgentRunRetried",
+      "AgentStageCompleted", "AgentHandover", "SummaryAdded", "AttachmentRemoved", "AgentRunRetried", "Unassigned", "RepositorySyncRequested",
     ];
-    expect(all).toHaveLength(21);
+    expect(all).toHaveLength(23);
     const covered = new Set(cases.map(([type]) => type));
     for (const type of all) expect(covered, type).toContain(type);
   });
@@ -332,6 +353,7 @@ test.describe("activity.describeActivity: one sentence per ActivityType", () => 
     expect(sentence("StatusChanged", { v: 1, from: "ToDo", to: "Nowhere" })).toBe(GENERIC_SENTENCE);
     expect(sentence("Assigned", { v: 1 })).toBe(GENERIC_SENTENCE);
     expect(sentence("Reassigned", { v: 1, from: ada })).toBe(GENERIC_SENTENCE);
+    expect(sentence("Unassigned", { v: 1, reason: "MovedToToDo" })).toBe(GENERIC_SENTENCE);
     // Types without fields keep their sentence for rows written before 3.4 (empty or non-JSON data).
     expect(sentence("Blocked", "")).toBe("flagged this as blocked");
     expect(sentence("Unblocked", "not json")).toBe("cleared the block");
@@ -582,8 +604,12 @@ test.describe("post-3.8 pure helpers (F1, F4)", () => {
     expect(retryDisabledReason(run, task, user, { ...ctx, runs: [{ id: "r2", status: "Running" }, run] })).toBe("An agent run is already active on this task.");
     expect(retryDisabledReason(run, { ...task, assignee: null }, user, ctx)).toBe("The task is no longer assigned to the AI Agent.");
     expect(retryDisabledReason(run, task, user, { ...ctx, providerMissing: true })).toContain("No AI provider is configured.");
-    for (const repo of [null, { ...repository, lastSyncedAt: null }, { ...repository, syncStatus: "Failed" as const }, { ...repository, syncStatus: "Syncing" as const }]) {
+    for (const repo of [null, { ...repository, lastSyncedAt: null }]) {
       expect(retryDisabledReason(run, task, user, { ...ctx, repository: repo })).toBe("The project needs a linked repository with a successful sync.");
+    }
+    // A later sync that is pending or failed does not count: every move to Done queues one (ADR 0160).
+    for (const syncStatus of ["Queued", "Syncing", "Failed"] as const) {
+      expect(retryDisabledReason(run, task, user, { ...ctx, repository: { ...repository, syncStatus } })).toBeNull();
     }
     for (const status of ["Backlog", "Done"] as const) {
       expect(retryDisabledReason(run, { ...task, status }, user, ctx)).toBe("Only a task in ToDo, Doing or Review can be retried.");

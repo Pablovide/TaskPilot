@@ -3,7 +3,7 @@ import path from "node:path";
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import {
   API, PUBLIC_REPO_URL, SYNC_TIMEOUT_MS, apiAssign, apiCreateTask, apiGetTask, apiMove, archiveProject,
-  as, createThrowawayProject, gotoApp, kanbanSessions, outboundSkipReason, repositoryPath, restoreProvider, signIn,
+  as, createThrowawayProject, gotoApp, kanbanSessions, outboundSkipReason, reloadApp, repositoryPath, restoreProvider, signIn,
   useStubProvider, waitAgentRun, expandSection, type ApiSession, type Json, type KanbanSessions, type ThrowawayProject,
 } from "./support";
 
@@ -48,9 +48,10 @@ test.afterAll(async ({ playwright, baseURL }) => {
 async function seed(request: APIRequestContext, marker: string) {
   const title = `UI [stub:${marker}] ${Date.now()}`;
   const created = await apiCreateTask(request, admin, project.id, title, "Build a payment retry helper.");
-  const assigned = await apiAssign(request, admin, created.task.id, created.etag, admin.userId, { workingBranch: "e2e/pipeline", contextNote: "Task context" });
-  const moved = await apiMove(request, admin, created.task.id, assigned.etag, { to: "ToDo", score: 5 });
-  return { id: created.task.id as string, key: created.task.key as string, title, etag: moved.etag };
+  // Assigned after the promotion: a move into ToDo removes the assignee (ADR 0158).
+  const moved = await apiMove(request, admin, created.task.id, created.etag, { to: "ToDo", score: 5 });
+  const assigned = await apiAssign(request, admin, created.task.id, moved.etag, admin.userId, { workingBranch: "e2e/pipeline", contextNote: "Task context" });
+  return { id: created.task.id as string, key: created.task.key as string, title, etag: assigned.etag };
 }
 
 /** The API hand-over for the cases that are not about the dialog. */
@@ -204,6 +205,26 @@ test.describe("agent hand-over UI (P10, C20-C27)", () => {
     await expect(memory.getByRole("list", { name: "Summaries, newest first" }).getByRole("listitem").first()).toContainText("Completed");
   });
 
+  test("a run that ends while the page loads still refreshes the task", async ({ page, request }) => {
+    test.setTimeout(180_000);
+    const task = await seed(request, "pipeline-pass");
+    const run = await apiHandOver(request, task);
+    expect((await waitAgentRun(request, admin, run.id as string, 120_000)).status).toBe("Succeeded");
+    // The page reads the run list just before the run ends, and the run itself just after.
+    let lists = 0;
+    await page.route(`**/api/v1/tasks/${task.id}/agent-runs*`, async (route) => {
+      const response = await route.fetch();
+      const body = (await response.json()) as { items: Json[] };
+      if (lists++ === 0) body.items = body.items.map((r) => (r.id === run.id ? { ...r, status: "Running" } : r));
+      await route.fulfill({ response, json: body });
+    });
+    await gotoApp(page, `/projects/${project.id}/tasks/${task.id}`);
+    await expandSection(page, "Agent run");
+    await expect(runPanel(page).getByText("Succeeded", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Reassign", exact: true })).toBeEnabled();
+    expect(lists).toBeGreaterThan(1);
+  });
+
   test("reassign dialog and hand-over dialog have no context note textbox", async ({ page, request }) => {
     const task = await seed(request, "pipeline-slow");
     await gotoApp(page, `/projects/${project.id}/tasks/${task.id}`);
@@ -234,5 +255,23 @@ test.describe("agent hand-over UI (P10, C20-C27)", () => {
     await expect(panel.getByText("Succeeded", { exact: true })).toBeVisible({ timeout: 120_000 });
     await expandSection(page, "Task memory");
     await expect(page.getByRole("region", { name: "Task memory" })).toContainText("Retry instruction: Copy the greeting exactly.");
+  });
+
+  test("retry is disabled with its reason once a person moved the agent's task back to ToDo", async ({ page, request }) => {
+    test.setTimeout(240_000);
+    const task = await seed(request, "pipeline-bad-edit");
+    const run = await apiHandOver(request, task);
+    expect((await waitAgentRun(request, admin, run.id as string, 120_000)).status).toBe("Escalated");
+    await gotoApp(page, `/projects/${project.id}/tasks/${task.id}`);
+    await expandSection(page, "Agent run");
+    const retry = runPanel(page).getByRole("button", { name: "Retry", exact: true });
+    await expect(retry).not.toHaveAttribute("aria-disabled", "true");
+
+    await apiMove(request, admin, task.id, (await apiGetTask(request, admin, task.id)).etag, { to: "ToDo" });
+    await reloadApp(page);
+    await expandSection(page, "Agent run");
+    await expect(retry).toHaveAttribute("aria-disabled", "true");
+    await expect(retry).toHaveAccessibleDescription("The task is no longer assigned to the AI Agent.");
+    await expect(page.getByRole("complementary", { name: "Task details" }).getByRole("img", { name: "Unassigned" })).toBeVisible();
   });
 });

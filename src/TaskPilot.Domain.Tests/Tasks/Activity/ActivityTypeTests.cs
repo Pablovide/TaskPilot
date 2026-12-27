@@ -55,15 +55,19 @@ public class ActivityTypeTests
     [InlineData(ActivityType.AgentStageCompleted, 16)]
     [InlineData(ActivityType.AgentHandover, 17)]
     [InlineData(ActivityType.SummaryAdded, 18)]
+    [InlineData(ActivityType.AttachmentRemoved, 19)]
+    [InlineData(ActivityType.AgentRunRetried, 20)]
+    [InlineData(ActivityType.Unassigned, 21)]
+    [InlineData(ActivityType.RepositorySyncRequested, 22)]
     public void EveryMemberKeepsItsStoredInteger(ActivityType type, int expected)
     {
         Assert.Equal(expected, (int)type);
     }
 
     [Fact]
-    public void ThereAreExactlyNineteenMembers()
+    public void ThereAreExactlyTwentyThreeMembers()
     {
-        Assert.Equal(21, Enum.GetValues<ActivityType>().Length);
+        Assert.Equal(23, Enum.GetValues<ActivityType>().Length);
     }
 
     [Theory]

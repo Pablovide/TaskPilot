@@ -112,6 +112,19 @@ public sealed class AnalystEffectsTests
     }
 
     [Fact]
+    public void AnalystPromotionUnassignsTheTask()
+    {
+        var h = new AnalystHarness();
+        Ok(h.Task.Assign(Actor.Human(h.Reporter), Actor.Human(h.Reporter), Created));
+
+        Assert.True(h.Script(Ready(3)).IsSuccess);
+
+        Assert.Equal(TaskStatus.ToDo, h.Task.Status);
+        Assert.Null(h.Task.Assignee);
+        Assert.Single(h.Task.DomainEvents.OfType<TaskUnassigned>());
+    }
+
+    [Fact]
     public void OpenRoundReadyEvaluatesAndPromotesInSameUnitOfWork()
     {
         var h = WithAnsweredOpenRound(out var open);

@@ -15,7 +15,7 @@ public class ActivityHandlerScanTests
     [
         typeof(TaskCreated), typeof(TaskStatusChanged), typeof(TaskAssigned), typeof(TaskReassigned), typeof(TaskBlocked),
         typeof(TaskUnblocked), typeof(CommentAdded), typeof(CommentEdited), typeof(TaskDetailsEdited), typeof(AttachmentAdded), typeof(AttachmentRemoved),
-        typeof(TaskLinkAdded), typeof(TaskLinkRemoved),
+        typeof(TaskLinkAdded), typeof(TaskLinkRemoved), typeof(TaskUnassigned),
     ];
 
     // 3.6 WS1: the agent-run handlers, by name and event. WS2 adds RefinementEvaluatedActivityHandler (RefinementRoundEvaluated).

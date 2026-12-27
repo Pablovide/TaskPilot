@@ -221,7 +221,6 @@ public class TaskCommandsTests
 
     [Theory]
     [InlineData("update")]
-    [InlineData("move")]
     [InlineData("block")]
     [InlineData("assign")]
     public async Task ConcurrentWriteOnSaveIsPreconditionFailed(string operation)
@@ -230,6 +229,32 @@ public class TaskCommandsTests
         _unitOfWork.FailNextSaves = 1;
 
         AssertFailed(ConcurrencyErrors.PreconditionFailed, await Run(operation, task.Id, 1));
+    }
+
+    [Fact]
+    public async Task DoneMoveWithAStaleTaskVersionIsStillRefused()
+    {
+        var task = AddTask(TaskStatus.Review);
+        _unitOfWork.SetVersion(task, 5);
+
+        var result = await _commands.MoveAsync(task.Id, 4, new MoveTaskInput(TaskStatus.Done, null, null), _user, Now);
+
+        AssertFailed(ConcurrencyErrors.PreconditionFailed, result);
+        Assert.Equal(0, _unitOfWork.SaveAttempts);
+        Assert.Equal(TaskStatus.Review, task.Status);
+    }
+
+    [Fact]
+    public async Task MoveRetryNeverAdoptsATaskVersionWrittenByAnother()
+    {
+        var task = AddTask(TaskStatus.Review);
+        _unitOfWork.FailNextSaves = 1;
+        _unitOfWork.OnDiscard = () => _unitOfWork.SetVersion(task, 2);
+
+        var result = await _commands.MoveAsync(task.Id, 1, new MoveTaskInput(TaskStatus.Done, null, null), _user, Now);
+
+        AssertFailed(ConcurrencyErrors.PreconditionFailed, result);
+        Assert.Equal(1, _unitOfWork.SaveAttempts);
     }
 
     // ----- CreateTask -----
@@ -520,6 +545,22 @@ public class TaskCommandsTests
             new MoveTaskInput(TaskStatus.ToDo, null, 3), _user, Now));
     }
 
+    [Theory]
+    [InlineData(AgentRunStatus.Queued, AgentRunKind.Analyst)]
+    [InlineData(AgentRunStatus.Running, AgentRunKind.Pipeline)]
+    public async Task MoveWithAnActiveRunIsRefusedAndKeepsTheAssignee(AgentRunStatus status, AgentRunKind kind)
+    {
+        var assignee = Actor.Human(UserId.New());
+        var task = AddTask(TaskStatus.ToDo);
+        TaskTestData.AssertSuccess(task.Assign(assignee, _user.Actor, TaskTestData.Now));
+        var run = AgentRun.Queue(task.Id, kind, 1000, RunLimits.Default, _user.Actor, Now).Value;
+        if (status == AgentRunStatus.Running) run.Start(Now);
+        _runs.Active = [run];
+        AssertFailed(TaskErrors.AgentRunActive, await _commands.MoveAsync(task.Id, 1,
+            new MoveTaskInput(TaskStatus.Doing, null, null), _user, Now));
+        Assert.Equal(assignee, task.Assignee);
+    }
+
     [Fact]
     public async Task MoveReorderWithActiveRunIsAllowed()
     {
@@ -704,6 +745,21 @@ public class TaskCommandsTests
         Assert.Equal(TaskStatus.ToDo, task.Status);
         Assert.Equal(8, task.Score!.Value.Value);
         Assert.Equal(1, _unitOfWork.SuccessfulSaves);
+    }
+
+    [Fact]
+    public async Task HumanPromotionOfAReadyRoundUnassignsTheTask()
+    {
+        var task = AddTask();
+        TaskTestData.AssertSuccess(task.Assign(Actor.Human(UserId.New()), _user.Actor, Now));
+        var round = ReadyRound(task);
+
+        var result = await _commands.PromoteAsync(task.Id, 1, round.Id, _user, Now);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(TaskStatus.ToDo, task.Status);
+        Assert.Null(task.Assignee);
+        Assert.Single(task.DomainEvents.OfType<TaskUnassigned>());
     }
 
     [Fact]
