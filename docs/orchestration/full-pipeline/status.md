@@ -65,3 +65,20 @@ is a DECISION line below. Contract: `contract.md` (section 2 verbatim + C1-C14).
 - DECISION D6 (activity): `AgentRunFinished` gains `testCycles` for Full runs (found by WS4, built by WS1). Minimal entries do not change.
 - Watch: `ProcessRunnerTests.ProcessRunnerKillsTreeOnCancellation` failed now and then under load in the WS1 and WS4 worktrees; this batch does not
   touch that code. Looked at in phase 6.
+
+## Cross-review 1 (0 blocker, 1 major, 2 minor, 3 notes)
+
+| Finding | Answer |
+|---|---|
+| R1-01 major: Full cuts task, instruction and plan to the stage share | fixed by WS1, in Full only; before the live runs, because it changes prompts |
+| R1-02 minor: caps and budget shares not proved at handler level | fixed: handler test with five caps |
+| R1-03 minor: long run summary loses its last lines | fixed: the reason comes before the long texts, in Full only |
+| R1-04 note: "completed the tester stage (passed)" has no static hint | accepted: it does not claim a test run, F7 fixes the labels, and the stage detail, proposal and run summary all say it |
+| R1-05 note: a review bounce after a tester bounce drops the tester's report | accepted: C4 says so; the next tester judges the whole change |
+| R1-06 note: two paths without a committed test | fixed: loop script and StageLimit through the handler |
+
+## Phase 7 checks done early
+
+- A1 upgrade, throwaway PostgreSQL 17 without a volume: schema of `main` before A1 (be59d00) with one stored entry (type 20); type 21 refused. Current
+  `db/init/010-schema.sql` applied twice: exit 0 both times, the entry identical (md5 of the row), types 21 and 22 accepted, 23 refused.
+  It checks the SQL script. No volume from the old base was started with compose.
