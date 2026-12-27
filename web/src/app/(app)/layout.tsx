@@ -24,11 +24,14 @@ export default function AppLayout({ children }: { children: ReactNode }) {
   }
 
   // The StatusMessage provider lives here so a message survives router.push inside the app (C8).
+  // Fixed shell (S5): one viewport tall and only <main> scrolls. `relative` makes <main> the containing block of absolutely positioned
+  // content (sr-only text); without it that content is not clipped here, extends the document and the sidebar scrolls away.
+  // DECISION: `h-screen max-h-dvh` is 100dvh with a 100vh fallback that does not depend on the order of the generated classes.
   return (
     <StatusMessageProvider>
-      <div className="flex h-screen bg-bg-canvas">
+      <div className="flex h-screen max-h-dvh bg-bg-canvas">
         <Sidebar />
-        <main className="min-w-0 flex-1 overflow-auto p-6">{children}</main>
+        <main className="relative min-w-0 flex-1 overflow-auto p-6">{children}</main>
       </div>
     </StatusMessageProvider>
   );

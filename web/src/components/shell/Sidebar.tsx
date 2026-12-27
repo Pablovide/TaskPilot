@@ -16,7 +16,7 @@ export function Sidebar() {
   const settingsHref = projectId ? `/projects/${projectId}/settings` : null;
 
   return (
-    <aside className="flex h-full w-60 shrink-0 flex-col gap-1 border-r border-border-default bg-bg-surface px-4 py-5">
+    <aside className="relative flex h-full w-60 shrink-0 flex-col gap-1 border-r border-border-default bg-bg-surface px-4 py-5">
       <div className="flex items-center gap-2 pb-4 pl-2">
         <span
           aria-hidden="true"
