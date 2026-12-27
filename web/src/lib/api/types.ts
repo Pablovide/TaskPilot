@@ -76,6 +76,15 @@ export interface TaskCard {
    * never asks per card (no N+1 GetAgentRun).
    */
   activeRun?: BoardActiveRun | null;
+  /** The task's last delivery to Git (ADR 0164); null = none. Optional so older payloads still parse. */
+  delivery?: BoardDelivery | null;
+}
+
+/** tasks.yaml BoardDelivery: the pull request chip of a card. */
+export interface BoardDelivery {
+  status: AgentDeliveryStatus;
+  pullRequestNumber: number | null;
+  pullRequestUrl: string | null;
 }
 
 /** Board-card field `activeRun` (task 3.6): the Queued or Running run of the task. */
@@ -225,7 +234,9 @@ export type ActivityType =
   | "AttachmentRemoved"
   | "AgentRunRetried"
   | "Unassigned"
-  | "RepositorySyncRequested";
+  | "RepositorySyncRequested"
+  | "AgentChangesDelivered"
+  | "AgentDeliveryFailed";
 
 /** common.yaml TokenUsage. */
 export interface TokenUsage {
@@ -434,6 +445,8 @@ export interface RepositoryLink {
   url: string;
   defaultBranch: string;
   hasCredentials: boolean;
+  /** Agents may push to working branches (ADR 0164). Never true without a stored token. */
+  allowAgentPush: boolean;
   syncStatus: RepositorySyncStatus;
   /** True while a `Queued` / `Syncing` state has lasted longer than one sync may take: it can be requested again. */
   syncStale: boolean;
@@ -453,6 +466,8 @@ export interface RepositoryLinkRequest {
    * value replaces it.
    */
   credentials?: string | null;
+  /** Link: omitted = false. Update: omitted = unchanged; another URL and removing the token turn it off (ADR 0164). */
+  allowAgentPush?: boolean;
 }
 
 export interface RepositoryBranch {
@@ -514,6 +529,44 @@ export interface AgentRun {
   retryOf?: string | null;
   /** C15: sanitized detail of a Failed / Escalated run. */
   failureDetail?: string | null;
+  /** The commit and pull request of a succeeded pipeline run (ADR 0164); null = nothing is delivered. Optional as above. */
+  delivery?: AgentRunDelivery | null;
+}
+
+export type AgentDeliveryStatus = "Pending" | "Pushed" | "Delivered" | "Conflict" | "Failed";
+export type AgentDeliveryFailure =
+  | "BranchMoved"
+  | "PushNotAllowed"
+  | "DefaultBranchRefused"
+  | "CiFileRefused"
+  | "BaseNotAvailable"
+  | "PatchMismatch"
+  | "AuthenticationFailed"
+  | "PermissionDenied"
+  | "RepositoryNotFound"
+  | "HostNotAllowed"
+  | "PushRejected"
+  | "RepositoryTooLarge"
+  | "NetworkError"
+  | "TimedOut"
+  | "PullRequestPermissionDenied"
+  | "PullRequestRejected"
+  | "RateLimited"
+  | "PullRequestUnavailable"
+  | "Interrupted"
+  | "Unexpected";
+
+export interface AgentRunDelivery {
+  status: AgentDeliveryStatus;
+  branch: string;
+  targetBranch: string;
+  /** Null until the commit is on the remote. */
+  commitSha: string | null;
+  pullRequestNumber: number | null;
+  pullRequestUrl: string | null;
+  /** Set in Conflict and Failed, and in Pushed when only the pull request failed. */
+  failureCode: AgentDeliveryFailure | null;
+  updatedAt: string;
 }
 
 export type AgentRunPage = CursorPage<AgentRun>;
@@ -658,7 +711,7 @@ export interface ProposalFile {
   removed: number;
 }
 
-/** GetAgentRunProposal: the reviewable result of a Succeeded pipeline run. Never applied by TaskPilot (ADR 0009). */
+/** GetAgentRunProposal: the reviewable result of a Succeeded pipeline run. Delivered to Git only when the project allows agent push (ADR 0164). */
 export interface ChangeProposal {
   runId: string;
   plan: string;

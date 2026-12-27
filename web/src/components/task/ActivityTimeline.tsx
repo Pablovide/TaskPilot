@@ -1,14 +1,17 @@
 "use client";
 
 import { CollapsibleSection } from "@/components/common/CollapsibleSection";
+import { PullRequestLink } from "@/components/common/PullRequestLink";
 import { Avatar, Badge, Button } from "@/components/ui";
 import { describeActivity, describeActivityChip, formatAbsoluteTime, formatRelativeTime } from "@/lib/activity";
+import { repositoryHost } from "@/lib/api/delivery";
+import { useLinkedRepository } from "@/lib/api/repository";
 import { useTaskActivity } from "@/lib/api/tasks";
 import type { ActivityEntry } from "@/lib/api/types";
 import { revealElement, sectionDefaults } from "@/lib/sections";
 import { initialsOf } from "@/lib/auth/AuthProvider";
 
-function Entry({ entry }: { entry: ActivityEntry }) {
+function Entry({ entry, host }: { entry: ActivityEntry; host: string | undefined }) {
   const agent = entry.actor.kind === "Agent";
   const name = agent ? "AI Agent" : entry.actorDisplayName || "Teammate";
   const view = describeActivity(entry);
@@ -33,6 +36,12 @@ function Entry({ entry }: { entry: ActivityEntry }) {
           ) : (
             view.sentence
           )}
+          {view.pullRequest ? (
+            <>
+              {" · "}
+              <PullRequestLink number={view.pullRequest.number} url={view.pullRequest.url} host={host} />
+            </>
+          ) : null}
           {chip ? (
             <>
               {" "}
@@ -53,8 +62,10 @@ function Entry({ entry }: { entry: ActivityEntry }) {
 }
 
 /** Activity timeline (A7): newest first as the API sends it, one avatar + sentence + relative time (absolute in the tooltip) per entry. */
-export function ActivityTimeline({ taskId }: { taskId: string }) {
+export function ActivityTimeline({ taskId, projectId }: { taskId: string; projectId: string }) {
   const { data, isPending, error, refetch } = useTaskActivity(taskId);
+  // The host a pull request link must have; not asked for a task that never had one.
+  const host = repositoryHost(useLinkedRepository(projectId, data?.some((e) => e.type === "AgentChangesDelivered") === true));
   return (
     <CollapsibleSection
       sectionId="activity"
@@ -78,7 +89,7 @@ export function ActivityTimeline({ taskId }: { taskId: string }) {
       ) : (
         <ol className="flex flex-col gap-3 border-l border-border-default pl-4">
           {data.map((entry) => (
-            <Entry key={entry.id} entry={entry} />
+            <Entry key={entry.id} entry={entry} host={host} />
           ))}
         </ol>
       )}

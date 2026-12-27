@@ -7,6 +7,7 @@ import type { TaskCard as TaskCardDto, TaskStatus } from "@/lib/api/types";
 import { initialsOf } from "@/lib/auth/AuthProvider";
 import { cardView } from "./model";
 import { MoveMenu } from "./MoveMenu";
+import { PullRequestChip } from "./PullRequestChip";
 
 export interface BoardCardProps {
   task: TaskCardDto;
@@ -14,6 +15,8 @@ export interface BoardCardProps {
   /** In-flight move (F5): not draggable, aria-disabled, dimmed. */
   pending: boolean;
   reducedMotion: boolean;
+  /** Host of the linked repository: a pull request link must be on it. */
+  repositoryHost: string | undefined;
   registerLink: (taskId: string, el: HTMLAnchorElement | null) => void;
   onMoveTo: (taskId: string, to: TaskStatus) => void;
 }
@@ -45,9 +48,9 @@ export function CardFace({ task, projectId, ...rest }: { task: TaskCardDto; proj
  * anywhere on the card can start a drag (the 5px activation distance keeps a plain click a click and dnd-kit swallows the click
  * that ends a real drag). The TITLE LINK is the single focusable element and the keyboard drag handle (setActivatorNodeRef):
  * Tab reaches it, Enter opens the task (native link), Space picks the card up, arrows move, Space or Enter drop, Escape cancels.
- * The "Move to..." button is a second tab stop inside the card that never starts a drag.
+ * The "Move to..." button is a second tab stop inside the card that never starts a drag, and so is the pull request chip.
  */
-export function BoardCard({ task, projectId, pending, reducedMotion, registerLink, onMoveTo }: BoardCardProps) {
+export function BoardCard({ task, projectId, pending, reducedMotion, repositoryHost, registerLink, onMoveTo }: BoardCardProps) {
   const draggable = !pending; // Done cards too: they can be reopened to ToDo or Backlog (F3).
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
     id: task.id,
@@ -78,7 +81,8 @@ export function BoardCard({ task, projectId, pending, reducedMotion, registerLin
           "aria-describedby": draggable ? attributes["aria-describedby"] : undefined,
         }}
       >
-        <div className="flex justify-end">
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <PullRequestChip task={task} host={repositoryHost} />
           <MoveMenu card={task} disabled={pending} onMove={(to) => onMoveTo(task.id, to)} />
         </div>
       </CardFace>

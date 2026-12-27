@@ -123,7 +123,7 @@ export function RepositorySection({ projectId, archived }: { projectId: string; 
           {link === null ? (
             <>
               <p className="text-body-md text-text-muted">
-                No repository linked yet. Link one so agents can read the code. TaskPilot only clones it and never writes to it.
+                No repository linked yet. Link one so agents can read the code. TaskPilot only clones it, unless you allow agents to push.
               </p>
               <RepositoryForm
                 link={null}
