@@ -29,7 +29,7 @@ internal sealed record GitRequest(GitOperation Operation, string PathAndQuery, s
 /// <summary>
 /// An HTTPS Git server on loopback for one test: Kestrel in front of <c>git http-backend</c>, one bare repository, a certificate
 /// made in memory and Basic authentication with a fake token. Clients reach it through <see cref="CreateHandler"/>, the
-/// <c>CreateHttpHandler</c> seam of the clone store, under the public-looking address <see cref="Url"/>; the address filter
+/// <c>IGitHostConnections</c> seam of the clone store, under the public-looking address <see cref="Url"/>; the address filter
 /// of the product is not involved and not changed.
 /// </summary>
 internal sealed class GitHttpServer : IAsyncDisposable

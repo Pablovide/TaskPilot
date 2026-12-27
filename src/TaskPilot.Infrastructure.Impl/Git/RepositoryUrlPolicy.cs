@@ -7,7 +7,7 @@ using TaskPilot.Domain.Projects.Repositories;
 namespace TaskPilot.Infrastructure.Git;
 
 /// <summary>Installation allow-list; compare normalized DNS names exactly and case-insensitively.</summary>
-public sealed class RepositoryUrlPolicy(IOptions<GitOptions> options) : IRepositoryUrlPolicy
+public sealed class RepositoryUrlPolicy(IOptions<GitOptions> options, GitTestHosts? testHosts = null) : IRepositoryUrlPolicy
 {
     public Result EnsureAllowed(RepositoryUrl url)
     {
@@ -17,6 +17,11 @@ public sealed class RepositoryUrlPolicy(IOptions<GitOptions> options) : IReposit
         if (host.EndsWith('.'))
         {
             return Result.Failure(ProjectErrors.RepositoryHostNotAllowed);
+        }
+
+        if (testHosts?.Contains(url.Value) == true)
+        {
+            return Result.Success();
         }
 
         // DECISION (review 1 R1-09): a bare entry allows the default https port only; another port needs an entry that names

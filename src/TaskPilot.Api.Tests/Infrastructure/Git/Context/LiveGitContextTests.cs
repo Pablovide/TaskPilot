@@ -33,7 +33,7 @@ public sealed class LiveGitContextTests(ITestOutputHelper output)
         var store = new RepositoryCloneStore(
             Microsoft.Extensions.Options.Options.Create(new GitOptions { ClonesRoot = harness.ClonesRoot }),
             harness.Protector,
-            new DnsHostAddressResolver(),
+            new GitHostConnections(new DnsHostAddressResolver(), GitTestHosts.None),
             harness.Logger);
         var target = harness.Target(url: Url, branch: "master");
         var synced = await store.SyncAsync(target, CancellationToken.None);

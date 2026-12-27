@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net.Mail;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -9,7 +10,7 @@ namespace TaskPilot.Infrastructure.Git;
 
 /// <summary>
 /// Bound from the "Git" section (<c>Git__AllowedHosts</c>, <c>Git__ClonesRoot</c>, <c>Git__SyncTimeoutSeconds</c>,
-/// <c>Git__MaxRepositorySizeMB</c>, <c>Git__PushTimeoutSeconds</c>; 3.5b G10, C8). Configuration only: no API changes it.
+/// <c>Git__MaxRepositorySizeMB</c>, <c>Git__PushTimeoutSeconds</c>, <c>Git__CommitEmail</c>; 3.5b G10, C8). Configuration only: no API changes it.
 /// </summary>
 public sealed class GitOptions
 {
@@ -28,10 +29,12 @@ public sealed class GitOptions
     public const int DefaultPushTimeoutSeconds = 120;
 
     /// <summary>
-    /// DECISION (ADR 0164): an attempt pushes up to three times, so 300 keeps an attempt with the default sync timeout below
+    /// DECISION (ADR 0166): the limit covers a push with its retries, so 600 keeps an attempt with the default sync timeout below
     /// RabbitMQ's consumer timeout as well.
     /// </summary>
-    public const int MaxPushTimeoutSeconds = 300;
+    public const int MaxPushTimeoutSeconds = 600;
+
+    public const string DefaultCommitEmail = "agent@taskpilot.invalid";
 
     public const int DefaultMaxRepositorySizeMB = 500;
 
@@ -49,8 +52,11 @@ public sealed class GitOptions
 
     public int SyncTimeoutSeconds { get; set; } = DefaultSyncTimeoutSeconds;
 
-    /// <summary>The limit of one push of an agent's commit (ADR 0164).</summary>
+    /// <summary>The limit of one push of an agent's commit, its retries included (ADR 0166).</summary>
     public int PushTimeoutSeconds { get; set; } = DefaultPushTimeoutSeconds;
+
+    /// <summary>The address of the author and committer of the agent's commits.</summary>
+    public string CommitEmail { get; set; } = DefaultCommitEmail;
 
     public int MaxRepositorySizeMB { get; set; } = DefaultMaxRepositorySizeMB;
 
@@ -75,6 +81,8 @@ public static class GitOptionsServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configuration);
 
+        // Not part of GitOptions: read once, here, so nothing that changes later can add a test host.
+        services.AddSingleton(GitTestHosts.FromConfiguration(configuration));
         services.Configure<GitOptions>(configuration.GetSection(GitOptions.SectionName));
         services.AddOptions<GitOptions>()
             .Validate(
@@ -87,7 +95,10 @@ public static class GitOptionsServiceCollectionExtensions
                 "Git:SyncTimeoutSeconds must be between 1 and 1500.")
             .Validate(
                 options => options.PushTimeoutSeconds is > 0 and <= GitOptions.MaxPushTimeoutSeconds,
-                "Git:PushTimeoutSeconds must be between 1 and 300.")
+                "Git:PushTimeoutSeconds must be between 1 and 600.")
+            .Validate(
+                options => IsPlainAddress(options.CommitEmail),
+                "Git:CommitEmail must be one plain e-mail address.")
             .Validate(options => options.MaxRepositorySizeMB > 0, "Git:MaxRepositorySizeMB must be greater than 0.")
             .ValidateOnStart();
 
@@ -107,6 +118,13 @@ public static class GitOptionsServiceCollectionExtensions
             var options = provider.GetRequiredService<IOptions<GitOptions>>().Value;
             return AgentDeliveryTiming.From(options.PushTimeout, options.SyncTimeout);
         });
+
+    // Stricter than the RFC: no quoted or commented form, and nothing that ends the address in a commit header.
+    private static bool IsPlainAddress(string? value) =>
+        value is { Length: > 0 and <= 254 }
+        && !value.Any(c => char.IsControl(c) || char.IsWhiteSpace(c) || "<>()\"\\,;:".Contains(c, StringComparison.Ordinal))
+        && MailAddress.TryCreate(value, out var address)
+        && address.Address == value;
 
     private static bool IsAllowedHostEntry(string entry)
     {
