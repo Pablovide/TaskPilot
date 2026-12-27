@@ -134,3 +134,56 @@ rate limits, both specs opted in. No package or project file changed.
 - The migration on an existing volume.
 
 All throwaway tests, the temporary worktree and `web/node_modules` were removed.
+
+# Cycle 2
+
+Reviewed: `git diff acb3eb7..HEAD -- src docs/adr docs/architecture` after merging `feat/full-pipeline` (e7b6823). New findings:
+**0 blocker, 0 major, 0 minor, 0 notes**. R1-01, R1-02, R1-03 and R1-06 are fixed; R1-04 and R1-05 were accepted by the lead.
+
+| Point | Verdict |
+|---|---|
+| 1. R1-01 | Fixed |
+| 2. Minimal unchanged | Pass |
+| 3. R1-02, R1-03, R1-06 | Fixed |
+| 4. Random resume check | Pass |
+| 5. Anything the fixes broke | Nothing found |
+
+**1. R1-01.** Same scenarios through the real executor, builder and templates. In every prompt sent, task, instruction, plan, design and
+implementer notes were compared with their complete text.
+
+| Scenario | Result | Required sections cut |
+|---|---|---|
+| 50 000, three design bounces, 3500 per call | Succeeded, 14 stages | none |
+| 50 000, 3800 per call | Escalated TokenBudget after 13 stages, no proposal | none |
+| 50 000, 4500 per call | Escalated TokenBudget after 11 stages, no proposal | none |
+| 8000, short task | Succeeded, 5 stages | none |
+| 6000, short task | Succeeded, 5 stages | none |
+| 5000 and 4000, short task (extra) | Escalated TokenBudget after 2 stages, no proposal | none |
+
+8000 and 6000 succeed because the complete prompts of that small task fit; the defect was the cut, not the ending.
+
+**2. Minimal.** One throwaway test ran on `c7a7948` and here: 492 Minimal runs (budgets 4000 to 60 000, three input sizes, 0, 1, 3 and 4
+bounces) and 12 run summaries, one of them cut at 4000 characters. Prompts, output caps, timeouts, provider budgets, endings, proposals and
+summaries gave byte-identical output. 80 of the runs end `TokenBudget`, so the range includes budgets where sections are cut. Goldens
+pass and were not edited.
+
+**3. Tests.** The three mutations of R1-02 each fail `FullStagesUseTheirOwnOutputCapsAndBudgetShares`. Two more: cutting the plan again in Full
+fails `FullLateArchitectStillReceivesTheWholeTaskInstructionAndPlan`; never cutting in Minimal fails `MinimalSectionBudgetsAreUnchanged`.
+R1-03: the ending and the run facts now come before the long texts, and `FullRunSummaryKeepsTheReasonWithManyFiles` checks it with 30 long
+paths and a body cut at 4000. R1-06: the resume theory has the design bounce after a tester bounce, and
+`FullStageCapEscalatesStageLimitThroughTheHandler` reaches `StageLimit` through the handler.
+
+**4. Resume.** Rewritten with long random texts, and a second pass with random budgets from 4000 to 60 000. Every run was resumed at every cut
+point before its last stage; prompts, stages, ending and proposal matched the uninterrupted run, and no required section was cut.
+
+| Pass | Runs | Resumes | Endings |
+|---|---|---|---|
+| Large budget | 150 | 1470 | 116 Succeeded, 23 ReviewLoopLimit, 7 TestLoopLimit, 4 StageLimit |
+| Random small budgets | 150 | 884 | 50 Succeeded, 95 TokenBudget, 4 ReviewLoopLimit, 1 TestLoopLimit |
+
+**5. Regressions.** Read the whole diff. A required section that does not fit now ends the run before the call, as ADR 0163 and `pipeline.md`
+say. The headline is still the first line of the summary, which the memory provider needs. The static line still stands before the
+tester's text. The documents match the code.
+
+`dotnet test` of Domain.Tests, Release: 2560 passed, 0 failed. As the brief asks, nothing else was run: no Api tests, web checks, E2E or
+compose. The throwaway tests and the temporary worktree were removed.
