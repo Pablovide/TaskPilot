@@ -32,3 +32,9 @@ and it extends the document. The measured escaping elements were exactly four `S
 Every other absolutely positioned element without a positioned ancestor has the same latent defect (`sr-only` status regions in
 RefinementSection, AgentRunPanel, AssigneeControl, RepositorySection; tables in admin). So fix the containing block in the shell, not the
 diff viewer, and check the sidebar the same way. The spec needs a task with a real diff: comments alone do not fail before the fix.
+
+## Baseline Playwright (`main` @ be59d00)
+
+Group 3: 186 passed, 1 skipped. Group 2: 27 passed, 2 failed (`board.spec.ts` "reordering inside a column persists after a reload" and
+"keyboard drag into an empty column"), both 3/3 green when repeated with less load: drag timing suffers when three groups run at once.
+Rerun a failed drag test alone before calling it a defect. Group 1: see status.md.

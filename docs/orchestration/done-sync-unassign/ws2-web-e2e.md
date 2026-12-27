@@ -50,3 +50,8 @@ The lead integrates WS1, rebuilds the stack and tells you. If WS1 is not there w
 - Screenshots 1440x900: `card-unassigned.png`, `task-detail-scrolled.png`. (The timeline screenshot is BLOCKED, C2.)
 - Update the existing assertions that expected the assignee to survive; list each. Do not commit regenerated screenshots of other batches.
 - The whole suite green. Product defects outside your files: do not fix them, report them.
+
+## Added after WS0
+
+- `RetryAgentRun` now answers 409 `Tasks.AgentNotAssigned` when the agent's task was moved back to ToDo or Backlog (it is unassigned).
+  Check that the run panel disables Retry with its reason for that task instead of offering it; `retryDisabledReason` has the case.

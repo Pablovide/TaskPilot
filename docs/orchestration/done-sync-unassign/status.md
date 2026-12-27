@@ -31,8 +31,8 @@ every open point is a DECISION line below. Contract: `contract.md` (section 2 ve
 | # | Phase | State |
 |---|---|---|
 | 1 | Ground | done |
-| 2 | WS0; integrate; build + test | in progress |
-| 3 | WS1 + WS2; integrate | |
+| 2 | WS0; integrate; build + test | done (D5) |
+| 3 | WS1 + WS2; integrate | in progress |
 | 4 | Lead: ADR index, parity, docs greps | |
 | 5 | Cross-review (max 2 cycles) | |
 | 6 | Verification + final summary | |
@@ -41,6 +41,7 @@ every open point is a DECISION line below. Contract: `contract.md` (section 2 ve
 
 | WS | Agent | Task | Dispatch | Worktree |
 |---|---|---|---|---|
+| 0 | Claude Code | task_f53c1f2e6d34 | ctx_3fbc03f9d9ea | `done-sync-ws0` (from 742ab17) |
 
 ## BLOCKED
 
@@ -62,3 +63,7 @@ every open point is a DECISION line below. Contract: `contract.md` (section 2 ve
 - DECISION D4 (contract amendments): C3 (retry of a Done move that loses only the link's version), C4 (2 s publish limit, lost publish
   left to the stale rule), C5 (a link without credential is queued), C7 (the escalation does not clear), C9 (manual call sites
   unchanged). Reasons in `contract.md`.
+- DECISION D5 (WS0 integration, 83ba7b2): merged without conflict, every named test present, no forbidden file touched. Domain 2425, Api
+  919 (30 skipped), build 0 warnings. Accepted: typed `Add` overloads on `IPostCommitMessages`; messages left when the 2 s limit is
+  used up are logged, not tried. Accepted consequence: Retry of an agent run on a task that a human moved back answers 409
+  `Tasks.AgentNotAssigned`; the human hands the task over again. ADR rows 0158, 0159; 0017, 0029, 0086, 0106, 0127, 0135 amended.

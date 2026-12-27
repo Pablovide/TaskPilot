@@ -37,7 +37,7 @@ Status is `Accepted`, `Proposed` (awaiting confirmation by Pablo) or `Superseded
 | [0014](0014-agent-run-final-state-machine.md) | Final AgentRun state machine | Accepted |
 | [0015](0015-board-drag-policy-task-transitions.md) | Board drag maps to commands through TaskTransitions (no human Backlog -> ToDo) | Superseded by [0069](0069-manual-backlog-to-todo-promotion.md) |
 | [0016](0016-done-is-terminal.md) | Done is a terminal task status | Superseded by [0135](0135-move-back-from-any-status.md) |
-| [0017](0017-blocked-tasks-go-back-only.md) | A blocked task may move backwards but not forwards | Accepted |
+| [0017](0017-blocked-tasks-go-back-only.md) | A blocked task may move backwards but not forwards | Accepted (assignee part amended by [0158](0158-a-move-into-backlog-or-todo-unassigns-the-task.md)) |
 | [0018](0018-domain-events-then-in-process-handlers.md) | Domain events then in-process handlers | Accepted |
 | [0019](0019-refinement-round-lifecycle.md) | Refinement round lifecycle and promotion | Accepted |
 | [0020](0020-structured-llm-port.md) | Structured LLM port | Accepted |
@@ -49,7 +49,7 @@ Status is `Accepted`, `Proposed` (awaiting confirmation by Pablo) or `Superseded
 | [0026](0026-sweep-instead-of-outbox.md) | Sweep instead of outbox | Accepted |
 | [0027](0027-idempotent-consumer.md) | Idempotent agent run consumer | Accepted |
 | [0028](0028-domain-event-dispatcher.md) | Domain event dispatcher in the unit of work | Accepted |
-| [0029](0029-publish-after-commit.md) | Publish agent work after commit | Accepted |
+| [0029](0029-publish-after-commit.md) | Publish agent work after commit | Accepted (amended by [0159](0159-post-commit-messages-of-in-process-handlers.md)) |
 | [0030](0030-rest-style-and-url-versioning.md) | REST style and URL versioning | Accepted |
 | [0031](0031-problem-details-and-error-code-mapping.md) | Problem Details and error code mapping | Accepted |
 | [0032](0032-refresh-token-cookie-transport.md) | Refresh token transport: httpOnly cookie | Proposed |
@@ -103,7 +103,7 @@ Status is `Accepted`, `Proposed` (awaiting confirmation by Pablo) or `Superseded
 | [0082](0082-board-drag-and-drop-with-dnd-kit.md) | Board drag and drop with dnd-kit | Accepted |
 | [0084](0084-task-detail-writes.md) | Task detail writes: in-place edit with ETag, comment rules, human assignment, block | Accepted |
 | [0085](0085-board-e2e-strategy.md) | Board E2E strategy | Accepted |
-| [0086](0086-in-process-domain-event-dispatching.md) | In-process domain event dispatching | Accepted |
+| [0086](0086-in-process-domain-event-dispatching.md) | In-process domain event dispatching | Accepted (amended by [0159](0159-post-commit-messages-of-in-process-handlers.md)) |
 | [0087](0087-attachment-storage.md) | Attachment storage: port, local file adapter, volume | Accepted |
 | [0088](0088-activity-data-schema-v1.md) | Activity entry data schema v1 | Accepted |
 | [0089](0089-activity-entries-written-by-in-process-handlers.md) | Activity entries written by in-process handlers | Accepted |
@@ -123,7 +123,7 @@ Status is `Accepted`, `Proposed` (awaiting confirmation by Pablo) or `Superseded
 | [0103](0103-repository-link-rules-and-sync-state.md) | Repository link rules and sync state | Accepted |
 | [0104](0104-repository-sync-queue-and-messages.md) | Repository sync queue and messages | Accepted |
 | [0105](0105-repository-access-ports.md) | Repository access ports | Accepted |
-| [0106](0106-repository-api-operations.md) | Repository API operations | Accepted |
+| [0106](0106-repository-api-operations.md) | Repository API operations | Accepted (amended by [0159](0159-post-commit-messages-of-in-process-handlers.md)) |
 | [0107](0107-repository-clone-store-and-sync-worker.md) | Repository clone store and sync worker | Accepted |
 | [0108](0108-repository-network-safety.md) | Repository network safety | Accepted |
 | [0109](0109-repository-context-provider.md) | Repository context provider | Accepted |
@@ -152,7 +152,7 @@ Status is `Accepted`, `Proposed` (awaiting confirmation by Pablo) or `Superseded
 | [0132](0132-read-only-agent-file-reader.md) | Read-only agent file access and review APIs | Accepted |
 | [0133](0133-web-agent-handover-run-panel-proposal-and-memory.md) | Web: agent hand-over, run panel, proposal diff and task memory | Accepted |
 | [0134](0134-deterministic-ollama-stub-for-agent-pipeline.md) | Deterministic Ollama stub for agent pipeline | Accepted |
-| [0135](0135-move-back-from-any-status.md) | Tasks move back to ToDo or Backlog from any status; Done can be reopened | Accepted |
+| [0135](0135-move-back-from-any-status.md) | Tasks move back to ToDo or Backlog from any status; Done can be reopened | Accepted (assignee part amended by [0158](0158-a-move-into-backlog-or-todo-unassigns-the-task.md)) |
 | [0136](0136-attachment-removal-and-file-lifecycle.md) | Attachment removal and stored-file lifecycle | Accepted |
 | [0137](0137-assignment-without-context-note.md) | Assignment without a context note | Accepted |
 | [0138](0138-manual-agent-retries.md) | Manual agent retries: run trigger, round caps, supersede and block author | Accepted |
@@ -175,3 +175,5 @@ Status is `Accepted`, `Proposed` (awaiting confirmation by Pablo) or `Superseded
 | [0155](0155-postgresql-types-and-collations.md) | PostgreSQL types, UTC and collations | Accepted |
 | [0156](0156-postgresql-tests-and-live-sql-verification.md) | PostgreSQL tests and live SQL verification | Accepted |
 | [0157](0157-postgresql-instead-of-sql-server.md) | PostgreSQL instead of SQL Server | Accepted |
+| [0158](0158-a-move-into-backlog-or-todo-unassigns-the-task.md) | A move into Backlog or ToDo unassigns the task | Accepted |
+| [0159](0159-post-commit-messages-of-in-process-handlers.md) | Messages of in-process handlers are published after the commit by a unit-of-work decorator | Accepted |
