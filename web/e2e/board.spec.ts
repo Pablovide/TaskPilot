@@ -195,9 +195,12 @@ test.describe("board", () => {
     const relative = (all: string[]) => all.map((x) => x.trim()).filter((x) => [a.title, b.title, c.title].includes(x));
 
     expect(relative(await order())).toEqual([a.title, b.title, c.title]);
+    // The answer, not only the request: a reload while the write is in flight cancels it.
+    const saved = page.waitForResponse((r) => r.request().method() === "PATCH" && r.url().includes("/tasks/"));
     await dragCard(page, c.title, { column: "Backlog", before: a.title });
     await expect.poll(async () => relative(await order())).toEqual([c.title, a.title, b.title]);
-    await expect.poll(() => writes.length).toBe(1);
+    expect((await saved).status()).toBe(200);
+    expect(writes).toHaveLength(1);
     expect(writes[0].method).toBe("PATCH");
     expect(JSON.parse(writes[0].body ?? "{}")).toHaveProperty("position");
 
