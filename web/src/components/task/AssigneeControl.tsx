@@ -7,7 +7,7 @@ import { FormMessage } from "@/components/common/FormMessage";
 import { Button, CheckIcon, Input, cx } from "@/components/ui";
 import { useHandOverToAgent, useRefinementRounds, useTaskAgentRuns, useTaskSummaries } from "@/lib/api/agents";
 import { isRunActive } from "@/lib/api/analyst";
-import { COMMIT_NOT_SYNCED_CODE, defaultBranchError, handoverDeliveryText, newRunBlocker } from "@/lib/api/delivery";
+import { COMMIT_NOT_SYNCED_CODE, defaultBranchError, handoverDeliveryText, newRunBlocker, notSyncedText } from "@/lib/api/delivery";
 import { handoverBlockers } from "@/lib/api/pipeline";
 import type { WriteError } from "@/lib/api/problem";
 import { useBranchSuggestions, useLinkedRepository, useProject } from "@/lib/api/repository";
@@ -157,11 +157,13 @@ function AgentForm({ task, firstAssignment, onClose }: { task: TaskWithEtag; fir
   // DECISION: the provider check reuses the analyst availability already loaded for the task (its first blocker is the
   // provider only after "archived"); anything the page cannot tell is left to the server's 409.
   const providerMissing = rounds.data?.analyst.reason === "Agents.ProviderNotConfigured" ? true : undefined;
+  const syncReason = notSyncedText(link, runs.data);
   const blockers = handoverBlockers({
     projectArchived: project.data?.archived,
     providerMissing,
     repository: link,
     delivery: newRunBlocker(link, branch, runs.data),
+    notSyncedText: syncReason,
     taskStatus: task.status,
     blocked: task.blocked !== null,
     hasActiveRun: (runs.data ?? []).some((r) => isRunActive(r.status)),
@@ -269,7 +271,7 @@ function AgentForm({ task, firstAssignment, onClose }: { task: TaskWithEtag; fir
           ))}
         </div>
       ) : null}
-      {link && (sync.refused || syncBlocker) ? <SyncState link={link} projectId={task.projectId} withReason={!syncBlocker} /> : null}
+      {link && (sync.refused || syncBlocker) ? <SyncState link={link} projectId={task.projectId} reason={syncBlocker ? undefined : syncReason} /> : null}
       <FormMessage message={formLevel} />
       <DialogActions>
         <Button variant="secondary" onClick={onClose}>

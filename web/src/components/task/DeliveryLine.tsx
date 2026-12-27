@@ -16,13 +16,15 @@ export interface DeliveryRetry {
   onRetry: () => void;
 }
 
-/** Delivery line (G8): state, branch, short commit, pull request, what to do next, and "Retry delivery" when it can help. */
-export function DeliveryLine({ delivery, host, retry }: { delivery: AgentRunDelivery; host: string | undefined; retry: DeliveryRetry }) {
+/** Delivery line (G8): state, branch, short commit, pull request, what to do next, and "Retry delivery" when it can help. `earlierRun` names the
+ * run when the line belongs to one before the newest. */
+export function DeliveryLine({ delivery, host, retry, earlierRun }: { delivery: AgentRunDelivery; host: string | undefined; retry: DeliveryRetry; earlierRun?: string }) {
   const reasonId = useId();
-  const view = describeDelivery(delivery);
+  const view = describeDelivery(delivery, earlierRun !== undefined);
   const disabled = retry.pending || retry.disabledReason !== null;
   return (
-    <div role="group" aria-label="Delivery" className="flex flex-col gap-2 rounded-md border border-border-default bg-bg-surface px-3 py-2">
+    <div role="group" aria-label={earlierRun ? "Delivery of an earlier run" : "Delivery"} className="flex flex-col gap-2 rounded-md border border-border-default bg-bg-surface px-3 py-2">
+      {earlierRun ? <p className="text-caption-medium text-text-secondary">{earlierRun}</p> : null}
       <p className="flex flex-wrap items-center gap-2 text-body-md text-text-primary">
         <span className="text-body-md-medium">Delivery</span>
         <Badge tone={view.tone}>{view.label}</Badge>

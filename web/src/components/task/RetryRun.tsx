@@ -4,7 +4,7 @@ import { useId, useState } from "react";
 import { FormMessage } from "@/components/common/FormMessage";
 import { Button } from "@/components/ui";
 import { useRefinementRounds, useRetryAgentRun, useTaskAgentRuns } from "@/lib/api/agents";
-import { COMMIT_NOT_SYNCED_TEXT } from "@/lib/api/delivery";
+import { notSyncedText } from "@/lib/api/delivery";
 import { useLinkedRepository, useProject } from "@/lib/api/repository";
 import { RETRY_INSTRUCTION_MAX, retryDisabledReason } from "@/lib/api/retry";
 import type { AgentRun, TaskWithEtag } from "@/lib/api/types";
@@ -33,6 +33,7 @@ export function RetryRun({ task, run }: { task: TaskWithEtag; run: AgentRun }) {
     providerMissing: rounds.data?.analyst.reason === "Agents.ProviderNotConfigured",
     repository: link,
   });
+  const syncReason = notSyncedText(link, runs.data);
   // A sync that waits or runs ends by itself; after a failed one the user may try again.
   const waiting = sync.refused && !link?.syncStale && (link?.syncStatus === "Queued" || link?.syncStatus === "Syncing");
   const disabled = reason !== null || waiting || retry.isPending;
@@ -66,8 +67,8 @@ export function RetryRun({ task, run }: { task: TaskWithEtag; run: AgentRun }) {
         onChange={(e) => setInstruction(e.target.value)}
       />
       <FormMessage message={error} />
-      {link && (sync.refused || reason === COMMIT_NOT_SYNCED_TEXT) ? (
-        <SyncState link={link} projectId={task.projectId} withReason={reason !== COMMIT_NOT_SYNCED_TEXT} />
+      {link && (sync.refused || reason === syncReason) ? (
+        <SyncState link={link} projectId={task.projectId} reason={reason === syncReason ? undefined : syncReason} />
       ) : null}
       <div className="flex flex-wrap items-center gap-3">
         <Button type="submit" aria-disabled={disabled ? true : undefined} aria-describedby={reason ? reasonId : undefined}>

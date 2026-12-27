@@ -4,7 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useState } from "react";
 import { ApiError } from "@/lib/api/client";
-import { COMMIT_NOT_SYNCED_CODE, COMMIT_NOT_SYNCED_TEXT, describeSyncState } from "@/lib/api/delivery";
+import { COMMIT_NOT_SYNCED_CODE, describeSyncState } from "@/lib/api/delivery";
 import { repositoryKeys } from "@/lib/api/repository";
 import type { RepositoryLink } from "@/lib/api/types";
 
@@ -29,11 +29,11 @@ export function useSyncRefusal(projectId: string, link: RepositoryLink | null | 
   };
 }
 
-/** Why the agent has to wait, the state of the sync, and the way to the settings (C6). */
-export function SyncState({ link, projectId, withReason = true }: { link: RepositoryLink; projectId: string; withReason?: boolean }) {
+/** Why the agent has to wait (`reason`, omitted when the caller already shows it), the state of the sync, and the way to the settings (C6). */
+export function SyncState({ link, projectId, reason }: { link: RepositoryLink; projectId: string; reason?: string }) {
   return (
     <div role="status" aria-live="polite" className="rounded-md bg-bg-warning-subtle px-3 py-2 text-body-md text-text-warning">
-      {withReason ? `${COMMIT_NOT_SYNCED_TEXT} ` : null}
+      {reason ? `${reason} ` : null}
       {describeSyncState(link)}{" "}
       <Link href={`/projects/${encodeURIComponent(projectId)}/settings`} className="focus-ring rounded-sm underline">
         Project settings
