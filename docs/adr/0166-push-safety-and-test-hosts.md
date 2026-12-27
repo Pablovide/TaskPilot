@@ -27,14 +27,31 @@ difference is `PatchMismatch` and nothing is sent. So a lost byte order mark or 
 **Checked three times.** The domain checks default branch and CI files at the hand-over and in the pipeline, the writer checks them again on
 the request it gets, and the transport compares the outgoing bytes with the one allowed command (ADR 0165).
 
-**The id is saved first.** The writer awaits the caller's save of the commit id before the first request. If the save fails, nothing is sent.
+**Two default branches.** The writer refuses the link's default branch, which a person typed, and the remote's own (SA-2). The sync reads the
+second from the `symref=HEAD:` capability of the upload-pack advertisement, which it receives anyway. The HEAD of the clone is not used, because
+libgit2 guesses one when the remote does not say it. An empty or detached HEAD gives no name, and then only the link's branch is refused.
+
+**The id is saved first.** The writer awaits the caller's save of the commit id directly before the first request, under the lock of the link. If
+the save fails, nothing is sent. The wait for the lock can be long, so the callback is also the place to check the project again (SA-3).
+
+**Names that some systems read as `.git` are refused** (SA-4): `.git` and `git~1` in any case, after ignoring format characters (HFS+) and cutting
+a `:` stream and final dots and spaces (NTFS). One rule, `GitFolderNames`, serves the edit rules, where the implementer gets it as feedback, the
+file reader and the writer. A format character elsewhere in a name is fine: Persian names and joined emoji need it.
+
+**Text in the commit message is data** (SA-5). `CommitSubject.BreakHostCommands` applies to the title, the task key and the model name. It breaks
+mentions, issue references, addresses, `[skip ci]` and its variants, `***NO_CI***`, `skip-checks: true`, and a Jira key after a closing keyword
+unless it is the task's own key. A project with the key `GH` gets `GH- 12: ...`, because a host would link its own issue 12.
+
+**CI files of other services too** (SA-6). `CiPaths` also has the well-known files of CircleCI, Buildkite, Travis, Jenkins, Azure Pipelines, Drone,
+Woodpecker and AppVeyor.
 
 **The link is held.** A push holds the per-link lock of the clone store from the search for the base until the workspace is gone. The
 workspace is `<linkId>.push`, one fixed name per link, so the next push, sync or delete removes what a crash left.
 
 **The answer of the server is not trusted.** A refused ref is explained by reading the head again: moved is `BranchMoved`, unmoved is
 `PushRejected`. The server's text goes to the Debug log only, on one line, cut, and without the token in clear or in Basic form. Answers have
-a limit of 16 MB, because they are buffered in memory.
+a limit of 16 MB, because they are buffered in memory. An advertisement is checked before libgit2 reads it, because libgit2 reports a malformed
+one like a fault of this machine; it is a `NetworkError`, and so is an unreadable answer to the push itself (SA-8).
 
 **Reading a head cannot write.** It uses the receive-pack advertisement, so it needs the same permission as the push. Its session names no new
 commit, and the transport refuses every command of such a session.
@@ -64,6 +81,8 @@ Worker's own disk throws too; it is not reported as a network error.
 - **A timeout per try.** Rejected: three tries of 600 s and a sync pass RabbitMQ's 30 minute consumer timeout. The staleness limit of ADR 0164
   counts two operations: reading the head for a known commit, and the push.
 - **Reading the head with the fetch transport.** Rejected: it follows redirects and reports a missing permission as an authentication failure.
+- **Refusing every path with a format character.** Rejected: it would refuse ordinary names in some languages.
+- **Asking the remote for HEAD again before each push.** Rejected: the receive-pack advertisement does not name it, so it needs a second transport.
 - **Parsing the server's refusal text.** Rejected: each host has its own.
 - **A switch that turns the address filter off.** Rejected: it would open every host, not one.
 - **A certificate callback for the test hosts.** Rejected: a callback replaces the platform's decision; a chain policy only changes the root.
@@ -73,6 +92,9 @@ Worker's own disk throws too; it is not reported as a network error.
 ## Consequences
 
 - A sync of the same link waits for a running push, at most the push timeout, and a push waits for a running sync.
+- The remote's default branch is as old as the last sync. When the host changes it later, only the host's branch protection helps until the next
+  sync. A clone made before this change knows none until it is synced again.
+- A title such as "Fix UTF-8 input" becomes "Fix UTF- 8 input": the name has the form of a Jira key. Ugly, but harmless.
 - A repository that the host answers with a redirect (a renamed one) can be synced but not pushed to: `NetworkError`.
 - A push that fails because the server could not unpack it is reported as `NetworkError`.
 - git's old mode 100664 becomes 100644 in the folders that are written again, as git itself does.

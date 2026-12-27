@@ -106,3 +106,52 @@ All are in ADR 0166.
 - `docker-compose.yml`, `.env.example`: `Git__PushTimeoutSeconds`, `Git__CommitEmail`. Not the three test settings.
 - `ChangeProposal.cs`, `ProposedEdit.cs`, `IRepositoryFileReader.cs`: comments that cite ADR 0009 or say that nothing applies an edit.
 - Settings help text (WS4): a renamed repository syncs but cannot be pushed to; existing workflows may run on the push.
+
+## Review fixes
+
+Findings of `review-security.md`, cycle 1, after a local merge of `feat/git-delivery`.
+
+| Finding | What changed | Tests |
+|---|---|---|
+| SA-2, my part | The sync reads `symref=HEAD:` from the upload-pack advertisement that it receives anyway (new `GitAdvertisement`): no extra request, no second transport. It fills `RepositorySyncOutcome.RemoteDefaultBranch`. The writer refuses `RepositoryPushTarget.RemoteDefaultBranch` | `TheSyncReadsTheDefaultBranchOfTheRemote`, `ARemoteWithoutAHeadGivesNoDefaultBranch`, `TheRemoteDefaultBranchIsNeverPushed` |
+| SA-3, my part | No code change was needed: `saveCommit` already ran under the lock, directly before the first request, and could throw. The port's comment says it now | `AThrowingCallbackSendsNothing` |
+| SA-4 | One rule, `GitFolderNames.IsIn` (Domain.Contracts, `Agents/Llm`), used by `EditPaths` (own feedback text) and `RepositoryFileReader.ValidPath`, and so by the writer | `PathsThatLookLikeDotGitAreRefused` (edits, reader, writer), `OrdinaryNamesWithOtherUnicodeAreAccepted`, `FileReaderReadsOrdinaryNamesWithOtherUnicode` |
+| SA-5 | `CommitSubject.BreakHostCommands`, used for title, key and the `Model:` line | `CommandsForTheHostAreBrokenInTheSubject`, `TheModelLineIsNeutralised`, `AKeyThatAHostReadsAsItsOwnIssueIsBroken` |
+| SA-6 | `CiPaths` has the other services; `git.md` names what stays possible | More cases in `CiPathsAreRecognisedAtAnyDepthAndCase` and `CiFilesAreRefusedOnlyWithAgentPush` |
+| SA-8, second part | The push transport checks the advertisement before libgit2 reads it; a malformed one is `NetworkError`. The same for an unreadable answer to the push itself | `GarbageFromTheHostIsANetworkError` |
+
+ADR 0166 and `git.md` are updated.
+
+### DECISION items
+
+- The clone's own HEAD is not used: libgit2 guesses a branch when the remote names none.
+- Format characters are ignored for the `.git` comparison only. The review proposed to refuse every path that has one; that would break
+  ordinary names.
+- `[skip ci]` becomes `(skip ci)`. The rule covers any `[skip <word>]` and `[<word> skip]`, for the names of other services.
+- A project key `GH` is broken too (`GH- 12: ...`).
+- A key of Jira's form counts in upper case only. "Fix UTF-8 input" therefore becomes "Fix UTF- 8 input".
+- `FromStored` stays as tolerant as before: a strict one would make an older row unreadable.
+- `CiPaths` also has the `.yaml` spelling of Azure Pipelines, Drone and Woodpecker.
+
+One existing assertion changed: in `TheCommitMessageHasSubjectRunAndModel` a model name with a line break now gives one space, not two, because the
+name goes through the same cleaning as the title.
+
+### Verification
+
+| Command (from `src/`) | Result |
+|---|---|
+| `dotnet build TaskPilot.slnx -c Release` | 0 warnings, 0 errors |
+| `dotnet format TaskPilot.slnx --no-restore --verify-no-changes` | exit 0 |
+| `TaskPilot.Domain.Tests` | 2738 passed, 0 failed |
+| `TaskPilot.Api.Tests`, only `Infrastructure.Git` | 465 passed, 0 failed, 4 skipped (two parallel parts, 104 + 361) |
+| `TaskPilot.Api.Tests`, the rest | 773 passed, 0 failed, 35 skipped. The first run, next to three other test and format processes, had one failure outside this work, `ProcessRunnerKillsTreeOnCancellation`; the same command alone passed |
+| Linux container (`sdk:10.0`), `Infrastructure.Git` | 465 passed, 0 failed, 4 skipped (104 + 361). A first run of the second part failed 3 `GitTestHosts` cases only because the script had not built the Worker |
+| Fixes undone on purpose, two builds | Each named test failed; then restored. For `ARemoteWithoutAHeadGivesNoDefaultBranch` the fix was replaced by a guess (the clone's HEAD, else `main`). For `AThrowingCallbackSendsNothing`, which has no fix, the callback was moved behind the push |
+
+**Not run:** the 39 opt-in tests (PostgreSQL, live model, public repository, live push), web checks, compose stack, any real Git service.
+
+### For WS3
+
+- Store `RepositorySyncOutcome.RemoteDefaultBranch` on the link (null clears it), fill `RepositoryPushTarget.RemoteDefaultBranch`, and refuse it in the
+  domain checks. A link has no value until its next sync.
+- Check the project again inside `saveCommit`. An exception there reaches the caller of `PushAsync` unchanged.
