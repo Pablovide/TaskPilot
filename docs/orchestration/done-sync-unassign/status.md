@@ -32,10 +32,10 @@ every open point is a DECISION line below. Contract: `contract.md` (section 2 ve
 |---|---|---|
 | 1 | Ground | done |
 | 2 | WS0; integrate; build + test | done (D5) |
-| 3 | WS1 + WS2; integrate | in progress |
+| 3 | WS1 + WS2; integrate | done (D6, D7, D11) |
 | 4 | Lead: ADR index, parity, docs greps | done (D8) |
-| 5 | Cross-review (max 2 cycles) | in progress |
-| 6 | Verification + final summary | |
+| 5 | Cross-review (max 2 cycles) | done, both cycles (D10, D12) |
+| 6 | Verification + final summary | in progress |
 
 ## Dispatch
 
@@ -47,6 +47,7 @@ every open point is a DECISION line below. Contract: `contract.md` (section 2 ve
 | 2 (A, B) | Claude Code | task_d374400eced9 | ctx_c0302759a4ab | `done-sync-ws2` (from 54e8ae5) |
 | 2 (C) | Claude Code | task_623c2640e78e | ctx_f209efd2d5f2 | same worktree |
 | Review 1 | Claude Code | task_b8eff9b391c3 | ctx_2d11d7c7348d | `done-sync-review1` (from abae22e) |
+| Review 2 | Claude Code | task_8eaba534c032 | ctx_dc5c1a43df5f | same worktree |
 
 ## BLOCKED
 
@@ -101,3 +102,16 @@ every open point is a DECISION line below. Contract: `contract.md` (section 2 ve
     already existed.
 - Finding L1 (lead, not from this batch): the live test `AStaleExpectedVersionIsPreconditionFailedAndWritesNothing` took any seeded task and
   failed when it was a Done one. It now picks an open task; the live class passed three runs in a row.
+- DECISION D11 (WS2 part C integration, b1f2ad9): merged without conflict; no assertion weakened without a contract reason. `smoke` runs alone,
+  because its logout ends every session of the administrator (`lead-notes.md`).
+- DECISION D12 (review 2 triage; 1 high, 2 low; all handled by the lead):
+  - R2-01 (high) fixed. A pipeline run pins its base commit, and the depth-1 clone made after a merge no longer has it, so "merge, then
+    Done" failed the running agents of other tasks. The replaced clone is now kept as `<linkId>.old` and `ReadAsync` falls back to it; a sync that
+    moved no branch does not push it out. ADR 0107 amended, rule in ADR 0160. Accepted limit: two syncs that both move branches during one run.
+    Rejected: only documenting it, because the new trigger makes the case common; holding syncs back while a run is active (S1: coalescing
+    is the only throttle).
+  - R2-02 accepted and named in ADR 0160 and in the code comment: no model call is made, and the run says why it failed.
+  - R2-03 fixed: the spec also checks that the Worker handled no message for the project.
+  - These fixes had no third review, because the contract allows two cycles; they are covered by tests of the store and the reader.
+- Finding L2 (lead, there before this batch): `board` "reordering inside a column persists after a reload" reloaded while the write was in flight,
+  which cancels it. The test now waits for the answer; 6 of 6 passed. It had failed in the baseline too.
