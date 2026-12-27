@@ -1,0 +1,67 @@
+# E2E only (git delivery G9, ADR 0166). Never loaded by default: pass it explicitly with -f, after docker-compose.e2e.yml.
+#
+# It adds a Git host inside the compose network (HTTPS Git with receive-pack, and fakes of the GitHub, GitLab and Bitbucket pull
+# request APIs) and lets api and worker reach it as `Git__TestHosts`. Never use it on an installation that matters: those hosts skip
+# the address filter, and api and worker refuse to start with it outside Development.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.e2e.yml -f docker-compose.e2e-delivery.yml up -d --wait git-host api worker
+#   docker compose -f docker-compose.yml -f docker-compose.e2e.yml up -d --wait --remove-orphans api worker      # back
+#
+# The certificate authority is made each time git-host starts, so api and worker must be recreated after it.
+x-delivery: &delivery
+  ASPNETCORE_ENVIRONMENT: Development
+  Git__TestHosts: github.e2e.test:443,api.github.e2e.test:443,gitlab.e2e.test:443,bitbucket.e2e.test:443,api.bitbucket.e2e.test:443,plain.e2e.test:443
+  Git__TestCertificateAuthority: /opt/git-host-ca/ca.crt
+  Git__TestApis: github.e2e.test:443|github|https://api.github.e2e.test/,gitlab.e2e.test:443|gitlab|https://gitlab.e2e.test/api/v4/,bitbucket.e2e.test:443|bitbucket|https://api.bitbucket.e2e.test/2.0/
+  # Only the simulated hosts: with this override nothing can be pushed to a real one.
+  Git__AllowedHosts: github.e2e.test,gitlab.e2e.test,bitbucket.e2e.test,plain.e2e.test
+  # Short limits, the same in both services: a delivery is stale after 2 * push + sync + 180 s.
+  Git__PushTimeoutSeconds: "15"
+  Git__SyncTimeoutSeconds: "30"
+
+services:
+  git-host:
+    image: node:22-bookworm
+    command: ["node", "/git-host/server.mjs"]
+    environment:
+      # Plainly fake. The specs search every log, table and queue for it.
+      GIT_HOST_TOKEN: ${E2E_GIT_TOKEN:-fake-taskpilot-e2e-token-not-a-credential}
+    volumes:
+      - ./web/e2e/fixtures/git-host:/git-host:ro
+      - git-host-ca:/ca
+    tmpfs:
+      - /srv/git
+    ports:
+      # The control interface of the tests. Git and the fake APIs (443) are not published.
+      - "127.0.0.1:${E2E_GIT_HOST_PORT:-8099}:8080"
+    networks:
+      default:
+        aliases: [github.e2e.test, api.github.e2e.test, gitlab.e2e.test, bitbucket.e2e.test, api.bitbucket.e2e.test, plain.e2e.test]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+      start_period: 5s
+
+  api:
+    environment:
+      <<: *delivery
+    volumes:
+      - git-host-ca:/opt/git-host-ca:ro
+    depends_on:
+      git-host:
+        condition: service_healthy
+
+  worker:
+    environment:
+      <<: *delivery
+      App__PublicUrl: https://taskpilot.e2e.test
+    volumes:
+      - git-host-ca:/opt/git-host-ca:ro
+    depends_on:
+      git-host:
+        condition: service_healthy
+
+volumes:
+  git-host-ca:
