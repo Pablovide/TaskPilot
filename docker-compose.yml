@@ -99,6 +99,8 @@ services:
       Agents__Analyst__MaxRounds: ${Agents__Analyst__MaxRounds:-3}
       Agents__Analyst__MaxManualRounds: ${Agents__Analyst__MaxManualRounds:-10}
       Agents__Pipeline__Profile: ${Agents__Pipeline__Profile:-Minimal}
+      Agents__Pipeline__ArchitectMaxOutputTokens: ${Agents__Pipeline__ArchitectMaxOutputTokens:-1500}
+      Agents__Pipeline__TesterMaxOutputTokens: ${Agents__Pipeline__TesterMaxOutputTokens:-1024}
       Git__SyncTimeoutSeconds: ${Git__SyncTimeoutSeconds:-300}
       Git__MaxRepositorySizeMB: ${Git__MaxRepositorySizeMB:-500}
       Messaging__RabbitMq__Host: rabbitmq
@@ -170,6 +172,8 @@ services:
       Agents__Pipeline__PlannerMaxOutputTokens: ${Agents__Pipeline__PlannerMaxOutputTokens:-1500}
       Agents__Pipeline__ImplementerMaxOutputTokens: ${Agents__Pipeline__ImplementerMaxOutputTokens:-4096}
       Agents__Pipeline__ReviewerMaxOutputTokens: ${Agents__Pipeline__ReviewerMaxOutputTokens:-1024}
+      Agents__Pipeline__ArchitectMaxOutputTokens: ${Agents__Pipeline__ArchitectMaxOutputTokens:-1500}
+      Agents__Pipeline__TesterMaxOutputTokens: ${Agents__Pipeline__TesterMaxOutputTokens:-1024}
       Agents__Pipeline__MaxFileBytes: ${Agents__Pipeline__MaxFileBytes:-65536}
       Agents__Pipeline__MaxEditBytes: ${Agents__Pipeline__MaxEditBytes:-204800}
       Agents__Pipeline__RepositoryContextShare: ${Agents__Pipeline__RepositoryContextShare:-0.4}
