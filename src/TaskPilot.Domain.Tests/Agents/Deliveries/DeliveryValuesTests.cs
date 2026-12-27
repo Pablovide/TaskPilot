@@ -99,4 +99,18 @@ public sealed class DeliveryValuesTests
     }
 
     private static string Subject(string? title) => CommitSubject.Create("TP-1", title).Value.Value;
+
+    [Theory]
+    [InlineData("Fixes #12", "TP-1: Fixes # 12")]
+    [InlineData("closes GH-7 for @ana", "TP-1: closes GH- 7 for @ ana")]
+    [InlineData("fix https://github.com/o/r/issues/1", "TP-1: fix https:// github.com/o/r/issues/1")]
+    [InlineData("See !5", "TP-1: See ! 5")]
+    [InlineData("Use C# and a#b", "TP-1: Use C# and a#b")]
+    public void AGitHostFindsNoReferenceInTheTitle(string title, string expected)
+    {
+        var subject = CommitSubject.Create("TP-1", title).Value;
+
+        Assert.Equal(expected, subject.Value);
+        Assert.Equal(subject, CommitSubject.FromStored(subject.Value).Value);
+    }
 }

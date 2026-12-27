@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 using TaskPilot.Domain.Common.Results;
 
 namespace TaskPilot.Domain.Agents.Deliveries;
@@ -7,9 +8,10 @@ namespace TaskPilot.Domain.Agents.Deliveries;
 /// <summary>
 /// The subject of the agent's commit and the title of its pull request (G4, C4): <c>&lt;TASK-KEY&gt;: &lt;task title&gt;</c> on one line
 /// without control or formatting characters, at most <see cref="MaxLength"/> characters. The delivery stores it when it is created,
-/// so a title that changes later does not change the commit id.
+/// so a title that changes later does not change the commit id. A title is data: a Git host acts on a mention, an issue reference
+/// ("fixes #12" closes the issue when the commit is merged) or an address in it, so a space breaks each of them.
 /// </summary>
-public sealed record CommitSubject
+public sealed partial record CommitSubject
 {
     public const int MaxLength = 72;
 
@@ -31,7 +33,7 @@ public sealed record CommitSubject
             return Result.Failure<CommitSubject>(AgentErrors.CommitSubjectInvalid);
         }
 
-        var text = Clean(title);
+        var text = HostReference().Replace(Clean(title), "$0 ");
         return Result.Success(new CommitSubject(Cut(text.Length == 0 ? key : $"{key}: {text}")));
     }
 
@@ -42,6 +44,9 @@ public sealed record CommitSubject
             : Result.Failure<CommitSubject>(AgentErrors.CommitSubjectInvalid);
 
     public override string ToString() => Value;
+
+    [GeneratedRegex(@"@(?=\w)|[#!](?=\d)|\bGH-(?=\d)|://(?=\S)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex HostReference();
 
     // Every run of white space and control characters (new lines, tabs) is one space, so two words never join. Format characters
     // (bidirectional overrides, zero-width) and lone surrogates, which cannot be written as UTF-8, are dropped.
