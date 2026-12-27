@@ -38,7 +38,7 @@ Lead: Claude Code. Contract: `contract.md`. Rules: `shared-rules.md`. Resume: `/
 | 3 | WS1-WS4; integrate | done: WS1 to WS4 merged, build and tests after each. After WS4: Domain 2695, Api 1230 passed, 18 skipped (live PostgreSQL on, with the adapter fixes), web lint, types, build, 193 logic tests |
 | 4 | Lead: ADR index, docs greps, parity, both profiles | done: ADR index and amended ADRs, G10 grep, 69 operations, both profiles deliver (`MinimalAndFullRunsBothDeliver`, WS5 with Full) |
 | 5 | WS5: suite with push off, delivery specs | done (runs of WS5): push off 407 passed, 41 skipped, 5 failed (intended contract changes, corrected, then 16 passed), smoke 4, Full 10; delivery specs 28 passed |
-| 6 | Cross-review, two reviewers, max 2 cycles | running: cycle 1, two reviewers on 0f948b9 |
+| 6 | Cross-review, two reviewers, max 2 cycles | cycle 1 done on 0f948b9 (security: 0 blocker, 2 major, 3 minor, 3 note; correctness: 0 blocker, 1 major, 6 minor, 4 note); fixes running |
 | 7 | Verification + final summary | |
 
 ## Dispatch
@@ -54,6 +54,7 @@ Lead: Claude Code. Contract: `contract.md`. Rules: `shared-rules.md`. Resume: `/
 | 5 | Claude Code | task_01de0c85ad92 | ctx_0f0185ad4617 | git-delivery-ws5 (done, merged 93e588b) |
 | 6a security | Claude Code | task_1d4b122ad524 | ctx_2b6cb8178fbf | git-delivery-review-security |
 | 6b correctness | Claude Code | task_139822df9cf2 | ctx_0d493df5770a | git-delivery-review-correctness |
+| 6 fixes | WS1 / WS3 / WS4 workers | task_caa2d25b331c / task_9948cfbcbbfe / task_8f517b3f3e43 | ctx_89af999ee0e9 / ctx_f0db20b8b9bf / ctx_43f730530762 | their own worktrees |
 
 ## DECISION lines (lead)
 
@@ -69,3 +70,9 @@ Lead: Claude Code. Contract: `contract.md`. Rules: `shared-rules.md`. Resume: `/
   compared case-sensitively, deleted forks, 403 rate limits, connect timeouts, Bitbucket page size. WS5 starts meanwhile, since it depends on the vendors' documented shapes, not on this code.
 - DECISION D8: a commit subject gets a space inside `@name`, `#1`, `!1`, `GH-1` and `://`, because a host acts on them in a commit message too ("fixes #12" closes the issue on merge).
 - DECISION D9 (found by WS5): a 404 of the pull request API counts as a missing permission, since the push to the same repository has just worked. Rejected: a new code for it.
+- DECISION D10 (CB-5, SA-1): the delivery stores the repository URL and is never retried against another one. After a rename the way out is a new run or a pull request by hand.
+  Rejected: looking at the remote head (cannot tell a person's commits from another repository).
+- DECISION D11 (SA-2, beyond G3): the default branch that the remote itself names is refused too. The sync reads it; until the first sync only the name of the link is known.
+- DECISION D12 (SA-6, beyond C11): well-known files of other CI services are refused as well.
+- Review, fixed by the lead: SA-7 (API adapters only for the default port), SA-8 first part, CB-7 (PostgreSQL tests in CI), CB-9. Accepted: CB-8 (one constant query more), CB-10 (one Worker only,
+  documented), CB-11 (shows only while no Worker runs). SA-6 rest (CODEOWNERS, .gitmodules, build scripts): documented in git.md.
