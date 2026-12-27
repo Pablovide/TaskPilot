@@ -104,7 +104,7 @@ public class TaskItemUnassignTests
     [InlineData(TaskStatus.ToDo)]
     [InlineData(TaskStatus.Doing)]
     [InlineData(TaskStatus.Review)]
-    public void EscalateForMissingContextKeepsTheAssignee(TaskStatus from)
+    public void MissingContextEscalationRaisesNoTaskUnassigned(TaskStatus from)
     {
         var task = Assigned(from, TaskTestData.Agent);
 

@@ -1,6 +1,7 @@
 using TaskPilot.Domain.Agents.Refinement;
 using TaskPilot.Domain.Agents.Runs;
 using TaskPilot.Domain.Common.Ids;
+using TaskPilot.Domain.Common;
 using TaskPilot.Domain.Common.Primitives;
 using TaskPilot.Domain.Common.Results;
 using TaskPilot.Domain.Common.ValueObjects;
@@ -108,7 +109,7 @@ public sealed class TaskCommands(
 
     public Task<Result<TaskDetailReadModel>> MoveAsync(
         TaskItemId taskId, long expectedVersion, MoveTaskInput input, CommandUser user, DateTimeOffset now, CancellationToken ct = default) =>
-        RunAsync(taskId, expectedVersion, user, async g =>
+        RunMoveWithRetryAsync(taskId, expectedVersion, user, async g =>
         {
             var task = g.Task;
 
@@ -172,6 +173,46 @@ public sealed class TaskCommands(
             }
             return task.Move(targetPosition.Value, now);
         }, ct);
+
+    private async Task<Result<TaskDetailReadModel>> RunMoveWithRetryAsync(
+        TaskItemId taskId, long expectedVersion, CommandUser user, Func<GuardedTask, Task<Result>> command, CancellationToken ct)
+    {
+        for (var attempt = 1; attempt <= TaskWriteGuard.MaxAppendOnlyAttempts; attempt++)
+        {
+            var loaded = await guard.LoadAsync(taskId, expectedVersion, ct);
+            if (loaded.IsFailure)
+            {
+                return Result.Failure<TaskDetailReadModel>(loaded.Error);
+            }
+
+            var applied = await command(loaded.Value);
+            if (applied.IsFailure)
+            {
+                return Result.Failure<TaskDetailReadModel>(applied.Error);
+            }
+
+            await tasks.UpdateAsync(loaded.Value.Task, ct);
+            var saved = await guard.SaveAsync(loaded.Value, expectedVersion, ct);
+            if (saved.IsSuccess)
+            {
+                return await ReadAsync(taskId, user, ct);
+            }
+
+            if (saved.Error != ConcurrencyErrors.PreconditionFailed)
+            {
+                return Result.Failure<TaskDetailReadModel>(saved.Error);
+            }
+
+            if (attempt < TaskWriteGuard.MaxAppendOnlyAttempts)
+            {
+                unitOfWork.DiscardChanges();
+            }
+        }
+
+        // A task version mismatch is reported by the guard as 412. A persistent linked-project conflict also stays 412,
+        // because a Move is a conditional request with If-Match, not an append-only write.
+        return Result.Failure<TaskDetailReadModel>(ConcurrencyErrors.PreconditionFailed);
+    }
 
     public Task<Result<TaskDetailReadModel>> PromoteAsync(
         TaskItemId taskId, long expectedVersion, RefinementRoundId roundId, CommandUser user, DateTimeOffset now, CancellationToken ct = default) =>

@@ -8,6 +8,7 @@ using TaskPilot.Domain.Common.Primitives;
 using TaskPilot.Domain.Common.ValueObjects;
 using TaskPilot.Domain.Identity.Users;
 using TaskPilot.Domain.Projects.Projects;
+using TaskPilot.Domain.Projects.Repositories;
 using TaskPilot.Domain.Tasks.Activity;
 using TaskPilot.Domain.Tasks.TaskItems;
 using TaskPilot.Infrastructure.Messaging;
@@ -97,6 +98,15 @@ public class ActivityHandlersDispatchTests
             throw new NotSupportedException();
     }
 
+    private sealed class NoPostCommitMessages : IPostCommitMessages
+    {
+        public void Add(SyncRepository message) { }
+
+        public void Add(DeleteRepositoryClone message) { }
+
+        public void Add(RunAgentRun message) { }
+    }
+
     private static (ServiceProvider Provider, MemoryActivity Activity, Project Project, List<TaskItem> Tasks) Build()
     {
         var project = Project.Create(ProjectName.Create("TaskPilot").Value, ProjectKey.Create("TP").Value, "d", false, Now).Value;
@@ -108,6 +118,8 @@ public class ActivityHandlersDispatchTests
         services.AddScoped<IActivityEntryRepository>(sp => sp.GetRequiredService<MemoryActivity>());
         services.AddScoped<ITaskItemRepository>(_ => new MemoryTasks(tasks));
         services.AddScoped<IProjectRepository>(_ => new MemoryProjects(project));
+        services.AddScoped<IPostCommitMessages, NoPostCommitMessages>();
+        services.AddSingleton(new RepositorySyncTiming(TimeSpan.FromMinutes(10), TimeSpan.FromSeconds(2)));
         services.AddScoped<IUserRepository, NoUsers>();
         services.AddSingleton<Microsoft.Extensions.Logging.ILogger<InProcessDomainEventDispatcher>>(NullLogger<InProcessDomainEventDispatcher>.Instance);
         services.AddScoped<IDomainEventDispatcher, InProcessDomainEventDispatcher>();

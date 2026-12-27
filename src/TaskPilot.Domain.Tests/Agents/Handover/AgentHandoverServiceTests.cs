@@ -289,7 +289,7 @@ public sealed class AgentHandoverServiceTests
     }
 
     [Fact]
-    public async Task HandoverFirstAssignmentToAgentWritesNoPlaceholderNote()
+    public async Task HandoverToTheAgentFromAnUnassignedToDoTaskUsesTheFirstAssignmentPath()
     {
         var f = new HandoverFixture(TaskStatus.ToDo, assigned: false);
         var result = await f.AssignAsync(HandoverFixture.ToAgent(note: null));

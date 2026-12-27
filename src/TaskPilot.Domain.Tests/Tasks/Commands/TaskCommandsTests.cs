@@ -158,7 +158,7 @@ public class TaskCommandsTests
     // ----- shared guard branches, exercised through every If-Match operation -----
 
     public static TheoryData<string> Operations =>
-        new() { "update", "move", "promote", "block", "unblock", "assign" };
+        new() { "update", "promote", "block", "unblock", "assign" };
 
     private Task<Result<TaskDetailReadModel>> Run(string operation, TaskItemId id, long version) => operation switch
     {
@@ -221,7 +221,6 @@ public class TaskCommandsTests
 
     [Theory]
     [InlineData("update")]
-    [InlineData("move")]
     [InlineData("block")]
     [InlineData("assign")]
     public async Task ConcurrentWriteOnSaveIsPreconditionFailed(string operation)
@@ -230,6 +229,55 @@ public class TaskCommandsTests
         _unitOfWork.FailNextSaves = 1;
 
         AssertFailed(ConcurrencyErrors.PreconditionFailed, await Run(operation, task.Id, 1));
+    }
+
+    [Fact]
+    public async Task DoneMoveWithAStaleTaskVersionIsStillRefused()
+    {
+        var task = AddTask(TaskStatus.Review);
+        _unitOfWork.SetVersion(task, 5);
+
+        var result = await _commands.MoveAsync(task.Id, 4, new MoveTaskInput(TaskStatus.Done, null, null), _user, Now);
+
+        AssertFailed(ConcurrencyErrors.PreconditionFailed, result);
+        Assert.Equal(0, _unitOfWork.SaveAttempts);
+        Assert.Equal(TaskStatus.Review, task.Status);
+    }
+
+    [Fact]
+    public async Task DoneMoveSurvivesAConcurrentLinkWrite()
+    {
+        var task = AddTask(TaskStatus.Review);
+        var assignee = task.Assignee!;
+        _unitOfWork.FailNextSaves = 1;
+        _unitOfWork.OnDiscard = () =>
+        {
+            TaskTestData.AssertSuccess(task.ReturnToToDo(_user.Actor, Now));
+            TaskTestData.AssertSuccess(task.Assign(assignee, _user.Actor, Now));
+            TaskTestData.AssertSuccess(task.StartDoing(_user.Actor, Now));
+            TaskTestData.AssertSuccess(task.SendToReview(_user.Actor, Now));
+            task.ClearDomainEvents();
+        };
+
+        var result = await _commands.MoveAsync(task.Id, 1, new MoveTaskInput(TaskStatus.Done, null, null), _user, Now);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(TaskStatus.Done, task.Status);
+        Assert.Equal(2, _unitOfWork.SaveAttempts);
+        Assert.Equal(1, _unitOfWork.Discards);
+    }
+
+    [Fact]
+    public async Task MoveGivesUpAfterThreeConflicts()
+    {
+        var task = AddTask(TaskStatus.ToDo);
+        _unitOfWork.FailNextSaves = 3;
+
+        var result = await _commands.MoveAsync(task.Id, 1, new MoveTaskInput(TaskStatus.ToDo, 2, null), _user, Now);
+
+        AssertFailed(ConcurrencyErrors.PreconditionFailed, result);
+        Assert.Equal(3, _unitOfWork.SaveAttempts);
+        Assert.Equal(2, _unitOfWork.Discards);
     }
 
     // ----- CreateTask -----
@@ -510,14 +558,17 @@ public class TaskCommandsTests
     [InlineData(AgentRunStatus.Queued, AgentRunKind.Pipeline)]
     [InlineData(AgentRunStatus.Running, AgentRunKind.Analyst)]
     [InlineData(AgentRunStatus.Running, AgentRunKind.Pipeline)]
-    public async Task MoveStatusChangeWithActiveRunReturnsAgentRunActive(AgentRunStatus status, AgentRunKind kind)
+    public async Task MoveWithAnActiveRunIsRefusedAndKeepsTheAssignee(AgentRunStatus status, AgentRunKind kind)
     {
-        var task = AddTask();
+        var assignee = Actor.Human(UserId.New());
+        var task = AddTask(TaskStatus.ToDo, assignee);
+        TaskTestData.AssertSuccess(task.Assign(assignee, assignee, TaskTestData.Now));
         var run = AgentRun.Queue(task.Id, kind, 1000, RunLimits.Default, _user.Actor, Now).Value;
         if (status == AgentRunStatus.Running) run.Start(Now);
         _runs.Active = [run];
         AssertFailed(TaskErrors.AgentRunActive, await _commands.MoveAsync(task.Id, 1,
-            new MoveTaskInput(TaskStatus.ToDo, null, 3), _user, Now));
+            new MoveTaskInput(TaskStatus.Doing, null, null), _user, Now));
+        Assert.Equal(assignee, task.Assignee);
     }
 
     [Fact]
@@ -693,15 +744,17 @@ public class TaskCommandsTests
     // ----- PromoteTask -----
 
     [Fact]
-    public async Task PromoteWithAReadyRoundMovesToToDoWithItsScore()
+    public async Task HumanPromotionOfAReadyRoundUnassignsTheTask()
     {
         var task = AddTask();
+        TaskTestData.AssertSuccess(task.Assign(Actor.Human(UserId.New()), _user.Actor, Now));
         var round = ReadyRound(task);
 
         var result = await _commands.PromoteAsync(task.Id, 1, round.Id, _user, Now);
 
         Assert.True(result.IsSuccess);
         Assert.Equal(TaskStatus.ToDo, task.Status);
+        Assert.Null(task.Assignee);
         Assert.Equal(8, task.Score!.Value.Value);
         Assert.Equal(1, _unitOfWork.SuccessfulSaves);
     }

@@ -108,6 +108,8 @@ public class DependencyConventionTests
         {
             [TaskCommandsNamespace] = ["Tasks", "Projects", "Identity", "Agents"],
             [ProjectAccessNamespace] = ["Projects", "Identity", "Tasks"],
+            // DECISION (ADR 0160): the Done handler coordinates a task event with the project repository link and post-commit sync port.
+            ["TaskPilot.Domain.Projects.Repositories"] = ["Tasks"],
             // DECISION (ADR 0089, task 3.4): the activity handlers are the third orchestrator namespace: an entry needs the project key
             // (task key "TP-42") and the display name of a person, so they read the Projects and Identity ports, and nothing else.
             // DECISION (ADR 0116, task 3.6 WS1): the agent-run activity handlers read the run (model, template, duration) and the
