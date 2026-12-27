@@ -127,7 +127,7 @@ internal sealed class PinnedHttpsSubtransport : RpcSmartSubtransport
         && target.Port == remote.Port
         && string.Equals(target.IdnHost, remote.IdnHost, StringComparison.OrdinalIgnoreCase);
 
-    private static bool IsHostRefusal(Exception? exception)
+    internal static bool IsHostRefusal(Exception? exception)
     {
         while (exception is not null and not HostNotAllowedException)
         {

@@ -1,5 +1,6 @@
 using LibGit2Sharp;
 using Microsoft.Extensions.Logging;
+using TaskPilot.Infrastructure.Git.Push;
 using LogLevel = Microsoft.Extensions.Logging.LogLevel;
 
 namespace TaskPilot.Infrastructure.Git;
@@ -30,6 +31,7 @@ internal static class GitRuntime
             }
 
             GlobalSettings.RegisterSmartSubtransport<PinnedHttpsSubtransport>("https");
+            GlobalSettings.RegisterSmartSubtransport<PinnedPushSubtransport>(PinnedPushSubtransport.Scheme);
             initialized = true;
         }
     }
