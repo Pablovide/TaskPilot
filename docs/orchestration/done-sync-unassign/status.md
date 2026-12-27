@@ -33,8 +33,8 @@ every open point is a DECISION line below. Contract: `contract.md` (section 2 ve
 | 1 | Ground | done |
 | 2 | WS0; integrate; build + test | done (D5) |
 | 3 | WS1 + WS2; integrate | in progress |
-| 4 | Lead: ADR index, parity, docs greps | |
-| 5 | Cross-review (max 2 cycles) | |
+| 4 | Lead: ADR index, parity, docs greps | done (D8) |
+| 5 | Cross-review (max 2 cycles) | in progress |
 | 6 | Verification + final summary | |
 
 ## Dispatch
@@ -82,3 +82,8 @@ every open point is a DECISION line below. Contract: `contract.md` (section 2 ve
   lead; it passes with the retry and fails without it. ADR row 0160.
 - DECISION D7 (WS2 A + B integration, 202eccc): merged without conflict; ADR 0161 not used, because no documented layout rule changed.
   Build 0 warnings, format clean, Domain 2448, Api 939 with the live PostgreSQL tests. Stack rebuilt from this code for part C.
+- DECISION D8 (phase 4): ADR rows 0158-0160 present; 69 operations; redocly valid; no doc says that a backward move keeps the assignee (the
+  remaining hits are the escalation exception, blocking, and history); git.md has the Done trigger; components.md has the shell rule;
+  no forbidden file, package or raw SQL in the diff against `main`; web typecheck and build green.
+- DECISION D9 (review timing): review 1 starts while WS2 writes the specs of part C, because the product code is complete. Rejected: waiting,
+  which adds only idle time; a product fix after the review is verified by the full suite in phase 6 anyway.
