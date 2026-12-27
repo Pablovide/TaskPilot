@@ -1,6 +1,6 @@
 # ADR 0086 - In-process domain event dispatching
 
-- Status: Accepted
+- Status: Accepted (amended by [0159](0159-post-commit-messages-of-in-process-handlers.md): a handler may add a message to `IPostCommitMessages`; it still never publishes)
 - Date: 2026-11-23
 - Implements: A2, C4 of task 3.4 (`docs/orchestration/attachments-activity/contract.md`)
 - Relates to: [0018](0018-domain-events-then-in-process-handlers.md), [0028](0028-domain-event-dispatcher.md), [0066](0066-contracts-and-impl-project-split.md)

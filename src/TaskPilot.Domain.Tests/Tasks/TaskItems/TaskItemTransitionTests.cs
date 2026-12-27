@@ -189,7 +189,7 @@ public class TaskItemTransitionTests
 
         Assert.True(result.IsSuccess);
         Assert.Equal(TaskStatus.Backlog, task.Status);
-        var changed = Assert.IsType<TaskStatusChanged>(Assert.Single(task.DomainEvents));
+        var changed = Assert.Single(task.DomainEvents.OfType<TaskStatusChanged>());
         Assert.Equal((status, TaskStatus.Backlog), (changed.From, changed.To));
     }
 

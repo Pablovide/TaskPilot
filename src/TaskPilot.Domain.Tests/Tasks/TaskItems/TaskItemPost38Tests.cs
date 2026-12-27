@@ -13,7 +13,7 @@ public class TaskItemPost38Tests
     [InlineData(TaskStatus.Doing)]
     [InlineData(TaskStatus.Review)]
     [InlineData(TaskStatus.Done)]
-    public void ReturnToToDoFromDoingReviewDoneMovesToToDoKeepsScoreAssigneeBlock(TaskStatus from)
+    public void ReturnToToDoFromDoingReviewDoneMovesToToDoKeepsScoreAndBlock(TaskStatus from)
     {
         var task = TaskTestData.TaskIn(from);
         if (from != TaskStatus.Done)
@@ -22,16 +22,19 @@ public class TaskItemPost38Tests
             task.ClearDomainEvents();
         }
 
-        var (score, assignee, block, branch) = (task.Score, task.Assignee, task.Blocked, task.WorkingBranch);
+        var (score, assignee, block, branch) = (task.Score, task.Assignee!, task.Blocked, task.WorkingBranch);
         var by = TaskTestData.Human();
 
         TaskTestData.AssertSuccess(task.ReturnToToDo(by, TaskTestData.Later));
 
         Assert.Equal(TaskStatus.ToDo, task.Status);
-        Assert.Equal((score, assignee, block, branch), (task.Score, task.Assignee, task.Blocked, task.WorkingBranch));
+        Assert.Equal((score, block, branch), (task.Score, task.Blocked, task.WorkingBranch));
         Assert.Equal(
-            new TaskStatusChanged(task.Id, from, TaskStatus.ToDo, by, TaskTestData.Later),
-            Assert.Single(task.DomainEvents));
+            [
+                new TaskStatusChanged(task.Id, from, TaskStatus.ToDo, by, TaskTestData.Later),
+                new TaskUnassigned(task.Id, assignee, by, UnassignReason.MovedToToDo, TaskTestData.Later),
+            ],
+            task.DomainEvents);
     }
 
     [Fact]

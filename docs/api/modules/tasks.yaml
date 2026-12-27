@@ -235,6 +235,10 @@ paths:
         ADR 0017). Moving a Done task back reopens it and clears `resolvedAt` (ADR 0135); Done is reached only from Review.
         `EscalateForMissingContext` is agent-driven and not exposed.
 
+        Every move to Backlog or ToDo removes the assignee (ADR 0158): the returned task has `assignee` null, whatever the source
+        status. The working branch, score, block and reassignment history stay. All other moves keep the assignee. `ToDo->Doing`
+        needs an assignee, so assign the task (`AssignTask`) before starting it again.
+
         A task with a Queued or Running agent run of any kind cannot be moved: 409 `Tasks.AgentRunActive` ("Cancel the agent run
         first"), checked after `Projects.Archived` and before the domain rules.
 
@@ -310,7 +314,7 @@ paths:
         Domain command `TaskItem.PromoteToToDo(ReadyRefinement)` (T-03, T-11, ADR 0019). The refinement-based Backlog->ToDo path (a human can also
         promote by hand with `MoveTask` and a score, ADR 0069): the caller names a
         refinement round of this task that finished Ready; the API obtains the proof with `RefinementRound.ToReadyRefinement()` and the
-        task takes the round's confirmed score. Raises `TaskStatusChanged`. Rounds themselves belong to the agents module.
+        task takes the round's confirmed score and loses its assignee, if it had one (ADR 0158). Raises `TaskStatusChanged`. Rounds themselves belong to the agents module.
 
         This is the MANUAL RETRY path. In the normal flow the in-process handler `EvaluateRefinementOnAnalystSucceeded` promotes the
         task automatically in the same unit of work that makes the round Ready (ADR 0043). Call `PromoteTask` only when that
@@ -467,7 +471,8 @@ paths:
           the run is published after commit. `202 Accepted` with the queued run and `Location: /api/v1/agent-runs/{runId}` (R7).
         - First assignment to the agent (no assignee yet): `TaskItem.Assign(caller)` then `TaskItem.Reassign(Agent, ...)` and the
           queue, in the same unit of work and with the same pre-checks;
-          the timeline shows both entries (`Assigned`, then `AgentHandover`). `202` with the run.
+          the timeline shows both entries (`Assigned`, then `AgentHandover`). `202` with the run. This is the usual path for a
+          task in ToDo, because every move into ToDo unassigns the task (ADR 0158).
         - Agent -> human: `TaskItem.Reassign` (branch as for humans), refused with 409 `Tasks.AgentRunActive` while
           the task has a Queued or Running run of any kind ("Cancel the agent run first"); no run is cancelled implicitly. `200`.
 

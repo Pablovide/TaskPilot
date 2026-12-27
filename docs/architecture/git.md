@@ -17,7 +17,7 @@ sequenceDiagram
     participant Remote as HTTPS Git host
     participant Agent
     participant Provider as Context provider
-    User->>API: Link/update, or request sync
+    User->>API: Link/update, request sync, or move a task to Done
     API->>DB: Commit RepositoryLink and queued state
     API->>Broker: SyncRepository (repository-sync)
     Broker->>Worker: typed message, prefetch 1
@@ -36,6 +36,28 @@ bare clone of the remote branches into `<Git__ClonesRoot>/<projectId>/<linkId>.n
 `<Git__ClonesRoot>/<projectId>/<linkId>` on success (ADR 0107); no working tree is created. The Worker records the
 default branch and a capped snapshot of branch names, commit ids, and dates so the API can serve branch listings without
 mounting the clone volume.
+
+## Sync when a task is done
+
+Besides link, update and "Sync now", every move of a task into Done queues a sync of the project's repository: work that was just
+finished has usually been merged, so the agents should read it. The in-process handler `QueueRepositorySyncOnTaskDone` reacts to
+`TaskStatusChanged` with `To = Done`:
+
+| State of the project | What happens |
+|---|---|
+| Archived, or no repository link | Nothing |
+| Link Queued or Syncing, and not stale | Coalesced: nothing is written, nothing is published |
+| Any other link (never synced, Succeeded, Failed, or a stale Queued/Syncing) | The link goes to Queued with `Project.MarkSyncQueued`, the command of the manual sync, and one `SyncRepository` is published |
+
+- The link changes in the unit of work of the move; the message leaves after the commit through `IPostCommitMessages`
+  ([messaging.md](messaging.md), ADR 0159).
+- Coalescing is the only throttle: several tasks closed at once produce one sync. The HTTP rate limit of `SyncProjectRepository` does
+  not apply. "Stale" is the rule of ADR 0103, with the event's `OccurredAt` as the current time.
+- A link without a credential is queued too, because it may be a public repository. If the host does need one, the sync fails and
+  the project settings show it.
+- The move never fails because of the sync. If the message is lost, the link stays Queued until it is stale; then the next task
+  moved to Done or the next "Sync now" queues it again.
+- Reopening a task (Done to ToDo or Backlog) queues nothing.
 
 ## Security and bounds
 

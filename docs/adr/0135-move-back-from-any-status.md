@@ -1,6 +1,6 @@
 # ADR 0135 - Tasks move back to ToDo or Backlog from any status; Done can be reopened
 
-- Status: Accepted
+- Status: Accepted (amended by [0158](0158-a-move-into-backlog-or-todo-unassigns-the-task.md): both commands remove the assignee)
 - Date: 2026-12-07
 - Supersedes: [0016](0016-done-is-terminal.md); amends [0069](0069-manual-backlog-to-todo-promotion.md) (transition table, score rule)
 
@@ -12,7 +12,7 @@ new task, and a task started too early could not simply return to ToDo.
 ## Decision
 
 - New `TaskItem.ReturnToToDo(by, now)` from Doing, Review and Done. `ReturnToBacklog` now also accepts Done. Both keep the block,
-  assignee, score and working branch; from Done they clear `ResolvedAt`. Both raise `TaskStatusChanged`.
+  score and working branch (and kept the assignee until ADR 0158); from Done they clear `ResolvedAt`. Both raise `TaskStatusChanged`.
 - `TaskTransitions.ForDrag` gains `BoardDragCommand.ReturnToToDo = 6`; the table is in `state-machines/task-status.md`. It replaces
   the transition table of ADR 0069 (lineage of ADR 0015); the manual Backlog -> ToDo rule of ADR 0069 stays.
 - `PromoteManually(Score?)`: the score is required only when the task has none (`Tasks.ScoreRequired`, now raised by the domain).

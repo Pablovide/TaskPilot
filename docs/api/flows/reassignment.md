@@ -1,6 +1,6 @@
 # Flow: reassignment
 
-Operation: `AssignTask` (`PUT /tasks/{taskId}/assignee`). Rules: T-12..T-16; R6, R7; ADR 0029, 0040, 0137.
+Operation: `AssignTask` (`PUT /tasks/{taskId}/assignee`). Rules: T-12..T-16; R6, R7; ADR 0029, 0040, 0127, 0137, 0158.
 
 ## Human to agent (202)
 
@@ -53,5 +53,10 @@ sequenceDiagram
     Api-->>Web: 200 Task + ETag "7"
 ```
 
-Agent to human and human to human follow this path; no run is queued. A task with no assignee uses `TaskItem.Assign` (no `Reassignment`, no event, always 200, even for the agent).
+Agent to human and human to human follow this path; no run is queued. A task with no assignee uses `TaskItem.Assign` for a human (no `Reassignment`, raises `TaskAssigned`, 200). For the agent it is
+`TaskItem.Assign(caller)` and then the hand-over above, in one unit of work (202, ADR 0127).
+
+Moving a task to Backlog or ToDo unassigns it (`MoveTask`, ADR 0158), so a task that comes back is assigned through this first-assignment
+path again. The move is not a reassignment: it records none, and the working branch stays on the task. Only the agent's own
+missing-context escalation keeps the assignee: it reassigns the task to the human who delegated it.
 Errors: 409 `Tasks.SameAssignee`, 409 `Tasks.TaskClosed`, 400 `Tasks.WorkingBranchRequired` (a context note is optional and deprecated, ADR 0137), 412 stale `If-Match`.
