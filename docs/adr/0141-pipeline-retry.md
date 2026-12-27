@@ -1,6 +1,6 @@
 # ADR 0141 - Pipeline retry: fresh run, block author rule, ReturnToDoingOnRetry
 
-- Status: Accepted
+- Status: Accepted (amended by [0168](0168-agent-delivery-lifecycle-and-recovery.md): with agent push on, a retry is refused on the default branch, during a delivery and until its commit is synced)
 - Date: 2026-12-07
 - Implements: C10 of the post-3.8 fixes
 - Relates to: [0014](0014-agent-run-final-state-machine.md), [0138](0138-manual-agent-retries.md)

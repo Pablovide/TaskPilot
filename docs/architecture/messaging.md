@@ -18,10 +18,14 @@ flowchart LR
     RQueue --> RConsumer[Worker RepositorySyncConsumer, own channel, prefetch 1]
     RQueue -. rejected without requeue .-> DLX
     DLX --> RDLQ[Durable queue: repository-sync.dlq]
+    Exchange -->|agent-deliveries| DQueue[Durable queue: agent-deliveries]
+    DQueue --> DConsumer[Worker AgentDeliveryConsumer, own channel, prefetch 1]
+    DQueue -. rejected without requeue .-> DLX
+    DLX --> DDLQ[Durable queue: agent-deliveries.dlq]
 ```
 
 The exchange, queue, dead-letter queue, and routing key are defined by `AgentMessaging`; the repository queue, its dead-letter
-queue and the two message types by `RepositoryMessaging` (ADR 0104). Both queues dead-letter through the exchange
+queue and the two message types by `RepositoryMessaging` (ADR 0104); the delivery queue by `AgentDeliveryMessaging`. All queues dead-letter through the exchange
 `taskpilot.agents.dlx` with their own routing key.
 
 Repository sync uses the same direct exchange and retry/DLQ conventions, on its own durable queue. The worker uses prefetch 1
@@ -31,6 +35,7 @@ and manual acknowledgements. The two contracts share the queue; the AMQP `type` 
 |---|---|---|---|
 | `repository-sync` | `repository-sync.dlq` | `SyncRepository { ProjectId, LinkId, RequestedAt }` | Clone or fetch the linked repository and update its snapshot |
 | `repository-sync` | `repository-sync.dlq` | `DeleteRepositoryClone { ProjectId, LinkId }` | Remove the local clone after unlink |
+| `agent-deliveries` | `agent-deliveries.dlq` | `DeliverAgentRun { DeliveryId, Attempt }` | One attempt to deliver a run to Git ([agent-delivery.md](state-machines/agent-delivery.md)) |
 
 Link, update (when URL, branch, or credential changes), and explicit sync requests save their unit of work before publishing.
 A task moved to Done queues a sync as well, through the after-commit collector below ([git.md](git.md)).
@@ -39,6 +44,23 @@ retry policy and eventually the DLQ. Unlike agent runs, there is no periodic rep
 recovered by the stale rule instead (ADR 0103 amendment): a `Queued` or `Syncing` state older than the sync timeout plus a margin is
 reported as `syncStale` and the next Sync queues again. The consumer handles one delivery at a time per process, also across
 resubscriptions (review 2 R2-01).
+
+### Agent deliveries (ADR 0168)
+
+The `AgentDelivery` row is authoritative and the message only names one attempt of it. Unlike for a run, the `Attempt` of the message
+counts: another number means an old message.
+
+| Delivery when the message arrives | Consumer behavior |
+|---|---|
+| Open, same attempt, not started | Run the attempt; acknowledge when it ended with a result |
+| Open, same attempt, already started | Its worker is gone: start the next attempt with a new message, or stop as `Interrupted` after three in a row |
+| Another attempt, or not open | Acknowledge, change nothing |
+| Unknown id, or an invalid payload | Reject to the DLQ |
+
+An exception is tried again after 5 and 10 seconds in the same process; after three passes the message goes to the DLQ and the sweep
+recovers the delivery. When the Worker stops, the message stays unacknowledged and the delivery stays open. `AgentDeliverySweeper` runs at
+start-up and every `Agents__Sweep__IntervalSeconds`. It starts the next attempt of each open delivery that has not changed for
+`AgentDeliveryTiming.StaleAfter`.
 
 ## Dispatch sequence
 
@@ -113,6 +135,8 @@ A filtered unique index on `AgentRuns(TaskItemId) WHERE Status IN (Queued, Runni
 | Publish lost after database commit | Startup/periodic sweep finds old Queued row and republishes |
 | Duplicate delivery | Terminal state is ignored; duplicate while Running triggers interrupt then start under the run limits |
 | Poison message or attempts exhausted | Reject without requeue; broker routes message to `agent-runs.dlq` |
+| Worker crashes during a delivery | Broker redelivers; the next attempt finds the commit and the pull request that already exist ([crash points](state-machines/agent-delivery.md#crash-points)) |
+| Delivery message lost after the commit | The delivery sweep starts the next attempt once the delivery is stale |
 
 ## Unit of work integration design
 
@@ -136,7 +160,8 @@ are two ways to publish after it:
 
 ### After-commit collector (ADR 0159)
 
-`IPostCommitMessages` (Domain.Contracts, scoped) accepts `SyncRepository`, `DeleteRepositoryClone` and `RunAgentRun`.
+`IPostCommitMessages` (Domain.Contracts, scoped) accepts `SyncRepository`, `DeleteRepositoryClone`, `RunAgentRun` and
+`DeliverAgentRun`.
 `PostCommitUnitOfWork` decorates `EfUnitOfWork`; `IUnitOfWork` and `IOptimisticUnitOfWork` both resolve to it.
 
 | Moment | What happens to the collected messages |
@@ -148,7 +173,7 @@ are two ways to publish after it:
 
 Publishing does not use the request token, so a client that disconnects after the commit loses no message. All messages of one save
 share a limit of 2 seconds, which is the most a broken broker can add to a request. A lost message is not retried: whoever adds one
-relies on an existing recovery, the stale rule for a repository sync (ADR 0103) or the sweep for a Queued run.
+relies on an existing recovery, the stale rule for a repository sync (ADR 0103) or the sweep for a Queued run or an open delivery.
 
 ## In-process dispatcher and handlers (task 3.4, ADR 0086 and 0089)
 
@@ -191,6 +216,7 @@ built only by the internal `ActivityData` serializer (no content can be passed t
 | `AttachmentAdded` | `AttachmentAddedActivityHandler` | `AttachmentAdded` | none |
 | `TaskLinkAdded` | `TaskLinkAddedActivityHandler` | `LinkAdded` | source and target task, project (target key) |
 | `TaskLinkRemoved` | `TaskLinkRemovedActivityHandler` | `LinkRemoved` | same as `TaskLinkAdded` |
+| `AgentDeliveryStatusChanged` | `AgentDeliveryActivityHandler` | `AgentChangesDelivered`, `AgentDeliveryFailed`, or none (not a final state) | the delivery |
 
 Lookups never fail a write except one: a `TaskCreated` whose project cannot be loaded returns a failed Result (no entry), because the
 schema requires `key`. A missing user name, comment or link target only omits the optional field. No handler exists for the agent

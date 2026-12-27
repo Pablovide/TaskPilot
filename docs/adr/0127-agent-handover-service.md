@@ -1,6 +1,6 @@
 # ADR 0127 - Agent hand-over service: pre-check order, first assignment, agent -> human refusal
 
-- Status: Accepted (amended by 0137: the context note checks of the 400 steps and the "First assignment" placeholder note are removed; amended by [0160](0160-every-move-to-done-queues-a-repository-sync.md): the repository check accepts any earlier successful sync; see [0158](0158-a-move-into-backlog-or-todo-unassigns-the-task.md) for the hand-back of row 4)
+- Status: Accepted (amended by 0137: the context note checks of the 400 steps and the "First assignment" placeholder note are removed; amended by [0160](0160-every-move-to-done-queues-a-repository-sync.md): the repository check accepts any earlier successful sync; see [0158](0158-a-move-into-backlog-or-todo-unassigns-the-task.md) for the hand-back of row 4; amended by [0168](0168-agent-delivery-lifecycle-and-recovery.md): with agent push on, the default branch is refused as working branch and a hand-over waits for the delivery and its sync)
 - Date: 2026-12-04
 - Implements: P3, P5, C12, C13, C16, C20 of tasks 3.7 + 3.8
 - Relates to: [0040](0040-assignee-resource-and-agent-handover.md), [0044](0044-run-cancellation-and-single-active-run.md),
