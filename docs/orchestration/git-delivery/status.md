@@ -1,0 +1,51 @@
+# Agents deliver to Git: status
+
+Lead: Claude Code. Contract: `contract.md`. Rules: `shared-rules.md`. Resume: `/orchestration <phase>`. Orca run: `run_d3b4f6f377a9`.
+
+## Ground (27/12/2026)
+
+| Fact | Value |
+|---|---|
+| Base | `feat/git-delivery` from `main` @ 51fc462 (PR #22, `feat/full-pipeline`, merged) |
+| ADR numbers | last on every branch: 0163; this batch: 0164-0168 |
+| Operations | 69 |
+| Migrations | 2 (`InitialPostgres`, `ActivityTypeUnassignedAndSyncRequested`); this batch adds one |
+| Baseline backend | Domain 2560 passed; Api 948 passed, 18 skipped (live PostgreSQL tests on); build 0 warnings; format clean |
+| Baseline Playwright (Minimal) | 377 passed, 41 skipped, 0 failed; Full specs 10 passed |
+| Baseline source | run on 7643eef the same day; its tree is identical to `main` @ 51fc462, so it was not repeated. CI of PR #22 green as well |
+| Host | Windows 11, Docker Desktop, .NET SDK 10, Orca 1.4.324; 46 GB free on C: (worktrees), 69 GB on E: |
+| Codex | codex-cli 0.161.0; one-turn probe answered |
+
+## Agents
+
+| Worker | Agent | Why |
+|---|---|---|
+| WS-S Spike | Claude Code | fixed by the prompt |
+| WS0 Foundation | Claude Code | fixed by the prompt |
+| WS1 Writer | Claude Code | fixed by the prompt |
+| WS2 Pull requests | Codex | probe passed; Claude Code if it hits its quota |
+| WS3 Delivery flow | Claude Code | fixed by the prompt |
+| WS4 Web | Claude Code | fixed by the prompt |
+| WS5 E2E | Claude Code | fixed by the prompt |
+| review security, review correctness | Claude Code | two read-only reviewers |
+
+## Phases
+
+| # | Phase | State |
+|---|---|---|
+| 1 | Ground | done |
+| 2 | Spike; plan fixed; WS0; integrate; migration on an empty and an existing volume | spike running |
+| 3 | WS1-WS4; integrate | |
+| 4 | Lead: ADR index, docs greps, parity, both profiles | |
+| 5 | WS5: suite with push off, delivery specs | |
+| 6 | Cross-review, two reviewers, max 2 cycles | |
+| 7 | Verification + final summary | |
+
+## Dispatch
+
+| WS | Agent | Task | Dispatch | Worktree |
+|---|---|---|---|---|
+
+## DECISION lines (lead)
+
+- DECISION D1 (baseline): not run again; same tree as the one verified today. Rejected: 20 minutes for an identical result.
