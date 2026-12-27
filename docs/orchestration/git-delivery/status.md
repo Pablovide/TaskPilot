@@ -38,7 +38,7 @@ Lead: Claude Code. Contract: `contract.md`. Rules: `shared-rules.md`. Resume: `/
 | 3 | WS1-WS4; integrate | done: WS1 to WS4 merged, build and tests after each. After WS4: Domain 2695, Api 1230 passed, 18 skipped (live PostgreSQL on, with the adapter fixes), web lint, types, build, 193 logic tests |
 | 4 | Lead: ADR index, docs greps, parity, both profiles | done: ADR index and amended ADRs, G10 grep, 69 operations, both profiles deliver (`MinimalAndFullRunsBothDeliver`, WS5 with Full) |
 | 5 | WS5: suite with push off, delivery specs | done (runs of WS5): push off 407 passed, 41 skipped, 5 failed (intended contract changes, corrected, then 16 passed), smoke 4, Full 10; delivery specs 28 passed |
-| 6 | Cross-review, two reviewers, max 2 cycles | cycle 1 done on 0f948b9 (security: 0 blocker, 2 major, 3 minor, 3 note; correctness: 0 blocker, 1 major, 6 minor, 4 note); fixes merged (8c8fd64: Domain 2753, Api 1273 passed, 19 skipped); cycle 2 (last) and the repeated E2E run are running |
+| 6 | Cross-review, two reviewers, max 2 cycles | cycle 1 done on 0f948b9 (security: 0 blocker, 2 major, 3 minor, 3 note; correctness: 0 blocker, 1 major, 6 minor, 4 note); fixes merged (8c8fd64: Domain 2753, Api 1273 passed, 19 skipped); cycle 2 (last) done: security 0 blocker/major/minor, 3 notes; correctness 0 blocker/major, 2 minor, 3 notes; repeated E2E run interrupted by a usage limit |
 | 7 | Verification + final summary | |
 
 ## Dispatch
@@ -79,3 +79,13 @@ Lead: Claude Code. Contract: `contract.md`. Rules: `shared-rules.md`. Resume: `/
   documented), CB-11 (shows only while no Worker runs). SA-6 rest (CODEOWNERS, .gitmodules, build scripts): documented in git.md.
 - DECISION D13 (CB-3, rest): an edit of a symbolic link, or a new path below a file nobody edits, is refused by the writer only, after the review. The file state does not show links; the delivery fails with a visible reason.
 - DECISION D14 (SA-5): after a closing keyword, a word such as "UTF-8" is broken as well ("Fix UTF- 8"), because it has the form of an issue key. A list of exceptions was rejected: it would never be complete.
+- Cycle 2: CB-12, CB-13, SB-1, SB-2 fixed by the lead with tests (Domain 2754, Api 1275 passed, 19 skipped). Accepted: SB-3 (a token removed while a repeated attempt waits is sent once more, to its own
+  address, only to read the head), CB-16 (the page does not know the default branch of the remote; the server refuses). CB-14: databases made from an earlier state of this branch must be recreated.
+
+## Resume here
+
+1. WS5 (ctx_b95e4a8c2b63, task_82c35de9dfb3) hit its usage limit in the repeated E2E run; Orca continues it at 2026-12-28T02:00Z. It has uncommitted changes in its worktree and works on 8c8fd64: tell it to
+   merge `feat/git-delivery` again (texts and two small fixes since then). CB-15, the manual sync in the conflict test, is part of its task.
+2. Integrate WS5, then phase 7: backend and web commands, whole suite with the e2e override, delivery specs, upgrade check on a volume of the base branch, `down -v` of our own projects only
+   (keep `taskpilot_taskpilot-ollama-data`), final summary in this file. The branch stays unmerged and unpushed.
+
