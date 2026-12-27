@@ -54,7 +54,7 @@ Lead: Claude Code. Contract: `contract.md`. Rules: `shared-rules.md`. Resume: `/
 | 5 | Claude Code | task_01de0c85ad92 | ctx_0f0185ad4617 | git-delivery-ws5 (done, merged 93e588b) |
 | 6a security | Claude Code | task_1d4b122ad524 | ctx_2b6cb8178fbf | git-delivery-review-security |
 | 6b correctness | Claude Code | task_139822df9cf2 | ctx_0d493df5770a | git-delivery-review-correctness |
-| 6 fixes | WS1 / WS3 / WS4 workers | task_caa2d25b331c / task_9948cfbcbbfe / task_8f517b3f3e43 | ctx_89af999ee0e9 / ctx_f0db20b8b9bf / ctx_43f730530762 | their own worktrees |
+| 6 fixes | WS1 / WS3 / WS4 workers | task_caa2d25b331c / task_9948cfbcbbfe / task_8f517b3f3e43 | ctx_89af999ee0e9 / ctx_f0db20b8b9bf / ctx_43f730530762 (web done, merged) | their own worktrees |
 
 ## DECISION lines (lead)
 
