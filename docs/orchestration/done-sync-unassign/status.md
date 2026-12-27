@@ -1,0 +1,64 @@
+# Done sync + unassign on Backlog/ToDo + fixed shell: orchestration status
+
+Lead: Claude Code on `feat/done-sync-unassign`. Resume with `/orchestration <phase>`. Pablo is not available: no question is asked,
+every open point is a DECISION line below. Contract: `contract.md` (section 2 verbatim + C1-C12). Worker rules: `shared-rules.md`.
+
+## Environment
+
+| Item | State |
+|---|---|
+| Base | `feat/done-sync-unassign` from `main` @ be59d00 (PR #20) |
+| Merged branches | `feat/claude-code-provider` (PR #19) and `feat/postgres` (PR #20) are both in `main` |
+| ADR numbers | last on every branch: 0157 (`main`); this batch: 0158-0161 |
+| Operations | 69 |
+| Baseline backend | build 0 warnings 0 errors; format clean; Domain 2402 passed; Api 897 passed, 30 skipped |
+| Baseline Playwright | see `lead-notes.md` |
+| Host | Windows 11, Docker 20.10.22 (Docker Desktop started by the lead), .NET SDK 10.0.301, Node 26.0.0, Orca 1.4.324 |
+| Codex | codex-cli 0.161.0; one-turn probe answered (`codex exec`, read-only sandbox) |
+| Local `.env` | predates PostgreSQL (no `POSTGRES_PASSWORD`); not edited, the lead passes a throwaway value through the shell |
+
+## Agents
+
+| Worker | Agent | Why |
+|---|---|---|
+| WS0 Domain + collector | Claude Code | fixed by the prompt |
+| WS1 Handler | Codex | probe passed; Claude Code if it hits its quota (D3) |
+| WS2 Web + E2E | Claude Code | fixed by the prompt |
+| review | Claude Code | read-only reviewer |
+
+## Phases
+
+| # | Phase | State |
+|---|---|---|
+| 1 | Ground | done |
+| 2 | WS0; integrate; build + test | in progress |
+| 3 | WS1 + WS2; integrate | |
+| 4 | Lead: ADR index, parity, docs greps | |
+| 5 | Cross-review (max 2 cycles) | |
+| 6 | Verification + final summary | |
+
+## Dispatch
+
+| WS | Agent | Task | Dispatch | Worktree |
+|---|---|---|---|---|
+
+## BLOCKED
+
+- **Activity types `Unassigned` and `RepositorySyncRequested` (S1, S2, S3, part of S4).** Reason: `CK_ActivityEntries_Type` allows only
+  the values 0..20 and is generated from the enum, so a new value needs a migration, a new snapshot and a new `db/init/010-schema.sql`.
+  Section 0 forbids all three and asks for this record. `feat/postgres`, which the feature was to wait for, is already merged, so
+  only Pablo's go-ahead for one migration is missing. Not built: the two enum values, their handlers, API values, activity.md rows,
+  timeline lines, their tests and the timeline screenshot. Until then a move still writes its `StatusChanged` line, but the timeline
+  does not name the person who was unassigned nor say that a sync was requested.
+
+## DECISION lines (lead)
+
+- DECISION D1 (ADR range): 0158-0161, because 0157 is taken by the PostgreSQL batch. Rejected: the prompt's 0157.
+- DECISION D2 (schema change): not made, see BLOCKED. The rule was written for an unmerged `feat/postgres`; it is kept although that
+  branch is merged, because the prompt says "do not make it" for exactly this case. Rejected: a migration on this branch;
+  carrying the information in `StatusChanged` data (an undocumented substitute for a fixed decision).
+- DECISION D3 (Codex): the probe passed, so WS1 goes to Codex. An earlier batch (8/12) saw a passing probe followed by "usage limit"
+  on every worker, reset 2/1/2027; if that happens WS1 is dispatched again to Claude Code.
+- DECISION D4 (contract amendments): C3 (retry of a Done move that loses only the link's version), C4 (2 s publish limit, lost publish
+  left to the stale rule), C5 (a link without credential is queued), C7 (the escalation does not clear), C9 (manual call sites
+  unchanged). Reasons in `contract.md`.
