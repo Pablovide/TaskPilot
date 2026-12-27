@@ -116,7 +116,7 @@ internal sealed class PinnedPushSubtransport : RpcSmartSubtransport
 
         public override int Write(Stream dataStream, long length)
         {
-            if (request.WrittenCount + length > session.MaxBytes)
+            if (request.WrittenCount + length > session.MaxRequestBytes)
             {
                 throw Failed(session, GitPushFailure.TooLarge);
             }
@@ -158,7 +158,7 @@ internal sealed class PinnedPushSubtransport : RpcSmartSubtransport
                 int read;
                 while ((read = stream.ReadAsync(buffer, session.CancellationToken).AsTask().GetAwaiter().GetResult()) > 0)
                 {
-                    if (content.Length + read > session.MaxBytes)
+                    if (content.Length + read > GitPushSession.MaxAnswerBytes)
                     {
                         throw Failed(session, GitPushFailure.TooLarge);
                     }

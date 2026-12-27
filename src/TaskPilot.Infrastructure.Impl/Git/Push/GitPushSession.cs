@@ -15,18 +15,31 @@ internal enum GitPushFailure
 
     /// <summary>The caller asked for something that the session does not allow; nothing was sent.</summary>
     NotAllowed,
+
+    /// <summary>libgit2 failed on this machine (a file, the object database), not in the exchange with the remote.</summary>
+    Local,
 }
 
 /// <summary>The one update a push may ask for: <paramref name="Reference"/> from missing or the base commit to the new commit.</summary>
-internal sealed record GitPushTarget(Uri Remote, string Reference, string BaseCommit, string NewCommit);
+internal sealed record GitPushTarget(Uri Remote, string Reference, string BaseCommit, string NewCommit)
+{
+    /// <summary>The id git uses for "no commit". As <see cref="NewCommit"/> it makes a session that can send no command at all.</summary>
+    public const string MissingId = "0000000000000000000000000000000000000000";
+}
 
 /// <summary>
 /// What one push gives its transport and what the transport reports back (ADR 0165). It is another type than
 /// <see cref="GitFetchSession"/> on purpose: a fetch has no way to reach the push transport. Like there, libgit2 creates the
 /// transport itself, so the session is found through a thread-static slot and every push runs on a thread of its own.
 /// </summary>
-internal sealed class GitPushSession(HttpMessageInvoker http, GitPushTarget target, long maxBytes, CancellationToken cancellationToken)
+internal sealed class GitPushSession(HttpMessageInvoker http, GitPushTarget target, long maxRequestBytes, CancellationToken cancellationToken)
 {
+    /// <summary>
+    /// Limit of each answer (C16). Answers are buffered in memory and hold ids and ref names, never content, so they do not get
+    /// the limit of a repository.
+    /// </summary>
+    public const long MaxAnswerBytes = 16 * 1024 * 1024;
+
     [ThreadStatic]
     private static GitPushSession? current;
 
@@ -40,8 +53,8 @@ internal sealed class GitPushSession(HttpMessageInvoker http, GitPushTarget targ
 
     public GitPushTarget Target { get; } = target;
 
-    /// <summary>Limit of the request, which is buffered in memory, and of each response.</summary>
-    public long MaxBytes { get; } = maxBytes;
+    /// <summary>Limit of the request, which is buffered in memory.</summary>
+    public long MaxRequestBytes { get; } = maxRequestBytes;
 
     public CancellationToken CancellationToken { get; } = cancellationToken;
 
