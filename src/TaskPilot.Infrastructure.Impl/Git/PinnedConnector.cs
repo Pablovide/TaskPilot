@@ -27,10 +27,16 @@ internal sealed class PinnedConnector(IHostAddressResolver resolver)
     public async ValueTask<Stream> ConnectAsync(DnsEndPoint endPoint, CancellationToken cancellationToken)
     {
         var addresses = await ResolveAllowedAsync(endPoint.Host, cancellationToken);
+        return await ConnectToAsync(addresses, endPoint.Port, cancellationToken);
+    }
+
+    internal static async ValueTask<Stream> ConnectToAsync(
+        IReadOnlyList<IPAddress> addresses, int port, CancellationToken cancellationToken)
+    {
         var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
         try
         {
-            await socket.ConnectAsync([.. addresses], endPoint.Port, cancellationToken);
+            await socket.ConnectAsync([.. addresses], port, cancellationToken);
             return new NetworkStream(socket, ownsSocket: true);
         }
         catch

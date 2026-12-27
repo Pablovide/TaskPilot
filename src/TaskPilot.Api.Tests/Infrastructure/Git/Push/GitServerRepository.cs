@@ -37,16 +37,23 @@ internal sealed class GitServerRepository : IDisposable
 
     /// <summary>Adds a commit to a branch, keeping the files of its parent; the branch is created when it is missing.</summary>
     /// <param name="parent">The parent instead of the branch's tip: moves the branch, also backwards.</param>
-    public string Commit(string reference, string file, byte[] content, string? parent = null)
+    public string Commit(string reference, string file, byte[] content, string? parent = null) => Commit(
+        reference,
+        (repository, tree) => tree.Add(
+            file, repository.ObjectDatabase.CreateBlob(new MemoryStream(content)), Mode.NonExecutableFile),
+        parent);
+
+    /// <summary>Adds a commit whose tree <paramref name="change"/> edits: for modes, links and submodules.</summary>
+    public string Commit(string reference, Action<Repository, TreeDefinition> change, string? parent = null)
     {
         using var repository = new Repository(Path);
         var tip = parent is not null ? repository.Lookup<Commit>(parent) : repository.Refs[reference]?.ResolveToDirectReference().Target as Commit;
         var tree = tip is null ? new TreeDefinition() : TreeDefinition.From(tip);
-        tree.Add(file, repository.ObjectDatabase.CreateBlob(new MemoryStream(content)), Mode.NonExecutableFile);
+        change(repository, tree);
         when = when.AddMinutes(1);
         var author = new Signature("Test", "test@example.invalid", when);
         var commit = repository.ObjectDatabase.CreateCommit(
-            author, author, $"Change {file}\n", repository.ObjectDatabase.CreateTree(tree), tip is null ? [] : [tip], prettifyMessage: false);
+            author, author, "Change\n", repository.ObjectDatabase.CreateTree(tree), tip is null ? [] : [tip], prettifyMessage: false);
         repository.Refs.Add(reference, commit.Id, allowOverwrite: true);
         return commit.Sha;
     }

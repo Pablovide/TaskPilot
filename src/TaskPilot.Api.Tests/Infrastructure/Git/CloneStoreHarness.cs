@@ -162,9 +162,18 @@ internal sealed class CloneStoreHarness : IDisposable
             MaxRepositorySizeMB = maxSizeMB,
             SyncTimeoutSeconds = timeoutSeconds,
         });
-        return http is null
-            ? new RepositoryCloneStore(options, Protector, Resolver, Logger)
-            : new RepositoryCloneStore(options, Protector, Resolver, Logger) { CreateHttpHandler = http };
+        return new RepositoryCloneStore(options, Protector, Connections(http), Logger);
+    }
+
+    /// <summary>The product's connections over <see cref="Resolver"/>, or a handler that answers without the network.</summary>
+    public IGitHostConnections Connections(Func<HttpMessageHandler>? http = null) =>
+        http is null ? new GitHostConnections(Resolver, GitTestHosts.None) : new FakeConnections(http);
+
+    private sealed class FakeConnections(Func<HttpMessageHandler> http) : IGitHostConnections
+    {
+        public HttpMessageHandler CreateHandler() => http();
+
+        public GitHostApi? FindTestApi(RepositoryUrl repository) => null;
     }
 
     public RepositorySyncTarget Target(

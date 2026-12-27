@@ -29,7 +29,7 @@ internal sealed record GitRequest(GitOperation Operation, string PathAndQuery, s
 /// <summary>
 /// An HTTPS Git server on loopback for one test: Kestrel in front of <c>git http-backend</c>, one bare repository, a certificate
 /// made in memory and Basic authentication with a fake token. Clients reach it through <see cref="CreateHandler"/>, the
-/// <c>CreateHttpHandler</c> seam of the clone store, under the public-looking address <see cref="Url"/>; the address filter
+/// <c>IGitHostConnections</c> seam of the clone store, under the public-looking address <see cref="Url"/>; the address filter
 /// of the product is not involved and not changed.
 /// </summary>
 internal sealed class GitHttpServer : IAsyncDisposable
@@ -40,6 +40,7 @@ internal sealed class GitHttpServer : IAsyncDisposable
     public const string Token = "fake-push-token-0123456789";
 
     private readonly ConcurrentDictionary<GitOperation, Func<HttpContext, Task<bool>>> interceptors = new();
+    private readonly ConcurrentDictionary<GitOperation, bool> lostAnswers = new();
     private readonly X509Certificate2 certificate = CreateCertificate();
     private readonly WebApplication app;
 
@@ -58,6 +59,12 @@ internal sealed class GitHttpServer : IAsyncDisposable
     }
 
     public GitServerRepository Repository { get; } = new();
+
+    /// <summary>The loopback port, for the tests that connect without <see cref="CreateHandler"/>.</summary>
+    public int Port => new Uri(app.Urls.Single()).Port;
+
+    /// <summary>The certificate, which is its own authority, without its key.</summary>
+    public string CertificatePem => certificate.ExportCertificatePem();
 
     /// <summary>Every request in order, refused ones included.</summary>
     public ConcurrentQueue<GitRequest> Requests { get; } = new();
@@ -80,7 +87,7 @@ internal sealed class GitHttpServer : IAsyncDisposable
             var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
             try
             {
-                await socket.ConnectAsync(IPAddress.Loopback, new Uri(app.Urls.Single()).Port, cancellationToken);
+                await socket.ConnectAsync(IPAddress.Loopback, Port, cancellationToken);
                 return new NetworkStream(socket, ownsSocket: true);
             }
             catch
@@ -129,6 +136,12 @@ internal sealed class GitHttpServer : IAsyncDisposable
             return Task.FromResult(false);
         };
 
+    /// <summary>Answers an operation itself when it returns true; otherwise the operation runs.</summary>
+    public void Intercept(GitOperation operation, Func<HttpContext, Task<bool>> answer) => interceptors[operation] = answer;
+
+    /// <summary>Runs the next operation of this kind completely and then drops the connection instead of answering.</summary>
+    public void LoseAnswer(GitOperation operation) => lostAnswers[operation] = true;
+
     /// <summary>Forgets what <see cref="Refuse"/>, <see cref="Delay"/> or <see cref="Before"/> set for an operation.</summary>
     public void Reset(GitOperation operation) => interceptors.TryRemove(operation, out _);
 
@@ -167,7 +180,7 @@ internal sealed class GitHttpServer : IAsyncDisposable
                 return;
             }
 
-            await RunBackendAsync(context, body.ToArray());
+            await RunBackendAsync(context, body.ToArray(), lostAnswers.TryRemove(operation, out _));
         }
         catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
         {
@@ -191,7 +204,7 @@ internal sealed class GitHttpServer : IAsyncDisposable
     }
 
     /// <summary>One CGI exchange with <c>git http-backend</c>.</summary>
-    private async Task RunBackendAsync(HttpContext context, byte[] body)
+    private async Task RunBackendAsync(HttpContext context, byte[] body, bool loseAnswer)
     {
         var start = Repository.StartInfo("http-backend");
         start.Environment["GIT_PROJECT_ROOT"] = Repository.Root;
@@ -224,6 +237,12 @@ internal sealed class GitHttpServer : IAsyncDisposable
 
         await Task.WhenAll(output, error);
         await process.WaitForExitAsync();
+
+        if (loseAnswer)
+        {
+            context.Abort();
+            return;
+        }
 
         var bytes = answer.ToArray();
         var headerEnd = bytes.AsSpan().IndexOf("\r\n\r\n"u8);

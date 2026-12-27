@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using TaskPilot.Domain.Agents.Deliveries;
 using TaskPilot.Domain.Agents.Llm;
 using TaskPilot.Domain.Agents.Runs;
 
@@ -7,7 +8,7 @@ namespace TaskPilot.Domain.Agents.Pipeline.Edits;
 
 /// <summary>
 /// Validates the implementer's structured edits against the files read at the run's base commit and applies them in memory (P6, P7,
-/// ADR 0130, 0140). Pure: strings in, strings out; it never touches Git, the clone or the file system (ADR 0009). Rules: Modify needs
+/// ADR 0130, 0140). Pure: strings in, strings out; it never touches Git, the clone or the file system. Rules: Modify needs
 /// <c>Search</c> to match one place of the current content (tolerant, ADR 0140) and a non-null <c>Replace</c> (may be
 /// empty); ReplaceFile needs a present file of at most <c>wholeFileMaxBytes</c> and non-empty <c>Content</c>; Create needs an absent path and
 /// non-empty <c>Content</c>; Delete needs a present path; the path rules of <see cref="EditPaths"/>; reader statuses Excluded,
@@ -21,11 +22,14 @@ public static class EditSet
     /// <param name="files">The state of every path an edit may touch, read at the base commit. A path without a state is refused
     /// (the handler reads the plan's files to change only).</param>
     /// <param name="maxEditBytes">The cap of <c>PipelineOptions.MaxEditBytes</c>.</param>
+    /// <param name="wholeFileMaxBytes">The cap of <c>PipelineOptions.WholeFileMaxBytes</c>.</param>
+    /// <param name="refuseCiFiles">True when the change will be pushed (G6): the paths of <see cref="CiPaths"/> are refused.</param>
     public static EditSetResult Apply(
         IReadOnlyList<ProposedEdit?> edits,
         IReadOnlyList<RepositoryFileState> files,
         int maxEditBytes,
-        int wholeFileMaxBytes = PipelineOptions.DefaultWholeFileMaxBytes)
+        int wholeFileMaxBytes = PipelineOptions.DefaultWholeFileMaxBytes,
+        bool refuseCiFiles = false)
     {
         ArgumentNullException.ThrowIfNull(edits);
         ArgumentNullException.ThrowIfNull(files);
@@ -55,6 +59,11 @@ public static class EditSet
             if (pathRule is not null)
             {
                 return Fail(number, edit.Path, pathRule);
+            }
+
+            if (refuseCiFiles && CiPaths.IsCiFile(edit.Path))
+            {
+                return Fail(number, edit.Path, "CI files cannot be edited, because the change is pushed to the repository; leave this file as it is");
             }
 
             if (!current.TryGetValue(edit.Path, out var entry))
