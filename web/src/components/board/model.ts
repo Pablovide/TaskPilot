@@ -88,7 +88,7 @@ export function cardView(task: TaskCardDto) {
 
 /**
  * Task 3.6 R11 / tasks 3.7-3.8 C26: the PipelineStage chip of a card whose task has an active agent run: "Analysing…" for the
- * analyst, "Planning" / "Implementing" / "Reviewing n/3" for a pipeline (from `nextStage` and `reviewCycles`), "Queued" while it
+ * analyst, "Planning" / "Designing" / "Implementing" / "Reviewing n/3" / "Testing" for a pipeline (from `nextStage` and `reviewCycles`), "Queued" while it
  * waits (Figma 15:293). DECISION: the source is the board-card field `activeRun`; nothing is fetched per card. The chip rides on
  * TaskCard's status tag (agent tone), which Figma 15:293 uses for agent state. Cards move columns on the next board refetch.
  */
