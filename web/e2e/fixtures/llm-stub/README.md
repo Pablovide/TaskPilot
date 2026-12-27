@@ -13,6 +13,10 @@ pipeline slow delay is `STUB_SLOW_MS` (default 8000). The retry-pass scenario re
 every implementer attempt in the first run; the first Planner call starts a run, and a later Planner call starts the passing run.
 Its run counter is isolated by task key (or title if no key is present), and `/__stub/reset` clears it.
 
+The delivery scenarios need `docker-compose.e2e-delivery.yml`: `[stub:pipeline-delivery]` changes the greeting that the `files`
+section shows, so a second run on the same branch has something to change; `[stub:pipeline-hostile]` plans with mentions, quick
+actions, closing keywords and HTML; `[stub:pipeline-ci-file]` always edits a workflow file.
+
 `[stub:analyst-late]` returns the normal ready/questions script after `STUB_ANALYST_LATE_MS` (default 5000 ms), allowing an
 E2E to move the task while the analyst call is in flight. `[stub:pipeline-whole-file]` returns a single `replaceFile` edit
 with the complete new README content.

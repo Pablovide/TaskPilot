@@ -110,6 +110,23 @@ jobs:
           # Without it both specs skip.
           E2E_PIPELINE_FULL: "1"
         run: npx playwright test e2e/api-pipeline-full.spec.ts e2e/pipeline-full-ui.spec.ts
+      # Git delivery (G9): a simulated Git host and pull request APIs; api and worker trust its certificate, so it starts first.
+      - name: Restart api and worker with the simulated Git host
+        env:
+          RateLimiting__Login__PermitLimit: "200"
+          RateLimiting__Refresh__PermitLimit: "600"
+        run: |
+          files="-f docker-compose.yml -f docker-compose.e2e.yml -f docker-compose.e2e-delivery.yml"
+          docker compose $files up -d --no-deps --wait git-host
+          docker compose $files up -d --no-deps --no-build --wait api worker
+      - name: Run Git delivery end-to-end tests
+        working-directory: web
+        env:
+          BASE_URL: http://localhost:3000
+          E2E_MEMBER_PASSWORD: ChangeMe_Demo!Passw0rd
+          # Without it both specs skip.
+          E2E_DELIVERY: "1"
+        run: npx playwright test e2e/api-delivery.spec.ts e2e/delivery-ui.spec.ts
       - name: Upload Playwright report on failure
         if: failure()
         uses: actions/upload-artifact@v4
@@ -119,7 +136,7 @@ jobs:
           if-no-files-found: ignore
       - name: Tear down compose stack
         if: always()
-        run: docker compose -f docker-compose.yml -f docker-compose.e2e.yml down -v
+        run: docker compose -f docker-compose.yml -f docker-compose.e2e.yml -f docker-compose.e2e-delivery.yml down -v
 
   # AI provider E2E (task 3.5a C14, ADR 0102): separate job so the main e2e job never depends on the Ollama image or a model download.
   e2e-ai:

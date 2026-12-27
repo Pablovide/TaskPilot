@@ -253,7 +253,10 @@ test.describe("repository lifecycle (needs outbound network)", () => {
     await expect(f.token).toHaveAttribute("type", "text");
     await page.keyboard.press("Enter");
     await expect(f.token).toHaveAttribute("type", "password");
-    await tabThrough(page, [button(form, "Link repository")]);
+    // With a token typed the switch for agent pushes can be used, so it is a stop of its own; it stays off.
+    const push = form.getByRole("switch", { name: "Allow agents to push" });
+    await tabThrough(page, [push, button(form, "Link repository")]);
+    await expect(push).not.toBeChecked();
     const [linked] = await Promise.all([
       page.waitForResponse((r) => r.url().endsWith(repositoryPath(p.id)) && r.request().method() === "POST"),
       page.keyboard.press("Enter"),

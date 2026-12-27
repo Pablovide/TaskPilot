@@ -3,7 +3,15 @@ import { createHash } from 'node:crypto';
 
 const MODEL = process.env.LLM_STUB_MODEL ?? 'qwen2.5:0.5b';
 const SCENARIOS = ['ask2', 'ready', 'garbage', 'slow', 'ask1', 'maxrounds', 'analyst-late'];
-const PIPELINE_SCENARIOS = ['pipeline-pass', 'pipeline-bounce1', 'pipeline-loop', 'pipeline-missing', 'pipeline-bad-edit', 'pipeline-slow', 'pipeline-retry-pass', 'pipeline-whole-file', 'pipeline-full-pass', 'pipeline-full-design', 'pipeline-full-test-bounce', 'pipeline-full-test-loop'];
+const PIPELINE_SCENARIOS = ['pipeline-pass', 'pipeline-bounce1', 'pipeline-loop', 'pipeline-missing', 'pipeline-bad-edit', 'pipeline-slow', 'pipeline-retry-pass', 'pipeline-whole-file', 'pipeline-full-pass', 'pipeline-full-design', 'pipeline-full-test-bounce', 'pipeline-full-test-loop', 'pipeline-delivery', 'pipeline-hostile', 'pipeline-ci-file'];
+
+// Text that a Git host or a reader's browser would act on; the pull request must show it without its effect (git delivery, G5).
+export const HOSTILE_PLAN = [
+  'Update the greeting and add the TaskPilot E2E note.',
+  '/approve', '/merge', '  /assign @octocat', 'Ask @octocat and @acme/owners to look.', 'fixes #1, closes acme/other#2 and Resolves: #3',
+  'Closes https://github.e2e.test/acme/demo/issues/4', '<!-- hidden from the reviewer -->', '<img src="https://evil.example/pixel.png" onerror="alert(1)">',
+  '![tracker](https://evil.example/pixel.png)', '[click here](javascript:alert(1))',
+].join('\n');
 
 function sendJson(response, status, value) {
   response.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });
@@ -56,10 +64,17 @@ function pipelineOutput(stage, scenario, bounceCount) {
     ? 'Use the existing README greeting and add the fixture note as a separate documentation file.'
     : 'Update the README greeting in place and create the TaskPilot E2E note.' };
   if (stage === 'planner') return {
-    plan: 'Update the greeting and add the TaskPilot E2E note.',
+    plan: scenario === 'pipeline-hostile' ? HOSTILE_PLAN : 'Update the greeting and add the TaskPilot E2E note.',
     steps: ['Update README greeting', 'Create the E2E note'], filesToRead: ['README'],
-    filesToChange: ['README', 'docs/taskpilot-e2e.md'],
+    filesToChange: scenario === 'pipeline-ci-file' ? ['.github/workflows/build.yml'] : ['README', 'docs/taskpilot-e2e.md'],
     missingContext: scenario === 'pipeline-missing' ? 'Which file holds the greeting text?' : null,
+  };
+  if (stage === 'implementer' && scenario === 'pipeline-ci-file') return {
+    edits: [{ path: '.github/workflows/build.yml', kind: 'create', search: null, replace: null, content: 'on: push\n' }], notes: 'Added a workflow.', missingContext: null,
+  };
+  // A second run on the same branch sees the greeting of the first one and changes it again.
+  if (stage === 'implementer' && scenario === 'pipeline-delivery' && sectionText(feedback, 'files').includes('Hello TaskPilot!')) return {
+    edits: [{ path: 'README', kind: 'modify', search: 'Hello TaskPilot!', replace: 'Hello again, TaskPilot!', content: null }], notes: 'Changed the greeting again.', missingContext: null,
   };
   if (stage === 'implementer') return {
     edits: [
