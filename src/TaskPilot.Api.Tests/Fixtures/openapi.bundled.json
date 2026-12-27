@@ -3995,7 +3995,7 @@
       "get": {
         "operationId": "GetAgentRun",
         "summary": "Get an agent run (polling target).",
-        "description": "Query. Poll this resource after a `202` (R7) until `status` is terminal (Succeeded, Failed, Escalated,\nCancelled). Escalation is visible through `status = Escalated`, `escalationKind` and `reason`\n(ADR 0010); the task is then blocked or back in Backlog (state-machines/agent-run.md, D5). A Failed, Cancelled or Escalated pipeline run is retried through `AssignTask`\n(hand the task to a human, then back to the agent; assigning the agent again is 409 `Tasks.SameAssignee`).\nA pipeline run exposes its profile, review cycles, next stage, base commit and branch, and every recorded stage; here\n(not in lists) each stage also carries its `detail` (tasks 3.7/3.8, C20): the planner's plan, the implementer's notes and\nedited paths (never the search, replace or content texts), the reviewer's verdict. Stage details are model output: data.\n",
+        "description": "Query. Poll this resource after a `202` (R7) until `status` is terminal (Succeeded, Failed, Escalated,\nCancelled). Escalation is visible through `status = Escalated`, `escalationKind` and `reason`\n(ADR 0010); the task is then blocked or back in Backlog (state-machines/agent-run.md, D5). A Failed, Cancelled or Escalated pipeline run is retried through `AssignTask`\n(hand the task to a human, then back to the agent; assigning the agent again is 409 `Tasks.SameAssignee`).\nA pipeline run exposes its profile, review cycles, next stage, base commit and branch, and every recorded stage; here\n(not in lists) each stage also carries its `detail` (tasks 3.7/3.8, C20): the planner's plan, the implementer's notes and\nedited paths (never the search, replace or content texts), the reviewer's verdict; in a Full run also the architect's design\nnotes and the tester's static validation (ADR 0162). Stage details are model output: data.\n",
         "tags": [
           "agents"
         ],
@@ -4023,104 +4023,289 @@
                 "schema": {
                   "$ref": "#/components/schemas/AgentRun"
                 },
-                "example": {
-                  "id": "0e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3a4b",
-                  "taskId": "3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10",
-                  "kind": "Pipeline",
-                  "status": "Running",
-                  "queuedAt": "2026-10-22T10:00:00Z",
-                  "startedAt": "2026-10-22T10:00:04Z",
-                  "finishedAt": null,
-                  "reason": null,
-                  "escalationKind": null,
-                  "attempt": 1,
-                  "tokenBudget": 100000,
-                  "tokenUsage": {
-                    "input": 9100,
-                    "output": 2300,
-                    "total": 11400
-                  },
-                  "limits": {
-                    "maxReviewCycles": 3,
-                    "maxTestCycles": 3,
-                    "maxStageExecutions": 20,
-                    "maxAttempts": 3
-                  },
-                  "profile": "Minimal",
-                  "reviewCycles": 0,
-                  "testCycles": 0,
-                  "totalStageExecutions": 2,
-                  "nextStage": "Reviewer",
-                  "baseCommit": "7fd1a60b01f91b314f59955a4e4d4e80d8edf11d",
-                  "branch": "feature/tp-12-retry",
-                  "stages": [
-                    {
-                      "stage": "Planner",
-                      "cycle": 1,
-                      "outcome": "Pass",
-                      "findings": [],
-                      "tokens": {
-                        "input": 3000,
-                        "output": 600,
-                        "total": 3600
+                "examples": {
+                  "minimalRunning": {
+                    "summary": "A Minimal run before its review.",
+                    "value": {
+                      "id": "0e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3a4b",
+                      "taskId": "3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10",
+                      "kind": "Pipeline",
+                      "status": "Running",
+                      "queuedAt": "2026-10-22T10:00:00Z",
+                      "startedAt": "2026-10-22T10:00:04Z",
+                      "finishedAt": null,
+                      "reason": null,
+                      "escalationKind": null,
+                      "attempt": 1,
+                      "tokenBudget": 100000,
+                      "tokenUsage": {
+                        "input": 9100,
+                        "output": 2300,
+                        "total": 11400
                       },
-                      "at": "2026-10-22T10:00:40Z",
-                      "promptTemplate": "planner.v1",
-                      "detail": {
-                        "planner": {
-                          "plan": "Wrap the payment call in a retry with exponential backoff.",
-                          "steps": [
-                            "Add the retry helper",
-                            "Use it in PaymentClient.Charge"
-                          ],
-                          "filesToRead": [
-                            "src/Payments/HttpPolicies.cs"
-                          ],
-                          "filesToChange": [
-                            "src/Payments/PaymentClient.cs"
-                          ],
-                          "missingContext": null
-                        },
-                        "implementer": null,
-                        "reviewer": null
-                      }
-                    },
-                    {
-                      "stage": "Implementer",
-                      "cycle": 1,
-                      "outcome": "Pass",
-                      "findings": [],
-                      "tokens": {
-                        "input": 6100,
-                        "output": 1700,
-                        "total": 7800
+                      "limits": {
+                        "maxReviewCycles": 3,
+                        "maxTestCycles": 3,
+                        "maxStageExecutions": 20,
+                        "maxAttempts": 3
                       },
-                      "at": "2026-10-22T10:02:10Z",
-                      "promptTemplate": "implementer.v2",
-                      "detail": {
-                        "planner": null,
-                        "implementer": {
-                          "notes": "Retry only on transient HTTP errors.",
-                          "edits": [
-                            {
-                              "path": "src/Payments/PaymentClient.cs",
-                              "kind": "Modify"
-                            }
-                          ],
-                          "missingContext": null
+                      "profile": "Minimal",
+                      "reviewCycles": 0,
+                      "testCycles": 0,
+                      "totalStageExecutions": 2,
+                      "nextStage": "Reviewer",
+                      "baseCommit": "7fd1a60b01f91b314f59955a4e4d4e80d8edf11d",
+                      "branch": "feature/tp-12-retry",
+                      "stages": [
+                        {
+                          "stage": "Planner",
+                          "cycle": 1,
+                          "outcome": "Pass",
+                          "findings": [],
+                          "tokens": {
+                            "input": 3000,
+                            "output": 600,
+                            "total": 3600
+                          },
+                          "at": "2026-10-22T10:00:40Z",
+                          "promptTemplate": "planner.v1",
+                          "detail": {
+                            "planner": {
+                              "plan": "Wrap the payment call in a retry with exponential backoff.",
+                              "steps": [
+                                "Add the retry helper",
+                                "Use it in PaymentClient.Charge"
+                              ],
+                              "filesToRead": [
+                                "src/Payments/HttpPolicies.cs"
+                              ],
+                              "filesToChange": [
+                                "src/Payments/PaymentClient.cs"
+                              ],
+                              "missingContext": null
+                            },
+                            "architect": null,
+                            "implementer": null,
+                            "reviewer": null,
+                            "tester": null
+                          }
                         },
-                        "reviewer": null
-                      }
+                        {
+                          "stage": "Implementer",
+                          "cycle": 1,
+                          "outcome": "Pass",
+                          "findings": [],
+                          "tokens": {
+                            "input": 6100,
+                            "output": 1700,
+                            "total": 7800
+                          },
+                          "at": "2026-10-22T10:02:10Z",
+                          "promptTemplate": "implementer.v2",
+                          "detail": {
+                            "planner": null,
+                            "architect": null,
+                            "implementer": {
+                              "notes": "Retry only on transient HTTP errors.",
+                              "edits": [
+                                {
+                                  "path": "src/Payments/PaymentClient.cs",
+                                  "kind": "Modify"
+                                }
+                              ],
+                              "missingContext": null
+                            },
+                            "reviewer": null,
+                            "tester": null
+                          }
+                        }
+                      ],
+                      "hasProposal": false,
+                      "model": "llama3.1:8b",
+                      "promptTemplate": null,
+                      "cancellationRequestedAt": null,
+                      "lastHeartbeatAt": "2026-10-22T10:02:20Z",
+                      "trigger": "Normal",
+                      "retryOf": null,
+                      "failureDetail": null
                     }
-                  ],
-                  "hasProposal": false,
-                  "model": "llama3.1:8b",
-                  "promptTemplate": null,
-                  "cancellationRequestedAt": null,
-                  "lastHeartbeatAt": "2026-10-22T10:02:20Z",
-                  "trigger": "Normal",
-                  "retryOf": null,
-                  "failureDetail": null
+                  },
+                  "fullSucceeded": {
+                    "summary": "A Full run with its five stages (ADR 0162).",
+                    "value": {
+                      "id": "5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8d",
+                      "taskId": "3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10",
+                      "kind": "Pipeline",
+                      "status": "Succeeded",
+                      "queuedAt": "2026-12-27T10:00:00Z",
+                      "startedAt": "2026-12-27T10:00:04Z",
+                      "finishedAt": "2026-12-27T10:08:30Z",
+                      "reason": null,
+                      "escalationKind": null,
+                      "attempt": 1,
+                      "tokenBudget": 100000,
+                      "tokenUsage": {
+                        "input": 21400,
+                        "output": 3900,
+                        "total": 25300
+                      },
+                      "limits": {
+                        "maxReviewCycles": 3,
+                        "maxTestCycles": 3,
+                        "maxStageExecutions": 20,
+                        "maxAttempts": 3
+                      },
+                      "profile": "Full",
+                      "reviewCycles": 0,
+                      "testCycles": 0,
+                      "totalStageExecutions": 5,
+                      "nextStage": null,
+                      "baseCommit": "7fd1a60b01f91b314f59955a4e4d4e80d8edf11d",
+                      "branch": "feature/tp-12-retry",
+                      "stages": [
+                        {
+                          "stage": "Planner",
+                          "cycle": 1,
+                          "outcome": "Pass",
+                          "findings": [],
+                          "tokens": {
+                            "input": 3000,
+                            "output": 600,
+                            "total": 3600
+                          },
+                          "at": "2026-12-27T10:00:40Z",
+                          "promptTemplate": "planner.v1",
+                          "detail": {
+                            "planner": {
+                              "plan": "Wrap the payment call in a retry with exponential backoff.",
+                              "steps": [
+                                "Add the retry helper",
+                                "Use it in PaymentClient.Charge"
+                              ],
+                              "filesToRead": [
+                                "src/Payments/HttpPolicies.cs"
+                              ],
+                              "filesToChange": [
+                                "src/Payments/PaymentClient.cs"
+                              ],
+                              "missingContext": null
+                            },
+                            "architect": null,
+                            "implementer": null,
+                            "reviewer": null,
+                            "tester": null
+                          }
+                        },
+                        {
+                          "stage": "Architect",
+                          "cycle": 1,
+                          "outcome": "Pass",
+                          "findings": [],
+                          "tokens": {
+                            "input": 3900,
+                            "output": 500,
+                            "total": 4400
+                          },
+                          "at": "2026-12-27T10:01:30Z",
+                          "promptTemplate": "architect.v1",
+                          "detail": {
+                            "planner": null,
+                            "architect": {
+                              "designNotes": "Reuse the policy type of HttpPolicies. Keep the signature of PaymentClient.Charge; do not touch its callers."
+                            },
+                            "implementer": null,
+                            "reviewer": null,
+                            "tester": null
+                          }
+                        },
+                        {
+                          "stage": "Implementer",
+                          "cycle": 1,
+                          "outcome": "Pass",
+                          "findings": [],
+                          "tokens": {
+                            "input": 6100,
+                            "output": 1700,
+                            "total": 7800
+                          },
+                          "at": "2026-12-27T10:04:10Z",
+                          "promptTemplate": "implementer.v3",
+                          "detail": {
+                            "planner": null,
+                            "architect": null,
+                            "implementer": {
+                              "notes": "Retry only on transient HTTP errors.",
+                              "edits": [
+                                {
+                                  "path": "src/Payments/PaymentClient.cs",
+                                  "kind": "Modify"
+                                }
+                              ],
+                              "missingContext": null
+                            },
+                            "reviewer": null,
+                            "tester": null
+                          }
+                        },
+                        {
+                          "stage": "Reviewer",
+                          "cycle": 1,
+                          "outcome": "Pass",
+                          "findings": [],
+                          "tokens": {
+                            "input": 4300,
+                            "output": 500,
+                            "total": 4800
+                          },
+                          "at": "2026-12-27T10:06:20Z",
+                          "promptTemplate": "reviewer.v2",
+                          "detail": {
+                            "planner": null,
+                            "architect": null,
+                            "implementer": null,
+                            "reviewer": {
+                              "outcome": "Pass",
+                              "findings": [],
+                              "rationale": "The retry follows the existing policy type.",
+                              "comments": []
+                            },
+                            "tester": null
+                          }
+                        },
+                        {
+                          "stage": "Tester",
+                          "cycle": 1,
+                          "outcome": "Pass",
+                          "findings": [],
+                          "tokens": {
+                            "input": 4100,
+                            "output": 600,
+                            "total": 4700
+                          },
+                          "at": "2026-12-27T10:08:30Z",
+                          "promptTemplate": "tester.v1",
+                          "detail": {
+                            "planner": null,
+                            "architect": null,
+                            "implementer": null,
+                            "reviewer": null,
+                            "tester": {
+                              "outcome": "Pass",
+                              "testSummary": "Traced a transient error, a permanent error and a success through Charge. The real backoff delays could not be checked."
+                            }
+                          }
+                        }
+                      ],
+                      "hasProposal": true,
+                      "model": "llama3.1:8b",
+                      "promptTemplate": null,
+                      "cancellationRequestedAt": null,
+                      "lastHeartbeatAt": "2026-12-27T10:08:28Z",
+                      "trigger": "Normal",
+                      "retryOf": null,
+                      "failureDetail": null
+                    }
+                  }
                 }
               }
             }
@@ -4231,7 +4416,7 @@
       "get": {
         "operationId": "GetAgentRunProposal",
         "summary": "Get the change proposal of a pipeline run.",
-        "description": "Query (tasks 3.7/3.8, P8, C20). The reviewable result of a Succeeded pipeline run: the plan and its steps, the files the\nedits touch with their kind and added / removed line counts, the unified diff (`git apply` compatible, 3 lines of context,\n`a/` `b/` prefixes), the base commit the edits were validated against, the working branch and the test summary (tests are\nnot executed yet: \"Tests not executed (container test execution is a later feature)\"). It is a proposal only: nothing is\nwritten to the repository (ADR 0009); applying the patch is done by a human. 404 `Agents.ProposalNotFound` when the run has\nno proposal (any run that did not succeed, every Analyst run).\n",
+        "description": "Query (tasks 3.7/3.8, P8, C20). The reviewable result of a Succeeded pipeline run: the plan and its steps, the files the\nedits touch with their kind and added / removed line counts, the unified diff (`git apply` compatible, 3 lines of context,\n`a/` `b/` prefixes), the base commit the edits were validated against, the working branch, the design notes and the test summary. No\ntest is ever executed: a Minimal run has empty design notes and the summary \"Tests not executed (container test execution is\na later feature)\"; in a Full run the summary starts with the fixed line \"Static validation by the tester agent. No test was\nexecuted.\", a blank line and the tester's text (ADR 0162). It is a proposal only: nothing is\nwritten to the repository (ADR 0009); applying the patch is done by a human. 404 `Agents.ProposalNotFound` when the run has\nno proposal (any run that did not succeed, every Analyst run).\n",
         "tags": [
           "agents"
         ],
@@ -4254,6 +4439,7 @@
                 "example": {
                   "runId": "0e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3a4b",
                   "plan": "Wrap the payment call in a retry with exponential backoff.",
+                  "designNotes": "",
                   "steps": [
                     "Add the retry helper",
                     "Use it in PaymentClient.Charge"
@@ -6806,7 +6992,7 @@
       },
       "PipelineProfile": {
         "type": "string",
-        "description": "Stage sequence of a pipeline run (C3): Minimal = Planner, Implementer, Reviewer; Full = the five stages (task 9b, not configurable yet).",
+        "description": "Stage sequence of a pipeline run (C3): Minimal = Planner, Implementer, Reviewer; Full = Planner, Architect, Implementer, Reviewer, Tester (ADR 0162). Chosen by configuration for new runs; a run keeps the profile it was queued with.",
         "enum": [
           "Minimal",
           "Full"
@@ -6869,6 +7055,19 @@
               "null"
             ],
             "description": "The question for a human when the planner asked for more context."
+          }
+        }
+      },
+      "ArchitectStageDetail": {
+        "type": "object",
+        "description": "The architect's design notes (Full profile only).",
+        "additionalProperties": false,
+        "required": [
+          "designNotes"
+        ],
+        "properties": {
+          "designNotes": {
+            "type": "string"
           }
         }
       },
@@ -6974,20 +7173,49 @@
           }
         }
       },
+      "TesterStageDetail": {
+        "type": "object",
+        "description": "The tester's static validation as the model wrote it (Full profile only). No test was executed; a client shows that next to the text.",
+        "additionalProperties": false,
+        "required": [
+          "outcome",
+          "testSummary"
+        ],
+        "properties": {
+          "outcome": {
+            "$ref": "#/components/schemas/StageOutcome"
+          },
+          "testSummary": {
+            "type": "string"
+          }
+        }
+      },
       "AgentRunStageDetail": {
         "type": "object",
         "description": "Exactly one member is set, the one of the stage. Model output, shown as data.",
         "additionalProperties": false,
         "required": [
           "planner",
+          "architect",
           "implementer",
-          "reviewer"
+          "reviewer",
+          "tester"
         ],
         "properties": {
           "planner": {
             "oneOf": [
               {
                 "$ref": "#/components/schemas/PlannerStageDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "architect": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ArchitectStageDetail"
               },
               {
                 "type": "null"
@@ -7008,6 +7236,16 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/ReviewerStageDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tester": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TesterStageDetail"
               },
               {
                 "type": "null"
@@ -8156,6 +8394,7 @@
         "required": [
           "runId",
           "plan",
+          "designNotes",
           "steps",
           "files",
           "diff",
@@ -8170,6 +8409,10 @@
           },
           "plan": {
             "type": "string"
+          },
+          "designNotes": {
+            "type": "string",
+            "description": "The architect's last design notes in a Full run; empty in a Minimal run. Model output, shown as plain text."
           },
           "steps": {
             "type": "array",
@@ -8197,7 +8440,8 @@
             "maxLength": 255
           },
           "testSummary": {
-            "type": "string"
+            "type": "string",
+            "description": "Minimal: a fixed sentence (tests not executed). Full: the fixed line \"Static validation by the tester agent. No test was executed.\", a blank line and the tester's text."
           },
           "createdAt": {
             "$ref": "#/components/schemas/Timestamp"
@@ -8207,6 +8451,7 @@
           {
             "runId": "0e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3a4b",
             "plan": "Rename the greeting.",
+            "designNotes": "",
             "steps": [
               "Edit README"
             ],

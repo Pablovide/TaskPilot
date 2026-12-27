@@ -1,6 +1,6 @@
 # ADR 0129 - Pipeline handler: stage flow, budgets and resume
 
-- Status: Accepted
+- Status: Accepted (amended by [0163](0163-architect-tester-routing-and-static-validation.md): Full stages, feedback and resume derived from the recorded stages)
 - Date: 2026-12-04
 - Implements: P6, P7, P9, C2, C8, C22, C23 of tasks 3.7 + 3.8
 - Relates to: [0009](0009-read-only-git-repository-access.md), [0115](0115-agent-runtime-abstractions.md),

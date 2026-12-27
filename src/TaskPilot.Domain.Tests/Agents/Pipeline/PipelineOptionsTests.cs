@@ -1,3 +1,5 @@
+using Microsoft.Extensions.DependencyInjection;
+using TaskPilot.Domain.Agents.Pipeline;
 using TaskPilot.Domain.Agents.Runs;
 
 namespace TaskPilot.Domain.Tests.Agents.Pipeline;
@@ -22,12 +24,29 @@ public sealed class PipelineOptionsTests
     }
 
     [Fact]
-    public void PipelineOptionsValidateRejectsFullProfileWithClearMessage()
+    public void FullProfileIsAccepted()
     {
-        var problems = (PipelineOptions.Default with { Profile = PipelineProfile.Full }).Validate();
+        Assert.Empty((PipelineOptions.Default with { Profile = PipelineProfile.Full }).Validate());
 
-        var problem = Assert.Single(problems);
-        Assert.Equal("Agents:Pipeline:Profile Full needs the architect and tester stages (task 9b); use Minimal.", problem);
+        // The bound values reach the container as given, without the old startup refusal.
+        var full = PipelineOptions.Default with { Profile = PipelineProfile.Full };
+        var services = new ServiceCollection().AddPipelineAgent(full);
+        Assert.Same(full, Assert.Single(services, d => d.ServiceType == typeof(PipelineOptions)).ImplementationInstance);
+    }
+
+    [Theory]
+    [InlineData(0, 1024, "ArchitectMaxOutputTokens must be greater than zero.")]
+    [InlineData(-1, 1024, "ArchitectMaxOutputTokens must be greater than zero.")]
+    [InlineData(1500, 0, "TesterMaxOutputTokens must be greater than zero.")]
+    [InlineData(1500, -1, "TesterMaxOutputTokens must be greater than zero.")]
+    public void ArchitectAndTesterOutputTokensMustBePositive(int architect, int tester, string problem)
+    {
+        Assert.Equal((1500, 1024), (PipelineOptions.Default.ArchitectMaxOutputTokens, PipelineOptions.Default.TesterMaxOutputTokens));
+
+        var options = PipelineOptions.Default with { ArchitectMaxOutputTokens = architect, TesterMaxOutputTokens = tester };
+
+        Assert.Equal(problem, Assert.Single(options.Validate()));
+        Assert.Throws<ArgumentException>(() => new ServiceCollection().AddPipelineAgent(options));
     }
 
     [Theory]

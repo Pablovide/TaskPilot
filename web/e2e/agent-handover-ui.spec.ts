@@ -192,6 +192,10 @@ test.describe("agent hand-over UI (P10, C20-C27)", () => {
     await expect(diff).toContainText("README");
     await expect(diff).toContainText("Hello TaskPilot!");
     await expect(diff).toContainText("docs/taskpilot-e2e.md");
+    // F0: a Minimal proposal keeps its fixed sentence, now in the "Validation" block, and has no design notes.
+    await expect(proposal.getByRole("heading", { name: "Validation", exact: true })).toBeVisible();
+    await expect(proposal.getByText("Tests not executed", { exact: false })).toBeVisible();
+    await expect(proposal.getByRole("heading", { name: "Design notes", exact: true })).toHaveCount(0);
     await proposal.scrollIntoViewIfNeeded();
     await screenshot(page, "proposal-diff");
 

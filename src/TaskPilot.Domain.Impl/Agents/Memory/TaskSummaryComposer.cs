@@ -26,7 +26,7 @@ public static class TaskSummaryComposer
     /// <summary>Lines of the plan the headline takes.</summary>
     public const int PlanLines = 3;
 
-    /// <summary>Characters of the reviewer rationale kept in the body.</summary>
+    /// <summary>Characters of the reviewer rationale kept in the body; in Full also of the design notes and of the tester's summary.</summary>
     public const int RationaleMaxLength = 600;
 
     /// <summary>Characters of the missing-context question kept in the body.</summary>
@@ -82,32 +82,31 @@ public static class TaskSummaryComposer
         Line(body, headline);
         Line(body, "Outcome: " + outcome);
         Line(body, "Run status: " + run.Status);
-        Line(body, "Instruction: " + Plain(handover?.Instruction, InstructionMaxLength));
-        Line(body, "Plan: " + PlanHeadline(run));
-        Line(body, "Files: " + FilesText(run));
-        Line(body, "Review: " + ReviewText(run));
-        Line(body, string.Create(CultureInfo.InvariantCulture, $"Review loops: {run.ReviewCycles} of {run.Limits.MaxReviewCycles}"));
-        if (run.Status == AgentRunStatus.Escalated)
+        if (run.Limits.Profile == PipelineProfile.Full)
         {
-            Line(body, $"Escalation: {run.EscalationKind?.ToString() ?? "unknown"}. {Plain(run.FailureReason, 200)}");
+            // The cut below takes the end, so the reason and the facts stand before the long texts, and the file list is last.
+            AppendEnding(body, run);
+            Line(body, ReviewLoops(run));
+            Line(body, string.Create(CultureInfo.InvariantCulture, $"Test loops: {run.TestCycles} of {run.Limits.MaxTestCycles}"));
+            AppendFacts(body, run, task, handover);
+            Line(body, "Instruction: " + Plain(handover?.Instruction, InstructionMaxLength));
+            Line(body, "Plan: " + PlanHeadline(run));
+            Line(body, "Design: " + Plain(
+                StageOutputReader.Text(StageOutputReader.Last(run, PipelineStage.Architect)?.Output, "designNotes"), RationaleMaxLength));
+            Line(body, "Review: " + ReviewText(run));
+            Line(body, "Validation: " + ValidationText(run));
+            Line(body, "Files: " + FilesText(run));
         }
-
-        if (StageOutputReader.MissingContextQuestion(run) is { } question)
+        else
         {
-            Line(body, "Missing context: " + Plain(question, QuestionMaxLength));
+            Line(body, "Instruction: " + Plain(handover?.Instruction, InstructionMaxLength));
+            Line(body, "Plan: " + PlanHeadline(run));
+            Line(body, "Files: " + FilesText(run));
+            Line(body, "Review: " + ReviewText(run));
+            Line(body, ReviewLoops(run));
+            AppendEnding(body, run);
+            AppendFacts(body, run, task, handover);
         }
-
-        if (run.Status == AgentRunStatus.Failed)
-        {
-            Line(body, "Failure: " + Plain(run.FailureReason ?? AgentRunReasons.Unexpected, 200));
-        }
-
-        Line(body, string.Create(
-            CultureInfo.InvariantCulture,
-            $"Tokens: {run.TokenUsage.Total} (input {run.TokenUsage.Input}, output {run.TokenUsage.Output}) of {run.TokenBudget}"));
-        Line(body, "Model: " + Plain(run.Model, 200));
-        Line(body, "Base commit: " + (run.BaseCommit ?? run.Proposal?.BaseCommit ?? "none"));
-        Line(body, "Branch: " + (run.Branch?.Value ?? run.Proposal?.Branch.Value ?? handover?.Branch.Value ?? task.WorkingBranch?.Value ?? "none"));
 
         var text = body.ToString().TrimEnd('\n');
         if (text.Length > TaskSummary.BodyMaxLength)
@@ -162,6 +161,38 @@ public static class TaskSummaryComposer
         return result.Length <= maxLength ? result : result[..(maxLength - Ellipsis.Length)].TrimEnd() + Ellipsis;
     }
 
+    // Why the run ended: escalation, missing-context question, failure.
+    private static void AppendEnding(StringBuilder body, AgentRun run)
+    {
+        if (run.Status == AgentRunStatus.Escalated)
+        {
+            Line(body, $"Escalation: {run.EscalationKind?.ToString() ?? "unknown"}. {Plain(run.FailureReason, 200)}");
+        }
+
+        if (StageOutputReader.MissingContextQuestion(run) is { } question)
+        {
+            Line(body, "Missing context: " + Plain(question, QuestionMaxLength));
+        }
+
+        if (run.Status == AgentRunStatus.Failed)
+        {
+            Line(body, "Failure: " + Plain(run.FailureReason ?? AgentRunReasons.Unexpected, 200));
+        }
+    }
+
+    private static void AppendFacts(StringBuilder body, AgentRun run, TaskItem task, Reassignment? handover)
+    {
+        Line(body, string.Create(
+            CultureInfo.InvariantCulture,
+            $"Tokens: {run.TokenUsage.Total} (input {run.TokenUsage.Input}, output {run.TokenUsage.Output}) of {run.TokenBudget}"));
+        Line(body, "Model: " + Plain(run.Model, 200));
+        Line(body, "Base commit: " + (run.BaseCommit ?? run.Proposal?.BaseCommit ?? "none"));
+        Line(body, "Branch: " + (run.Branch?.Value ?? run.Proposal?.Branch.Value ?? handover?.Branch.Value ?? task.WorkingBranch?.Value ?? "none"));
+    }
+
+    private static string ReviewLoops(AgentRun run) =>
+        string.Create(CultureInfo.InvariantCulture, $"Review loops: {run.ReviewCycles} of {run.Limits.MaxReviewCycles}");
+
     private static void Line(StringBuilder body, string text) => body.Append(text).Append('\n');
 
     private static string Count(int value, string noun) =>
@@ -209,4 +240,9 @@ public static class TaskSummaryComposer
 
         return $"{review.Outcome}. {Plain(StageOutputReader.Text(review.Output, "rationale"), RationaleMaxLength)}";
     }
+
+    // ADR 0162: the fixed line stands before the tester's text; the model's words cannot turn it into a test run.
+    private static string ValidationText(AgentRun run) => StageOutputReader.Last(run, PipelineStage.Tester) is { } validation
+        ? $"{ChangeProposal.StaticValidationOnly} {validation.Outcome}. {Plain(StageOutputReader.Text(validation.Output, "testSummary"), RationaleMaxLength)}"
+        : "none";
 }

@@ -10,7 +10,7 @@ namespace TaskPilot.Domain.Agents.Pipeline;
 /// Maps the pipeline's inputs (P7) to prompt sections. Every section here holds task, comment, memory, repository or model text and
 /// is untrusted: the builder escapes it and wraps it in delimiters, and each template says delimited content is data, never
 /// instructions. Shrink order (C17, P7): repository context first, then the conversation (or the changed-content excerpt), then
-/// memory; the task, instruction, plan, files and diff never shrink (a cut file or diff would make the edits wrong).
+/// memory; the task, instruction, plan, design, files, diffs and feedback never shrink (a cut file or diff would make the edits wrong).
 /// </summary>
 public static class PipelinePromptInput
 {
@@ -20,10 +20,23 @@ public static class PipelinePromptInput
 
     public static PromptTemplateId ReviewerTemplate { get; } = PromptTemplateId.Create("reviewer", 1);
 
+    // F0: a Minimal run keeps the templates above; the Full profile has its own versions of the implementer and the reviewer.
+    public static PromptTemplateId ArchitectTemplate { get; } = PromptTemplateId.Create("architect", 1);
+
+    public static PromptTemplateId FullImplementerTemplate { get; } = PromptTemplateId.Create("implementer", 3);
+
+    public static PromptTemplateId FullReviewerTemplate { get; } = PromptTemplateId.Create("reviewer", 2);
+
+    public static PromptTemplateId TesterTemplate { get; } = PromptTemplateId.Create("tester", 1);
+
     public const string InstructionSection = "instruction";
     public const string PlanSection = "plan";
     public const string FilesSection = "files";
     public const string ReviewFeedbackSection = "review-feedback";
+    public const string TestFeedbackSection = "test-feedback";
+    public const string DesignSection = "design";
+    public const string PreviousDesignSection = "previous-design";
+    public const string PreviousDiffSection = "previous-diff";
     public const string DiffSection = "diff";
     public const string ImplementerNotesSection = "implementer-notes";
     public const string ChangedFilesSection = "changed-files";
@@ -166,6 +179,19 @@ public static class PipelinePromptInput
         }
 
         return Lf(text);
+    }
+
+    /// <summary>The bounce of the tester (Full), for the implementer that fixes it and the reviewer that checks the fix.</summary>
+    public static string TestFeedbackText(TesterOutput validation)
+    {
+        ArgumentNullException.ThrowIfNull(validation);
+        return Lf($"Tester outcome: {validation.Outcome.ToString().ToLowerInvariant()}\n{validation.TestSummary.Trim()}");
+    }
+
+    public static string DesignText(ArchitectOutput design)
+    {
+        ArgumentNullException.ThrowIfNull(design);
+        return Lf(design.DesignNotes.Trim());
     }
 
     public static string NotesText(ImplementerOutput output)

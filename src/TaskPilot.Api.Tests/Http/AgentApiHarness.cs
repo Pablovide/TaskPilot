@@ -138,6 +138,24 @@ internal sealed class AgentApiStore : IProjectRepository, ITaskItemRepository, I
         Runs.Add(run);
         return run;
     }
+    /// <summary>A Succeeded run of the Full profile (9b): five stages, design notes and the static-validation line.</summary>
+    public AgentRun AddFullPipelineRun()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var run = AgentRun.Queue(Task.Id, AgentRunKind.Pipeline, 4000, RunLimits.Create(profile: PipelineProfile.Full).Value, Actor.Human(User), now).Value;
+        run.Start(now);
+        run.RecordBase(new string('a', 40), BranchName.Create("work").Value);
+        run.RecordStage(PipelineStage.Planner, """{"plan":"Plan","steps":["step"],"filesToRead":[],"filesToChange":["README"],"missingContext":null}""", StageOutcome.Pass, ReviewFindingKinds.None, TokenUsage.Zero, now);
+        run.RecordStage(PipelineStage.Architect, """{"designNotes":"Keep the greeting on one line."}""", StageOutcome.Pass, ReviewFindingKinds.None, TokenUsage.Zero, now);
+        run.RecordStage(PipelineStage.Implementer, """{"edits":[{"path":"README","kind":"modify","search":"old","replace":"new","content":null}],"notes":"notes","missingContext":null}""", StageOutcome.Pass, ReviewFindingKinds.None, TokenUsage.Zero, now);
+        run.RecordStage(PipelineStage.Reviewer, """{"outcome":"pass","findings":[],"rationale":"Looks good","comments":[]}""", StageOutcome.Pass, ReviewFindingKinds.None, TokenUsage.Zero, now);
+        run.RecordStage(PipelineStage.Tester, """{"outcome":"pass","testSummary":"The greeting is traced."}""", StageOutcome.Pass, ReviewFindingKinds.None, TokenUsage.Zero, now);
+        run.Succeed(ChangeProposal.Create("Plan", "Keep the greeting on one line.", "--- a/README\n+++ b/README\n@@ -1 +1 @@\n-old\n+new\n",
+            ChangeProposal.StaticValidationOnly + "\n\nThe greeting is traced.", "[{\"path\":\"README\",\"kind\":\"modify\",\"search\":\"old\",\"replace\":\"new\",\"content\":null}]",
+            new string('a', 40), BranchName.Create("work").Value, now).Value, now);
+        Runs.Add(run);
+        return run;
+    }
     public Task<Project?> GetByIdAsync(ProjectId id, CancellationToken cancellationToken = default) => global::System.Threading.Tasks.Task.FromResult(id == Project.Id ? Project : null);
     public Task AddAsync(Project project, CancellationToken cancellationToken = default) => global::System.Threading.Tasks.Task.CompletedTask;
     public Task<bool> ExistsByKeyAsync(ProjectKey key, CancellationToken cancellationToken = default) => global::System.Threading.Tasks.Task.FromResult(false);

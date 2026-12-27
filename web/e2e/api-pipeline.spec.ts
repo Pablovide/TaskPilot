@@ -1,7 +1,7 @@
 import { expect, test, type APIRequestContext, type APIResponse } from "@playwright/test";
 import {
   API, PUBLIC_REPO_URL, SYNC_TIMEOUT_MS, apiActivity, apiAssign, apiBlock, apiCreateTask, apiGetTask, apiMove,
-  archiveProject, as, createThrowawayProject, dockerSkipReason, kanbanSessions, outboundSkipReason, repositoryPath,
+  archiveProject, as, createThrowawayProject, dockerSkipReason, expectPatchApplies, kanbanSessions, outboundSkipReason, repositoryPath,
   restartWorker, restoreProvider, stubMemoryHash, useStubProvider, waitAgentRun, STUB_CONTAINER, WORKER_CONTAINER,
   type Json, type KanbanSessions, type ThrowawayProject,
 } from "./support";
@@ -144,6 +144,7 @@ test.describe("agent pipeline API (repository network required)", () => {
     const body = await patch.body();
     expect(body.subarray(0, 3).equals(Buffer.from([0xef, 0xbb, 0xbf]))).toBe(false);
     expect(body.toString("utf8")).toBe(proposal.diff);
+    expectPatchApplies(body, proposal.baseCommit as string);
 
     const summary = (await summaries(request, task.id)).find((item) => item.runId === run.id);
     expect(summary).toMatchObject({ author: { kind: "Agent" }, outcome: "Completed" });

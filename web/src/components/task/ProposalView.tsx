@@ -4,7 +4,7 @@ import { useState } from "react";
 import { FormMessage } from "@/components/common/FormMessage";
 import { Badge, Button, DownloadIcon } from "@/components/ui";
 import { saveProposalPatch, useAgentRunProposal } from "@/lib/api/agents";
-import { gitApplyCommand } from "@/lib/api/pipeline";
+import { gitApplyCommand, splitTestSummary } from "@/lib/api/pipeline";
 import type { TaskWithEtag } from "@/lib/api/types";
 import { DiffViewer } from "./DiffViewer";
 import { useWriteFeedback } from "./useWriteFeedback";
@@ -12,7 +12,7 @@ import { useWriteFeedback } from "./useWriteFeedback";
 const KIND_TONE = { Create: "success", Modify: "neutral", Delete: "danger", ReplaceFile: "neutral" } as const;
 
 /**
- * Proposal view (P10, C21): the plan and steps, the files with their edit kind and +/- counts, the in-house diff viewer, "Download
+ * Proposal view (P10, C21): the plan and steps, the design notes (Full), the validation text with its fixed first line, the files with their edit kind and +/- counts, the in-house diff viewer, "Download
  * patch" (blob through the request wrapper, as 3.4 downloads), the copyable `git apply TP-<n>-run-<id>.diff`, and the note that a
  * human applies the patch (nothing is written to Git, ADR 0009).
  */
@@ -36,6 +36,7 @@ export function ProposalView({ task, runId }: { task: TaskWithEtag; runId: strin
     );
   }
   const p = proposal.data;
+  const validation = splitTestSummary(p.testSummary);
 
   async function download() {
     setError(undefined);
@@ -69,7 +70,7 @@ export function ProposalView({ task, runId }: { task: TaskWithEtag; runId: strin
       <p className="text-caption text-text-secondary">
         Applying the patch to the repository is done by a human. Branch{" "}
         <span className="font-mono text-mono-sm">{p.branch}</span> · base{" "}
-        <span className="font-mono text-mono-sm">{p.baseCommit.slice(0, 12)}</span> · {p.testSummary}
+        <span className="font-mono text-mono-sm">{p.baseCommit.slice(0, 12)}</span>
       </p>
       <FormMessage message={error} />
 
@@ -95,6 +96,19 @@ export function ProposalView({ task, runId }: { task: TaskWithEtag; runId: strin
             ))}
           </ol>
         ) : null}
+      </div>
+
+      {p.designNotes.trim() !== "" ? (
+        <div className="flex flex-col gap-1">
+          <h3 className="text-caption-medium text-text-secondary">Design notes</h3>
+          <p className="whitespace-pre-wrap break-words text-body-md text-text-primary">{p.designNotes}</p>
+        </div>
+      ) : null}
+
+      <div className="flex flex-col gap-1">
+        <h3 className="text-caption-medium text-text-secondary">Validation</h3>
+        <p className="rounded-md bg-bg-warning-subtle px-3 py-2 text-body-md-medium text-text-warning">{validation.headline}</p>
+        {validation.body ? <p className="whitespace-pre-wrap break-words text-body-md text-text-primary">{validation.body}</p> : null}
       </div>
 
       <div className="flex flex-col gap-1">

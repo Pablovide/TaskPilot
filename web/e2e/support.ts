@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { expect, type APIRequestContext, type APIResponse, type Page, type PlaywrightWorkerArgs } from "@playwright/test";
 
@@ -631,4 +632,70 @@ export const claudeProvider = (extra: Json = {}): Json => ({
 export async function restoreOllamaProvider(request: APIRequestContext, admin: ApiSession, previous: Json | null) {
   const { kind, endpoint, model, maxTokensPerRun } = previous ?? {};
   await putAiProvider(request, admin, kind === "Ollama" ? { kind, endpoint, model, maxTokensPerRun } : STUB_PROVIDER);
+}
+
+// ---- Full pipeline profile helpers (9b, api-pipeline-full.spec.ts, pipeline-full-ui.spec.ts) ----
+/** The specs need api and worker started with docker-compose.e2e-full.yml, so they are opt-in like the AI specs. */
+export const FULL_ENABLED = process.env.E2E_PIPELINE_FULL === "1";
+export const FULL_SKIP_REASON = "Full profile specs need docker-compose.e2e-full.yml on api and worker: set E2E_PIPELINE_FULL=1 to run them";
+/** `ChangeProposal.StaticValidationOnly` (F4, C6). */
+export const STATIC_LINE = "Static validation by the tester agent. No test was executed.";
+
+/** Links the public repository to a project and waits for its first sync. */
+export async function linkPublicRepository(request: APIRequestContext, s: ApiSession, projectId: string) {
+  const linked = await request.post(repositoryPath(projectId), { headers: as(s), data: { url: PUBLIC_REPO_URL, defaultBranch: "master" } });
+  expect(linked.status(), await linked.text()).toBe(201);
+  await expect.poll(async () => {
+    const res = await request.get(repositoryPath(projectId), { headers: as(s) });
+    return res.ok() ? (await res.json()).syncStatus : "error";
+  }, { timeout: SYNC_TIMEOUT_MS, intervals: [500, 1000, 2000] }).toBe("Succeeded");
+}
+
+/** A new ToDo task handed to the agent with a stub scenario; returns the task and its queued run. */
+export async function handOverNewTask(request: APIRequestContext, s: ApiSession, projectId: string, marker: string, label = "Full") {
+  const title = `${label} [stub:${marker}] ${sfx()}`;
+  const created = await apiCreateTask(request, s, projectId, title, "Change the greeting of the README.");
+  const id = created.task.id as string;
+  const { etag } = await apiMove(request, s, id, created.etag, { to: "ToDo", score: 5 });
+  const response = await request.put(`${API}/tasks/${id}/assignee`, {
+    headers: as(s, { "If-Match": etag }),
+    data: { assignee: { kind: "Agent" }, workingBranch: "e2e/pipeline", instruction: `Implement the requested change [stub:${marker}].` },
+  });
+  expect(response.status(), await response.text()).toBe(202);
+  return { id, key: created.task.key as string, title, run: (await response.json()) as Json };
+}
+
+/** Cancels a run that is still active and waits for its end; a run that already ended is left alone. */
+export async function endAgentRun(request: APIRequestContext, s: ApiSession, runId: string) {
+  // The request can lose a race against a stage commit (409 / 412), so it is repeated until the run records it or ends.
+  await expect.poll(async () => {
+    const run = (await (await request.get(`${API}/agent-runs/${runId}`, { headers: as(s) })).json()) as Json;
+    if (TERMINAL_RUN.includes(run.status) || run.cancellationRequestedAt) return true;
+    return (await request.post(`${API}/agent-runs/${runId}/cancellation`, { headers: as(s) })).status() === 202;
+  }, { timeout: 30_000 }).toBe(true);
+  return waitAgentRun(request, s, runId, 60_000);
+}
+
+/**
+ * `git apply --check` of a downloaded patch on the base commit of its run, in a temporary clone of the public repository. Only Git
+ * reads the files; nothing of the repository runs.
+ */
+export function expectPatchApplies(patch: Buffer | string, baseCommit: string) {
+  expect(baseCommit).toMatch(/^[0-9a-f]{40}$/);
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { execFileSync } = require("node:child_process") as typeof import("node:child_process");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "taskpilot-patch-"));
+  try {
+    const repo = path.join(dir, "repo");
+    const file = path.join(dir, "proposal.diff");
+    fs.writeFileSync(file, patch);
+    const git = (...args: string[]) => execFileSync("git", args, { encoding: "utf8", timeout: 60_000, stdio: ["ignore", "pipe", "pipe"] });
+    git("init", "--quiet", repo);
+    git("-C", repo, "config", "core.autocrlf", "false");
+    git("-C", repo, "fetch", "--quiet", "--depth", "1", `${PUBLIC_REPO_URL}.git`, baseCommit);
+    git("-C", repo, "checkout", "--quiet", "--detach", "FETCH_HEAD");
+    git("-C", repo, "apply", "--check", file); // throws with Git's message when the patch does not apply
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 }

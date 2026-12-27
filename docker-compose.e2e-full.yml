@@ -1,0 +1,7 @@
+services:
+  api:
+    environment:
+      Agents__Pipeline__Profile: Full
+  worker:
+    environment:
+      Agents__Pipeline__Profile: Full

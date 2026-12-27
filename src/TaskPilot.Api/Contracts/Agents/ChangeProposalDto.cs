@@ -6,6 +6,7 @@ namespace TaskPilot.Api.Contracts.Agents;
 public sealed record ChangeProposalDto(
     Guid RunId,
     string Plan,
+    string DesignNotes,
     IReadOnlyList<string> Steps,
     IReadOnlyList<ProposalFileDto> Files,
     string Diff,

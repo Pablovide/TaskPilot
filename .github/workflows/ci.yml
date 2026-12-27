@@ -95,6 +95,21 @@ jobs:
           # Dev-only placeholder, same as Seed__DemoPassword in .env.example (the global setup logs the seeded members in).
           E2E_MEMBER_PASSWORD: ChangeMe_Demo!Passw0rd
         run: npx playwright test
+      # Full pipeline profile (9b, F8): the same images, only api and worker are recreated with the override.
+      - name: Restart api and worker with the Full profile
+        env:
+          # A recreated container takes its environment again, so the e2e limits are repeated.
+          RateLimiting__Login__PermitLimit: "200"
+          RateLimiting__Refresh__PermitLimit: "600"
+        run: docker compose -f docker-compose.yml -f docker-compose.e2e.yml -f docker-compose.e2e-full.yml up -d --no-deps --no-build --wait api worker
+      - name: Run Full profile end-to-end tests
+        working-directory: web
+        env:
+          BASE_URL: http://localhost:3000
+          E2E_MEMBER_PASSWORD: ChangeMe_Demo!Passw0rd
+          # Without it both specs skip.
+          E2E_PIPELINE_FULL: "1"
+        run: npx playwright test e2e/api-pipeline-full.spec.ts e2e/pipeline-full-ui.spec.ts
       - name: Upload Playwright report on failure
         if: failure()
         uses: actions/upload-artifact@v4

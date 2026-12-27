@@ -13,7 +13,7 @@ public static class AgentServiceCollectionExtensions
             .ValidateOnStart();
         services.AddSingleton(provider => provider.GetRequiredService<IOptions<AnalystOptions>>().Value);
 
-        // C18: the profile is copied into a pipeline run at queue time (hand-over); Full is refused at startup until task 9b.
+        // C18: the profile is copied into a pipeline run at queue time (hand-over and retry); the run keeps it (ADR 0162).
         var pipeline = configuration.GetSection("Agents:Pipeline").Get<PipelineOptions>() ?? PipelineOptions.Default;
         var problems = pipeline.Validate();
         if (problems.Count > 0)

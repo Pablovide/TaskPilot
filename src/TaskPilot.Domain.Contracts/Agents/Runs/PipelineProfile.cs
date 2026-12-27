@@ -9,6 +9,9 @@ public enum PipelineProfile
     /// <summary>Planner, Implementer, Reviewer (task 3.8). A reviewer bounce always goes back to the Implementer.</summary>
     Minimal = 0,
 
-    /// <summary>Planner, Architect, Implementer, Reviewer, Tester (task 9b). Rejected by <see cref="PipelineOptions.Validate"/> until then.</summary>
+    /// <summary>
+    /// Planner, Architect, Implementer, Reviewer, Tester (ADR 0162). A reviewer bounce with a Design or Pattern finding goes back to
+    /// the Architect, any other bounce to the Implementer.
+    /// </summary>
     Full = 1,
 }

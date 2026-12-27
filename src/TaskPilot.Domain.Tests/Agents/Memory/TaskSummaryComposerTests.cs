@@ -51,6 +51,103 @@ public sealed class TaskSummaryComposerTests
     }
 
     [Fact]
+    public void FullRunSummaryIncludesDesignNotesAndStaticValidation()
+    {
+        var run = PipelineRuns.Full(_task.Id, "Keep the `greeting`\non line one.", "All tests pass.\nRead README.");
+
+        var summary = TaskSummaryComposer.Compose(run, _task, _handover);
+
+        var lines = summary.Body.Split('\n');
+        Assert.Equal(
+            [
+                summary.Headline,
+                "Outcome: Completed",
+                "Run status: Succeeded",
+                "Review loops: 0 of 3",
+                "Test loops: 1 of 3",
+                "Tokens: 960 (input 800, output 160) of 10000",
+                "Model: qwen2.5-coder:7b",
+                "Base commit: " + PipelineRuns.Commit,
+                "Branch: tp-1-fix",
+                "Instruction: Fix the login redirect after sign-in.",
+                "Plan: Change the greeting in README. Add an e2e note file. Keep the rest.",
+                "Design: Keep the greeting on line one.",
+                "Review: Pass. The change matches the plan. No risk.",
+                "Validation: " + ChangeProposal.StaticValidationOnly + " Pass. All tests pass. Read README.",
+                "Files: README (Modify, 2 edits); docs/taskpilot-e2e.md (Create, 1 edit)",
+            ],
+            lines);
+
+        // Long model text is cut; the stored summary passes the domain cap.
+        var longRun = PipelineRuns.Full(_task.Id, new string('d', 6000), new string('t', 3000));
+        var body = TaskSummaryComposer.Compose(longRun, _task, _handover).Body;
+        Assert.True(body.Length <= TaskSummary.BodyMaxLength);
+        Assert.Contains("\nDesign: " + new string('d', TaskSummaryComposer.RationaleMaxLength - 3) + "...\n", body, StringComparison.Ordinal);
+        Assert.Contains(new string('t', TaskSummaryComposer.RationaleMaxLength - 3) + "...\n", body, StringComparison.Ordinal);
+
+        // A run that ends before those stages says so.
+        var early = PipelineRuns.Running(_task.Id, profile: PipelineProfile.Full);
+        PipelineRuns.Stage(early, PipelineStage.Planner, PipelineRuns.PlannerOutput);
+        TaskTestData.AssertSuccess(early.Fail(AgentRunReasons.TimedOut, PipelineRuns.Start.AddMinutes(5)));
+        var earlyBody = TaskSummaryComposer.Compose(early, _task, _handover).Body;
+        Assert.Contains("\nDesign: none\n", earlyBody, StringComparison.Ordinal);
+        Assert.Contains("\nValidation: none\n", earlyBody, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void FullRunSummaryKeepsTheReasonWithManyFiles()
+    {
+        static string Json(object value) => System.Text.Json.JsonSerializer.Serialize(value);
+        var edits = Json(new
+        {
+            edits = Enumerable.Range(0, 30).Select(i => new { path = $"src/{new string('f', 180)}{i}.cs", kind = "create", content = "x" }),
+            notes = string.Empty,
+        });
+        var bounce = Json(new { outcome = "bounce", testSummary = new string('t', 3000) });
+        var run = PipelineRuns.Running(_task.Id, profile: PipelineProfile.Full);
+        PipelineRuns.Stage(run, PipelineStage.Planner, Json(new { plan = new string('p', 6000) }));
+        PipelineRuns.Stage(run, PipelineStage.Architect, Json(new { designNotes = new string('d', 6000) }));
+        for (var i = 0; i < 4; i++)
+        {
+            PipelineRuns.Stage(run, PipelineStage.Implementer, edits);
+            PipelineRuns.Stage(run, PipelineStage.Reviewer, Json(new { outcome = "pass", rationale = new string('r', 3000) }));
+            PipelineRuns.Stage(run, PipelineStage.Tester, bounce, StageOutcome.Bounce);
+        }
+
+        var body = TaskSummaryComposer.Compose(run, _task, _handover).Body;
+
+        Assert.Equal(EscalationKind.TestLoopLimit, run.EscalationKind);
+        Assert.Equal(TaskSummary.BodyMaxLength, body.Length);
+        Assert.Contains("\nEscalation: TestLoopLimit. The tester bounced more than 3 times.\n", body, StringComparison.Ordinal);
+        Assert.Contains("\nTest loops: 3 of 3\n", body, StringComparison.Ordinal);
+        Assert.Contains($"\nTokens: {run.TokenUsage.Total} (", body, StringComparison.Ordinal);
+        Assert.Contains("\nModel: qwen2.5-coder:7b\n", body, StringComparison.Ordinal);
+        Assert.Contains("\nBase commit: " + PipelineRuns.Commit + "\n", body, StringComparison.Ordinal);
+        Assert.Contains("\nBranch: tp-1-fix\n", body, StringComparison.Ordinal);
+
+        // Only the file list is cut: the tester's text is still whole up to its own limit.
+        Assert.Contains("\nValidation: " + ChangeProposal.StaticValidationOnly + " Bounce. ttt", body, StringComparison.Ordinal);
+        Assert.StartsWith("Files: src/fff", body.Split('\n')[^1], StringComparison.Ordinal);
+        Assert.EndsWith("...", body, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void MinimalRunSummaryIsUnchanged()
+    {
+        var body = TaskSummaryComposer.Compose(PipelineRuns.Succeeded(_task.Id), _task, _handover).Body;
+
+        Assert.Equal(
+            "Pipeline run completed: proposal changes 2 files, review passed after 1 review loop.\n"
+            + "Outcome: Completed\nRun status: Succeeded\nInstruction: Fix the login redirect after sign-in.\n"
+            + "Plan: Change the greeting in README. Add an e2e note file. Keep the rest.\n"
+            + "Files: README (Modify, 2 edits); docs/taskpilot-e2e.md (Create, 1 edit)\n"
+            + "Review: Pass. The change matches the plan. No risk.\nReview loops: 1 of 3\n"
+            + "Tokens: 600 (input 500, output 100) of 10000\nModel: qwen2.5-coder:7b\n"
+            + "Base commit: " + PipelineRuns.Commit + "\nBranch: tp-1-fix",
+            body);
+    }
+
+    [Fact]
     public void SummaryEscalatedWithStagesPartial()
     {
         var run = PipelineRuns.EscalatedLoopLimit(_task.Id);
