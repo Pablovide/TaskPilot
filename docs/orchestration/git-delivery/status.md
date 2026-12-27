@@ -35,7 +35,7 @@ Lead: Claude Code. Contract: `contract.md`. Rules: `shared-rules.md`. Resume: `/
 |---|---|---|
 | 1 | Ground | done |
 | 2 | Spike; plan fixed; WS0; integrate; migration on an empty and an existing volume | done: plan A; WS0 merged; Domain 2658, Api 978 passed, 18 skipped (live PostgreSQL on); schema script twice on an empty database and on the schema of 51fc462 |
-| 3 | WS1-WS4; integrate | running; WS1 merged: Domain 2676, Api 1084 passed, 18 skipped (live PostgreSQL on) |
+| 3 | WS1-WS4; integrate | done: WS1 to WS4 merged, build and tests after each. After WS4: Domain 2695, Api 1206 passed, 18 skipped (live PostgreSQL on), web lint, types, build, 193 logic tests |
 | 4 | Lead: ADR index, docs greps, parity, both profiles | |
 | 5 | WS5: suite with push off, delivery specs | |
 | 6 | Cross-review, two reviewers, max 2 cycles | |
@@ -48,9 +48,9 @@ Lead: Claude Code. Contract: `contract.md`. Rules: `shared-rules.md`. Resume: `/
 | S | Claude Code | task_e05dc8410448 | ctx_e6c77454d7fe | git-delivery-spike (done) |
 | 0 | Claude Code | task_23e11d4bf56a | ctx_039305f6e0bc | git-delivery-ws0 (done) |
 | 1 | Claude Code | task_3ffd48b8d85f | ctx_b67d3e130df7 | git-delivery-ws1 (done) |
-| 2 | Codex | task_768500d4b750 | ctx_583ec8af13af | git-delivery-ws2 |
-| 3 | Claude Code | task_06795773f3b0 | ctx_a1e47f8b1778 | git-delivery-ws3 |
-| 4 | Claude Code | task_76186ed7c1dc | ctx_6aeb96d272f2 | git-delivery-ws4 (done, waits for the merge order) |
+| 2 | Codex | task_768500d4b750 | ctx_583ec8af13af | git-delivery-ws2 (merged; follow-up ctx_484acb76c69d fixes the lead's findings) |
+| 3 | Claude Code | task_06795773f3b0 | ctx_a1e47f8b1778 | git-delivery-ws3 (done) |
+| 4 | Claude Code | task_76186ed7c1dc | ctx_6aeb96d272f2 | git-delivery-ws4 (done) |
 
 ## DECISION lines (lead)
 
@@ -62,3 +62,6 @@ Lead: Claude Code. Contract: `contract.md`. Rules: `shared-rules.md`. Resume: `/
 - DECISION D5 (WS4 request): `pushedAt` and `stale` are not added to the API; the server's 409 covers what the page can only estimate. Rejected: two more fields outside G7.
 - DECISION D6 (WS1): push timeout 1 to 600 s for a push with its retries. The stale limit counts two operations (read head, push) instead of three tries. The web's fixed 45 minutes must become
   50, above the longest limit the options allow (48).
+- DECISION D7 (lead review of WS2): merged, and sent back with findings A to H: cleaning steps that undo each other, GitLab quick actions in the plan text, run id not searched in the body, address
+  compared case-sensitively, deleted forks, 403 rate limits, connect timeouts, Bitbucket page size. WS5 starts meanwhile, since it depends on the vendors' documented shapes, not on this code.
+- DECISION D8: a commit subject gets a space inside `@name`, `#1`, `!1`, `GH-1` and `://`, because a host acts on them in a commit message too ("fixes #12" closes the issue on merge).
