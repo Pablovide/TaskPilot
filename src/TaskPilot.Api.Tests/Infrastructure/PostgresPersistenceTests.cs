@@ -98,7 +98,7 @@ public sealed class PostgresPersistenceTests : IAsyncLifetime
     {
         await using var first = Open();
         await using var second = Open();
-        var id = await first.Set<TaskItem>().Select(t => t.Id).FirstAsync();
+        var id = await first.Set<TaskItem>().Where(t => t.Status != TaskStatus.Done).Select(t => t.Id).FirstAsync();
         var winner = (await new TaskItemRepository(first).GetByIdAsync(id))!;
         var loser = (await new TaskItemRepository(second).GetByIdAsync(id))!;
         var version = Unit(first).GetLoadedVersion(winner);
