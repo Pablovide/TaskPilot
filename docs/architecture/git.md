@@ -34,7 +34,7 @@ The `repository-sync` queue also carries `DeleteRepositoryClone` after unlink. I
 RabbitMQ retry conventions. Publishing occurs after the database unit of work commits (ADR 0104). Every sync is a fresh depth-1
 bare clone of the remote branches into `<Git__ClonesRoot>/<projectId>/<linkId>.new`, swapped in for
 `<Git__ClonesRoot>/<projectId>/<linkId>` on success (ADR 0107); no working tree is created. The Worker records the
-default branch and a capped snapshot of branch names, commit ids, and dates so the API can serve branch listings without
+default branch, the branch that HEAD of the remote names (from the advertisement; none when the remote does not say it), and a capped snapshot of branch names, commit ids, and dates so the API can serve branch listings without
 mounting the clone volume.
 
 The replaced clone stays as `<linkId>.old` when the sync moved a branch, so a pipeline run that started before the sync still finds its base
@@ -116,7 +116,7 @@ sequenceDiagram
     Builder->>Clone: Read base files
     Builder-->>Flow: Net changes, or PatchMismatch / BaseNotAvailable / CiFileRefused
     Flow->>Writer: Push(request, saveCommit)
-    Writer->>Writer: Default branch, CI files and host once more
+    Writer->>Writer: Default branch of link and remote, CI files and host once more
     Writer->>Clone: Hold the link, find the base (current, then previous clone)
     Writer->>Writer: Compare old bytes, build tree and commit in <linkId>.push
     Writer->>DB: saveCommit(id)
@@ -134,13 +134,15 @@ sequenceDiagram
 ```
 
 - **Commit.** One per run, parent = base commit, author and committer `TaskPilot Agent <Git__CommitEmail>`, date = the proposal's creation in
-  UTC. The message is the stored subject, an empty line, `Agent run: <id>` and `Model: <model>`. The same delivery therefore always has the
+  UTC. The message is the stored subject, an empty line, `Agent run: <id>` and `Model: <model>`. In subject and model name, what a
+  host would act on is broken: mentions, issue references, addresses, commands that skip the CI (ADR 0166). The same delivery therefore always has the
   same commit id, and a retry after a crash finds its commit instead of adding another.
 - **Tree.** Built in the object database. Modes are kept, new files are 100644, a folder disappears with its last file. CRLF and a byte order
   mark stay as they are.
 - **Workspace.** `<Git__ClonesRoot>/<projectId>/<linkId>.push` is a temporary bare repository that borrows the objects of the clone; the clone
   is only read. The next push, sync or delete of the link removes one that a crash left.
-- **Lock.** A push and a sync of one link never run at the same time.
+- **Lock.** A push and a sync of one link never run at the same time. `saveCommit` runs under the lock, directly before the first request; when it
+  throws, nothing is sent.
 
 | Setting | Default | Meaning |
 |---|---|---|
@@ -153,7 +155,7 @@ sequenceDiagram
 |---|---|---|
 | The branch is at another commit, before or during the push | `BranchMoved` | No |
 | The server refuses the ref and the branch did not move (protected branch, hook, base lost on the server) | `PushRejected` | No |
-| The working branch is the default branch | `DefaultBranchRefused` | No |
+| The working branch is the default branch of the link, or of the remote at the last sync | `DefaultBranchRefused` | No |
 | The change has a CI file | `CiFileRefused` | No |
 | The base commit is in neither clone | `BaseNotAvailable` | No |
 | The edits render another patch, or a file at the base has other bytes, or a path is no plain file | `PatchMismatch` | No |
@@ -171,9 +173,14 @@ After `NetworkError` and `TimedOut` the commit may be on the remote. That is saf
 ### Threat notes
 
 - **The repository's own CI may run on the push, before a person has read the code.** TaskPilot cannot prevent that. It refuses to edit the CI
-  files (`.github/`, `.gitlab/`, `.gitlab-ci.yml`, `bitbucket-pipelines.yml`, at any depth and in any case), but a workflow that already
+  files (`.github/`, `.gitlab/`, `.circleci/`, `.buildkite/`, `.woodpecker/`, `.gitlab-ci.yml`, `bitbucket-pipelines.yml`, `.travis.yml`,
+  `Jenkinsfile`, `azure-pipelines.yml`, `.drone.yml`, `.woodpecker.yml`, `appveyor.yml`, `.appveyor.yml`, at any depth and in any case), but a workflow that already
   exists can run a build script, a test or a package hook that the agent changed, with the secrets that the workflow gets. Use a protected
   environment or manual approval for branches of agents, and give their workflows no secrets.
+- **What an agent can still change:** `CODEOWNERS` outside `.github/` and `.gitlab/`, `.gitmodules`, build scripts, package manifests, Dockerfiles,
+  actions kept in other folders (`actions/x/action.yml`), and CI files under a name that the service was configured to read. Review them like
+  code that runs.
+- **The default branch of the remote** is known from the last sync. Protect it on the host as well.
 - **Injected text** in a task or a file can influence the change. It cannot choose the branch, the parent, the repository or the number of
   commits, and what is pushed is byte for byte the patch that the reviewer agent saw and that people can read.
 - **The token** is decrypted only after the host asked for it, goes only into the `Authorization` header for the linked host, and is in no

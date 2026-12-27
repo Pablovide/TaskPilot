@@ -23,8 +23,10 @@ public interface IRepositoryWriter
     /// </summary>
     /// <param name="request">The commit and its target.</param>
     /// <param name="saveCommit">
-    /// Must store the id before it returns (C4). Awaited once, after the commit exists and before anything is sent; when it throws,
-    /// nothing is pushed and the exception reaches the caller.
+    /// Must store the id before it returns (C4). Awaited once, after the commit exists and directly before the first request, while the
+    /// writer holds the lock of the link. The wait for that lock may be long, so this is the place to check again that the push is
+    /// still allowed (SA-3). It may throw: then nothing is sent, not even a question, and the exception reaches the caller unchanged.
+    /// It must not start or await a sync, a delete or another push of the same link, which wait for the same lock.
     /// </param>
     /// <param name="cancellationToken">Cancels the whole operation.</param>
     Task<Result<CommitSha>> PushAsync(

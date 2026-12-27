@@ -19,6 +19,8 @@ public sealed class CiFileRuleTests
     [InlineData(".gitlab/ci/build.yml")]
     [InlineData("deep/er/.GitLab-CI.yml")]
     [InlineData("bitbucket-pipelines.yml")]
+    [InlineData(".circleci/config.yml")]
+    [InlineData("Jenkinsfile")]
     public void CiFilesAreRefusedOnlyWithAgentPush(string path)
     {
         foreach (var (edit, file) in new[]
