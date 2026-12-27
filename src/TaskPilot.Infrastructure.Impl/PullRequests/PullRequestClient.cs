@@ -371,8 +371,9 @@ internal sealed partial class PullRequestClient(
 
             return (default, response.StatusCode switch
             {
-                HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => AgentDeliveryFailure.PullRequestPermissionDenied,
-                HttpStatusCode.NotFound => AgentDeliveryFailure.RepositoryNotFound,
+                // The push has just worked, so the repository exists: a host answers 404 when the token may not see its pull requests.
+                HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.NotFound
+                    => AgentDeliveryFailure.PullRequestPermissionDenied,
                 HttpStatusCode.Conflict or HttpStatusCode.UnprocessableEntity => AgentDeliveryFailure.PullRequestRejected,
                 _ when (int)response.StatusCode >= 500 => AgentDeliveryFailure.PullRequestUnavailable,
                 _ => AgentDeliveryFailure.PullRequestRejected,

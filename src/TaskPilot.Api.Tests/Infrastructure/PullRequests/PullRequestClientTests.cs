@@ -476,7 +476,7 @@ public sealed class PullRequestClientTests
     public static IEnumerable<object[]> StatusData() => Hosts.SelectMany(host => new[]
     {
         new object[] { host, 401, AgentDeliveryFailure.PullRequestPermissionDenied }, new object[] { host, 403, AgentDeliveryFailure.PullRequestPermissionDenied },
-        new object[] { host, 404, AgentDeliveryFailure.RepositoryNotFound }, new object[] { host, 409, AgentDeliveryFailure.PullRequestRejected },
+        new object[] { host, 404, AgentDeliveryFailure.PullRequestPermissionDenied }, new object[] { host, 409, AgentDeliveryFailure.PullRequestRejected },
         new object[] { host, 422, AgentDeliveryFailure.PullRequestRejected }, new object[] { host, 429, AgentDeliveryFailure.RateLimited },
         new object[] { host, 500, AgentDeliveryFailure.PullRequestUnavailable }, new object[] { host, 503, AgentDeliveryFailure.PullRequestUnavailable },
     });
