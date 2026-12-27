@@ -36,9 +36,9 @@ is a DECISION line below. Contract: `contract.md` (section 2 verbatim + C1-C14).
 |---|---|---|
 | 1 | Ground | done |
 | 2 | WS0; integrate; build + test | done: goldens alone in the first commit (66b2e21), test green there on the base production code; merged; Domain 2492, Api 934 + 32 opt-in skipped |
-| 3 | WS1, WS3, WS4; integrate | running |
-| 4 | Lead: ADR index, docs greps, parity | - |
-| 5 | WS5: suite on Minimal, Full specs | - |
+| 3 | WS1, WS3, WS4; integrate | done: Domain 2543, Api 934 + 32 opt-in skipped, stubs 33 + 22, web lint / typecheck / build green |
+| 4 | Lead: ADR index, docs greps, parity | done: 0123, 0124, 0128, 0129 marked amended; no doc says Full is unavailable; 69 operations |
+| 5 | WS5: suite on Minimal, Full specs | running |
 | 6 | Cross-review (max 2 cycles) | - |
 | 7 | Verification + final summary | - |
 
@@ -47,6 +47,9 @@ is a DECISION line below. Contract: `contract.md` (section 2 verbatim + C1-C14).
 | WS | Agent | Task | Dispatch | Worktree |
 |---|---|---|---|---|
 | 0 | Claude Code | task_027e1ed5f64b | ctx_9825e9152385 | full-pipeline-ws0 (done) |
+| 1 | Claude Code | task_02e2c15ac522 | ctx_2262bde7835e | full-pipeline-ws1 (done) |
+| 3 | Codex | task_eb8c14668f4f, follow-up task_9605161dc1f8 | ctx_ab197831a379, ctx_c1ba0b60855f | full-pipeline-ws3 (done) |
+| 4 | Claude Code | task_41b94e509188 | ctx_e5287a8423fb | full-pipeline-ws4 (done) |
 
 ## DECISION lines (lead)
 
@@ -56,3 +59,8 @@ is a DECISION line below. Contract: `contract.md` (section 2 verbatim + C1-C14).
 - DECISION D3 (compose): the lead added the two new token options to `docker-compose.yml` (lead-only file) before WS0, with the defaults of F5.
 - DECISION D4 (contract): C3 to C6 fix the section names, the exact life of the feedback, the resume checks and where the static line stands,
   because WS1, WS3 and WS4 work in parallel on them. Reasons in `contract.md`.
+- DECISION D5 (WS3 returned once): the first `pipeline-full-design` reviewer waited for a `review-feedback` section that no reviewer receives, so
+  a real run would have ended ReviewLoopLimit. It now reads the `diff` section only.
+- DECISION D6 (activity): `AgentRunFinished` gains `testCycles` for Full runs (found by WS4, built by WS1). Minimal entries do not change.
+- Watch: `ProcessRunnerTests.ProcessRunnerKillsTreeOnCancellation` failed now and then under load in the WS1 and WS4 worktrees; this batch does not
+  touch that code. Looked at in phase 6.
