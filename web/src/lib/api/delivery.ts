@@ -8,9 +8,9 @@ export const DELIVERY_POLL_MS = 2000;
 
 /**
  * DECISION: the server's staleness limit is configuration and is not on the wire. This is above the longest one it accepts
- * (3 pushes of 300 s, a sync of 1500 s, 60 s for the pull request, 120 s margin), so a retry offered here is never "in progress".
+ * (two operations of 600 s, a sync of 1500 s, 60 s for the pull request, 120 s margin), so a retry offered here is never "in progress".
  */
-export const DELIVERY_STALE_MS = 45 * 60_000;
+export const DELIVERY_STALE_MS = 50 * 60_000;
 
 // ---- Failure codes (C12): what happened and what the user can do next ----
 
