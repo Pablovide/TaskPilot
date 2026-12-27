@@ -39,9 +39,10 @@ test("live pipeline smoke (the outcome is an observation, not an assertion)", as
 
     const created = await apiCreateTask(request, sessions.ada, project.id, "Change the README greeting",
       "The README of the repository says 'Hello World!'. Change that greeting to 'Hello TaskPilot!' and change nothing else.");
-    let { task, etag } = await apiAssign(request, sessions.ada, created.task.id, created.etag, sessions.ada.userId,
+    // Assigned after the promotion: a move into ToDo removes the assignee (ADR 0158).
+    const moved = await apiMove(request, sessions.ada, created.task.id, created.etag, { to: "ToDo", score: 2 });
+    const { task, etag } = await apiAssign(request, sessions.ada, created.task.id, moved.etag, sessions.ada.userId,
       { workingBranch: "live/readme-greeting", contextNote: "Small sample task for the live smoke." });
-    ({ task, etag } = await apiMove(request, sessions.ada, task.id, etag, { to: "ToDo", score: 2 }));
 
     const started = Date.now();
     const handover = await request.put(`${API}/tasks/${task.id}/assignee`, {
