@@ -208,7 +208,9 @@ G10 Docs. ADRs of section 3; 0009 marked superseded; 0108, 0110, 0126, 0132, 013
 
 - **C1 (base).** PR #22 is merged: base = `main` @ 51fc462, tree identical to `feat/full-pipeline` @ 7643eef. ADRs 0164-0168 are free on every branch.
   The design doc named in the prompt (`docs/agent-git-delivery-design.md`) is not in the repository; section 2 is the only source.
-- **C2 (spike).** The plan (A, B or C) is fixed here after the spike.
+- **C2 (spike).** Plan A: LibGit2Sharp commits on the depth-1 clone, in a temporary object store with the clone as alternate, and pushes through a receive-pack transport of its
+  own (ADR 0165, `spike-report.md`). Plans B and C were not needed. Commit dates are converted to UTC, because the offset changes the id. A refused ref is only visible
+  through `OnPushStatusError`; the writer then reads the head again: moved = Conflict, unmoved = `PushRejected`.
 - **C3 (aggregate, G1).** `AgentDelivery` is an aggregate of its own: a run is final when it succeeds, and the delivery needs its own concurrency token. One row per run
   (unique index on the run). It raises `AgentDeliveryStatusChanged`.
 - **C4 (frozen data, G4).** A task title can change between two attempts, and that would change the commit id. So the delivery stores the commit subject

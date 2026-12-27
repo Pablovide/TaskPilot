@@ -34,7 +34,7 @@ Lead: Claude Code. Contract: `contract.md`. Rules: `shared-rules.md`. Resume: `/
 | # | Phase | State |
 |---|---|---|
 | 1 | Ground | done |
-| 2 | Spike; plan fixed; WS0; integrate; migration on an empty and an existing volume | spike running |
+| 2 | Spike; plan fixed; WS0; integrate; migration on an empty and an existing volume | spike done (plan A works); WS0 running |
 | 3 | WS1-WS4; integrate | |
 | 4 | Lead: ADR index, docs greps, parity, both profiles | |
 | 5 | WS5: suite with push off, delivery specs | |
@@ -45,7 +45,11 @@ Lead: Claude Code. Contract: `contract.md`. Rules: `shared-rules.md`. Resume: `/
 
 | WS | Agent | Task | Dispatch | Worktree |
 |---|---|---|---|---|
+| S | Claude Code | task_e05dc8410448 | ctx_e6c77454d7fe | git-delivery-spike (done) |
 
 ## DECISION lines (lead)
 
 - DECISION D1 (baseline): not run again; same tree as the one verified today. Rejected: 20 minutes for an identical result.
+- DECISION D2 (contract): C3 to C13 settle what section 2 leaves open and WS1-WS4 build in parallel: own aggregate, frozen subject and saved commit id, sync after push, scope and
+  ways out of the pre-checks, attempts, failure codes, pull request idempotency, CI paths. Reasons in `contract.md`.
+- DECISION D3 (spike): plan A, on evidence from `git http-backend` over HTTPS on Windows and Linux. A push to a real host stays unproved until Pablo's live test.
