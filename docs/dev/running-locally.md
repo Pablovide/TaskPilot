@@ -51,7 +51,7 @@ services:
 
 If Ollama is stopped or unreachable, the API and worker continue running. `TestAiProvider` reports the connection failure; application startup does not depend on Ollama.
 
-The agent pipeline (tasks 3.7/3.8: hand a ToDo or Doing task to the AI Agent) needs a configured provider and a project repository that has synced successfully; it produces a downloadable patch and never writes to Git. Its settings are `Agents__Pipeline__*` and `Agents__Memory__Share` (commented in `.env.example` with their defaults; compose passes them to the Worker, and `Agents__Pipeline__Profile` to the API too).
+The agent pipeline (tasks 3.7/3.8: hand a ToDo or Doing task to the AI Agent) needs a configured provider and a project repository that has synced successfully; it produces a downloadable patch, and pushes it only when the repository link allows agents to push (see *Git repositories*). Its settings are `Agents__Pipeline__*` and `Agents__Memory__Share` (commented in `.env.example` with their defaults; compose passes them to the Worker, and `Agents__Pipeline__Profile` to the API too).
 
 #### Pipeline profile: Minimal or Full
 
@@ -172,6 +172,38 @@ docker volume rm <compose-project>_repos
 The database link remains; the next sync will create the clone again. Avoid `docker compose down -v` when you want to preserve
 the database, broker, attachments, or Ollama data.
 
+### Live delivery test
+
+One opt-in test pushes to a **real** repository and opens a real pull request there. It is skipped unless both variables are
+set, and neither CI nor the normal test run sets them:
+
+- `TASKPILOT_GIT_LIVE_REPO`: the HTTPS address, for example `https://github.com/<owner>/<repository>`. Use a repository made for
+  this. Its CI can run on the push.
+- `TASKPILOT_GIT_LIVE_TOKEN`: a token for that repository only, with the permissions of the list above. Set it in your shell,
+  never in a file of the repository.
+- `TASKPILOT_GIT_LIVE_DEFAULT_BRANCH` (optional): the branch the pull request goes to; `main` when unset. It must have a commit.
+
+```bash
+cd src
+read -rs TASKPILOT_GIT_LIVE_TOKEN && export TASKPILOT_GIT_LIVE_TOKEN   # paste the token, then Enter: it stays out of the history
+export TASKPILOT_GIT_LIVE_REPO=https://github.com/<owner>/<repository>
+dotnet test TaskPilot.slnx -c Release --filter Category=LiveGitDelivery --logger "console;verbosity=detailed"
+unset TASKPILOT_GIT_LIVE_TOKEN TASKPILOT_GIT_LIVE_REPO
+```
+
+Run it once per host: only the address and the token change (`https://gitlab.com/<group>/<project>`,
+`https://bitbucket.org/<workspace>/<repository>`). It creates a branch `taskpilot-live/<date>-<random>` with one new file of the
+same name, opens a pull request, asks for it a second time to check that no second one is opened (this can add a comment), and
+prints the branch, the commit and the address of the pull request. It never writes to another branch and never merges.
+
+It does not clean up, so that you can look at the result. Afterwards close the pull request without merging and delete the branch:
+
+- **GitHub:** **Close pull request**, then **Delete branch** on the same page.
+- **GitLab:** **Close merge request**, then delete the branch under **Code**, **Branches**.
+- **Bitbucket:** **Decline**, then delete the branch under **Branches**.
+
+If the test failed after the push there is only the branch to delete; its name is in the output. Revoke the token when you are done.
+
 ## Attachment files
 
 Uploaded task attachments are stored as files, not in the database (ADR 0087). Under Compose they live on the named volume `attachments` (Docker names it `<project>_attachments`), mounted at `/var/lib/taskpilot/attachments` in the `api` service only; the path is the `Attachments__RootPath` setting. Files are stored as `{projectId}/{taskId}/{attachmentId}` with no file extension, and the original name is kept only in the database. The size limit is `Attachments__MaxSizeBytes` (default 10485760, 10 MiB).
@@ -253,3 +285,14 @@ E2E_MEMBER_PASSWORD="<Seed__DemoPassword from .env>" npx playwright test
 - The specs create their own users, teams and projects with unique names and never change the seeded accounts. There is no delete operation, so test data accumulates until `docker compose down -v`.
 - Live pipeline smoke (opt-in, tasks 3.7/3.8): with the stack started with `--profile ai`, run `E2E_PIPELINE_LIVE=1 OLLAMA_MODEL=qwen2.5:3b npx playwright test e2e/pipeline-live.spec.ts`. It hands one small README task (octocat/Hello-World, needs outbound HTTPS) to the agent with the real model and writes its observations to `web/test-results/pipeline-live.json`; only infrastructure failures fail it. `E2E_ANALYST_LIVE=1` does the same for the analyst (`analyst-live.spec.ts`).
 - The repository specs (`api-repository.spec.ts`, `project-settings.spec.ts`) link https://github.com/octocat/Hello-World and need outbound HTTPS to github.com from the worker. The address-filter cases are opt-in: `docker compose -f docker-compose.yml -f docker-compose.e2e-git.yml up -d --wait api worker`, run with `E2E_GIT_FILTER=1`, then restore the default allow-list with `docker compose -f docker-compose.yml up -d --wait api worker`. Their screenshots go to `docs/orchestration/git-repositories/screens/`.
+- **Git delivery** (`api-delivery.spec.ts`, `delivery-ui.spec.ts`, opt-in): agents push to a simulated Git host that also imitates the pull request APIs, so nothing leaves the machine ([README](../../web/e2e/fixtures/git-host/README.md)). The specs skip without `E2E_DELIVERY=1`. They stop, kill and start the Worker and read the database and the broker through `docker compose`, so run them alone and from the machine of the stack. Run the rest of the suite first, then recreate the API and the Worker with the override:
+
+  ```bash
+  F="-f docker-compose.yml -f docker-compose.e2e.yml -f docker-compose.e2e-delivery.yml"
+  RateLimiting__Login__PermitLimit=200 RateLimiting__Refresh__PermitLimit=600 docker compose $F up -d --wait git-host
+  RateLimiting__Login__PermitLimit=200 RateLimiting__Refresh__PermitLimit=600 docker compose $F up -d --no-deps --force-recreate --wait api worker
+  cd web
+  E2E_DELIVERY=1 E2E_MEMBER_PASSWORD="<Seed__DemoPassword from .env>" npx playwright test e2e/api-delivery.spec.ts e2e/delivery-ui.spec.ts
+  ```
+
+  Add `-f docker-compose.e2e-full.yml` and `E2E_PIPELINE_FULL=1` for deliveries of Full runs. The Git host makes a new certificate authority at every start, so recreate the API and the Worker after it. Their screenshots go to `docs/orchestration/git-delivery/screens/`. Remove the volume of the certificate with `docker compose $F down -v`, which also removes the data of the stack.
