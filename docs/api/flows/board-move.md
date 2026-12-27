@@ -1,6 +1,6 @@
 # Flow: board move
 
-Operations: `GetBoard`, `MoveTask`, `PromoteTask`, `UpdateTask` (tasks module). Rules: T-04..T-11, T-30, T-34; ADR 0017, 0038, 0039, 0069, 0135, 0158.
+Operations: `GetBoard`, `MoveTask`, `PromoteTask`, `UpdateTask` (tasks module). Rules: T-04..T-11, T-30, T-34; ADR 0017, 0038, 0039, 0069, 0135, 0158, 0160.
 
 ## Dragging a card between columns
 
@@ -56,6 +56,8 @@ answers 409 `Tasks.AgentRunActive` (ADR 0135).
 
 Every move into Backlog or ToDo removes the assignee (ADR 0158); the 200 body has `assignee` null. The working branch, score, block and
 reassignment history stay. The client can clear the assignee on the card at once and roll it back on an error.
+
+A move to Done also queues a sync of the project's repository, if it has one and no sync is pending (ADR 0160). The answer is the same.
 
 ```mermaid
 sequenceDiagram

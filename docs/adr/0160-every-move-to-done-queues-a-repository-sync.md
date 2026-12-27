@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-27
+- Amends: [0127](0127-agent-handover-service.md) (the repository check of the hand-over; the retry of ADR 0141 uses the same one)
 - Relates to: [0103](0103-repository-link-rules-and-sync-state.md), [0104](0104-repository-sync-queue-and-messages.md),
   [0159](0159-post-commit-messages-of-in-process-handlers.md)
 
@@ -30,8 +31,13 @@ the task move's save.
 - If saving the task and project link returns `Concurrency.PreconditionFailed`, `MoveAsync` discards and retries the full guarded
   move up to three attempts with the same expected task version. A task whose version changed still gets 412 at the guard. If all
   three saves conflict, the move returns 412 rather than the append-only 409.
+- The hand-over and the retry need one successful sync of the link (`HasSuccessfulSync`), not a last sync in state Succeeded. With the
+  old check, closing any task refused both for every other task of the project until the sync ended, and after a failed sync until a
+  later one succeeded. The analyst and the pipeline already used `HasSuccessfulSync`, and the clone of the last success stays readable.
 
 ## Options considered
+
+- Keep the strict check of the hand-over and the retry: rejected because a sync the user did not ask for would block agent work.
 
 - Save the link in a separate unit of work after the task move: rejected because the task could commit Done while the sync queue
   write fails, splitting one requested operation into two outcomes.
@@ -46,6 +52,11 @@ the task move's save.
 
 - A lost broker message leaves the link Queued. The stale rule makes the next Done move or explicit sync request eligible to queue
   it again.
+- A Done move that finds the link Syncing is coalesced even if that sync has already fetched. Work merged after the fetch arrives with
+  the next Done move or "Sync now".
+- The move is saved on the request token. If the client disconnects while the database commits, the link can stay Queued without a
+  message until it is stale (ADR 0159 accepts this); agent work continues on the last successful sync meanwhile.
+- An agent run can start on a clone that is one sync behind.
 - Done moves have no new HTTP rate limit and may take up to the collector's existing publish bound after the commit. Broker failure
   does not change the result of the move.
 - The activity timeline does not yet show that the sync was requested because the corresponding activity type is blocked by C2.

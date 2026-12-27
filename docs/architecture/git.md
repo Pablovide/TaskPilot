@@ -57,6 +57,9 @@ finished has usually been merged, so the agents should read it. The in-process h
   the project settings show it.
 - The move never fails because of the sync. If the message is lost, the link stays Queued until it is stale; then the next task
   moved to Done or the next "Sync now" queues it again.
+- A sync that is already fetching may miss a merge made after the fetch; the next Done move or "Sync now" brings it.
+- Agent work does not wait for this sync: the hand-over and the retry need one earlier successful sync of the link, not a finished last
+  one (ADR 0160).
 - Reopening a task (Done to ToDo or Backlog) queues nothing.
 
 ## Security and bounds

@@ -244,6 +244,19 @@ public class TaskCommandsTests
         Assert.Equal(TaskStatus.Review, task.Status);
     }
 
+    [Fact]
+    public async Task MoveRetryNeverAdoptsATaskVersionWrittenByAnother()
+    {
+        var task = AddTask(TaskStatus.Review);
+        _unitOfWork.FailNextSaves = 1;
+        _unitOfWork.OnDiscard = () => _unitOfWork.SetVersion(task, 2);
+
+        var result = await _commands.MoveAsync(task.Id, 1, new MoveTaskInput(TaskStatus.Done, null, null), _user, Now);
+
+        AssertFailed(ConcurrencyErrors.PreconditionFailed, result);
+        Assert.Equal(1, _unitOfWork.SaveAttempts);
+    }
+
     // ----- CreateTask -----
 
     [Fact]

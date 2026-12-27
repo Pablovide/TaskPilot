@@ -598,8 +598,12 @@ test.describe("post-3.8 pure helpers (F1, F4)", () => {
     expect(retryDisabledReason(run, task, user, { ...ctx, runs: [{ id: "r2", status: "Running" }, run] })).toBe("An agent run is already active on this task.");
     expect(retryDisabledReason(run, { ...task, assignee: null }, user, ctx)).toBe("The task is no longer assigned to the AI Agent.");
     expect(retryDisabledReason(run, task, user, { ...ctx, providerMissing: true })).toContain("No AI provider is configured.");
-    for (const repo of [null, { ...repository, lastSyncedAt: null }, { ...repository, syncStatus: "Failed" as const }, { ...repository, syncStatus: "Syncing" as const }]) {
+    for (const repo of [null, { ...repository, lastSyncedAt: null }]) {
       expect(retryDisabledReason(run, task, user, { ...ctx, repository: repo })).toBe("The project needs a linked repository with a successful sync.");
+    }
+    // A later sync that is pending or failed does not count: every move to Done queues one (ADR 0160).
+    for (const syncStatus of ["Queued", "Syncing", "Failed"] as const) {
+      expect(retryDisabledReason(run, task, user, { ...ctx, repository: { ...repository, syncStatus } })).toBeNull();
     }
     for (const status of ["Backlog", "Done"] as const) {
       expect(retryDisabledReason(run, { ...task, status }, user, ctx)).toBe("Only a task in ToDo, Doing or Review can be retried.");

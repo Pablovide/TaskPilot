@@ -6,6 +6,7 @@ using TaskPilot.Domain.Common.Ids;
 using TaskPilot.Domain.Common.Results;
 using TaskPilot.Domain.Common.ValueObjects;
 using TaskPilot.Domain.Projects;
+using TaskPilot.Domain.Projects.Projects;
 using TaskPilot.Domain.Projects.Access;
 using TaskPilot.Domain.Tasks;
 using TaskPilot.Domain.Tasks.Commands;
@@ -68,11 +69,32 @@ public sealed class AgentHandoverServiceTests
     public async Task HandoverRepositoryNotSynced409()
     {
         var f = new HandoverFixture();
-        // A new sync is queued: the link no longer reports a succeeded sync (C13 reads the project's link, not the clone).
+        // The link is queued for its first sync (C13 reads the project's link, not the clone).
+        f.RelinkWithoutSync();
         f.Project.MarkSyncQueued(f.Project.RepositoryLink!.Id, HandoverFixture.Now);
 
         AssertFails(ProjectErrors.RepositoryNotSynced, await f.AssignAsync(HandoverFixture.ToAgent()));
         AssertNothingWritten(f);
+    }
+
+    // Closing any task of the project queues a sync (ADR 0160): it must not stop the hand-over of the others.
+    [Theory]
+    [InlineData(SyncStatus.Queued)]
+    [InlineData(SyncStatus.Syncing)]
+    [InlineData(SyncStatus.Failed)]
+    public async Task HandoverIsAllowedWhileALaterSyncIsPendingOrFailed(SyncStatus later)
+    {
+        var f = new HandoverFixture();
+        var link = f.Project.RepositoryLink!;
+        f.Project.MarkSyncQueued(link.Id, HandoverFixture.Now);
+        if (later != SyncStatus.Queued) f.Project.MarkSyncStarted(link.Id, HandoverFixture.Now);
+        if (later == SyncStatus.Failed) f.Project.RecordSyncFailed(link.Id, RepositorySyncFailure.NetworkError, HandoverFixture.Now);
+        Assert.Equal(later, link.SyncStatus);
+
+        var result = await f.AssignAsync(HandoverFixture.ToAgent());
+
+        Assert.True(result.IsSuccess, result.IsFailure ? result.Error.Code : null);
+        Assert.NotNull(result.Value.Run);
     }
 
     [Theory]
@@ -128,6 +150,7 @@ public sealed class AgentHandoverServiceTests
         var f = new HandoverFixture(TaskStatus.Review);
         f.Task.FlagBlocked("waiting", f.User.Actor, HandoverFixture.Now);
         f.AddActiveRun();
+        f.RelinkWithoutSync();
         f.Project.MarkSyncQueued(f.Project.RepositoryLink!.Id, HandoverFixture.Now);
         f.Providers.Stored = null;
         f.Project.Archive();

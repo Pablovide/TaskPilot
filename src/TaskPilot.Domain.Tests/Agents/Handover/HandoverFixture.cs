@@ -114,11 +114,21 @@ internal sealed class HandoverFixture
 
     public void LinkSyncedRepository()
     {
-        TaskTestData.AssertSuccess(Project.LinkRepository(
-            RepositoryUrl.Create("https://github.com/octocat/Hello-World.git").Value, BranchName.Create("main").Value, null, Role.Admin, []));
+        LinkRepository();
         Project.MarkSyncQueued(Project.RepositoryLink!.Id, Now);
         CompleteSync();
     }
+
+    /// <summary>Replaces the synced link with a new one that no sync has reached yet.</summary>
+    public void RelinkWithoutSync()
+    {
+        TaskTestData.AssertSuccess(Project.UnlinkRepository(Role.Admin, []));
+        LinkRepository();
+    }
+
+    private void LinkRepository() =>
+        TaskTestData.AssertSuccess(Project.LinkRepository(
+            RepositoryUrl.Create("https://github.com/octocat/Hello-World.git").Value, BranchName.Create("main").Value, null, Role.Admin, []));
 
     /// <summary>Runs the queued sync of the link to success (Syncing, then Succeeded with a head commit).</summary>
     public void CompleteSync()

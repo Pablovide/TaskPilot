@@ -104,8 +104,9 @@ public sealed class AgentHandoverService(
             return Result.Failure<AssignTaskResult>(AgentErrors.ProviderNotConfiguredConflict);
         }
 
-        // C13: read from the project's link (not the clone): the last sync succeeded and a sync time is recorded.
-        if (project.RepositoryLink is not { SyncStatus: SyncStatus.Succeeded, LastSyncedAt: not null })
+        // C13: read from the project's link (not the clone): one sync has succeeded. The state of a later sync does not count,
+        // because every move to Done queues one (ADR 0160) and the clone of the last success stays readable.
+        if (project.RepositoryLink is not { HasSuccessfulSync: true })
         {
             return Result.Failure<AssignTaskResult>(ProjectErrors.RepositoryNotSynced);
         }

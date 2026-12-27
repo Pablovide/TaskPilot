@@ -1812,6 +1812,9 @@ paths:
         status. The working branch, score, block and reassignment history stay. All other moves keep the assignee. `ToDo->Doing`
         needs an assignee, so assign the task (`AssignTask`) before starting it again.
 
+        A move to Done in a project with a linked repository also queues a sync of it, unless one is already pending (ADR 0160).
+        The move never fails because of the sync.
+
         A task with a Queued or Running agent run of any kind cannot be moved: 409 `Tasks.AgentRunActive` ("Cancel the agent run
         first"), checked after `Projects.Archived` and before the domain rules.
 
@@ -2062,7 +2065,7 @@ paths:
 
         Precedence (C13): 404 (no access) -> 428/412 (`If-Match`) -> 400 (request validation) -> 409 pre-checks of a hand-over to
         the agent, in this order: `Projects.Archived`, `Agents.ProviderNotConfigured`, `Projects.RepositoryNotSynced` (the project's
-        repository link has a successful sync), `Tasks.AgentHandoverNotAllowed` (the task must be in ToDo or Doing: refine and
+        repository link has had a successful sync; a later one may be pending or failed), `Tasks.AgentHandoverNotAllowed` (the task must be in ToDo or Doing: refine and
         promote a Backlog task first, move a Review task back to Doing for rework, Done is closed), `Tasks.Blocked`,
         `Agents.RunAlreadyActive` (also the answer to a queue-time race) -> domain (`Tasks.SameAssignee`, `Tasks.TaskClosed`,
         `Tasks.WorkingBranchRequired`, ...). Agent -> human: `Tasks.AgentRunActive` after the 400s.
