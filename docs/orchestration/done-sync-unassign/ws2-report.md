@@ -1,6 +1,6 @@
 # WS2 report - Fixed shell, optimistic unassign, E2E
 
-State: parts A and B done. **Part C is open**: it needs the stack rebuilt with WS0 and WS1.
+State: parts A, B and C done, on the stack rebuilt with WS0 and WS1. The whole suite is green, with the reruns listed below.
 
 ## Summary
 
@@ -31,7 +31,9 @@ Fix: `relative` on `main` (and on the sidebar, which had the same latent gap); s
 
 `web/src/app/(app)/layout.tsx`, `components/shell/Sidebar.tsx`, `components/board/Board.tsx`, `components/board/ScoreDialog.tsx`,
 `lib/board/cache.ts`; `web/e2e/shell-scroll.spec.ts` (new), `board.spec.ts`, `logic.spec.ts`; `docs/design/components.md`;
-`screens/task-detail-scrolled.png`.
+`screens/task-detail-scrolled.png`, `screens/card-unassigned.png`.
+
+Part C: `web/e2e/api-done-sync-unassign.spec.ts` (new), `support.ts`, and the adapted specs listed below.
 
 ## Decisions covered
 
@@ -46,9 +48,54 @@ S5, S2 (web), C2 (no timeline line), C10, C11. ADR 0161 is not used: no document
 - `board.spec.ts`: dragging an assigned card to ToDo shows Unassigned at once and after reload; a failed move puts the assignee back;
   dragging the unassigned card to Doing opens the assign dialog; score dialog says the assignee will be removed.
 
-Existing assertions changed so far: none.
+- `api-done-sync-unassign.spec.ts` (8, suite group 1): Review to Done queues a sync that succeeds; two quick Done moves produce one sync;
+  reopening a Done task queues no sync; Done without a repository works and syncs nothing; every move into Backlog or ToDo unassigns the
+  task (8 pairs, branch and hand-over history kept); the analyst's promotion to ToDo unassigns the task; missing context hands the task
+  back to the delegator; a run cannot be retried after a person moved the agent's task back (409 `Tasks.AgentNotAssigned`).
+- `agent-handover-ui.spec.ts`: retry is disabled with its reason once a person moved the agent's task back to ToDo (the Retry check).
 
-## Verification
+## Existing specs changed
+
+An assignee given in Backlog no longer survives the promotion, so these assign after the move to ToDo:
+
+| Spec | Change |
+|---|---|
+| `api-kanban` "full lifecycle" | Expects no assignee after ToDo, assigns again, then expects Ada in Doing, Review and Done |
+| `api-kanban` "every new move pair succeeds" | Expects `assignee: null` instead of Ada |
+| `api-kanban` `taskIn`, "invalid transitions...", "blocked task: forward move 409..." | Setup order only |
+| `api-pipeline` `readyTask`, `agent-handover-ui` `seed`, `api-ai-claude-code` pipeline pass, `pipeline-live` | Setup order only (`pipeline-live` is opt-in and was NOT RUN) |
+| `support.ts` `dragCard` | Waits until the drop animation of the previous drag is over (below) |
+
+`api-analyst`, `screens`, `api-attachments-links` and `task-detail-edit` needed no change.
+
+## Verification, part C
+
+The suite ran on :3000 in the groups of `lead-notes.md`, in parallel, `smoke` last and alone. Final code:
+
+| Group | Result |
+|---|---|
+| 1, with `api-done-sync-unassign` and `shell-scroll` | 132 passed, 30 skipped (opt-in AI, live and address-filter cases) |
+| 2 | 33 passed |
+| 3 without `smoke` | 183 passed, 1 skipped |
+| `smoke`, alone | 3 passed, 1 failed; 4 passed after the clean-up below |
+| `npm run lint`, `npm run typecheck` | exit 0 |
+
+Every failure on the way:
+
+| Failure | Cause | Rerun |
+|---|---|---|
+| `api-kanban` "invalid transitions...", "blocked task: forward move..." | Setup assigned before ToDo | Fixed, 13 of 13 |
+| `board` "keyboard drag into an empty column" (ended on `/login`) | Logout in `smoke` (below) | 3 of 3, then 8 of 8 |
+| `board` "create a task...", "dragging the unassigned card to Doing..." | The second of two chained drags did not start: the overlay of the first drop covers the card for 250 ms | Also failed alone (1 of 3 and 1 of 1); after the `dragCard` fix 8 of 8 each |
+| `board` "...shows Unassigned at once and after reload" | My test reloaded before the navigation back had ended | Fixed, 8 of 8 |
+| `smoke` "sign in, browse projects..." (2 blocked cards, not 1) | The failed `api-kanban` run left TP-37 blocked in the seeded project; I unblocked it | 4 of 4 |
+
+**Suite rule found.** A logout ends every session of the user (`AuthService.LogoutAsync`, a recorded decision). `smoke` logs the
+administrator out, and the UI specs of the other groups use the same account, so running it beside them sends one of them to `/login`
+now and then. Confirmed with two sessions of one user: logout of the first, then refresh of the second answers 401. It also explains
+the `/login` failure of part A. Run `smoke` alone.
+
+## Verification, parts A and B (before the rebuild)
 
 Web build of this worktree on :3102 against the running api, which predates WS0.
 
@@ -65,15 +112,15 @@ Web build of this worktree on :3102 against the running api, which predates WS0.
 The three failures:
 
 - "...shows Unassigned at once and after reload" and "dragging the unassigned card to Doing...": the old api keeps the assignee. The first
-  one passed its optimistic part. **Both are unproven until the stack is rebuilt.**
+  one passed its optimistic part. Both pass on the rebuilt stack.
 - "reordering inside a column persists after a reload": the reload ended on `/login`. 5 of 5 passed when repeated alone. One base-code
   run (:3000) of the activity link test timed out at the same time, because the task page did not show its sections; it had failed on
-  the document height in the run before. Three suites were running in parallel. The cause was not found.
+  the document height in the run before. Three suites were running in parallel. Cause found in part C: the logout in `smoke`.
 
 Side effects: dnd, the Move menu and status messages are covered by `board.spec.ts`, `/login` by `smoke.spec.ts`; the side panel still
 scrolls with the content. Retry on a task the agent lost: `retryDisabledReason` already answers "The task is no longer assigned to the
-AI Agent." and its existing logic case passes; not yet seen in the browser.
-NOT RUN: `dotnet` build and tests (no backend file touched), suite group 1 except `shell-scroll`, a mobile browser for `dvh`.
+AI Agent."; part C checks it in the browser.
+NOT RUN: `dotnet` build and tests (no backend file touched), the opt-in live specs, a mobile browser for `dvh`.
 
 ## DECISION items
 
@@ -82,13 +129,14 @@ NOT RUN: `dotnet` build and tests (no backend file touched), suite group 1 excep
 3. The shell spec runs a real stub pipeline for its diff and skips the task tests without outbound network, like the other pipeline specs.
 4. The dialog sentence is part of the dialog description, so screen readers announce it when the dialog opens.
 5. The task side panel is not made a second fixed column; it was not one.
+6. "One sync" is counted in the Worker log, two messages handled for the project (the link and one for both moves), as C12 allows.
+7. The chained-drag failure is fixed in the test helper, not in the product: a person cannot start a second drag within 250 ms.
 
-## Open: part C
+## Defects
 
-- `api-done-sync-unassign.spec.ts`, `card-unassigned.png` (written by the board test), the whole suite, the Retry check in the browser.
-- Existing specs that assign before the move to ToDo and will lose that assignee: `agent-handover-ui` (`seed`), `api-pipeline`
-  (`readyTask` and two tests), `pipeline-live`; `api-kanban`, `api-analyst` and `screens` are still to be checked.
+No product defect found in part C. Cosmetic, there before this batch: with many projects the sidebar entries shrink a little before
+the project list starts to scroll.
 
 ## Requests outside owned files
 
-None.
+- `lead-notes.md` (lead): move `smoke` out of group 3 and run it alone; add `api-done-sync-unassign` and `shell-scroll` to group 1.
