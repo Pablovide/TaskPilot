@@ -1,5 +1,6 @@
 using System.Globalization;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using TaskPilot.Domain.Agents.Deliveries;
 using TaskPilot.Domain.Agents.Runs;
 using TaskPilot.Domain.Agents.Runtime;
 using TaskPilot.Domain.Common.Messaging;
@@ -12,7 +13,7 @@ namespace TaskPilot.Worker;
 /// (<c>Agents__RunTimeoutSeconds</c>, <c>Agents__HeartbeatSeconds</c>, <c>Agents__CancellationPollSeconds</c>,
 /// <c>Agents__ProviderRetryDelaysSeconds</c> (comma separated, e.g. <c>2,8</c>), <c>Agents__Sweep__IntervalSeconds</c>,
 /// <c>Agents__Sweep__QueuedOlderThanSeconds</c>, <c>Agents__Sweep__HeartbeatTimeoutSeconds</c>, <c>Agents__Analyst__*</c>, <c>Agents__Pipeline__*</c>, <c>Agents__Memory__Share</c>),
-/// registers the runtime and the sweeper (the <c>IAgentRunLog</c> adapter comes from AddInfrastructure). An invalid value stops the Worker at start-up with every problem listed.
+/// registers the runtime, the sweeper and the deliveries (the <c>IAgentRunLog</c> adapter comes from AddInfrastructure). An invalid value stops the Worker at start-up with every problem listed.
 /// </summary>
 public static class AgentWorkerServiceCollectionExtensions
 {
@@ -48,6 +49,10 @@ public static class AgentWorkerServiceCollectionExtensions
         services.AddAgentRuntime();
         services.AddRepositoryFileReader();
         services.AddHostedService<AgentRunSweeper>();
+        // ADR 0168: deliveries. The writer, the change builder and the pull request client come from their own modules.
+        services.AddAgentDeliveryWorker();
+        services.AddHostedService<AgentDeliveryConsumer>();
+        services.AddHostedService<AgentDeliverySweeper>();
         return services;
     }
 

@@ -62,6 +62,11 @@ public sealed class RabbitMqConnection(IOptions<RabbitMqOptions> options) : IAsy
         await channel.QueueDeclareAsync(RepositoryMessaging.Queue, durable: true, exclusive: false, autoDelete: false,
             arguments: new Dictionary<string, object?> { ["x-dead-letter-exchange"] = RepositoryMessaging.Exchange + ".dlx", ["x-dead-letter-routing-key"] = RepositoryMessaging.RoutingKey }, cancellationToken: cancellationToken);
         await channel.QueueBindAsync(RepositoryMessaging.Queue, RepositoryMessaging.Exchange, RepositoryMessaging.RoutingKey, cancellationToken: cancellationToken);
+        await channel.QueueDeclareAsync(AgentDeliveryMessaging.DeadLetterQueue, durable: true, exclusive: false, autoDelete: false, cancellationToken: cancellationToken);
+        await channel.QueueBindAsync(AgentDeliveryMessaging.DeadLetterQueue, AgentDeliveryMessaging.Exchange + ".dlx", AgentDeliveryMessaging.RoutingKey, cancellationToken: cancellationToken);
+        await channel.QueueDeclareAsync(AgentDeliveryMessaging.Queue, durable: true, exclusive: false, autoDelete: false,
+            arguments: new Dictionary<string, object?> { ["x-dead-letter-exchange"] = AgentDeliveryMessaging.Exchange + ".dlx", ["x-dead-letter-routing-key"] = AgentDeliveryMessaging.RoutingKey }, cancellationToken: cancellationToken);
+        await channel.QueueBindAsync(AgentDeliveryMessaging.Queue, AgentDeliveryMessaging.Exchange, AgentDeliveryMessaging.RoutingKey, cancellationToken: cancellationToken);
     }
 
     /// <summary>

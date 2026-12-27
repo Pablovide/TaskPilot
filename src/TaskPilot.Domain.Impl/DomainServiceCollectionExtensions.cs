@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using TaskPilot.Domain.Agents.Choreography;
+using TaskPilot.Domain.Agents.Deliveries;
 using TaskPilot.Domain.Agents.Handover;
 using TaskPilot.Domain.Agents.Memory;
 using TaskPilot.Domain.Agents.Providers;
@@ -55,6 +56,7 @@ public static class DomainServiceCollectionExtensions
         // Tasks 3.7/3.8 (WS1): the hand-over port of AssignTask (C12), the task memory provider (C17) and the follow-up note of
         // the choreography handlers (C16).
         services.AddAgentHandover();
+        services.AddAgentDeliveries();
         services.AddTaskMemory();
         services.AddAgentChoreography();
         services.AddScoped<TaskSummaryCommands>();
