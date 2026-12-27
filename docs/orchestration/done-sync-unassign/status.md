@@ -51,12 +51,8 @@ every open point is a DECISION line below. Contract: `contract.md` (section 2 ve
 
 ## BLOCKED
 
-- **Activity types `Unassigned` and `RepositorySyncRequested` (S1, S2, S3, part of S4).** Reason: `CK_ActivityEntries_Type` allows only
-  the values 0..20 and is generated from the enum, so a new value needs a migration, a new snapshot and a new `db/init/010-schema.sql`.
-  Section 0 forbids all three and asks for this record. `feat/postgres`, which the feature was to wait for, is already merged, so
-  only Pablo's go-ahead for one migration is missing. Not built: the two enum values, their handlers, API values, activity.md rows,
-  timeline lines, their tests and the timeline screenshot. Until then a move still writes its `StatusChanged` line, but the timeline
-  does not name the person who was unassigned nor say that a sync was requested.
+Nothing is left. The activity types `Unassigned` and `RepositorySyncRequested` were blocked, because they need a migration that section 0
+forbade. Pablo allowed it on 2026-12-27, after the batch was closed. See "Follow-up" at the end.
 
 ## DECISION lines (lead)
 
@@ -122,7 +118,7 @@ every open point is a DECISION line below. Contract: `contract.md` (section 2 ve
 
 ## Final summary
 
-**State:** everything in the contract is built except the two activity types (see BLOCKED). `feat/done-sync-unassign` is neither pushed nor merged.
+**State when the batch closed:** everything in the contract was built except the two activity types (see Follow-up).
 
 **What changed**
 - S1: every move into Done in a project with a repository link queues one sync, in the unit of work of the move; the message leaves after the
@@ -160,7 +156,17 @@ expected.
 **Known limits:** a run still fails if two syncs both move branches while it works (Retry helps); a client that disconnects during the commit
 can delay that sync until the link is stale. The fixes of D12 and L3 were made after the last review cycle and are covered by tests only.
 
-**Left for Pablo:** review and merge; allow one migration for `Unassigned` and `RepositorySyncRequested`. The local `.env` needs
+**Left for Pablo:** review and merge. The local `.env` needs
 `POSTGRES_PASSWORD`. The worker branches and worktrees `Pablovide/done-sync-*` can be removed after the merge.
 
 **Docker:** `docker compose down -v` done. The old `taskpilot-sql-data` and `taskpilot-ollama-data` volumes were not touched.
+
+## Follow-up: timeline entries (2026-12-27, allowed by Pablo)
+
+- Migration `ActivityTypeUnassignedAndSyncRequested` widens `CK_ActivityEntries_Type` to 0..22; `db/init/010-schema.sql` regenerated. Checked on
+  a database with the old schema and a stored entry: the script applies, applies again without effect, and keeps the entry.
+- `Unassigned` and `RepositorySyncRequested` are written, served and shown (ADR 0161). Entries of one move have a fixed order.
+- C2 of `contract.md` no longer applies.
+- Tests: Domain 2465 passed; Api 946 passed, 18 skipped with the live PostgreSQL tests on; Playwright 358 passed, 31 skipped, 0 failed. Build 0
+  warnings, format, lint, typecheck and redocly clean. NOT RUN: the opt-in specs with real providers.
+- Screenshot: `screens/timeline-unassigned.png`.
