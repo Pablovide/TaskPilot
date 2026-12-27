@@ -47,6 +47,10 @@ Lead: Claude Code. Contract: `contract.md`. Rules: `shared-rules.md`. Resume: `/
 |---|---|---|---|---|
 | S | Claude Code | task_e05dc8410448 | ctx_e6c77454d7fe | git-delivery-spike (done) |
 | 0 | Claude Code | task_23e11d4bf56a | ctx_039305f6e0bc | git-delivery-ws0 (done) |
+| 1 | Claude Code | task_3ffd48b8d85f | ctx_b67d3e130df7 | git-delivery-ws1 |
+| 2 | Codex | task_768500d4b750 | ctx_583ec8af13af | git-delivery-ws2 |
+| 3 | Claude Code | task_06795773f3b0 | ctx_a1e47f8b1778 | git-delivery-ws3 |
+| 4 | Claude Code | task_76186ed7c1dc | ctx_6aeb96d272f2 | git-delivery-ws4 (done, waits for the merge order) |
 
 ## DECISION lines (lead)
 
@@ -55,3 +59,4 @@ Lead: Claude Code. Contract: `contract.md`. Rules: `shared-rules.md`. Resume: `/
   ways out of the pre-checks, attempts, failure codes, pull request idempotency, CI paths. Reasons in `contract.md`.
 - DECISION D3 (spike): plan A, on evidence from `git http-backend` over HTTPS on Windows and Linux. A push to a real host stays unproved until Pablo's live test.
 - DECISION D4 (WS0 outside its files): the push timeout in `GitOptions.cs` and one DI line are accepted; the staleness rule needs them in the Api and the Worker.
+- DECISION D5 (WS4 request): `pushedAt` and `stale` are not added to the API; the server's 409 covers what the page can only estimate. Rejected: two more fields outside G7.
