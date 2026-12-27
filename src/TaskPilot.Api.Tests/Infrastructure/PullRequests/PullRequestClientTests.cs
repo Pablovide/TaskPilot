@@ -217,7 +217,7 @@ public sealed class PullRequestClientTests
     {
         var limited = new HttpResponseMessage(HttpStatusCode.Forbidden);
         limited.Headers.TryAddWithoutValidation("x-ratelimit-remaining", "0");
-        limited.Headers.TryAddWithoutValidation("x-ratelimit-reset", DateTimeOffset.UtcNow.AddSeconds(1)
+        limited.Headers.TryAddWithoutValidation("x-ratelimit-reset", DateTimeOffset.UtcNow.AddSeconds(2)
             .ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture));
         var server = new FakeHandler(limited, Json(GitHostVendor.GitHub, "[]"), Json(GitHostVendor.GitHub, Created(GitHostVendor.GitHub)));
 
@@ -225,6 +225,21 @@ public sealed class PullRequestClientTests
 
         Assert.True(result.IsSuccess, result.Error.Code);
         Assert.Equal(3, server.Requests.Count);
+    }
+
+    [Theory]
+    [InlineData("999999999999999")]
+    [InlineData("-1")]
+    [InlineData("soon")]
+    public async Task ARateLimitResetOutOfRangeIsRateLimited(string reset)
+    {
+        var limited = new HttpResponseMessage(HttpStatusCode.Forbidden);
+        limited.Headers.TryAddWithoutValidation("x-ratelimit-remaining", "0");
+        limited.Headers.TryAddWithoutValidation("x-ratelimit-reset", reset);
+
+        var result = await Client(GitHostVendor.GitHub, new FakeHandler(limited)).EnsureAsync(Request(), default);
+
+        AssertFailure(result, AgentDeliveryFailure.RateLimited);
     }
 
     [Fact]
@@ -310,6 +325,7 @@ public sealed class PullRequestClientTests
         var repo = RepositoryUrl.Create("https://example.org/org/repo").Value;
         var client = Client(GitHostVendor.GitHub, new FakeHandler());
         Assert.False(client.Supports(repo));
+        Assert.False(client.Supports(RepositoryUrl.Create("https://github.com:8443/org/repo").Value));
         await Assert.ThrowsAsync<NotSupportedException>(() => client.EnsureAsync(Request(GitHostVendor.GitHub, repo), default));
     }
 
