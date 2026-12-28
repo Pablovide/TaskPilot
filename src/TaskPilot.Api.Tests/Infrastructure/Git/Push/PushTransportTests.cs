@@ -202,22 +202,79 @@ public sealed class PushTransportTests : IAsyncLifetime
     [InlineData(GitOperation.Push)]
     internal async Task AnOversizedAnswerIsRefused(GitOperation operation)
     {
-        var sent = 0L;
+        var read = 0L;
         harness.Server.Intercept(operation, async context =>
         {
             var chunk = new byte[1024 * 1024];
             for (var i = 0; i < 64; i++)
             {
                 await context.Response.Body.WriteAsync(chunk, context.RequestAborted);
-                sent += chunk.Length;
             }
 
             return true;
         });
 
-        AssertFailure(AgentDeliveryFailure.RepositoryTooLarge, await harness.PushAsync());
+        var connections = harness.Clones.Connections(() => new CountingHandler(harness.Server.CreateHandler(), count => read += count));
+        AssertFailure(AgentDeliveryFailure.RepositoryTooLarge, await harness.PushAsync(writer: harness.Writer(connections)));
 
-        // It stops reading at the limit; what is beyond it only filled the buffers of the connection.
-        Assert.InRange(sent, 1, 60L * 1024 * 1024);
+        // It stops reading at the limit: beyond it are only the chunk that crosses it and the small answers before this one.
+        // Counted here and not in the server, where writes still succeed for a while after the client has gone.
+        Assert.InRange(read, GitPushSession.MaxAnswerBytes, GitPushSession.MaxAnswerBytes + (128 * 1024));
+    }
+
+    /// <summary>Reports how many bytes of the answers are read.</summary>
+    private sealed class CountingHandler(HttpMessageHandler inner, Action<int> onRead) : DelegatingHandler(inner)
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var response = await base.SendAsync(request, cancellationToken);
+            response.Content = new StreamContent(new CountingStream(await response.Content.ReadAsStreamAsync(cancellationToken), onRead));
+            return response;
+        }
+    }
+
+    private sealed class CountingStream(Stream inner, Action<int> onRead) : Stream
+    {
+        public override bool CanRead => true;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => false;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            var read = inner.Read(buffer, offset, count);
+            onRead(read);
+            return read;
+        }
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            var read = await inner.ReadAsync(buffer, cancellationToken);
+            onRead(read);
+            return read;
+        }
+
+        public override void Flush() => throw new NotSupportedException();
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                inner.Dispose();
+            }
+
+            base.Dispose(disposing);
+        }
     }
 }
