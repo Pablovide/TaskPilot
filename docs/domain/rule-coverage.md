@@ -186,6 +186,13 @@ folder given once per section. Every cited test was opened and its assertions re
 | A-30 | Crash recovery (D3c): `Attempt` starts at 0 and grows on `Start`; `Interrupt` returns Running to Queued while `Attempt < MaxAttempts`, else Failed; recorded stages and loop counters survive | `Runs/AgentRunRecoveryTests.QueuedRunHasAttemptZero`, `StartIncrementsAttempt`, `InterruptReturnsRunToQueuedWhileAttemptsRemain`, `InterruptedRunCanBeStartedAgain`, `InterruptKeepsRecordedStagesAndResumesAtNextStage`, `InterruptKeepsLoopCounters`, `DefaultLimitsAllowThreeAttempts` **(new)** | `InterruptFailsTheRunOnceAttemptsAreUsedUp`, `InterruptFailsWhenQueued`, `IllegalTransitionsFromQueuedAreRejected`, `RunningRunCannotBeStartedAgain` **(new)** | covered |
 | A-31 | Consumer decision for a delivery is pure: Ignore / Start / InterruptThenStart / DeadLetter (D7) | `Common/Messaging/AgentRunDeliveryDecisionTests` **(new)** | same file | covered |
 | A-32 | LLM ports and agent output contracts are provider-neutral records with validated invariants (D6) | `Agents/Llm/LlmContractTests` **(new)** | same file | covered |
+| A-33 | A succeeded pipeline run gets one delivery, only with agent push on, a link and an open project; the task still moves to Review (ADR 0168) | `DeliveryCreationTests.ASucceededRunCreatesADeliveryAndAMessage`, `MinimalAndFullRunsBothDeliver`, `TheTaskMovesToReviewWithADelivery` (Api.Tests) | `NoDeliveryWithPushDisabled`, `NoDeliveryWithoutALink`, `NoDeliveryForAnArchivedProject`, `NoDeliveryForAnalystOrFailedRuns` | covered |
+| A-34 | `AgentDelivery` follows Pending, Pushed, Delivered; Conflict is final; Failed and a failed pull request can be retried | `Deliveries/AgentDeliveryTests.DeliveryFollowsPendingPushedDelivered`, `ManualRetryAddsAnAttemptAndResetsTheAutomaticCount`; `DeliveryFlowTests.ADeliveryRunsToDelivered`, `AFailedPullRequestIsRetriedWithoutAPush` (Api.Tests) | `AgentDeliveryTests.DeliveryRefusesInvalidTransitions`, `ConflictIsFinal`; `DeliveryPreCheckTests.ConflictIsNotRetryable` | covered |
+| A-35 | A crash at any point ends with one commit and one pull request; three interrupted attempts in a row stop | `DeliveryFlowTests.ACrashAtEveryPointEndsWithOneCommitAndOnePullRequest`, `ALostMessageIsRepublishedByTheSweep`, `AShutdownDoesNotFailTheDelivery` (Api.Tests) | `ThreeInterruptedAttemptsEndFailed`, `ARedeliveryOfAFinishedDeliveryDoesNothing`, `TwoDeliveriesAtOnceHaveOneWinner` | covered |
+| A-36 | The project is checked again before the push and before the pull request | `DeliveryFlowTests.ADeliveryRunsToDelivered` (Api.Tests) | `EveryPreconditionIsCheckedAgain`, `AChangeWhileThePushWaitsStopsIt`, `ADeliveryNeverFollowsTheLinkToAnotherRepository` | covered |
+| A-37 | A push and a conflict queue a sync, and a sync that started earlier does not count | `DeliveryFlowTests.PushedQueuesASync`, `AQueuedSyncIsUsedForThePushToo`, `ALostProjectRaceIsRetried` (Api.Tests) | `ASyncThatStartedBeforeThePushDoesNotCount`, `ALostProjectRaceOfAConflictIsRetried`, `AConflictQueuesASync` | covered |
+| A-38 | With agent push on, a hand-over and a run retry wait for the delivery and its sync, and never work on the default branch | `Deliveries/DeliveryPreCheckTests.AFailedSyncLeavesAWayOut`, `ADeadDeliveryDoesNotLockTheTask`, `WithPushOffHandoverAndRetryAreUnchanged` | `HandoverAndRunRetryAreRefusedWhileDelivering`, `HandoverAndRunRetryAreRefusedWhileSyncingTheCommit`, `TheDefaultBranchIsRefusedAtHandoverAndRetry`, `ANewRunWaitsForTheSyncAfterAConflict`, `AFailedSyncAfterAConflictLeavesAWayOut`, `TheRemoteDefaultBranchIsRefusedEverywhere` | covered |
+| A-39 | `RetryAgentRunDelivery` checks in a fixed order | `DeliveryPreCheckTests.AFailedDeliveryIsRetriedWithANewMessage`; `AgentDeliveryHttpTests.ADeliveryRetryAnswers202WithItsHeadersAndSendsTheNextAttempt` (Api.Tests) | `DeliveryPreCheckTests.RetryOrderOfErrors`, `RetryIsRefusedWhileARunIsActive`, `OnlyTheNewestDeliveryCanBeRetried` | covered |
 
 ## Domain events (spec list)
 
@@ -237,7 +244,8 @@ folder given once per section. Every cited test was opened and its assertions re
 ## Result
 
 Rules tracked: 131 matrix rows (C 15, G 13, I 16, P 17, T 32, A 29, E 9 - plus the approved-design index which only
-points back to those rows). Status: 131 covered, 0 partial, 0 UNCOVERED.
+points back to those rows). Status: 131 covered, 0 partial, 0 UNCOVERED. The count is from that pass; rows added later, such as the delivery
+rules A-33 to A-39, are covered too.
 
 Production gaps / observations (no production code changed, nothing blocked a test):
 

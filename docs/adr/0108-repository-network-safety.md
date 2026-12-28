@@ -1,6 +1,7 @@
 # ADR 0108 - Repository network safety: address filter, pinned transport, credentials
 
-- Status: Accepted
+- Status: Accepted (amended by [0165](0165-push-from-the-shallow-clone.md): "nothing can push" holds for the fetch transport only, a push has
+  its own; and by [0166](0166-push-safety-and-test-hosts.md): the push follows no redirect at all, and test hosts in Development skip the address filter)
 - Date: 2026-11-30
 
 ## Context

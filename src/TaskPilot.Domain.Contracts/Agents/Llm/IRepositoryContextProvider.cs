@@ -2,7 +2,7 @@ using TaskPilot.Domain.Common.Results;
 
 namespace TaskPilot.Domain.Agents.Llm;
 
-/// <summary>Bounded, read-only access to a project's linked repository for the agents (ADR 0009, 0023, 0105).</summary>
+/// <summary>Bounded, read-only access to a project's linked repository for the agents (ADR 0023, 0105, 0109).</summary>
 public interface IRepositoryContextProvider
 {
     /// <summary>

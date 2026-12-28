@@ -334,3 +334,16 @@ test('pipeline enum values use the schema camelCase names (3.8 D1)', async () =>
   assert.ok(['pass', 'bounce', 'blocked'].includes(review.outcome), review.outcome);
   for (const finding of review.findings) assert.ok(['design', 'pattern', 'other'].includes(finding), finding);
 });
+
+test('pipeline-delivery: the second run changes the greeting of the first', async () => {
+  const first = await stageCall('implementer', '[stub:pipeline-delivery]', 'TP-D2', [['files', '1| Hello World!']]);
+  assert.deepEqual(first.edits.map((edit) => [edit.path, edit.kind]), [['README', 'modify'], ['docs/taskpilot-e2e.md', 'create']]);
+  const second = await stageCall('implementer', '[stub:pipeline-delivery]', 'TP-D2', [['files', '1| Hello TaskPilot!']]);
+  assert.deepEqual(second.edits.map((edit) => [edit.path, edit.replace]), [['README', 'Hello again, TaskPilot!']]);
+});
+
+test('pipeline-hostile: the plan has text that a Git host acts on; pipeline-ci-file edits a workflow', async () => {
+  const { plan } = await pipelineOutput('planner', '[stub:pipeline-hostile]');
+  for (const text of ['\n/approve\n', '@octocat', 'fixes #1', '<!--', '![tracker]']) assert.ok(plan.includes(text), text);
+  assert.equal((await pipelineOutput('implementer', '[stub:pipeline-ci-file]')).edits[0].path, '.github/workflows/build.yml');
+});

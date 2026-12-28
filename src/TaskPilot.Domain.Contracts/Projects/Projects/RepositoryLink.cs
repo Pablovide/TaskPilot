@@ -1,5 +1,6 @@
 using TaskPilot.Domain.Common.Ids;
 using TaskPilot.Domain.Common.Primitives;
+using TaskPilot.Domain.Common.Results;
 using TaskPilot.Domain.Common.ValueObjects;
 
 namespace TaskPilot.Domain.Projects.Projects;
@@ -19,19 +20,32 @@ public sealed class RepositoryLink : Entity<RepositoryLinkId>
         DefaultBranch = null!;
     }
 
-    private RepositoryLink(RepositoryUrl url, BranchName defaultBranch, EncryptedSecret? credential)
+    private RepositoryLink(RepositoryUrl url, BranchName defaultBranch, EncryptedSecret? credential, bool allowAgentPush)
         : base(RepositoryLinkId.New())
     {
         Url = url;
         DefaultBranch = defaultBranch;
         Credential = credential;
+        AllowAgentPush = allowAgentPush;
     }
 
     public RepositoryUrl Url { get; private set; }
 
     public BranchName DefaultBranch { get; private set; }
 
+    /// <summary>
+    /// The branch that HEAD of the remote named at the last successful sync (SA-2, ADR 0168). <see cref="DefaultBranch"/> is what a
+    /// person typed and can be another one. Null when the remote did not say it, and until the first sync that reads it.
+    /// </summary>
+    public BranchName? RemoteDefaultBranch { get; private set; }
+
     public EncryptedSecret? Credential { get; private set; }
+
+    /// <summary>
+    /// True when agents may push to this repository (ADR 0164). Never true without a credential; off by default, after a change of
+    /// the URL and after the credential is gone.
+    /// </summary>
+    public bool AllowAgentPush { get; private set; }
 
     public SyncStatus SyncStatus { get; private set; }
 
@@ -58,6 +72,13 @@ public sealed class RepositoryLink : Entity<RepositoryLinkId>
     /// <summary>True when a clone and a branch snapshot of this URL exist; a later failed sync keeps them (C7).</summary>
     public bool HasSuccessfulSync => LastSyncedAt is not null;
 
+    /// <summary>True for the default branch of the link and for the one of the remote itself: agents push to neither.</summary>
+    public bool IsDefaultBranch(BranchName branch)
+    {
+        ArgumentNullException.ThrowIfNull(branch);
+        return branch == DefaultBranch || branch == RemoteDefaultBranch;
+    }
+
     /// <summary>
     /// True when the link has been <c>Queued</c> or <c>Syncing</c> for longer than <paramref name="staleAfter"/>: its message
     /// was lost or its worker died, so a sync may be requested again.
@@ -67,10 +88,15 @@ public sealed class RepositoryLink : Entity<RepositoryLinkId>
         SyncStatus is SyncStatus.Queued or SyncStatus.Syncing
         && (SyncStateChangedAt is not { } since || now - since > staleAfter);
 
-    internal static RepositoryLink Create(RepositoryUrl url, BranchName defaultBranch, EncryptedSecret? credential) =>
-        new(url, defaultBranch, credential);
+    internal static Result<RepositoryLink> Create(
+        RepositoryUrl url, BranchName defaultBranch, EncryptedSecret? credential, bool allowAgentPush) =>
+        allowAgentPush && credential is null
+            ? Result.Failure<RepositoryLink>(ProjectErrors.AgentPushNeedsCredential)
+            : Result.Success(new RepositoryLink(url, defaultBranch, credential, allowAgentPush));
 
-    internal bool Update(RepositoryUrl url, BranchName defaultBranch, RepositoryCredentialUpdate credentialUpdate)
+    /// <summary>Applies the update, or changes nothing when agent push is refused. The value is true when a sync is needed.</summary>
+    internal Result<bool> Update(
+        RepositoryUrl url, BranchName defaultBranch, RepositoryCredentialUpdate credentialUpdate, bool? allowAgentPush)
     {
         // DECISION (3.5b review 1 R1-03, narrows G3, ADR 0103): a stored token never follows the link to another authority
         // (host or port): whoever may edit the link cannot read the token, so must not be able to choose where it is sent.
@@ -82,6 +108,16 @@ public sealed class RepositoryLink : Entity<RepositoryLinkId>
         var branchChanged = defaultBranch != DefaultBranch;
         var changed = urlChanged || branchChanged || credential != Credential;
 
+        // DECISION (ADR 0164, G2): permission to write is given to one repository. Another URL turns it off even when this request
+        // asks for true: the client may only repeat what it read, so allowing the new repository is a request of its own.
+        // Without a credential a switch that was on goes off with it; asking to turn it on is refused.
+        if (allowAgentPush == true && !AllowAgentPush && !urlChanged && credential is null)
+        {
+            return Result.Failure<bool>(ProjectErrors.AgentPushNeedsCredential);
+        }
+
+        AllowAgentPush = !urlChanged && credential is not null && (allowAgentPush ?? AllowAgentPush);
+
         // DECISION (3.5b, ADR 0103): a different URL is a different repository (its clone is recreated, C12), so everything the
         // last sync reported is dropped. A new default branch keeps the snapshot and LastSyncedAt but drops HeadCommit, which was
         // the head of the old branch. A credential change keeps everything: the repository did not change.
@@ -92,6 +128,7 @@ public sealed class RepositoryLink : Entity<RepositoryLinkId>
             LastSyncedAt = null;
             LastSyncError = null;
             HeadCommit = null;
+            RemoteDefaultBranch = null;
             RepositorySizeBytes = null;
             _branches.Clear();
         }
@@ -103,7 +140,7 @@ public sealed class RepositoryLink : Entity<RepositoryLinkId>
         Url = url;
         DefaultBranch = defaultBranch;
         Credential = credential;
-        return changed;
+        return Result.Success(changed);
     }
 
     internal void MarkSyncQueued(DateTimeOffset now)
@@ -123,7 +160,11 @@ public sealed class RepositoryLink : Entity<RepositoryLinkId>
     }
 
     internal SyncTransition RecordSyncSucceeded(
-        CommitSha headCommit, long sizeBytes, IReadOnlyCollection<RepositoryBranch> branches, DateTimeOffset now)
+        CommitSha headCommit,
+        long sizeBytes,
+        IReadOnlyCollection<RepositoryBranch> branches,
+        DateTimeOffset now,
+        BranchName? remoteDefaultBranch)
     {
         if (SyncStatus != SyncStatus.Syncing)
         {
@@ -135,6 +176,7 @@ public sealed class RepositoryLink : Entity<RepositoryLinkId>
         LastSyncedAt = now;
         LastSyncError = null;
         HeadCommit = headCommit;
+        RemoteDefaultBranch = remoteDefaultBranch;
         RepositorySizeBytes = sizeBytes;
         ReplaceBranches(branches);
         return SyncTransition.Applied;

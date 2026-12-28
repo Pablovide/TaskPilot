@@ -1,6 +1,7 @@
 // Pure helpers of the agent pipeline UI (tasks 3.7/3.8, P10, C20, C21, C26). No React, no DOM, never throws: WS5 unit-tests
 // them in the e2e logic specs (ws4-report.md lists the functions).
 
+import { COMMIT_NOT_SYNCED_CODE, COMMIT_NOT_SYNCED_TEXT, DELIVERY_IN_PROGRESS_TEXT, type NewRunBlockerCode } from "./delivery";
 import type {
   AgentRun,
   AgentRunStage,
@@ -311,6 +312,7 @@ export type HandoverBlockerCode =
   | "Projects.Archived"
   | "Agents.ProviderNotConfigured"
   | "Projects.RepositoryNotSynced"
+  | NewRunBlockerCode
   | "Tasks.AgentHandoverNotAllowed"
   | "Tasks.Blocked"
   | "Agents.RunAlreadyActive";
@@ -329,6 +331,10 @@ export interface HandoverCheckInput {
   repository?: Pick<RepositoryLink, "syncStatus" | "lastSyncedAt"> | null;
   taskStatus: TaskStatus;
   blocked: boolean;
+  /** C6: what `newRunBlocker` says; null or undefined = nothing. */
+  delivery?: NewRunBlockerCode | null;
+  /** What `notSyncedText` says; replaces the general text of that code. */
+  notSyncedText?: string;
   /** Any Queued or Running run of the task. */
   hasActiveRun: boolean;
 }
@@ -337,6 +343,8 @@ export const HANDOVER_BLOCKER_TEXT: Record<HandoverBlockerCode, string> = {
   "Projects.Archived": "The project is archived.",
   "Agents.ProviderNotConfigured": "No AI provider is configured. An admin can set one up in Admin · AI provider.",
   "Projects.RepositoryNotSynced": "The project needs a linked repository with a successful sync (Project settings · Repository).",
+  "Agents.DeliveryInProgress": DELIVERY_IN_PROGRESS_TEXT,
+  "Agents.DeliveredCommitNotSynced": COMMIT_NOT_SYNCED_TEXT,
   "Tasks.AgentHandoverNotAllowed":
     "Only a task in ToDo or Doing can go to the agent. Refine and promote a Backlog task first; move a Review task back to Doing for rework.",
   "Tasks.Blocked": "The task is blocked. Clear the block first.",
@@ -354,10 +362,14 @@ export function handoverBlockers(input: HandoverCheckInput): HandoverBlocker[] {
   if (input.repository === null || (input.repository && (input.repository.syncStatus === "NeverSynced" || !input.repository.lastSyncedAt))) {
     codes.push("Projects.RepositoryNotSynced");
   }
+  if (input.delivery) codes.push(input.delivery);
   if (input.taskStatus !== "ToDo" && input.taskStatus !== "Doing") codes.push("Tasks.AgentHandoverNotAllowed");
   if (input.blocked) codes.push("Tasks.Blocked");
   if (input.hasActiveRun) codes.push("Agents.RunAlreadyActive");
-  return codes.map((code) => ({ code, text: HANDOVER_BLOCKER_TEXT[code] }));
+  return codes.map((code) => ({
+    code,
+    text: (code === COMMIT_NOT_SYNCED_CODE && input.notSyncedText) || HANDOVER_BLOCKER_TEXT[code],
+  }));
 }
 
 /** Badge tone of a summary outcome. */

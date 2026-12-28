@@ -176,6 +176,30 @@ public class EditSetTests
         Assert.StartsWith("Edit #1 (", error, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(".g\u200Cit/config")]
+    [InlineData("a/.gi\u200Dt/hooks/x")]
+    [InlineData("\uFEFF.GIT/config")]
+    [InlineData(".git /config")]
+    [InlineData("a/.git. ./config")]
+    [InlineData(".git::$INDEX_ALLOCATION/config")]
+    [InlineData("sub/Git~1/config")]
+    public void PathsThatLookLikeDotGitAreRefused(string path)
+    {
+        // The text of this error is what the implementer gets back.
+        Assert.Equal(
+            $"Edit #1 ({path}): the path has a name that some systems read as .git; use another name",
+            Error(EditSet.Apply([Create(path, "x")], [Missing(path)], Cap)));
+    }
+
+    [Theory]
+    [InlineData("docs/\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645.md")]
+    [InlineData("\U0001F469\u200D\U0001F4BB/caf\u00E9.txt")]
+    [InlineData("a.git/x")]
+    [InlineData(".gitignore")]
+    [InlineData("git~10")]
+    public void OrdinaryNamesWithOtherUnicodeAreAccepted(string path) => Assert.Null(EditPaths.Check(path));
+
     [Fact]
     public void PathExcludedRejected()
     {

@@ -10,7 +10,7 @@ namespace TaskPilot.Infrastructure.Git;
 /// <summary>
 /// The smart HTTP protocol of git over <see cref="HttpClient"/>, registered for <c>https</c> in place of libgit2's own
 /// transport (3.5b G2, ADR 0108), because libgit2 would resolve the host again and LibGit2Sharp 0.32.0 does not expose its
-/// redirect option. It implements fetch only: a push has no implementation, so nothing can write to a remote.
+/// redirect option. It implements fetch only: a push has no implementation here, so a fetch can never write to a remote (ADR 0165).
 /// </summary>
 internal sealed class PinnedHttpsSubtransport : RpcSmartSubtransport
 {
@@ -127,7 +127,7 @@ internal sealed class PinnedHttpsSubtransport : RpcSmartSubtransport
         && target.Port == remote.Port
         && string.Equals(target.IdnHost, remote.IdnHost, StringComparison.OrdinalIgnoreCase);
 
-    private static bool IsHostRefusal(Exception? exception)
+    internal static bool IsHostRefusal(Exception? exception)
     {
         while (exception is not null and not HostNotAllowedException)
         {
@@ -180,6 +180,10 @@ internal sealed class PinnedHttpsSubtransport : RpcSmartSubtransport
             {
                 response = transport.Send(session, remote, baseAddress, advertisement, request.WrittenSpan.ToArray());
                 answer = response.Content.ReadAsStream(session.CancellationToken);
+                if (advertisement)
+                {
+                    session.StartAdvertisement();
+                }
             }
 
             var buffer = new byte[(int)Math.Min(length, ChunkSize)];
@@ -196,6 +200,11 @@ internal sealed class PinnedHttpsSubtransport : RpcSmartSubtransport
             if (!session.Accept(read))
             {
                 throw new InvalidOperationException(RepositorySyncFailures.RepositoryTooLarge);
+            }
+
+            if (advertisement)
+            {
+                session.KeepAdvertisement(buffer.AsSpan(0, read));
             }
 
             dataStream.Write(buffer, 0, read);

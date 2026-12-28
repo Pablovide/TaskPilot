@@ -20,6 +20,7 @@ export interface BoardColumnProps {
   over: boolean;
   pendingIds: ReadonlySet<string>;
   reducedMotion: boolean;
+  repositoryHost: string | undefined;
   registerLink: (taskId: string, el: HTMLAnchorElement | null) => void;
   onMoveTo: (taskId: string, to: TaskStatus) => void;
   onAddTask?: () => void;
@@ -34,6 +35,7 @@ export function BoardColumn({
   over,
   pendingIds,
   reducedMotion,
+  repositoryHost,
   registerLink,
   onMoveTo,
   onAddTask,
@@ -75,6 +77,7 @@ export function BoardColumn({
               projectId={projectId}
               pending={pendingIds.has(t.id)}
               reducedMotion={reducedMotion}
+              repositoryHost={repositoryHost}
               registerLink={registerLink}
               onMoveTo={onMoveTo}
             />

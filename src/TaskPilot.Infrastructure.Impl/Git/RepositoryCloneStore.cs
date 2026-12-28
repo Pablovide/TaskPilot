@@ -16,32 +16,54 @@ namespace TaskPilot.Infrastructure.Git;
 /// <summary>
 /// The Worker's read-only clones (3.5b G5, ADR 0107), one bare repository per link under
 /// <c>&lt;ClonesRoot&gt;/&lt;projectId&gt;/&lt;linkId&gt;</c>. Nothing is checked out, nothing from a repository runs and
-/// nothing is ever sent to a remote. One operation per link at a time inside this process; two Worker instances on one
-/// volume are not supported.
+/// this store sends nothing to a remote: <see cref="RepositoryWriter"/> pushes from a folder of its own, while it holds the link
+/// (<see cref="HoldAsync"/>). One operation per link at a time inside this process; two Worker instances on one volume are not
+/// supported.
 /// </summary>
 internal sealed partial class RepositoryCloneStore(
     IOptions<GitOptions> options,
     ISecretProtector secretProtector,
-    IHostAddressResolver resolver,
+    IGitHostConnections connections,
     ILogger<RepositoryCloneStore> logger) : IRepositoryCloneStore, IRepositoryCloneLocator
 {
     private const string StagingSuffix = ".new";
     private const string RetiredSuffix = ".drop";
     private const string PreviousSuffix = ".old";
+    private const string PushSuffix = ".push";
     private const string RemoteName = "origin";
     private const string RemoteBranchPrefix = "refs/remotes/origin/";
 
     private readonly ConcurrentDictionary<RepositoryLinkId, SemaphoreSlim> locks = new();
     private readonly GitOptions settings = options.Value;
 
-    /// <summary>The transport of https remotes; tests replace it to answer without a network.</summary>
-    internal Func<HttpMessageHandler> CreateHttpHandler { get; init; } = new PinnedConnector(resolver).CreateHandler;
-
     public bool TryGetClonePath(ProjectId projectId, RepositoryLinkId linkId, [MaybeNullWhen(false)] out string path) =>
         TryGetValid(PathOf(projectId, linkId), out path);
 
     public bool TryGetPreviousClonePath(ProjectId projectId, RepositoryLinkId linkId, [MaybeNullWhen(false)] out string path) =>
         TryGetValid(PathOf(projectId, linkId) + PreviousSuffix, out path);
+
+    /// <summary>
+    /// Waits for the running operation of a link and keeps the next one out until the result is disposed (C13), so no sync
+    /// moves the clone under a push that borrows its objects.
+    /// </summary>
+    public async Task<IDisposable> HoldAsync(RepositoryLinkId linkId, CancellationToken cancellationToken)
+    {
+        var gate = GateFor(linkId);
+        await gate.WaitAsync(cancellationToken);
+        return new Hold(gate);
+    }
+
+    /// <summary>
+    /// An empty place for the workspace of one push; only for the holder of the link. It has one name per link, so what a crash
+    /// left there goes with the next push, sync or delete of the link.
+    /// </summary>
+    public string PreparePushPath(ProjectId projectId, RepositoryLinkId linkId)
+    {
+        var path = PathOf(projectId, linkId) + PushSuffix;
+        CloneDirectory.Delete(path);
+        Directory.CreateDirectory(ProjectPath(projectId));
+        return path;
+    }
 
     private static bool TryGetValid(string candidate, [MaybeNullWhen(false)] out string path)
     {
@@ -93,6 +115,7 @@ internal sealed partial class RepositoryCloneStore(
             CloneDirectory.Delete(path + StagingSuffix);
             CloneDirectory.Delete(path + RetiredSuffix);
             CloneDirectory.Delete(path + PreviousSuffix);
+            CloneDirectory.Delete(path + PushSuffix);
             CloneDirectory.Delete(path);
 
             var project = new DirectoryInfo(ProjectPath(projectId));
@@ -130,6 +153,7 @@ internal sealed partial class RepositoryCloneStore(
         var staging = path + StagingSuffix;
         CloneDirectory.Delete(staging);
         CloneDirectory.Delete(path + RetiredSuffix);
+        CloneDirectory.Delete(path + PushSuffix);
 
         // A clone of another address is not "the last success of this link": it goes before anything is fetched (C12).
         if (Directory.Exists(path) && !IsCloneOf(path, remote))
@@ -141,7 +165,7 @@ internal sealed partial class RepositoryCloneStore(
         Directory.CreateDirectory(ProjectPath(target.ProjectId));
         try
         {
-            var failure = await CloneAsync(target, remote, staging, cancellationToken);
+            var (failure, remoteDefault) = await CloneAsync(target, remote, staging, cancellationToken);
             if (failure is { } reason)
             {
                 return Fail(target, reason);
@@ -173,7 +197,10 @@ internal sealed partial class RepositoryCloneStore(
             }
 
             CloneDirectory.Delete(path + RetiredSuffix);
-            return Result.Success(new RepositorySyncOutcome(snapshot.Head, size, snapshot.Branches));
+            return Result.Success(new RepositorySyncOutcome(snapshot.Head, size, snapshot.Branches)
+            {
+                RemoteDefaultBranch = remoteDefault,
+            });
         }
         finally
         {
@@ -194,8 +221,11 @@ internal sealed partial class RepositoryCloneStore(
         return Result.Failure<RepositorySyncOutcome>(RepositorySyncFailures.ToError(reason));
     }
 
-    /// <summary>Clones into <paramref name="destination"/>; null on success. Infrastructure problems throw.</summary>
-    private async Task<RepositorySyncFailure?> CloneAsync(
+    /// <summary>
+    /// Clones into <paramref name="destination"/>; no failure on success. Infrastructure problems throw. The default branch is what the
+    /// remote's advertisement says, because the clone's own HEAD may be a guess of libgit2 (SA-2); a local clone has none.
+    /// </summary>
+    private async Task<(RepositorySyncFailure? Failure, BranchName? RemoteDefault)> CloneAsync(
         RepositorySyncTarget target, string remote, string destination, CancellationToken cancellationToken)
     {
         // The timeout cancels the https requests themselves; the progress callbacks stop the work libgit2 does between them
@@ -203,7 +233,7 @@ internal sealed partial class RepositoryCloneStore(
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(settings.SyncTimeout);
         var token = timeout.Token;
-        using var http = new HttpMessageInvoker(CreateHttpHandler(), disposeHandler: true);
+        using var http = new HttpMessageInvoker(connections.CreateHandler(), disposeHandler: true);
         var session = new GitFetchSession(http, settings.MaxRepositorySizeBytes, token);
 
         var fetch = new FetchOptions
@@ -257,7 +287,7 @@ internal sealed partial class RepositoryCloneStore(
             LogSyncFailed(reason, error?.GetType().Name ?? "none", target.ProjectId, target.RepositoryLinkId);
         }
 
-        return failure;
+        return (failure, GitAdvertisement.DefaultBranch(session.Advertisement));
     }
 
     // The statuses of an https remote are reported by the transport; this covers what libgit2 finds by itself.
@@ -408,6 +438,19 @@ internal sealed partial class RepositoryCloneStore(
                 LogCleanupFailed(exception.GetType().Name, projectId, RepositoryLinkId.From(id));
             }
             finally
+            {
+                gate.Release();
+            }
+        }
+    }
+
+    private sealed class Hold(SemaphoreSlim gate) : IDisposable
+    {
+        private int released;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref released, 1) == 0)
             {
                 gate.Release();
             }

@@ -54,7 +54,8 @@ public sealed class RepositorySyncHandler(
         var recorded = await ApplyAndSaveAsync(
             message.ProjectId,
             current => current.RecordSyncSucceeded(
-                message.LinkId, outcome.HeadCommit, outcome.SizeBytes, outcome.Branches, now()) == SyncTransition.Applied,
+                message.LinkId, outcome.HeadCommit, outcome.SizeBytes, outcome.Branches, now(), outcome.RemoteDefaultBranch)
+                == SyncTransition.Applied,
             reload: true, cancellationToken);
         return recorded is null ? RepositorySyncHandling.Stale : RepositorySyncHandling.Succeeded;
     }

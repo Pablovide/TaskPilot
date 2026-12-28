@@ -1118,6 +1118,7 @@ paths:
                     url: https://github.com/Pablovide/TaskPilot.git
                     defaultBranch: main
                     hasCredentials: true
+                    allowAgentPush: false
                     syncStatus: Succeeded
                     syncStale: false
                     lastSyncedAt: '2026-10-21T18:00:00Z'
@@ -1130,6 +1131,7 @@ paths:
                     url: https://github.com/Pablovide/TaskPilot.git
                     defaultBranch: main
                     hasCredentials: true
+                    allowAgentPush: false
                     syncStatus: Failed
                     syncStale: false
                     lastSyncedAt: null
@@ -1150,14 +1152,17 @@ paths:
       description: |
         Domain command `Project.LinkRepository` (P-10, P-13). Members of a team with access and administrators
         may both configure the repository (R4); a caller without access sees 404 (the domain's
-        `Projects.NoAccess` is masked by R4). Access to the repository is read-only (ADR 0009). One link per
+        `Projects.NoAccess` is masked by R4). TaskPilot only reads the repository unless
+        `allowAgentPush` is true (ADR 0164). One link per
         project (`Projects.RepositoryAlreadyLinked`, 409). Allowed on an archived project (P-09).
         The URL must be `https` without user information, query or fragment, on a host the installation allows. A port other
         than 443 is refused with `Projects.RepositoryHostNotAllowed` unless the allow-list names that exact `host:port`. An
-        omitted, null, empty or whitespace-only `credentials` links without one. After the link is saved a sync is queued
+        omitted, null, empty or whitespace-only `credentials` links without one. `allowAgentPush: true` needs a token
+        (`Projects.AgentPushNeedsCredential`, 400); omitted or null means false. After the link is saved a sync is queued
         (`Project.MarkSyncQueued`, then the `SyncRepository` message), so the response normally says `syncStatus: Queued`.
         Errors: `Projects.RepositoryUrlInvalid`, `Projects.RepositoryUrlSchemeNotAllowed`,
-        `Projects.RepositoryHostNotAllowed`, `Common.BranchNameInvalid` (400), `Projects.RepositoryAlreadyLinked`,
+        `Projects.RepositoryHostNotAllowed`, `Common.BranchNameInvalid`, `Projects.AgentPushNeedsCredential` (400),
+        `Projects.RepositoryAlreadyLinked`,
         `Concurrency.Conflict` (409, a parallel request linked the project first).
       x-authz: ProjectAccess
       x-moscow: must
@@ -1195,6 +1200,7 @@ paths:
                     url: https://github.com/Pablovide/TaskPilot.git
                     defaultBranch: main
                     hasCredentials: true
+                    allowAgentPush: false
                     syncStatus: Queued
                     syncStale: false
                     lastSyncedAt: null
@@ -1226,8 +1232,13 @@ paths:
         when either changes, the stored token is removed (`hasCredentials: false`), so a stored token is never sent to another
         server. `null`, an empty or a whitespace-only string removes it; another string replaces it; any other JSON type is
         400 `Validation.Failed`.
+        **Agent push (ADR 0164):** omitting `allowAgentPush` (or null) leaves it unchanged. A different URL turns it off, even when
+        the request sends true: allowing agents to push to the new repository is a request of its own. Removing the token turns
+        it off. Turning it on without a stored token is 400 `Projects.AgentPushNeedsCredential` and nothing is saved. A
+        change of this switch alone queues no sync.
         Errors: `Projects.RepositoryNotLinked` (404), `Projects.RepositoryUrlInvalid`,
-        `Projects.RepositoryUrlSchemeNotAllowed`, `Projects.RepositoryHostNotAllowed`, `Common.BranchNameInvalid` (400),
+        `Projects.RepositoryUrlSchemeNotAllowed`, `Projects.RepositoryHostNotAllowed`, `Common.BranchNameInvalid`,
+        `Projects.AgentPushNeedsCredential` (400),
         `Concurrency.Conflict` (409, the link changed while the request was applied; nothing was saved).
       x-authz: ProjectAccess
       x-moscow: should
@@ -1253,6 +1264,11 @@ paths:
                   url: https://github.com/Pablovide/TaskPilot.git
                   defaultBranch: develop
                   credentials: null
+              allowAgentPush:
+                value:
+                  url: https://github.com/Pablovide/TaskPilot.git
+                  defaultBranch: develop
+                  allowAgentPush: true
       responses:
         '200':
           description: The updated repository link.
@@ -1267,6 +1283,7 @@ paths:
                     url: https://github.com/Pablovide/TaskPilot.git
                     defaultBranch: develop
                     hasCredentials: true
+                    allowAgentPush: false
                     syncStatus: Queued
                     syncStale: false
                     lastSyncedAt: '2026-10-21T18:00:00Z'
@@ -1346,6 +1363,7 @@ paths:
                     url: https://github.com/Pablovide/TaskPilot.git
                     defaultBranch: main
                     hasCredentials: true
+                    allowAgentPush: false
                     syncStatus: Queued
                     syncStale: false
                     lastSyncedAt: '2026-10-21T18:00:00Z'
@@ -2060,12 +2078,15 @@ paths:
         `Tasks.InstructionRequired`); it is what the agent must do and is untrusted data in its prompt. `contextNote` is optional and
         deprecated (ADR 0137: the task itself is the context); when sent on a reassignment it is still stored. `workingBranch` is required unless the
         task already has one (`Tasks.WorkingBranchRequired`, `Common.BranchNameInvalid` for a bad git ref); for the agent it is
-        metadata for the human who applies the proposal: nothing is ever written to Git (ADR 0009). A human assignee must be a user
+        the branch the change is meant for: the agent pushes to it only when the repository link allows it (ADR 0164), and then it
+        cannot be the default branch (400 `Agents.WorkingBranchIsDefault`, `errors.workingBranch`). A human assignee must be a user
         with access to the project (400 `errors.assignee`).
 
         Precedence (C13): 404 (no access) -> 428/412 (`If-Match`) -> 400 (request validation) -> 409 pre-checks of a hand-over to
         the agent, in this order: `Projects.Archived`, `Agents.ProviderNotConfigured`, `Projects.RepositoryNotSynced` (the project's
-        repository link has had a successful sync; a later one may be pending or failed), `Tasks.AgentHandoverNotAllowed` (the task must be in ToDo or Doing: refine and
+        repository link has had a successful sync; a later one may be pending or failed), `Agents.DeliveryInProgress` and
+        `Agents.DeliveredCommitNotSynced` (only while the link allows agents to push, ADR 0164: the last run of the task is still
+        being delivered; the last agent commit on this branch is not synced yet), `Tasks.AgentHandoverNotAllowed` (the task must be in ToDo or Doing: refine and
         promote a Backlog task first, move a Review task back to Doing for rework, Done is closed), `Tasks.Blocked`,
         `Agents.RunAlreadyActive` (also the answer to a queue-time race) -> domain (`Tasks.SameAssignee`, `Tasks.TaskClosed`,
         `Tasks.WorkingBranchRequired`, ...). Agent -> human: `Tasks.AgentRunActive` after the 400s.
@@ -2112,7 +2133,7 @@ paths:
         '409':
           description: |
             Conflict. Hand-over pre-checks in order: `Projects.Archived`, `Agents.ProviderNotConfigured`,
-            `Projects.RepositoryNotSynced`, `Tasks.AgentHandoverNotAllowed`, `Tasks.Blocked`, `Agents.RunAlreadyActive`; agent ->
+            `Projects.RepositoryNotSynced`, `Agents.DeliveryInProgress`, `Agents.DeliveredCommitNotSynced`, `Tasks.AgentHandoverNotAllowed`, `Tasks.Blocked`, `Agents.RunAlreadyActive`; agent ->
             human: `Tasks.AgentRunActive`; domain: `Tasks.SameAssignee`, `Tasks.TaskClosed`.
           content:
             application/problem+json:
@@ -2774,6 +2795,7 @@ paths:
                   trigger: Normal
                   retryOf: null
                   failureDetail: null
+                  delivery: null
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -2972,6 +2994,7 @@ paths:
                     trigger: Normal
                     retryOf: null
                     failureDetail: null
+                    delivery: null
                 nextCursor: null
         '400':
           $ref: '#/components/responses/BadRequest'
@@ -3099,6 +3122,7 @@ paths:
                     trigger: Normal
                     retryOf: null
                     failureDetail: null
+                    delivery: null
                 fullSucceeded:
                   summary: A Full run with its five stages (ADR 0162).
                   value:
@@ -3239,6 +3263,7 @@ paths:
                     trigger: Normal
                     retryOf: null
                     failureDetail: null
+                    delivery: null
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '404':
@@ -3291,8 +3316,10 @@ paths:
 
         Errors, in this order: 404 (as `GetAgentRun`), 400 `Validation.Failed` (instruction too long), 409 `Projects.Archived`,
         `Agents.RunNotRetryable` (not a Pipeline run, not Failed / Escalated / Cancelled, or not the latest run of the task),
-        `Tasks.AgentNotAssigned`, `Agents.ProviderNotConfigured`, `Projects.RepositoryNotSynced`, `Tasks.InvalidTransition`
-        (status not ToDo, Doing or Review), `Tasks.Blocked` (block set by a human), `Agents.RunAlreadyActive`.
+        `Tasks.AgentNotAssigned`, `Agents.ProviderNotConfigured`, `Projects.RepositoryNotSynced`, then only while the link
+        allows agents to push (ADR 0164) 400 `Agents.WorkingBranchIsDefault` (the task's working branch is the default branch), 409
+        `Agents.DeliveryInProgress` and `Agents.DeliveredCommitNotSynced`, then 409 `Tasks.InvalidTransition` (status not ToDo,
+        Doing or Review), `Tasks.Blocked` (block set by a human), `Agents.RunAlreadyActive`.
       tags:
         - agents
       x-moscow: must
@@ -3333,8 +3360,9 @@ paths:
         `a/` `b/` prefixes), the base commit the edits were validated against, the working branch, the design notes and the test summary. No
         test is ever executed: a Minimal run has empty design notes and the summary "Tests not executed (container test execution is
         a later feature)"; in a Full run the summary starts with the fixed line "Static validation by the tester agent. No test was
-        executed.", a blank line and the tester's text (ADR 0162). It is a proposal only: nothing is
-        written to the repository (ADR 0009); applying the patch is done by a human. 404 `Agents.ProposalNotFound` when the run has
+        executed.", a blank line and the tester's text (ADR 0162). When the project allows
+        agents to push, the same change is delivered as one commit and a pull request (`delivery` of the run, ADR 0164); otherwise
+        nothing is written to the repository and a human applies the patch. 404 `Agents.ProposalNotFound` when the run has
         no proposal (any run that did not succeed, every Analyst run).
       tags:
         - agents
@@ -3385,7 +3413,7 @@ paths:
         `text/x-diff; charset=utf-8` with `Content-Disposition: attachment; filename="TP-<n>-run-<short id>.diff"` (`TP-<n>` is the
         task key as the board shows it, the short id the first 8 hex characters of the run id, e.g. `TP-12-run-1a2b3c4d.diff`) and
         `X-Content-Type-Options: nosniff`, same helpers as the attachment download. Apply it locally with
-        `git apply TP-12-run-1a2b3c4d.diff`; TaskPilot never applies it. 404 `Agents.ProposalNotFound` when the run has no proposal.
+        `git apply TP-12-run-1a2b3c4d.diff` when the change was not delivered as a commit (ADR 0164). 404 `Agents.ProposalNotFound` when the run has no proposal.
       tags:
         - agents
       x-moscow: must
@@ -3425,34 +3453,31 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
-  /agent-runs/{runId}/proposal/approval:
+  /agent-runs/{runId}/delivery/retry:
     post:
-      operationId: ApproveAgentRunProposal
-      summary: Explicitly approve the change proposal of a run.
+      operationId: RetryAgentRunDelivery
+      summary: Retry the delivery of a run to the repository.
       description: |
-        Explicit human action, never automatic (R11, Could, #14). Records the approval by the caller. Repository access
-        is read-only (ADR 0009), so applying the patch is outside this contract: approval is the signal the application
-        or a later task acts on. Errors: `Agents.ProposalNotFound` (404, no proposal), `Agents.ProposalAlreadyApproved`
-        (409). The command does not exist in the domain yet; both codes are requests.
+        Starts another attempt of the run's delivery (ADR 0164): the push when the commit is not on the remote yet, otherwise only
+        the pull request. The delivery stays the same and its attempt grows by one. No body. `202` with the run, whose `delivery` is
+        `Pending` or `Pushed` again without a failure code; poll `GetAgentRun` (the `Location`).
+
+        Allowed for a `Failed` delivery, a `Pushed` one with a failure code, and one that has not changed for longer than an attempt
+        can take. A `Conflict` cannot be retried: run the agent again.
+
+        Precedence: 404 (no access, unknown run) -> 409 in this order: `Projects.Archived`, `Agents.DeliveryNotRetryable` (no
+        delivery, in progress, `Delivered` or `Conflict`), `Agents.PushNotEnabled` (the link does not allow agents to push, or the
+        project is linked to another repository now), `Agents.RunAlreadyActive` (a new run of the task is active; its base would move).
       tags:
         - agents
-      x-moscow: could
-      x-domain-command: AgentRun.ApproveProposal (requested)
+      x-moscow: must
+      x-domain-command: AgentDelivery.Retry
       x-authz: ProjectAccess
       parameters:
         - $ref: '#/components/parameters/RunId'
       responses:
-        '200':
-          description: The approval record.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ProposalApproval'
-              example:
-                approvedBy:
-                  kind: Human
-                  userId: 3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10
-                approvedAt: '2026-10-22T11:00:00Z'
+        '202':
+          $ref: '#/components/responses/RunAccepted'
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '404':
@@ -4353,13 +4378,14 @@ components:
         - Succeeded
     RepositoryLink:
       type: object
-      description: Read-only git access settings of a project (ADR 0009) and the state of its clone. The credential is never returned (R10).
+      description: Git access settings of a project and the state of its clone. The credential is never returned (R10).
       additionalProperties: false
       required:
         - id
         - url
         - defaultBranch
         - hasCredentials
+        - allowAgentPush
         - syncStatus
         - syncStale
         - lastSyncedAt
@@ -4379,6 +4405,9 @@ components:
           maxLength: 255
         hasCredentials:
           type: boolean
+        allowAgentPush:
+          type: boolean
+          description: True when agents may push a commit to the working branch of a task and open a pull request (ADR 0164). Never true while `hasCredentials` is false.
         syncStatus:
           $ref: '#/components/schemas/RepositorySyncStatus'
         syncStale:
@@ -4423,6 +4452,7 @@ components:
           url: https://github.com/Pablovide/TaskPilot.git
           defaultBranch: main
           hasCredentials: true
+          allowAgentPush: false
           syncStatus: NeverSynced
           syncStale: false
           lastSyncedAt: null
@@ -4453,6 +4483,11 @@ components:
           writeOnly: true
           maxLength: 1024
           description: Optional access token. Write-only; encrypted before storage (ADR 0022). On `LinkProjectRepository`, omit it (or send null or a blank string) for a public repository. On `UpdateProjectRepository`, OMIT it to keep the stored token (it is removed anyway when the URL's host or port changes), send null or a blank string to remove it, send a value to replace it. A blank string is empty or whitespace only.
+        allowAgentPush:
+          type:
+            - boolean
+            - 'null'
+          description: 'Whether agents may push to this repository (ADR 0164). Omitted or null: false on `LinkProjectRepository`, unchanged on `UpdateProjectRepository`. True needs a stored token. A change of the URL and removing the token turn it off.'
       examples:
         - url: https://github.com/Pablovide/TaskPilot.git
           defaultBranch: main
@@ -4690,6 +4725,44 @@ components:
           status: Running
           nextStage: Reviewer
           reviewCycles: 1
+    AgentDeliveryStatus:
+      type: string
+      description: |
+        Where the delivery of a run stands (ADR 0164). `Pushed` without a failure code: the commit is on the remote and the pull
+        request is on its way; with one: the pull request failed and can be retried. `Delivered`: done; without a pull request only
+        when the host has no pull request support. `Conflict`: the branch changed while the agent worked. `Failed`: see `failureCode`.
+      enum:
+        - Pending
+        - Pushed
+        - Delivered
+        - Conflict
+        - Failed
+    BoardDelivery:
+      type: object
+      additionalProperties: false
+      required:
+        - status
+        - pullRequestNumber
+        - pullRequestUrl
+      properties:
+        status:
+          $ref: '#/components/schemas/AgentDeliveryStatus'
+        pullRequestNumber:
+          type:
+            - integer
+            - 'null'
+          minimum: 1
+        pullRequestUrl:
+          type:
+            - string
+            - 'null'
+          format: uri
+          maxLength: 2048
+          description: https, always on the host of the linked repository.
+      examples:
+        - status: Delivered
+          pullRequestNumber: 12
+          pullRequestUrl: https://github.com/Pablovide/TaskPilot/pull/12
     TaskCard:
       type: object
       description: Summary projection of a task for the board (R9).
@@ -4713,6 +4786,7 @@ components:
         - linkCount
         - blockedByOpen
         - activeRun
+        - delivery
       properties:
         id:
           $ref: '#/components/schemas/Id'
@@ -4775,6 +4849,11 @@ components:
             `reviewCycles`, C26). Null when the task has no active run. Poll `GetAgentRun` for the details.
           oneOf:
             - $ref: '#/components/schemas/BoardActiveRun'
+            - type: 'null'
+        delivery:
+          description: The last delivery of the task to the repository (ADR 0164), for the pull request chip; null when there is none.
+          oneOf:
+            - $ref: '#/components/schemas/BoardDelivery'
             - type: 'null'
     BoardColumn:
       type: object
@@ -5411,6 +5490,99 @@ components:
       enum:
         - Normal
         - Retry
+    AgentDeliveryFailure:
+      type: string
+      description: |
+        Why a delivery did not go on (ADR 0164); values are appended, never renumbered. `BranchMoved` is the only code of a
+        `Conflict`. The `PullRequest*` codes and `RateLimited` leave the delivery `Pushed`; `Interrupted` and `Unexpected` leave it
+        `Pushed` or `Failed`; every other code is `Failed`.
+      enum:
+        - BranchMoved
+        - PushNotAllowed
+        - DefaultBranchRefused
+        - CiFileRefused
+        - BaseNotAvailable
+        - PatchMismatch
+        - AuthenticationFailed
+        - PermissionDenied
+        - RepositoryNotFound
+        - HostNotAllowed
+        - PushRejected
+        - RepositoryTooLarge
+        - NetworkError
+        - TimedOut
+        - PullRequestPermissionDenied
+        - PullRequestRejected
+        - RateLimited
+        - PullRequestUnavailable
+        - Interrupted
+        - Unexpected
+    AgentRunDelivery:
+      type: object
+      description: The commit and the pull request of a run (AgentDelivery aggregate, ADR 0164). Read-only.
+      additionalProperties: false
+      required:
+        - status
+        - branch
+        - targetBranch
+        - commitSha
+        - pullRequestNumber
+        - pullRequestUrl
+        - failureCode
+        - updatedAt
+      properties:
+        status:
+          $ref: '#/components/schemas/AgentDeliveryStatus'
+        branch:
+          type: string
+          maxLength: 255
+          description: The branch the commit goes to.
+        targetBranch:
+          type: string
+          maxLength: 255
+          description: The target of the pull request, the default branch when the run succeeded.
+        commitSha:
+          type:
+            - string
+            - 'null'
+          pattern: ^[0-9a-f]{40}$
+          description: The agent's commit; null until it is on the remote.
+        pullRequestNumber:
+          type:
+            - integer
+            - 'null'
+          minimum: 1
+        pullRequestUrl:
+          type:
+            - string
+            - 'null'
+          format: uri
+          maxLength: 2048
+          description: https, always on the host of the linked repository.
+        failureCode:
+          oneOf:
+            - $ref: '#/components/schemas/AgentDeliveryFailure'
+            - type: 'null'
+        updatedAt:
+          $ref: '#/components/schemas/Timestamp'
+      readOnly: true
+      examples:
+        - status: Delivered
+          branch: feature/tp-12-retry
+          targetBranch: main
+          commitSha: 7fd1a60b01f91b314f59955a4e4d4e80d8edf11d
+          pullRequestNumber: 12
+          pullRequestUrl: https://github.com/Pablovide/TaskPilot/pull/12
+          failureCode: null
+          updatedAt: '2026-10-22T10:20:04Z'
+        - status: Pushed
+          branch: feature/tp-12-retry
+          targetBranch: main
+          commitSha: 7fd1a60b01f91b314f59955a4e4d4e80d8edf11d
+          pullRequestNumber: null
+          pullRequestUrl: null
+          failureCode: PullRequestPermissionDenied
+          updatedAt: '2026-10-22T10:20:04Z'
     AgentRun:
       type: object
       description: The agent run resource (AgentRun aggregate). Read-only; changes happen through commands.
@@ -5441,6 +5613,7 @@ components:
         - trigger
         - retryOf
         - failureDetail
+        - delivery
       properties:
         id:
           $ref: '#/components/schemas/Id'
@@ -5511,7 +5684,7 @@ components:
             - string
             - 'null'
           maxLength: 255
-          description: The task's working branch when the base was recorded (metadata; nothing is written to Git).
+          description: The task's working branch when the base was recorded (the branch a delivery pushes to, ADR 0164).
         stages:
           type: array
           description: Recorded stages in order; empty for Analyst runs.
@@ -5557,6 +5730,13 @@ components:
             - 'null'
           maxLength: 500
           description: 'Sanitized detail of a Failed or Escalated run (for example `Edit #1 (styles.css): SearchNotFound`); never prompt or model output.'
+        delivery:
+          description: |
+            The delivery of the run to the repository (ADR 0164); null when there is none: the run did not succeed, is an Analyst
+            run, or the link did not allow agents to push when it succeeded.
+          oneOf:
+            - $ref: '#/components/schemas/AgentRunDelivery'
+            - type: 'null'
       examples:
         - id: 0e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3a4b
           taskId: 3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10
@@ -5590,6 +5770,7 @@ components:
           trigger: Normal
           retryOf: null
           failureDetail: null
+          delivery: null
     Comment:
       type: object
       additionalProperties: false
@@ -5750,6 +5931,9 @@ components:
         - `Unassigned` (actor = who moved the task to Backlog or ToDo): `{from: ActorRef, reason: MovedToBacklog | MovedToToDo}`.
         - `RepositorySyncRequested` (actor = the human who moved the task to Done): `{coalesced}`, true when a pending sync already
           covered the request.
+        Delivery entries (ADR 0164; actor = agent; all `"v": 1`), one per final state of an attempt:
+        - `AgentChangesDelivered`: `{runId, branch, commit (7 characters), pullRequestNumber?, pullRequestUrl?}`.
+        - `AgentDeliveryFailed`: `{runId, status: Pushed | Conflict | Failed, failureCode}`.
       enum:
         - TaskCreated
         - StatusChanged
@@ -5774,6 +5958,8 @@ components:
         - AgentRunRetried
         - Unassigned
         - RepositorySyncRequested
+        - AgentChangesDelivered
+        - AgentDeliveryFailed
     ActivityEntry:
       type: object
       additionalProperties: false
@@ -6150,7 +6336,7 @@ components:
           description: Lines removed from this file by the diff.
     ChangeProposal:
       type: object
-      description: The reviewable result of a Succeeded pipeline run (tasks 3.7/3.8, C20). Read-only; never applied by TaskPilot.
+      description: The reviewable result of a Succeeded pipeline run (tasks 3.7/3.8, C20). Read-only; with agent push enabled the same change is delivered as a commit (ADR 0164).
       additionalProperties: false
       required:
         - runId
@@ -6215,22 +6401,6 @@ components:
           branch: tp-12-greeting
           testSummary: Tests not executed (container test execution is a later feature)
           createdAt: '2026-10-22T10:20:00Z'
-    ProposalApproval:
-      type: object
-      additionalProperties: false
-      required:
-        - approvedBy
-        - approvedAt
-      properties:
-        approvedBy:
-          $ref: '#/components/schemas/Actor'
-        approvedAt:
-          $ref: '#/components/schemas/Timestamp'
-      examples:
-        - approvedBy:
-            kind: Human
-            userId: 3f2b8c1e-5a47-4c0e-9d1a-0b6e2f7a9c10
-          approvedAt: '2026-10-22T11:00:00Z'
     CheckpointKind:
       type: string
       enum:
@@ -6932,6 +7102,7 @@ components:
             trigger: Normal
             retryOf: null
             failureDetail: null
+            delivery: null
     Forbidden:
       description: Authenticated but lacking a role on a resource the caller can see (`ErrorType.Forbidden`).
       content:
@@ -7079,6 +7250,7 @@ components:
                 linkCount: 1
                 blockedByOpen: 0
                 activeRun: null
+                delivery: null
           - status: ToDo
             tasks: []
           - status: Doing
@@ -7104,6 +7276,7 @@ components:
                 linkCount: 1
                 blockedByOpen: 0
                 activeRun: null
+                delivery: null
           - status: Review
             tasks: []
           - status: Done

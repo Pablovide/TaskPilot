@@ -163,6 +163,11 @@ Design bounces and three tester bounces use the 20 executions. `TestLoopLimit` f
 
 The domain records any outcome a stage may have. The Worker's architect has no outcome field, so its valid answer is always a Pass.
 
+## After Succeeded: the delivery
+
+A run is final when it succeeds. In a project with agent push on, the same save creates its `AgentDelivery`, which has a state machine of its
+own ([agent-delivery.md](agent-delivery.md)). Nothing that happens there changes the run or moves the task.
+
 ## Interrupt and resume
 
 ```mermaid

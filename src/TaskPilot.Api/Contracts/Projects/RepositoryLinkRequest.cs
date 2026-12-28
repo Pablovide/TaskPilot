@@ -14,6 +14,9 @@ public sealed record RepositoryLinkRequest
 
     [RepositoryCredential]
     public JsonElement Credentials { get; init; }
+
+    /// <summary>Absent or null: off when linking, unchanged when updating (ADR 0164).</summary>
+    public bool? AllowAgentPush { get; init; }
 }
 
 /// <summary>

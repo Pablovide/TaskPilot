@@ -1,6 +1,6 @@
 # ADR 0160 - Every move to Done queues a repository sync
 
-- Status: Accepted
+- Status: Accepted (amended by [0168](0168-agent-delivery-lifecycle-and-recovery.md): with agent push on, any earlier successful sync is no longer enough: the last one must be newer than the last agent commit of the branch)
 - Date: 2026-12-27
 - Amends: [0107](0107-repository-clone-store-and-sync-worker.md) (the replaced clone is kept) and [0127](0127-agent-handover-service.md) (the repository check of the hand-over; the retry of ADR 0141 uses the same one)
 - Relates to: [0103](0103-repository-link-rules-and-sync-state.md), [0104](0104-repository-sync-queue-and-messages.md),

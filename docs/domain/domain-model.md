@@ -95,6 +95,13 @@ src/TaskPilot.Domain.Contracts/   (model and ports; services live in src/TaskPil
     │   ├── IAgentRunRepository.cs, AgentRunStaleness.cs
     │   ├── AgentRunReasons.cs, AgentRuntimeOptions.cs, AnalystOptions.cs
     │   └── AgentRunStatusChanged.cs, AgentRunQueued.cs
+    ├── Deliveries/         TaskPilot.Domain.Agents.Deliveries   (ADR 0164)
+    │   ├── AgentDelivery.cs, AgentDeliveryStatus.cs, AgentDeliveryFailure.cs, AgentDeliveryFailures.cs
+    │   ├── AgentDeliveryStatusChanged.cs, CommitSubject.cs, PullRequestReference.cs
+    │   ├── AgentDeliveryRules.cs, CiPaths.cs, AgentDeliveryStaleness.cs, AgentDeliveryTiming.cs
+    │   ├── IAgentDeliveryRepository.cs, IDeliveryChangeBuilder.cs, DeliveryChange.cs
+    │   ├── IRepositoryWriter.cs, RepositoryPushTarget.cs, RepositoryPushRequest.cs, RepositoryBranchHead.cs
+    │   └── IPullRequestClient.cs, PullRequestRequest.cs
     ├── RefinementErrors.cs, AgentErrors.cs      TaskPilot.Domain.Agents
 ```
 
@@ -208,6 +215,15 @@ port = repository / unit-of-work interface, errors = static error catalog, infra
 | IAgentRunRepository | port | Agents | proposed |
 | AgentRunStatusChanged | event | Agents | spec |
 | AgentRunQueued | event | Agents | 3.6 (C6, ADR 0113): raised by `Queue` with the queuing actor |
+| AgentDeliveryId | id | Common | ADR 0164 |
+| AgentDelivery | root | Agents (`Agents/Deliveries`) | ADR 0164: the commit and pull request of one succeeded pipeline run |
+| AgentDeliveryStatus, AgentDeliveryFailure / AgentDeliveryFailures | enum / errors | Agents | ADR 0164 (C12): the fixed texts and the typed port errors |
+| AgentDeliveryStatusChanged | event | Agents | ADR 0164: created, and every change of status or failure code |
+| CommitSubject, PullRequestReference | VO | Agents | ADR 0164 (C4, G7) |
+| AgentDeliveryRules, CiPaths, AgentDeliveryStaleness, AgentDeliveryTiming | pure rules | Agents | ADR 0164 (C6 to C9, C11) |
+| IAgentDeliveryRepository | port | Agents | ADR 0164 |
+| IDeliveryChangeBuilder (DeliveryChange), IRepositoryWriter (RepositoryPushTarget, RepositoryPushRequest, RepositoryBranchHead), IPullRequestClient (PullRequestRequest) | port | Agents | ADR 0164 (C14, C15, G5) |
+| IAgentDeliveryDispatcher (DeliverAgentRun, AgentDeliveryMessaging) | port | Common | ADR 0164 |
 | AgentRunReasons | constants | Agents | 3.6 (C4): the fixed sanitized failure / escalation reasons |
 | AgentRunStaleness | query predicate | Agents | 3.6 (C6): Queued older than a threshold, or Running with a stale `coalesce(LastHeartbeatAt, StartedAt)` |
 | AgentRuntimeOptions, AnalystOptions | options records | Agents | 3.6 (C9), with defaults and `Validate()` |
@@ -475,8 +491,8 @@ classDiagram
         +GrantAccess(TeamId, UserId actor, Role actorRole, DateTimeOffset now) Result
         +RevokeAccess(TeamId, Role actorRole) Result
         +HasAccess(IReadOnlyCollection~TeamId~ userTeams) bool
-        +LinkRepository(RepositoryUrl, BranchName, EncryptedSecret?, Role actorRole, IReadOnlyCollection~TeamId~ actorTeams) Result
-        +UpdateRepositoryLink(RepositoryUrl, BranchName, RepositoryCredentialUpdate, Role actorRole, IReadOnlyCollection~TeamId~ actorTeams) Result~bool~
+        +LinkRepository(RepositoryUrl, BranchName, EncryptedSecret?, Role actorRole, IReadOnlyCollection~TeamId~ actorTeams, bool allowAgentPush) Result
+        +UpdateRepositoryLink(RepositoryUrl, BranchName, RepositoryCredentialUpdate, Role actorRole, IReadOnlyCollection~TeamId~ actorTeams, bool? allowAgentPush) Result~bool~
         +UnlinkRepository(Role actorRole, IReadOnlyCollection~TeamId~ actorTeams) Result
         +MarkSyncQueued(RepositoryLinkId) SyncTransition
         +MarkSyncStarted(RepositoryLinkId) SyncTransition
@@ -496,6 +512,8 @@ classDiagram
         +RepositoryUrl Url
         +BranchName DefaultBranch
         +EncryptedSecret? Credential
+        +bool AllowAgentPush
+        +BranchName? RemoteDefaultBranch
         +SyncStatus SyncStatus
         +DateTimeOffset? LastSyncedAt
         +string? LastSyncError
@@ -559,6 +577,7 @@ classDiagram
         +RepositoryNotSynced
         +BranchNotFound
         +CommitShaInvalid
+        +AgentPushNeedsCredential
         +Archived
     }
     class ProjectCreated {
@@ -1443,5 +1462,30 @@ Coordinator rulings applied after the first review of the implementation:
 
 - **TaskItem.** Every transition into Backlog or ToDo clears `Assignee` and raises `TaskUnassigned(TaskItemId, From, By, Reason,
   OccurredAt)` after `TaskStatusChanged`; nothing is raised when there was no assignee. `EscalateForMissingContext` is the exception.
-- **Port.** `IPostCommitMessages` (`Common/Messaging`): `Add` for `SyncRepository`, `DeleteRepositoryClone` and `RunAgentRun`; used by
+- **Port.** `IPostCommitMessages` (`Common/Messaging`): `Add` for `SyncRepository`, `DeleteRepositoryClone`, `RunAgentRun` and (ADR 0164) `DeliverAgentRun`; used by
   in-process handlers, published by the unit of work after the commit.
+
+## Git delivery additions (ADR 0164)
+
+- **RepositoryLink.** `AllowAgentPush`, off by default. `UpdateRepositoryLink(..., allowAgentPush)`: null leaves it; a new URL and a missing
+  credential turn it off; turning it on without a credential fails with `Projects.AgentPushNeedsCredential` and changes nothing. The
+  returned "needs a sync" value ignores the switch.
+- **Rules.** `AgentDeliveryRules.ShouldDeliver`, `CheckBranch`, `CheckNewRun` (hand-over and run retry) and `CheckRetry` (delivery retry);
+  `CiPaths.IsCiFile`.
+- **ActivityType.** `AgentChangesDelivered = 23`, `AgentDeliveryFailed = 24` appended.
+- **AgentDelivery.** One per run. Every method returns `Result`; a step that the state does not allow fails with
+  `Agents.DeliveryInvalidTransition` and changes nothing. "Open" below means `Pending` or `Pushed` without a failure code. `IsStale`,
+  `IsInProgress` and `CanBeRetried` take `now` and `AgentDeliveryTiming.StaleAfter`.
+
+| Command | From | Effect |
+|---|---|---|
+| `Create` | - | `Pending`, attempt 1, frozen `CommitSubject`; event with `From` null |
+| `StartAttempt` | open, attempt not begun | `AttemptStartedAt` |
+| `RecordCommit` | `Pending` | `CommitSha`, before the push |
+| `MarkPushed` | `Pending` with a commit | `Pushed`, `PushedAt` |
+| `MarkDelivered` | `Pushed` without a code | `Delivered`; a pull request exactly when the host supports it |
+| `MarkConflict` | open | `Conflict`, `BranchMoved` |
+| `Fail` | open | `Failed`; not with the conflict or a pull request code |
+| `FailPullRequest` | `Pushed` without a code | stays `Pushed`, with the code |
+| `Interrupt` | open | next attempt; after three in a row `Failed` or `Pushed` with `Interrupted` |
+| `Retry` | `Failed`, `Pushed` with a code, or stale | `Pushed` when `PushedAt` is set, else `Pending`; attempt + 1, automatic count 1 |

@@ -11,8 +11,9 @@ proposal), 0125 (task memory), 0126 (ports), 0129 (handler, stage flow, resume),
 A member hands a ready task (ToDo or Doing) to the AI Agent with an instruction, a working branch
 (`AssignTask`, ADR 0040). The Worker runs a bounded pipeline (three stages in Minimal, five in Full) over the task, its memory and a bounded repository
 context and produces a reviewable change proposal: the plan, structured edits validated against the clone, and a unified diff to
-download. The task moves ToDo -> Doing -> Review on its own. Nothing is ever written to Git (ADR 0009): the proposal is applied
-by a human (`git apply`).
+download. The task moves ToDo -> Doing -> Review on its own. The run itself writes nothing to Git. When the project
+allows agents to push, a delivery then pushes the validated edits as one commit and opens a pull request (ADR 0164, [git.md](../git.md));
+otherwise a person applies the patch (`git apply`). The agent has no Git tool in either case.
 
 ## Profile
 

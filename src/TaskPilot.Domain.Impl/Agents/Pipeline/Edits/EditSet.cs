@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using TaskPilot.Domain.Agents.Deliveries;
 using TaskPilot.Domain.Agents.Llm;
 using TaskPilot.Domain.Agents.Runs;
 
@@ -7,7 +8,7 @@ namespace TaskPilot.Domain.Agents.Pipeline.Edits;
 
 /// <summary>
 /// Validates the implementer's structured edits against the files read at the run's base commit and applies them in memory (P6, P7,
-/// ADR 0130, 0140). Pure: strings in, strings out; it never touches Git, the clone or the file system (ADR 0009). Rules: Modify needs
+/// ADR 0130, 0140). Pure: strings in, strings out; it never touches Git, the clone or the file system. Rules: Modify needs
 /// <c>Search</c> to match one place of the current content (tolerant, ADR 0140) and a non-null <c>Replace</c> (may be
 /// empty); ReplaceFile needs a present file of at most <c>wholeFileMaxBytes</c> and non-empty <c>Content</c>; Create needs an absent path and
 /// non-empty <c>Content</c>; Delete needs a present path; the path rules of <see cref="EditPaths"/>; reader statuses Excluded,
@@ -21,11 +22,15 @@ public static class EditSet
     /// <param name="files">The state of every path an edit may touch, read at the base commit. A path without a state is refused
     /// (the handler reads the plan's files to change only).</param>
     /// <param name="maxEditBytes">The cap of <c>PipelineOptions.MaxEditBytes</c>.</param>
+    /// <param name="wholeFileMaxBytes">The cap of <c>PipelineOptions.WholeFileMaxBytes</c>.</param>
+    /// <param name="willBePushed">True when the change will be pushed (G6): the paths of <see cref="CiPaths"/> are refused, and so is a
+    /// path that is a file and a folder in the same change, which the commit cannot carry.</param>
     public static EditSetResult Apply(
         IReadOnlyList<ProposedEdit?> edits,
         IReadOnlyList<RepositoryFileState> files,
         int maxEditBytes,
-        int wholeFileMaxBytes = PipelineOptions.DefaultWholeFileMaxBytes)
+        int wholeFileMaxBytes = PipelineOptions.DefaultWholeFileMaxBytes,
+        bool willBePushed = false)
     {
         ArgumentNullException.ThrowIfNull(edits);
         ArgumentNullException.ThrowIfNull(files);
@@ -55,6 +60,11 @@ public static class EditSet
             if (pathRule is not null)
             {
                 return Fail(number, edit.Path, pathRule);
+            }
+
+            if (willBePushed && CiPaths.IsCiFile(edit.Path))
+            {
+                return Fail(number, edit.Path, "CI files cannot be edited, because the change is pushed to the repository; leave this file as it is");
             }
 
             if (!current.TryGetValue(edit.Path, out var entry))
@@ -105,9 +115,37 @@ public static class EditSet
             changes.Add(new FileChange(path, kind, original, final, count));
         }
 
+        if (willBePushed && FileAndFolder(changes) is var (parent, below))
+        {
+            var last = edits.Count;
+            while (edits[last - 1]!.Path != below.Path && edits[last - 1]!.Path != parent.Path)
+            {
+                last--;
+            }
+
+            return Fail(last, edits[last - 1]!.Path, $"{EditPaths.Display(parent.Path)} is a file and also the folder of "
+                + $"{EditPaths.Display(below.Path)} in this change, which cannot be pushed; leave the existing one and give the new one another name");
+        }
+
         // DECISION: an edit set whose net effect is empty is refused (an empty patch is no proposal). Rejected: succeeding with an
         // empty diff, which ChangeProposal refuses anyway.
         return changes.Count == 0 ? EditSetResult.Invalid("edits: the edits change nothing", null) : EditSetResult.Valid(changes);
+    }
+
+    /// <summary>The first change whose path is also a parent of another change (a file replaced by a folder, or the reverse).</summary>
+    // DECISION (ADR 0168): only paths of the change itself are compared. The reader answers Missing for a folder and for a path below
+    // a file, so a clash with a file nobody edits is still found only by the writer.
+    private static (FileChange File, FileChange Below)? FileAndFolder(List<FileChange> changes)
+    {
+        foreach (var file in changes)
+        {
+            if (changes.Find(other => other.Path.StartsWith(file.Path + "/", StringComparison.Ordinal)) is { } below)
+            {
+                return (file, below);
+            }
+        }
+
+        return null;
     }
 
     private static string? StatusRule(RepositoryFileState state) => state.Status switch

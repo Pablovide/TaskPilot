@@ -4,8 +4,10 @@ import { useEffect, useState } from "react";
 import { CollapsibleSection } from "@/components/common/CollapsibleSection";
 import { FormMessage } from "@/components/common/FormMessage";
 import { Badge, Button, PipelineStage } from "@/components/ui";
-import { useAgentRun, useCancelAgentRun, useTaskAgentRuns } from "@/lib/api/agents";
+import { useAgentRun, useCancelAgentRun, useRetryAgentRunDelivery, useTaskAgentRuns } from "@/lib/api/agents";
+import { formatAbsoluteTime } from "@/lib/activity";
 import { formatElapsed, formatTokens, isRunActive } from "@/lib/api/analyst";
+import { deliveryRetryDisabledReason, describeDelivery, earlierDeliveryRun, repositoryHost } from "@/lib/api/delivery";
 import {
   ESCALATION_TEXT,
   STATIC_VALIDATION_LABEL,
@@ -15,9 +17,12 @@ import {
   stageChipLabel,
   testLabel,
 } from "@/lib/api/pipeline";
+import { useLinkedRepository, useProject } from "@/lib/api/repository";
 import type { AgentRun, AgentRunStage, TaskWithEtag } from "@/lib/api/types";
+import { describeWriteError } from "@/lib/api/problem";
 import { isRetryableRun } from "@/lib/api/retry";
 import { sectionDefaults } from "@/lib/sections";
+import { DeliveryLine, type DeliveryRetry } from "./DeliveryLine";
 import { ProposalView } from "./ProposalView";
 import { RetryRun } from "./RetryRun";
 import { useWriteFeedback } from "./useWriteFeedback";
@@ -134,13 +139,15 @@ function elapsedOf(run: AgentRun, now: number) {
 }
 
 /** Live region sentence (2.7 D7): changes with the status and the running stage, never with the ticking time. */
-function announce(run: AgentRun) {
+function announce(run: AgentRun, earlier: AgentRun | null) {
   if (run.status === "Queued") return "Agent run queued.";
   if (run.status === "Running") {
     if (run.cancellationRequestedAt) return "Cancelling the agent run.";
     return run.nextStage ? `Agent run: ${run.nextStage} running.` : "Agent run running.";
   }
-  return `Agent run ${run.status.toLowerCase()}.`;
+  const ended = `Agent run ${run.status.toLowerCase()}.`;
+  if (earlier?.delivery) return `${ended} Delivery of an earlier run: ${describeDelivery(earlier.delivery, true).text}`;
+  return run.delivery ? `${ended} Delivery: ${describeDelivery(run.delivery).text}` : ended;
 }
 
 /**
@@ -148,6 +155,8 @@ function announce(run: AgentRun) {
  * profile (three in Minimal, five in Full), "Review n/3", "Test n/3", elapsed time, tokens vs budget and Cancel; polled every 2 s while active (C27, `useAgentRun`), the
  * page's task / summaries / proposal / activity / board queries are refreshed once when it ends. Expandable stage outputs, the
  * escalation or failure reason with its detail, "Retry" (F4) and, in its own section, the proposal when the run has one. The
+ * run's delivery to Git (ADR 0164) has a line here and in the proposal, with one shared "Retry delivery"; when the newest run has none, the newest
+ * delivery of the task is shown with its run named (it may still need its retry). The
  * polling hook lives here, outside the collapsible content, so it runs while the section is collapsed (F1).
  */
 export function AgentRunPanel({ task }: { task: TaskWithEtag }) {
@@ -155,12 +164,32 @@ export function AgentRunPanel({ task }: { task: TaskWithEtag }) {
   const latest = runs.data?.find((r) => r.kind === "Pipeline") ?? null;
   const query = useAgentRun(latest?.id ?? null, task.projectId, task.id);
   const cancel = useCancelAgentRun(task.projectId, task.id);
+  const retryDelivery = useRetryAgentRunDelivery(task.projectId, task.id);
   const fail = useWriteFeedback();
   const [error, setError] = useState<string | undefined>();
   const run = query.data ?? latest;
   const active = isRunActive(run?.status);
   const now = useNow(active && run?.status === "Running");
+  const delivery = run?.delivery ?? null;
+  const listedEarlier = earlierDeliveryRun(runs.data, run);
+  // Polled like the newest run, so its retry is followed to the end.
+  const earlierQuery = useAgentRun(listedEarlier?.id ?? null, task.projectId, task.id);
+  const earlier = listedEarlier && (earlierQuery.data ?? listedEarlier);
+  const anyDelivery = delivery !== null || earlier !== null;
+  const project = useProject(task.projectId, anyDelivery);
+  const link = useLinkedRepository(task.projectId, anyDelivery);
   if (!run) return null;
+  const retryOf = (runId: string): DeliveryRetry => ({
+    pending: retryDelivery.isPending && retryDelivery.variables === runId,
+    disabledReason: deliveryRetryDisabledReason({
+      projectArchived: project.data?.archived,
+      repository: link,
+      hasActiveRun: (runId !== run.id && active) || (runs.data ?? []).some((r) => r.id !== run.id && isRunActive(r.status)),
+    }),
+    error: retryDelivery.isError && retryDelivery.variables === runId ? describeWriteError(retryDelivery.error).message : undefined,
+    onRetry: () => retryDelivery.mutate(runId, { onError: fail }),
+  });
+  const deliveryRetry = retryOf(run.id);
 
   const chips = describePipelineStages(run);
   const cancelling = run.status === "Running" && !!run.cancellationRequestedAt;
@@ -183,7 +212,7 @@ export function AgentRunPanel({ task }: { task: TaskWithEtag }) {
         <>
           <Badge tone={STATUS_TONE[run.status]}>{cancelling ? "Cancelling" : run.status}</Badge>
           <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
-            {announce(run)}
+            {announce(run, earlier)}
           </div>
         </>
       }
@@ -225,6 +254,15 @@ export function AgentRunPanel({ task }: { task: TaskWithEtag }) {
         </div>
       ) : null}
       {question ? <Question text={question} /> : null}
+      {delivery ? <DeliveryLine delivery={delivery} host={repositoryHost(link)} retry={deliveryRetry} /> : null}
+      {earlier?.delivery ? (
+        <DeliveryLine
+          delivery={earlier.delivery}
+          host={repositoryHost(link)}
+          retry={retryOf(earlier.id)}
+          earlierRun={`Earlier run, started ${formatAbsoluteTime(earlier.startedAt ?? earlier.queuedAt)}`}
+        />
+      ) : null}
 
       <div className="flex flex-wrap items-center gap-2">
         {branchLine(run)}
@@ -262,7 +300,7 @@ export function AgentRunPanel({ task }: { task: TaskWithEtag }) {
           title="Change proposal"
           defaultOpen={sectionDefaults("proposal", { taskStatus: task.status, runSucceeded: run.status === "Succeeded" })}
         >
-          <ProposalView task={task} runId={run.id} />
+          <ProposalView task={task} runId={run.id} delivery={delivery} host={repositoryHost(link)} retry={deliveryRetry} />
         </CollapsibleSection>
       ) : null}
     </>

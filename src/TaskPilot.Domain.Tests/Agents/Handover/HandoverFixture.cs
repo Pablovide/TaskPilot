@@ -1,3 +1,4 @@
+using TaskPilot.Domain.Agents.Deliveries;
 using TaskPilot.Domain.Agents.Handover;
 using TaskPilot.Domain.Agents.Providers;
 using TaskPilot.Domain.Agents.Runs;
@@ -9,6 +10,7 @@ using TaskPilot.Domain.Projects.Projects;
 using TaskPilot.Domain.Tasks.Commands;
 using TaskPilot.Domain.Tasks.Queries;
 using TaskPilot.Domain.Tasks.TaskItems;
+using TaskPilot.Domain.Tests.Agents.Deliveries;
 using TaskPilot.Domain.Tests.Agents.Providers;
 using TaskPilot.Domain.Tests.Agents.Runs;
 using TaskPilot.Domain.Tests.Tasks.Commands.Fakes;
@@ -63,7 +65,8 @@ internal sealed class HandoverFixture
         Dispatcher = new FakeAgentDispatcher(Uow);
         ReadStore = new TaskModelStore(Tasks);
         Service = new AgentHandoverService(
-            new ProjectAccessGuard(Projects, Tasks, Access), Runs, Tasks, Providers, Uow, ReadStore, Dispatcher, Log, Options);
+            new ProjectAccessGuard(Projects, Tasks, Access), Runs, Tasks, Providers, Uow, ReadStore, Dispatcher, Log, Options,
+            DeliveryCheck);
     }
 
     public CommandUser User { get; } = new(UserId.New(), false);
@@ -93,6 +96,10 @@ internal sealed class HandoverFixture
     public TaskModelStore ReadStore { get; }
 
     public PipelineOptions Options { get; set; } = PipelineOptions.Default;
+
+    public FakeAgentDeliveryRepository Deliveries { get; } = new();
+
+    public NewRunDeliveryCheck DeliveryCheck => new(Deliveries, FakeAgentDeliveryRepository.Timing);
 
     public AgentHandoverService Service { get; }
 

@@ -8,6 +8,7 @@ public class EntityConventionTests
     private static readonly string[] RootNames =
     [
         "User", "Team", "Project", "TaskItem", "ActivityEntry", "AiProviderConfig", "RefinementRound", "AgentRun",
+        "AgentDelivery",
     ];
 
     private static readonly string[] ChildNames =

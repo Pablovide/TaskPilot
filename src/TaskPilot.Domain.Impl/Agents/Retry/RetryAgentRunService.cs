@@ -1,3 +1,4 @@
+using TaskPilot.Domain.Agents.Deliveries;
 using TaskPilot.Domain.Agents.Providers;
 using TaskPilot.Domain.Agents.Runs;
 using TaskPilot.Domain.Common;
@@ -23,6 +24,8 @@ namespace TaskPilot.Domain.Agents.Retry;
 /// <remarks>
 /// Order (C10): 404 -> 400 (instruction) -> <c>Projects.Archived</c> -> <c>Agents.RunNotRetryable</c> ->
 /// <c>Tasks.AgentNotAssigned</c> -> <c>Agents.ProviderNotConfigured</c> -> <c>Projects.RepositoryNotSynced</c> ->
+/// with agent push <c>Agents.WorkingBranchIsDefault</c> (400), <c>Agents.DeliveryInProgress</c> and
+/// <c>Agents.DeliveredCommitNotSynced</c> (C6, ADR 0168) ->
 /// <c>Tasks.InvalidTransition</c> -> <c>Tasks.Blocked</c> -> <c>Agents.RunAlreadyActive</c>.
 /// </remarks>
 public sealed class RetryAgentRunService(
@@ -33,7 +36,8 @@ public sealed class RetryAgentRunService(
     IOptimisticUnitOfWork unitOfWork,
     IAgentRunDispatcher dispatcher,
     IAgentRunLog log,
-    PipelineOptions options)
+    PipelineOptions options,
+    NewRunDeliveryCheck deliveryCheck)
 {
     public const int InstructionMaxLength = 4000;
 
@@ -126,6 +130,18 @@ public sealed class RetryAgentRunService(
         if (project.RepositoryLink is not { HasSuccessfulSync: true })
         {
             return Fail(ProjectErrors.RepositoryNotSynced);
+        }
+
+        var branchAllowed = AgentDeliveryRules.CheckBranch(project.RepositoryLink, task.WorkingBranch);
+        if (branchAllowed.IsFailure)
+        {
+            return Fail(branchAllowed.Error);
+        }
+
+        var deliveryDone = await deliveryCheck.CheckAsync(project.RepositoryLink, task.Id, task.WorkingBranch, now, ct);
+        if (deliveryDone.IsFailure)
+        {
+            return Fail(deliveryDone.Error);
         }
 
         if (task.Status is not (TaskStatus.ToDo or TaskStatus.Doing or TaskStatus.Review))

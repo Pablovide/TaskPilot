@@ -1,4 +1,5 @@
 // Pure pre-checks of the manual retry buttons (F4, C9, C10). The server stays the authority and answers the same cases as 409.
+import { DELIVERY_IN_PROGRESS_TEXT, defaultBranchError, newRunBlocker, notSyncedText } from "./delivery";
 import type { AgentRun, AnalystQueueBlocker, Me, RefinementRound, RepositoryLink, Task } from "./types";
 
 export const RETRY_INSTRUCTION_MAX = 4000;
@@ -11,17 +12,17 @@ export const isRetryableRun = (run: Pick<AgentRun, "kind" | "status">) => run.ki
 
 export interface RetryContext {
   /** The task's runs, newest first (ListTaskAgentRuns). */
-  runs?: readonly Pick<AgentRun, "id" | "status">[];
+  runs?: readonly Pick<AgentRun, "id" | "status" | "delivery">[];
   projectArchived?: boolean;
   providerMissing?: boolean;
   /** null = no repository linked; undefined = not known. */
-  repository?: Pick<RepositoryLink, "syncStatus" | "lastSyncedAt"> | null;
+  repository?: (Pick<RepositoryLink, "syncStatus" | "lastSyncedAt"> & Partial<Pick<RepositoryLink, "allowAgentPush" | "defaultBranch">>) | null;
 }
 
 /** Why RetryAgentRun would be refused, in the server's order (C10); null when the button may be used. */
 export function retryDisabledReason(
   run: Pick<AgentRun, "id" | "kind" | "status">,
-  task: Pick<Task, "status" | "assignee" | "blocked">,
+  task: Pick<Task, "status" | "assignee" | "blocked"> & Partial<Pick<Task, "workingBranch">>,
   user: Pick<Me, "id"> | null,
   context: RetryContext = {},
 ): string | null {
@@ -37,6 +38,15 @@ export function retryDisabledReason(
   if (context.providerMissing) return "No AI provider is configured. An admin can set one up in Admin · AI provider.";
   if (context.repository === null || (context.repository && !context.repository.lastSyncedAt)) {
     return "The project needs a linked repository with a successful sync.";
+  }
+  const { repository } = context;
+  if (repository?.allowAgentPush) {
+    const link = { ...repository, allowAgentPush: true, defaultBranch: repository.defaultBranch ?? "" };
+    if (task.workingBranch && defaultBranchError(link, task.workingBranch)) {
+      return "The working branch is the default branch. Reassign the task to the agent with another branch.";
+    }
+    const blocker = newRunBlocker(link, task.workingBranch, runs);
+    if (blocker) return blocker === "Agents.DeliveryInProgress" ? DELIVERY_IN_PROGRESS_TEXT : notSyncedText(link, runs);
   }
   if (task.status !== "ToDo" && task.status !== "Doing" && task.status !== "Review") {
     return "Only a task in ToDo, Doing or Review can be retried.";

@@ -52,7 +52,7 @@ public sealed class ProjectRepositoryServiceTests
             return Task.CompletedTask;
         };
 
-        var linked = await f.Sut.LinkAsync(project.Id, "https://github.com/org/repo.git", "main", null, Role.Admin, [], Now, request.Token);
+        var linked = await f.Sut.LinkAsync(project.Id, "https://github.com/org/repo.git", "main", null, Role.Admin, [], Now, ct: request.Token);
 
         Assert.True(linked.IsSuccess);
         Assert.True(published);
@@ -74,7 +74,7 @@ public sealed class ProjectRepositoryServiceTests
         f.Uow.OnSave = token => Assert.False(token.IsCancellationRequested);
 
         var updated = await f.Sut.UpdateAsync(project.Id, "https://github.com/org/repo.git", "develop",
-            CredentialInput.Keep, Role.Admin, [], Now, request.Token);
+            CredentialInput.Keep, Role.Admin, [], Now, ct: request.Token);
 
         Assert.True(updated.IsSuccess);
         Assert.Equal(SyncStatus.Failed, project.RepositoryLink!.SyncStatus);
@@ -321,6 +321,67 @@ public sealed class ProjectRepositoryServiceTests
         Assert.True(listed.IsSuccess);
         Assert.Equal(["main", "old"], listed.Value.Select(b => b.Name));
         Assert.True(listed.Value[0].IsDefault);
+    }
+
+    [Fact]
+    public async Task ChangingOnlyTheAgentPushSwitchIsSavedWithoutASync()
+    {
+        var f = new Fixture();
+        var project = f.AddProject();
+        await f.Link(project.Id, token: "ghp-plaintext-canary");
+        SyncWithRemoteDefault(project, "main");
+        f.Order.Clear();
+
+        var enabled = await f.Sut.UpdateAsync(project.Id, "https://github.com/org/repo.git", "main", CredentialInput.Keep, Role.Admin, [], Now, true);
+
+        Assert.True(enabled.Value.AllowAgentPush);
+        Assert.Equal(["save"], f.Order);
+        f.Order.Clear();
+        Assert.True((await f.Update(project.Id)).Value.AllowAgentPush); // absent: unchanged, nothing to save
+        Assert.Empty(f.Order);
+
+        var moved = await f.Sut.UpdateAsync(project.Id, "https://github.com/org/other.git", "main", CredentialInput.Keep, Role.Admin, [], Now, true);
+        Assert.False(moved.Value.AllowAgentPush);
+        Assert.Equal(["save", "publish:sync"], f.Order);
+    }
+
+    [Fact]
+    public async Task SwitchingPushOnReadsTheRemoteDefaultBranch()
+    {
+        // A link of before the column: synced, but nobody has read the default branch of the remote.
+        var f = new Fixture();
+        var project = f.AddProject();
+        await f.Link(project.Id, token: "ghp-plaintext-canary");
+        SyncWithRemoteDefault(project, null);
+        f.Order.Clear();
+
+        var enabled = await Switch(true);
+
+        Assert.Equal((true, SyncStatus.Queued), (enabled.Value.AllowAgentPush, enabled.Value.SyncStatus));
+        Assert.Equal(["save", "publish:sync"], f.Order);
+
+        // Known from here on: switching off and on again reads nothing.
+        SyncWithRemoteDefault(project, "trunk");
+        Assert.Equal("trunk", project.RepositoryLink!.RemoteDefaultBranch!.Value);
+        f.Order.Clear();
+        await Switch(false);
+        await Switch(true);
+        Assert.Equal(["save", "save"], f.Order);
+
+        // Another repository has another default branch.
+        await f.Update(project.Id, "https://github.com/org/other.git");
+        Assert.Null(project.RepositoryLink.RemoteDefaultBranch);
+
+        Task<Result<ProjectRepositorySnapshot>> Switch(bool on) => f.Sut.UpdateAsync(
+            project.Id, "https://github.com/org/repo.git", "main", CredentialInput.Keep, Role.Admin, [], Now, on);
+    }
+
+    private static void SyncWithRemoteDefault(Project project, string? remoteDefault)
+    {
+        var link = project.RepositoryLink!.Id;
+        project.MarkSyncStarted(link, Now);
+        Assert.Equal(SyncTransition.Applied, project.RecordSyncSucceeded(
+            link, CommitSha.Create(new string('a', 40)).Value, 1, [], Now, remoteDefault is null ? null : BranchName.Create(remoteDefault).Value));
     }
 
     private sealed class Fixture

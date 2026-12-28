@@ -7,13 +7,15 @@ import { FormMessage } from "@/components/common/FormMessage";
 import { Button, CheckIcon, Input, cx } from "@/components/ui";
 import { useHandOverToAgent, useRefinementRounds, useTaskAgentRuns, useTaskSummaries } from "@/lib/api/agents";
 import { isRunActive } from "@/lib/api/analyst";
+import { COMMIT_NOT_SYNCED_CODE, defaultBranchError, handoverDeliveryText, newRunBlocker, notSyncedText } from "@/lib/api/delivery";
 import { handoverBlockers } from "@/lib/api/pipeline";
 import type { WriteError } from "@/lib/api/problem";
-import { useBranchSuggestions, useProject, useProjectRepository } from "@/lib/api/repository";
+import { useBranchSuggestions, useLinkedRepository, useProject } from "@/lib/api/repository";
 import { useAssignTask } from "@/lib/api/taskMutations";
 import type { ProjectMember, TaskWithEtag } from "@/lib/api/types";
 import { revealElement } from "@/lib/sections";
 import { AGENT_RUN_CANCEL_ID } from "./AgentRunPanel";
+import { SyncState, useSyncRefusal } from "./SyncRefusal";
 import { Textarea } from "./Textarea";
 import { useWriteFeedback } from "./useWriteFeedback";
 
@@ -139,14 +141,15 @@ function AgentForm({ task, firstAssignment, onClose }: { task: TaskWithEtag; fir
   const handOver = useHandOverToAgent(task.projectId, task.id);
   const fail = useWriteFeedback();
   const project = useProject(task.projectId);
-  const linked = project.data?.hasRepository;
-  const repository = useProjectRepository(task.projectId, linked === true);
+  const link = useLinkedRepository(task.projectId);
+  const sync = useSyncRefusal(task.projectId, link);
   const rounds = useRefinementRounds(task.id);
   const runs = useTaskAgentRuns(task.id);
   const summaries = useTaskSummaries(task.id);
   const branches = useBranchSuggestions(task.projectId);
   const branchListId = useId();
   const blockersId = useId();
+  const deliveryId = useId();
   const [instruction, setInstruction] = useState("");
   const [branch, setBranch] = useState(task.workingBranch ?? suggestBranch(task));
   const [error, setError] = useState<WriteError | null>(null);
@@ -154,16 +157,24 @@ function AgentForm({ task, firstAssignment, onClose }: { task: TaskWithEtag; fir
   // DECISION: the provider check reuses the analyst availability already loaded for the task (its first blocker is the
   // provider only after "archived"); anything the page cannot tell is left to the server's 409.
   const providerMissing = rounds.data?.analyst.reason === "Agents.ProviderNotConfigured" ? true : undefined;
+  const syncReason = notSyncedText(link, runs.data);
   const blockers = handoverBlockers({
     projectArchived: project.data?.archived,
     providerMissing,
-    repository: linked === false ? null : repository.isSuccess ? repository.data : undefined,
+    repository: link,
+    delivery: newRunBlocker(link, branch, runs.data),
+    notSyncedText: syncReason,
     taskStatus: task.status,
     blocked: task.blocked !== null,
     hasActiveRun: (runs.data ?? []).some((r) => isRunActive(r.status)),
   });
   const ready = instruction.trim() !== "" && branch.trim() !== "";
-  const canSubmit = ready && blockers.length === 0 && !handOver.isPending;
+  const branchError = defaultBranchError(link, branch);
+  const deliveryText = handoverDeliveryText(link, branch, branches);
+  // A sync that waits or runs ends by itself; after a failed one the user may try again.
+  const waiting = sync.refused && !link?.syncStale && (link?.syncStatus === "Queued" || link?.syncStatus === "Syncing");
+  const syncBlocker = blockers.some((b) => b.code === COMMIT_NOT_SYNCED_CODE);
+  const canSubmit = ready && !branchError && blockers.length === 0 && !waiting && !handOver.isPending;
   const fields = error?.fieldErrors ?? {};
   const formLevel = error && !fields.instruction && !fields.workingBranch ? error.message : undefined;
   const memory = summaries.data ?? [];
@@ -176,6 +187,7 @@ function AgentForm({ task, firstAssignment, onClose }: { task: TaskWithEtag; fir
         e.preventDefault();
         if (!canSubmit) return;
         setError(null);
+        sync.clear();
         handOver.mutate(
           {
             ifMatch: task.etag,
@@ -185,7 +197,13 @@ function AgentForm({ task, firstAssignment, onClose }: { task: TaskWithEtag; fir
               workingBranch: branch.trim(),
             },
           },
-          { onSuccess: onClose, onError: (err) => setError(fail(err)) },
+          {
+            onSuccess: onClose,
+            onError: (err) => {
+              const failure = fail(err);
+              if (!sync.record(err)) setError(failure);
+            },
+          },
         );
       }}
     >
@@ -226,11 +244,15 @@ function AgentForm({ task, firstAssignment, onClose }: { task: TaskWithEtag; fir
       />
       <Input
         label="Working branch"
-        hint="Metadata for the person who applies the patch; nothing is written to Git."
+        hint={
+          link?.allowAgentPush
+            ? "The agent's commit goes to this branch. It is created if it does not exist."
+            : "Metadata for the person who applies the patch; nothing is written to Git."
+        }
         value={branch}
         maxLength={255}
         onChange={(e) => setBranch(e.target.value)}
-        error={fields.workingBranch}
+        error={branchError ?? fields.workingBranch}
         className="w-full"
         list={branches.length > 0 ? branchListId : undefined}
         autoComplete="off"
@@ -242,6 +264,14 @@ function AgentForm({ task, firstAssignment, onClose }: { task: TaskWithEtag; fir
           ))}
         </datalist>
       ) : null}
+      {deliveryText.length > 0 ? (
+        <div id={deliveryId} className="break-words rounded-md bg-bg-subtle px-3 py-2 text-body-md text-text-secondary">
+          {deliveryText.map((line) => (
+            <p key={line}>{line}</p>
+          ))}
+        </div>
+      ) : null}
+      {link && (sync.refused || syncBlocker) ? <SyncState link={link} projectId={task.projectId} reason={syncBlocker ? undefined : syncReason} /> : null}
       <FormMessage message={formLevel} />
       <DialogActions>
         <Button variant="secondary" onClick={onClose}>
@@ -250,7 +280,7 @@ function AgentForm({ task, firstAssignment, onClose }: { task: TaskWithEtag; fir
         <Button
           type="submit"
           aria-disabled={canSubmit ? undefined : true}
-          aria-describedby={blockers.length > 0 ? blockersId : undefined}
+          aria-describedby={blockers.length > 0 ? blockersId : deliveryText.length > 0 ? deliveryId : undefined}
           disabled={!ready || handOver.isPending}
         >
           {handOver.isPending ? "Working…" : firstAssignment ? "Assign to AI Agent" : "Reassign to AI Agent"}
@@ -321,6 +351,7 @@ export function AssigneeControl({ task, person }: { task: TaskWithEtag; person: 
   const runActive = (runs.data ?? []).some((r) => isRunActive(r.status));
   const locked = isAgent && runActive;
   const agentTarget = target === "agent" && !openedOnAgent;
+  const pushes = useLinkedRepository(task.projectId, open && agentTarget)?.allowAgentPush === true;
   return (
     <>
       <div className="flex items-center justify-between gap-2">
@@ -361,7 +392,9 @@ export function AssigneeControl({ task, person }: { task: TaskWithEtag; person: 
         title={mode === "reassign" ? `Reassign ${task.key}` : `Assign ${task.key}`}
         description={
           agentTarget
-            ? "Hand this task to the AI Agent. It plans, edits and reviews a change proposal; a human applies it."
+            ? pushes
+              ? "Hand this task to the AI Agent. It plans, edits and reviews a change and delivers it; a human reviews the result."
+              : "Hand this task to the AI Agent. It plans, edits and reviews a change proposal; a human applies it."
             : mode === "reassign"
               ? "Hand this task to another project member."
               : "Choose the project member who takes this task."

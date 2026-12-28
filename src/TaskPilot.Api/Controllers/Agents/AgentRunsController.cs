@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using TaskPilot.Api.Contracts.Agents;
 using TaskPilot.Api.Contracts.Common;
+using TaskPilot.Domain.Agents.Deliveries;
 using TaskPilot.Domain.Agents.Runs;
 using TaskPilot.Domain.Common.Ids;
 using TaskPilot.Domain.Common.Results;
@@ -18,7 +19,7 @@ namespace TaskPilot.Api.Controllers.Agents;
 
 [Produces("application/json")]
 public sealed class AgentRunsController(AgentRunCommands commands, AgentRunQueries queries, ICurrentUser currentUser,
-    TimeProvider clock, RetryAgentRunService retries) : ApiControllerBase
+    TimeProvider clock, RetryAgentRunService retries, AgentDeliveryQueries deliveries, RetryAgentRunDeliveryService deliveryRetries) : ApiControllerBase
 {
     /// <summary>Trigger the analyst for a task.</summary>
     /// <remarks>
@@ -70,7 +71,10 @@ public sealed class AgentRunsController(AgentRunCommands commands, AgentRunQueri
         [FromQuery] AgentRunStatus? status = null)
     {
         var result = await queries.ListAsync(TaskItemId.From(taskId), limit, cursor, status, HttpContext.RequestAborted);
-        return result.IsFailure ? result.Error.ToProblem(HttpContext) : Ok(new CursorPage<AgentRunResponse>(result.Value.Items.Select(x => x.ToResponse()).ToList(), result.Value.NextCursor));
+        if (result.IsFailure) return result.Error.ToProblem(HttpContext);
+        var byRun = await deliveries.GetForTaskAsync(TaskItemId.From(taskId), HttpContext.RequestAborted);
+        return Ok(new CursorPage<AgentRunResponse>(
+            result.Value.Items.Select(x => x.ToResponse(delivery: byRun.GetValueOrDefault(x.Id))).ToList(), result.Value.NextCursor));
     }
 
     /// <summary>Get an agent run (polling target).</summary>
@@ -88,7 +92,8 @@ public sealed class AgentRunsController(AgentRunCommands commands, AgentRunQueri
         var result = await queries.GetAsync(AgentRunId.From(runId), cancellationToken);
         if (result.IsFailure) return result.Error.ToProblem(HttpContext);
         if (result.Value.Status is AgentRunStatus.Queued or AgentRunStatus.Running) Response.Headers.RetryAfter = "2";
-        return Ok(result.Value.ToResponse(includeStageDetails: true));
+        var delivery = await deliveries.GetForRunAsync(result.Value, cancellationToken);
+        return Ok(result.Value.ToResponse(includeStageDetails: true, delivery));
     }
 
     /// <summary>Cancel an agent run cooperatively.</summary>
@@ -180,18 +185,24 @@ public sealed class AgentRunsController(AgentRunCommands commands, AgentRunQueri
         return File(new System.Text.UTF8Encoding(false).GetBytes(run.Proposal!.Patch), "text/x-diff; charset=utf-8");
     }
 
-    /// <summary>Explicitly approve the change proposal of a run.</summary>
-    /// <remarks>moscow: could; command: AgentRun.ApproveProposal (requested); authz: ProjectAccess</remarks>
-    [HttpPost("agent-runs/{runId:guid}/proposal/approval", Name = "ApproveAgentRunProposal")]
-    [ProducesResponseType<ProposalApproval>(StatusCodes.Status200OK)]
+    /// <summary>Retry the delivery of a run to the repository.</summary>
+    /// <remarks>
+    /// moscow: must; command: AgentDelivery.Retry; authz: ProjectAccess.
+    /// Response headers: Location (the run), Retry-After (seconds).
+    /// </remarks>
+    [HttpPost("agent-runs/{runId:guid}/delivery/retry", Name = "RetryAgentRunDelivery")]
+    [ProducesResponseType<AgentRunResponse>(StatusCodes.Status202Accepted)]
     [ProblemResponse(StatusCodes.Status401Unauthorized)]
     [ProblemResponse(StatusCodes.Status404NotFound)]
     [ProblemResponse(StatusCodes.Status409Conflict)]
     [ProblemResponse(StatusCodes.Status429TooManyRequests)]
-    [ProblemResponse(StatusCodes.Status501NotImplemented)]
-    public ActionResult<ProposalApproval> ApproveAgentRunProposal(Guid runId)
+    public async Task<IActionResult> RetryAgentRunDelivery(Guid runId, CancellationToken cancellationToken)
     {
-        return NotImplementedYet();
+        var result = await deliveryRetries.RetryAsync(AgentRunId.From(runId), clock.GetUtcNow(), cancellationToken);
+        if (result.IsFailure) return result.Error.ToProblem(HttpContext);
+        Response.Headers.Location = $"/api/v1/agent-runs/{runId}";
+        Response.Headers.RetryAfter = "2";
+        return Accepted(Response.Headers.Location.ToString(), result.Value.Run.ToResponse(delivery: result.Value.Delivery));
     }
 
     private static JsonSerializerOptions JsonOptions => LlmJson.Options;

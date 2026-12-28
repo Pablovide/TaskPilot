@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using TaskPilot.Domain.Agents.Deliveries;
 using TaskPilot.Domain.Agents.Runs;
 using TaskPilot.Domain.Common.Ids;
 using TaskPilot.Domain.Common.ValueObjects;
@@ -74,6 +75,17 @@ internal sealed class BoardReadStore(TaskPilotDbContext db) : IBoardReadStore
             .ToDictionary(g => g.Key, g => g.OrderByDescending(run => run.QueuedAt).Select(run => new BoardActiveRunReadModel(
                 run.Id, run.Kind.ToString(), run.Status.ToString(), run.NextStage?.ToString(), run.ReviewCycles)).First());
 
+        // G7: one query for the deliveries of the board's tasks; the newest one of each task goes on its card.
+        var deliveries = (await db.Set<AgentDelivery>().AsNoTracking()
+                .Where(delivery => delivery.ProjectId == pid)
+                .OrderByDescending(delivery => delivery.CreatedAt)
+                .ThenByDescending(delivery => delivery.Id)
+                .Select(delivery => new { delivery.TaskItemId, delivery.Status, delivery.PullRequestNumber, delivery.PullRequestUrl })
+                .ToListAsync(cancellationToken))
+            .DistinctBy(delivery => delivery.TaskItemId)
+            .ToDictionary(delivery => delivery.TaskItemId, delivery => new BoardDeliveryReadModel(
+                delivery.Status.ToString(), delivery.PullRequestNumber, delivery.PullRequestUrl));
+
         var assigneeIds = rows.Where(r => r.AssigneeUserId is not null).Select(r => r.AssigneeUserId!.Value.Value).Distinct().ToList();
         var names = (await db.Set<User>().AsNoTracking().Select(u => new { Id = u.Id.Value, Name = u.DisplayName.Value })
             .ToListAsync(cancellationToken)).Where(u => assigneeIds.Contains(u.Id)).ToDictionary(u => u.Id, u => u.Name);
@@ -84,7 +96,8 @@ internal sealed class BoardReadStore(TaskPilotDbContext db) : IBoardReadStore
                     row.AssigneeKind, row.AssigneeUserId?.Value, row.AssigneeKind == ActorKind.Agent ? "AI Agent" : row.AssigneeUserId is null ? null : names.GetValueOrDefault(row.AssigneeUserId.Value.Value), row.ReporterKind, row.ReporterUserId?.Value, row.Status,
                     row.IsBlocked, row.BlockedReason, row.BlockedAt, row.UpdatedAt, row.Position,
                     row.Version, row.CommentCount, row.AttachmentCount,
-                    linkCounts.GetValueOrDefault(row.Id), blockedByOpen.GetValueOrDefault(row.Id), activeRuns.GetValueOrDefault(row.Id), row.BlockedByAgent ?? false)).ToList()))
+                    linkCounts.GetValueOrDefault(row.Id), blockedByOpen.GetValueOrDefault(row.Id), activeRuns.GetValueOrDefault(row.Id), row.BlockedByAgent ?? false,
+                    deliveries.GetValueOrDefault(row.Id))).ToList()))
             .ToList();
         return new BoardReadModel(project.Id, project.Name, project.Key, columns);
     }

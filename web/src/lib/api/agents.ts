@@ -6,7 +6,9 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tansta
 import { useEffect, useRef } from "react";
 import { runPollInterval, isRunActive } from "./analyst";
 import { ApiError, allPages, fileNameFromDisposition, request, requestBlob } from "./client";
+import { deliveryPollInterval } from "./delivery";
 import { patchFileName } from "./pipeline";
+import { repositoryKeys } from "./repository";
 import { boardKeys, taskKeys } from "./tasks";
 import type {
   AddTaskSummaryRequest,
@@ -45,6 +47,9 @@ export const retryAgentRun = (runId: string, additionalInstruction: string) =>
     method: "POST",
     ...(additionalInstruction ? { body: JSON.stringify({ additionalInstruction }) } : {}),
   }); // RetryAgentRun
+/** 202 with the run; its delivery is Pending or Pushed again without a failure code. No body. */
+export const retryAgentRunDelivery = (runId: string) =>
+  request<AgentRun>(`/agent-runs/${enc(runId)}/delivery/retry`, { method: "POST" }); // RetryAgentRunDelivery
 /** Newest first. DECISION: the UI needs only the latest runs, so one page of 20 (no cursor walk). */
 export const listTaskAgentRuns = (taskId: string, limit = 20) =>
   request<AgentRunPage>(`/tasks/${enc(taskId)}/agent-runs?limit=${limit}`); // ListTaskAgentRuns
@@ -159,7 +164,11 @@ export function useHandOverToAgent(projectId: string, taskId: string) {
       return invalidateAfterRun(qc, projectId, taskId);
     },
     onError: () =>
-      Promise.all([qc.invalidateQueries({ queryKey: taskKeys.detail(taskId) }), qc.invalidateQueries({ queryKey: agentKeys.runs(taskId) })]),
+      Promise.all([
+        qc.invalidateQueries({ queryKey: taskKeys.detail(taskId) }),
+        qc.invalidateQueries({ queryKey: agentKeys.runs(taskId) }),
+        qc.invalidateQueries({ queryKey: repositoryKeys.link(projectId) }),
+      ]),
   });
 }
 
@@ -175,6 +184,8 @@ export const useTaskAgentRuns = (taskId: string) =>
  * unmount since no observer is left). A final 4xx (lost access, 404) stops polling too; 429 and 5xx keep it. When the run moves
  * from active to terminal while observed, `invalidateAfterRun` refreshes the task page and the board. The same when the first answer is
  * already terminal but the run list of the page still has it active: the run ended while the page was loading.
+ * A succeeded run is polled on while its delivery has work to do (ADR 0164); a change of the delivery refreshes the same queries and the
+ * repository link, whose sync a push queues.
  */
 export function useAgentRun(runId: string | null, projectId: string, taskId: string) {
   const qc = useQueryClient();
@@ -185,7 +196,7 @@ export function useAgentRun(runId: string | null, projectId: string, taskId: str
     refetchInterval: (q) => {
       const error = q.state.error;
       if (error instanceof ApiError && error.status < 500 && error.status !== 429) return false;
-      return runPollInterval(q.state.data?.status);
+      return runPollInterval(q.state.data?.status) || deliveryPollInterval(q.state.data?.delivery);
     },
     refetchIntervalInBackground: false,
   });
@@ -200,8 +211,24 @@ export function useAgentRun(runId: string | null, projectId: string, taskId: str
     }
     previous.current = { id: runId, status };
   }, [qc, runId, status, projectId, taskId]);
+
+  const delivery = query.data ? deliveryState(query.data) : undefined;
+  const previousDelivery = useRef<{ id: string | null; state: string | undefined }>({ id: null, state: undefined });
+  useEffect(() => {
+    const prev = previousDelivery.current;
+    const listed = qc.getQueryData<AgentRun[]>(agentKeys.runs(taskId))?.find((r) => r.id === runId);
+    const before = (prev.id === runId ? prev.state : undefined) ?? (listed && deliveryState(listed));
+    if (before !== undefined && delivery !== undefined && before !== delivery) {
+      void invalidateAfterRun(qc, projectId, taskId);
+      void qc.invalidateQueries({ queryKey: repositoryKeys.link(projectId) });
+    }
+    previousDelivery.current = { id: runId, state: delivery };
+  }, [qc, runId, delivery, projectId, taskId]);
   return query;
 }
+
+/** Changes with everything the page shows of a delivery; "" = none. */
+const deliveryState = ({ delivery }: AgentRun) => (delivery ? `${delivery.status}/${delivery.failureCode ?? ""}` : "");
 
 function storeRun(qc: QueryClient, run: AgentRun | null | undefined) {
   if (run) qc.setQueryData(agentKeys.run(run.id), run);
@@ -289,6 +316,25 @@ export function useRetryAgentRun(projectId: string, taskId: string) {
       storeRun(qc, run);
       return invalidateAfterRun(qc, projectId, taskId);
     },
-    onError: () => invalidateAfterRun(qc, projectId, taskId),
+    onError: () =>
+      Promise.all([invalidateAfterRun(qc, projectId, taskId), qc.invalidateQueries({ queryKey: repositoryKeys.link(projectId) })]),
+  });
+}
+
+/** RetryAgentRunDelivery (C9): the answer is cached, so polling starts again; a refusal reads the run and the repository link again. */
+export function useRetryAgentRunDelivery(projectId: string, taskId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (runId: string) => retryAgentRunDelivery(runId),
+    onSuccess: (run) => {
+      storeRun(qc, run);
+      return invalidateAfterRun(qc, projectId, taskId);
+    },
+    onError: (_err, runId) =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: agentKeys.run(runId) }),
+        qc.invalidateQueries({ queryKey: agentKeys.runs(taskId) }),
+        qc.invalidateQueries({ queryKey: repositoryKeys.link(projectId) }),
+      ]),
   });
 }

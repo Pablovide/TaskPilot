@@ -1,3 +1,4 @@
+using TaskPilot.Domain.Agents.Deliveries;
 using TaskPilot.Domain.Agents.Providers;
 using TaskPilot.Domain.Agents.Runs;
 using TaskPilot.Domain.Common;
@@ -21,11 +22,12 @@ namespace TaskPilot.Domain.Agents.Handover;
 /// Every AssignTask path that involves the agent (P3, C12, C13, ADR 0127): the hand-over from a human to the agent, the first
 /// assignment to the agent, and the way back from the agent to a human. A hand-over applies <c>Reassign</c> (after <c>Assign</c>
 /// of the caller for a first assignment) and queues a Pipeline run in ONE unit of work, then publishes the run after commit like
-/// <see cref="AnalystRunQueuer"/>. Nothing here writes to Git; the instruction and the note are untrusted data for the agent.
+/// <see cref="AnalystRunQueuer"/>. Nothing here writes to Git (a succeeded run may, ADR 0168); the instruction and the note are untrusted data for the agent.
 /// </summary>
 /// <remarks>
-/// Order (C13): 404 (access) -> 412 (If-Match) -> 400 (request: instruction, context note, branch syntax; a human assignee's
-/// access) -> 409 in P3 order (<c>Projects.Archived</c>, <c>Agents.ProviderNotConfigured</c>, <c>Projects.RepositoryNotSynced</c>,
+/// Order (C13): 404 (access) -> 412 (If-Match) -> 400 (request: instruction, context note, branch syntax,
+/// <c>Agents.WorkingBranchIsDefault</c> with agent push; a human assignee's access) -> 409 in P3 order (<c>Projects.Archived</c>, <c>Agents.ProviderNotConfigured</c>, <c>Projects.RepositoryNotSynced</c>,
+/// with agent push <c>Agents.DeliveryInProgress</c> and <c>Agents.DeliveredCommitNotSynced</c> (C6, ADR 0168),
 /// <c>Tasks.AgentHandoverNotAllowed</c>, <c>Tasks.Blocked</c>, <c>Agents.RunAlreadyActive</c>) -> domain. Agent -> human:
 /// 404 -> 412 -> 400 -> <c>Projects.Archived</c> -> <c>Tasks.AgentRunActive</c> -> domain.
 /// </remarks>
@@ -38,7 +40,8 @@ public sealed class AgentHandoverService(
     ITaskReadStore readStore,
     IAgentRunDispatcher dispatcher,
     IAgentRunLog log,
-    PipelineOptions options) : IAgentAssignment
+    PipelineOptions options,
+    NewRunDeliveryCheck deliveryCheck) : IAgentAssignment
 {
 
     /// <summary>The Warning event when the run could not be published after commit (the sweeper re-publishes it).</summary>
@@ -92,6 +95,14 @@ public sealed class AgentHandoverService(
             return Result.Failure<AssignTaskResult>(branch.Error);
         }
 
+        // The same branch that Reassign will use.
+        var workingBranch = branch.Value ?? task.WorkingBranch;
+        var branchAllowed = AgentDeliveryRules.CheckBranch(project.RepositoryLink, workingBranch);
+        if (branchAllowed.IsFailure)
+        {
+            return Result.Failure<AssignTaskResult>(branchAllowed.Error);
+        }
+
         // 409: the P3 pre-checks, in order.
         if (project.Archived)
         {
@@ -109,6 +120,12 @@ public sealed class AgentHandoverService(
         if (project.RepositoryLink is not { HasSuccessfulSync: true })
         {
             return Result.Failure<AssignTaskResult>(ProjectErrors.RepositoryNotSynced);
+        }
+
+        var deliveryDone = await deliveryCheck.CheckAsync(project.RepositoryLink, task.Id, workingBranch, now, ct);
+        if (deliveryDone.IsFailure)
+        {
+            return Result.Failure<AssignTaskResult>(deliveryDone.Error);
         }
 
         if (task.Status is not (TaskStatus.ToDo or TaskStatus.Doing))

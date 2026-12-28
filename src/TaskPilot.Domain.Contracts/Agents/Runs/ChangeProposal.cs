@@ -6,8 +6,8 @@ using TaskPilot.Domain.Common.ValueObjects;
 namespace TaskPilot.Domain.Agents.Runs;
 
 /// <summary>
-/// The reviewable result of a pipeline run (ADR 0009, 0124): plan, unified diff and the structured edits it was rendered from,
-/// against <see cref="BaseCommit"/>. It is a proposal only: nothing in TaskPilot applies it to a repository.
+/// The reviewable result of a pipeline run (ADR 0124): plan, unified diff and the structured edits it was rendered from,
+/// against <see cref="BaseCommit"/>. A person applies the patch, or a delivery pushes the same change (ADR 0164).
 /// </summary>
 public sealed class ChangeProposal : Entity<ChangeProposalId>
 {
@@ -67,7 +67,7 @@ public sealed class ChangeProposal : Entity<ChangeProposalId>
     /// <summary>The commit the edits were validated against (40 lowercase hex, C10).</summary>
     public string BaseCommit { get; private set; }
 
-    /// <summary>The task's working branch the human applies the patch to (metadata only).</summary>
+    /// <summary>The task's working branch: where a person applies the patch, or where a delivery pushes the commit.</summary>
     public BranchName Branch { get; private set; }
 
     public DateTimeOffset CreatedAt { get; private set; }

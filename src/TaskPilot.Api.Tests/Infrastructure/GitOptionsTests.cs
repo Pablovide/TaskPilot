@@ -24,6 +24,8 @@ public sealed class GitOptionsTests
         Assert.Equal(["github.com", "gitlab.com", "bitbucket.org"], options.AllowedHostList);
         Assert.True(Path.IsPathFullyQualified(options.ClonesRoot));
         Assert.Equal(TimeSpan.FromSeconds(300), options.SyncTimeout);
+        Assert.Equal(TimeSpan.FromSeconds(120), options.PushTimeout);
+        Assert.Equal("agent@taskpilot.invalid", options.CommitEmail);
         Assert.Equal(500L * 1024 * 1024, options.MaxRepositorySizeBytes);
     }
 
@@ -44,6 +46,15 @@ public sealed class GitOptionsTests
         Assert.Equal(TimeSpan.FromSeconds(1500), options.SyncTimeout);
     }
 
+    [Fact]
+    public void TheLongestPushTimeoutAndAnotherCommitEmailAreValid()
+    {
+        var options = Bind(("PushTimeoutSeconds", "600"), ("CommitEmail", "agents+bot@example.com"));
+
+        Assert.Equal(TimeSpan.FromSeconds(600), options.PushTimeout);
+        Assert.Equal("agents+bot@example.com", options.CommitEmail);
+    }
+
     [Theory]
     [InlineData("AllowedHosts", "")]
     [InlineData("AllowedHosts", " , ")]
@@ -60,6 +71,16 @@ public sealed class GitOptionsTests
     [InlineData("ClonesRoot", "relative/repos")]
     [InlineData("SyncTimeoutSeconds", "0")]
     [InlineData("SyncTimeoutSeconds", "1501")]
+    [InlineData("PushTimeoutSeconds", "0")]
+    [InlineData("PushTimeoutSeconds", "601")]
+    [InlineData("CommitEmail", "")]
+    [InlineData("CommitEmail", "agent")]
+    [InlineData("CommitEmail", "Agent <agent@example.com>")]
+    [InlineData("CommitEmail", "<agent@example.com>")]
+    [InlineData("CommitEmail", "a@example.com,b@example.com")]
+    [InlineData("CommitEmail", "a@example.com b@example.com")]
+    [InlineData("CommitEmail", "agent@example.com\ncommitter x")]
+    [InlineData("CommitEmail", "\"a>b\"@example.com")]
     [InlineData("MaxRepositorySizeMB", "0")]
     public void AnInvalidValueIsRefused(string key, string value) =>
         Assert.Throws<OptionsValidationException>(() => Bind((key, value)));

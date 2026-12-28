@@ -102,6 +102,7 @@ services:
       Agents__Pipeline__ArchitectMaxOutputTokens: ${Agents__Pipeline__ArchitectMaxOutputTokens:-1500}
       Agents__Pipeline__TesterMaxOutputTokens: ${Agents__Pipeline__TesterMaxOutputTokens:-1024}
       Git__SyncTimeoutSeconds: ${Git__SyncTimeoutSeconds:-300}
+      Git__PushTimeoutSeconds: ${Git__PushTimeoutSeconds:-120}
       Git__MaxRepositorySizeMB: ${Git__MaxRepositorySizeMB:-500}
       Messaging__RabbitMq__Host: rabbitmq
       Messaging__RabbitMq__Port: 5672
@@ -180,7 +181,11 @@ services:
       Agents__Pipeline__WholeFileMaxBytes: ${Agents__Pipeline__WholeFileMaxBytes:-8192}
       Agents__Pipeline__ImplementerTimeoutSeconds: ${Agents__Pipeline__ImplementerTimeoutSeconds:-600}
       Git__SyncTimeoutSeconds: ${Git__SyncTimeoutSeconds:-300}
+      Git__PushTimeoutSeconds: ${Git__PushTimeoutSeconds:-120}
       Git__MaxRepositorySizeMB: ${Git__MaxRepositorySizeMB:-500}
+      # Agent delivery (ADR 0164): author address of the agent's commits, and the address used for the task link in pull requests.
+      Git__CommitEmail: ${Git__CommitEmail:-agent@taskpilot.invalid}
+      App__PublicUrl: ${App__PublicUrl:-}
     # ADR 0151: per-call Claude Code CLI files stay in memory; 1654 is the images' APP_UID.
     tmpfs:
       - /tmp/taskpilot-claude:uid=1654,gid=1654,mode=0700

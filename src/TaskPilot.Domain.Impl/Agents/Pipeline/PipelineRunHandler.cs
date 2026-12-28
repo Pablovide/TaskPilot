@@ -29,7 +29,8 @@ namespace TaskPilot.Domain.Agents.Pipeline;
 /// <see cref="AgentRunContext.Run"/> is the executor's read at start: the helper keeps its usage current, but its stages and
 /// <c>NextStage</c> are not, so the handler follows the recorder's <see cref="StageRecordResult"/>.</para>
 /// <para>Repository content, task text, memory and model output are data: they only enter a prompt as untrusted sections and are
-/// logged only through <see cref="IAgentRunLog.Detail"/> (by the helper, and the rendered diff here). Nothing is written to Git.</para>
+/// logged only through <see cref="IAgentRunLog.Detail"/> (by the helper, and the rendered diff here). The handler writes nothing to Git;
+/// a delivery does that after the run (ADR 0164).</para>
 /// </remarks>
 public sealed class PipelineRunHandler(
     IProjectRepository projects,
@@ -316,7 +317,7 @@ public sealed class PipelineRunHandler(
             plan,
             output => PipelineOutputValidator.Implementer(output)
                 ?? (PipelineOutputValidator.Question(output.MissingContext) is null
-                    ? Apply(output.Edits, files).Error
+                    ? Apply(output.Edits, files, execution.WillBePushed).Error
                     : null),
             cancellationToken);
         if (call.Outcome is { } ended)
@@ -509,8 +510,11 @@ public sealed class PipelineRunHandler(
         return null;
     }
 
-    private EditSetResult Apply(IReadOnlyList<ProposedEdit?> edits, IReadOnlyList<RepositoryFileState> files) =>
-        EditSet.Apply(edits, files, options.MaxEditBytes, options.WholeFileMaxBytes);
+    // DECISION (G6): only a new answer of the implementer meets the rules of a push. Edits that are recorded already were valid when they were
+    // made; if agent push was turned on since, the change builder refuses them with the code that says why, not this run.
+    private EditSetResult Apply(
+        IReadOnlyList<ProposedEdit?> edits, IReadOnlyList<RepositoryFileState> files, bool willBePushed = false) =>
+        EditSet.Apply(edits, files, options.MaxEditBytes, options.WholeFileMaxBytes, willBePushed);
 
     private async Task<(IReadOnlyList<RepositoryFileState>? Files, AgentRunOutcome? Failure)> ReadFilesAsync(
         Execution execution, CancellationToken cancellationToken)
@@ -678,6 +682,9 @@ public sealed class PipelineRunHandler(
         public AgentRunContext Context { get; } = context;
 
         public Project Project { get; } = project;
+
+        /// <summary>G6: with agent push on, the edits will be pushed, so <see cref="EditSet"/> has more rules. Read when the run starts.</summary>
+        public bool WillBePushed { get; } = project.RepositoryLink is { AllowAgentPush: true };
 
         public string TaskKey { get; } = $"{project.Key.Value}-{context.Task.Number}";
 

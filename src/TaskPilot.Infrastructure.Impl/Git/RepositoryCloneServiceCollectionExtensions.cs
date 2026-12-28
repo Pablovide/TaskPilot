@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using TaskPilot.Domain.Projects.Repositories;
 
 namespace TaskPilot.Infrastructure.Git;
@@ -12,6 +13,8 @@ internal static class RepositoryCloneServiceCollectionExtensions
     public static IServiceCollection AddRepositoryCloneStore(this IServiceCollection services)
     {
         services.AddSingleton<IHostAddressResolver, DnsHostAddressResolver>();
+        services.TryAddSingleton(GitTestHosts.None);
+        services.AddSingleton<IGitHostConnections, GitHostConnections>();
         services.AddSingleton<RepositoryCloneStore>();
         services.AddSingleton<IRepositoryCloneStore>(provider => provider.GetRequiredService<RepositoryCloneStore>());
         services.AddSingleton<IRepositoryCloneLocator>(provider => provider.GetRequiredService<RepositoryCloneStore>());

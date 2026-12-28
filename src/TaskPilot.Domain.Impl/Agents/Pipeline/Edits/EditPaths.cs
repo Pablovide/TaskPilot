@@ -1,8 +1,10 @@
+using TaskPilot.Domain.Agents.Llm;
+
 namespace TaskPilot.Domain.Agents.Pipeline.Edits;
 
 /// <summary>
 /// The syntax rules of a repository path the pipeline accepts from the model (P6): relative, <c>/</c> separators, no empty,
-/// <c>.</c> or <c>..</c> segment, nothing under <c>.git/</c>, no control character. The clone-side rules (exclusions, size, binary)
+/// <c>.</c> or <c>..</c> segment, nothing under <c>.git/</c> or a look-alike of it, no control character. The clone-side rules (exclusions, size, binary)
 /// come from <c>IRepositoryFileReader</c>; nothing here touches Git.
 /// </summary>
 public static class EditPaths
@@ -46,8 +48,8 @@ public static class EditPaths
 
         // DECISION: '.git' is refused as any segment, case-insensitive (a nested repository or a case-insensitive file system
         // would still reach Git metadata). Rejected: only the first segment.
-        return segments.Any(s => s.Equals(".git", StringComparison.OrdinalIgnoreCase))
-            ? "the path must not point into .git/"
+        return segments.Any(s => s.Equals(".git", StringComparison.OrdinalIgnoreCase)) ? "the path must not point into .git/"
+            : GitFolderNames.IsIn(path) ? "the path has a name that some systems read as .git; use another name"
             : null;
     }
 

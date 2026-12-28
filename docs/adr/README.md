@@ -29,7 +29,7 @@ Status is `Accepted`, `Proposed` (awaiting confirmation by Pablo) or `Superseded
 | [0006](0006-plural-aggregate-namespaces-and-common-values.md) | Plural aggregate namespaces, shared value objects in Common | Accepted |
 | [0007](0007-retain-taskstatus-name.md) | Keep the `TaskStatus` name | Accepted |
 | [0008](0008-installation-wide-ai-provider-config.md) | Installation-wide AiProviderConfig singleton | Accepted |
-| [0009](0009-read-only-git-repository-access.md) | Read-only repository access with LibGit2Sharp | Accepted |
+| [0009](0009-read-only-git-repository-access.md) | Read-only repository access with LibGit2Sharp | Superseded by [0164](0164-agents-deliver-to-git.md) |
 | [0010](0010-typed-escalation.md) | Typed escalation on AgentRun | Accepted |
 | [0011](0011-token-budget-escalation.md) | Token budget exhaustion escalates the run | Accepted |
 | [0012](0012-crash-recovery-attempt.md) | Crash recovery: Attempt and Interrupt | Accepted |
@@ -65,7 +65,7 @@ Status is `Accepted`, `Proposed` (awaiting confirmation by Pablo) or `Superseded
 | [0042](0042-async-agent-work-202-polling.md) | Agent work is asynchronous: 202 Accepted and polling | Accepted |
 | [0043](0043-refinement-answers-as-comments.md) | Refinement answers are posted as text and linked atomically | Accepted |
 | [0044](0044-run-cancellation-and-single-active-run.md) | Run cancellation as a sub-resource and one active run per task | Accepted |
-| [0045](0045-typed-read-only-agent-outputs.md) | Typed read-only agent outputs and explicit proposal approval | Proposed |
+| [0045](0045-typed-read-only-agent-outputs.md) | Typed read-only agent outputs and explicit proposal approval | Proposed (approval dropped by [0164](0164-agents-deliver-to-git.md)) |
 | [0046](0046-jwt-hs256-access-token-and-configuration-keys.md) | JWT HS256 access token and configuration keys | Accepted |
 | [0047](0047-refresh-token-hashing-and-reuse-revocation.md) | Refresh token storage, rotation and reuse revocation | **Proposed** |
 | [0048](0048-authorization-policies-and-project-membership.md) | Authorization: fallback policy, AdminOnly and project membership | **Proposed** |
@@ -124,10 +124,10 @@ Status is `Accepted`, `Proposed` (awaiting confirmation by Pablo) or `Superseded
 | [0104](0104-repository-sync-queue-and-messages.md) | Repository sync queue and messages | Accepted |
 | [0105](0105-repository-access-ports.md) | Repository access ports | Accepted |
 | [0106](0106-repository-api-operations.md) | Repository API operations | Accepted (amended by [0159](0159-post-commit-messages-of-in-process-handlers.md)) |
-| [0107](0107-repository-clone-store-and-sync-worker.md) | Repository clone store and sync worker | Accepted (previous clone kept, [0160](0160-every-move-to-done-queues-a-repository-sync.md)) |
-| [0108](0108-repository-network-safety.md) | Repository network safety | Accepted |
-| [0109](0109-repository-context-provider.md) | Repository context provider | Accepted |
-| [0110](0110-git-clone-runtime-and-security.md) | Git clone runtime and security | Accepted |
+| [0107](0107-repository-clone-store-and-sync-worker.md) | Repository clone store and sync worker | Accepted (amended by [0160](0160-every-move-to-done-queues-a-repository-sync.md), [0166](0166-push-safety-and-test-hosts.md)) |
+| [0108](0108-repository-network-safety.md) | Repository network safety | Accepted (amended by [0165](0165-push-from-the-shallow-clone.md), [0166](0166-push-safety-and-test-hosts.md)) |
+| [0109](0109-repository-context-provider.md) | Repository context provider | Accepted (amended by [0164](0164-agents-deliver-to-git.md)) |
+| [0110](0110-git-clone-runtime-and-security.md) | Git clone runtime and security | Accepted (amended by [0164](0164-agents-deliver-to-git.md), [0166](0166-push-safety-and-test-hosts.md)) |
 | [0111](0111-web-project-settings-and-repository-ui.md) | Web project settings and repository UI | Accepted |
 | [0112](0112-git-repository-e2e-strategy.md) | Git repository E2E strategy | Accepted |
 | [0113](0113-agent-run-lifecycle-additions.md) | Agent run lifecycle additions: queued event, heartbeat, cancellation request, overrun accounting | Accepted |
@@ -143,14 +143,14 @@ Status is `Accepted`, `Proposed` (awaiting confirmation by Pablo) or `Superseded
 | [0123](0123-pipeline-profile-and-missing-context-outcome.md) | Pipeline profile and the MissingContext stage outcome | Accepted (amended by [0162](0162-full-pipeline-profile-by-configuration.md)) |
 | [0124](0124-stage-records-edits-and-proposal-shape.md) | Stage records, structured edits and the proposal shape | Accepted (amended by [0162](0162-full-pipeline-profile-by-configuration.md)) |
 | [0125](0125-task-memory-domain-and-summaries.md) | Task memory domain: run summaries and the summary event | Accepted |
-| [0126](0126-ports-for-the-pipeline-and-the-hand-over.md) | Ports for the pipeline and the hand-over | Accepted |
-| [0127](0127-agent-handover-service.md) | Agent hand-over service: pre-check order, first assignment, agent -> human refusal | Accepted (context-note checks removed by [0137](0137-assignment-without-context-note.md); repository check amended by [0160](0160-every-move-to-done-queues-a-repository-sync.md)) |
+| [0126](0126-ports-for-the-pipeline-and-the-hand-over.md) | Ports for the pipeline and the hand-over | Accepted (amended by [0164](0164-agents-deliver-to-git.md)) |
+| [0127](0127-agent-handover-service.md) | Agent hand-over service: pre-check order, first assignment, agent -> human refusal | Accepted (context-note checks removed by [0137](0137-assignment-without-context-note.md); repository check amended by [0160](0160-every-move-to-done-queues-a-repository-sync.md), [0168](0168-agent-delivery-lifecycle-and-recovery.md)) |
 | [0128](0128-task-memory-summary-writer-composer-provider.md) | Task memory: summary writer, composer and memory provider | Accepted (amended by [0163](0163-architect-tester-routing-and-static-validation.md)) |
-| [0129](0129-pipeline-handler-stage-flow-and-resume.md) | Pipeline handler: stage flow, budgets and resume | Accepted (amended by [0163](0163-architect-tester-routing-and-static-validation.md)) |
-| [0130](0130-edit-model-validation-and-diff.md) | Edit model, validation and unified diff | Accepted |
+| [0129](0129-pipeline-handler-stage-flow-and-resume.md) | Pipeline handler: stage flow, budgets and resume | Accepted (amended by [0163](0163-architect-tester-routing-and-static-validation.md), [0164](0164-agents-deliver-to-git.md)) |
+| [0130](0130-edit-model-validation-and-diff.md) | Edit model, validation and unified diff | Accepted (amended by [0140](0140-tolerant-edit-matching-and-retry-feedback.md), [0166](0166-push-safety-and-test-hosts.md)) |
 | [0131](0131-per-stage-side-scope-commit.md) | Per-stage side-scope commit (RecordStageAsync) | Accepted |
-| [0132](0132-read-only-agent-file-reader.md) | Read-only agent file access and review APIs | Accepted |
-| [0133](0133-web-agent-handover-run-panel-proposal-and-memory.md) | Web: agent hand-over, run panel, proposal diff and task memory | Accepted |
+| [0132](0132-read-only-agent-file-reader.md) | Read-only agent file access and review APIs | Accepted (amended by [0164](0164-agents-deliver-to-git.md), [0166](0166-push-safety-and-test-hosts.md)) |
+| [0133](0133-web-agent-handover-run-panel-proposal-and-memory.md) | Web: agent hand-over, run panel, proposal diff and task memory | Accepted (amended by [0164](0164-agents-deliver-to-git.md)) |
 | [0134](0134-deterministic-ollama-stub-for-agent-pipeline.md) | Deterministic Ollama stub for agent pipeline | Accepted |
 | [0135](0135-move-back-from-any-status.md) | Tasks move back to ToDo or Backlog from any status; Done can be reopened | Accepted (assignee part amended by [0158](0158-a-move-into-backlog-or-todo-unassigns-the-task.md)) |
 | [0136](0136-attachment-removal-and-file-lifecycle.md) | Attachment removal and stored-file lifecycle | Accepted |
@@ -158,7 +158,7 @@ Status is `Accepted`, `Proposed` (awaiting confirmation by Pablo) or `Superseded
 | [0138](0138-manual-agent-retries.md) | Manual agent retries: run trigger, round caps, supersede and block author | Accepted |
 | [0139](0139-refinement-rounds-backlog-only-and-analyst-retry.md) | Refinement rounds only from Analyst runs on Backlog tasks; analyst manual retry | Accepted |
 | [0140](0140-tolerant-edit-matching-and-retry-feedback.md) | Tolerant edit matching, whole-file edits and retry feedback | Accepted |
-| [0141](0141-pipeline-retry.md) | Pipeline retry: fresh run, block author rule, ReturnToDoingOnRetry | Accepted |
+| [0141](0141-pipeline-retry.md) | Pipeline retry: fresh run, block author rule, ReturnToDoingOnRetry | Accepted (amended by [0168](0168-agent-delivery-lifecycle-and-recovery.md)) |
 | [0142](0142-attachment-removal-and-active-run-moves.md) | Attachment file deleted after commit, orphan cleanup on start; Move refused while an agent run is active | Accepted |
 | [0143](0143-collapsible-task-sections-and-attachments-main-column.md) | Collapsible task detail sections and attachments in the main column | Accepted |
 | [0144](0144-llm-stub-scenarios-for-agent-retries-late-analyst-and-whole-file-edits.md) | LLM stub scenarios for agent retries, late analyst and whole-file edits | Accepted |
@@ -177,7 +177,12 @@ Status is `Accepted`, `Proposed` (awaiting confirmation by Pablo) or `Superseded
 | [0157](0157-postgresql-instead-of-sql-server.md) | PostgreSQL instead of SQL Server | Accepted |
 | [0158](0158-a-move-into-backlog-or-todo-unassigns-the-task.md) | A move into Backlog or ToDo unassigns the task | Accepted |
 | [0159](0159-post-commit-messages-of-in-process-handlers.md) | Messages of in-process handlers are published after the commit by a unit-of-work decorator | Accepted |
-| [0160](0160-every-move-to-done-queues-a-repository-sync.md) | Every move to Done queues a repository sync | Accepted |
+| [0160](0160-every-move-to-done-queues-a-repository-sync.md) | Every move to Done queues a repository sync | Accepted (amended by [0168](0168-agent-delivery-lifecycle-and-recovery.md)) |
 | [0161](0161-timeline-entries-for-unassignment-and-done-sync.md) | Timeline entries for the unassignment and the sync on Done | Accepted |
 | [0162](0162-full-pipeline-profile-by-configuration.md) | The Full pipeline profile, chosen by configuration | Accepted |
 | [0163](0163-architect-tester-routing-and-static-validation.md) | Architect and tester stages, feedback routing and the static-validation line | Accepted |
+| [0164](0164-agents-deliver-to-git.md) | Agents deliver to Git | Accepted |
+| [0165](0165-push-from-the-shallow-clone.md) | Push from the depth-1 clone through an own receive-pack transport | Accepted |
+| [0166](0166-push-safety-and-test-hosts.md) | Network and ref safety of the push, and test hosts | Accepted |
+| [0167](0167-pull-request-adapters-and-content.md) | Pull request adapters and content rules | Accepted |
+| [0168](0168-agent-delivery-lifecycle-and-recovery.md) | Agent delivery: lifecycle, idempotency and recovery | Accepted |

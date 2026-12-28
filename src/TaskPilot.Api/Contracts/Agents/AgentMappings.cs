@@ -1,4 +1,5 @@
 using TaskPilot.Api.Contracts.Common;
+using TaskPilot.Domain.Agents.Deliveries;
 using TaskPilot.Domain.Agents.Refinement;
 using TaskPilot.Domain.Agents.Runs;
 using TaskPilot.Domain.Common.ValueObjects;
@@ -11,7 +12,7 @@ namespace TaskPilot.Api.Contracts.Agents;
 internal static class AgentMappings
 {
     // DECISION (WS0): stage details stay null here; GetAgentRun fills them from the stage output JSON (WS3, C20).
-    public static AgentRunResponse ToResponse(this AgentRun run, bool includeStageDetails = false) => new(
+    public static AgentRunResponse ToResponse(this AgentRun run, bool includeStageDetails = false, AgentDelivery? delivery = null) => new(
         run.Id.Value, run.TaskItemId.Value, run.Kind, run.Status, run.QueuedAt, run.StartedAt, run.FinishedAt,
         run.FailureReason, run.EscalationKind, run.Attempt, run.TokenBudget, new TokenUsageDto(run.TokenUsage.Input,
             run.TokenUsage.Output, run.TokenUsage.Input + run.TokenUsage.Output), new RunLimitsDto(run.Limits.MaxReviewCycles,
@@ -21,7 +22,8 @@ internal static class AgentMappings
         run.Stages.Select(s => new AgentRunStageDto(s.Stage, s.Cycle, s.Outcome, ToKinds(s.Findings),
             new TokenUsageDto(s.TokenUsage.Input, s.TokenUsage.Output, s.TokenUsage.Input + s.TokenUsage.Output), s.At,
             s.PromptTemplate, includeStageDetails ? StageDetail(s) : null)).ToList(), run.Proposal is not null, run.Model, run.PromptTemplate,
-        run.CancellationRequestedAt, run.LastHeartbeatAt, run.Trigger, run.RetryOf?.Value, run.FailureDetail);
+        run.CancellationRequestedAt, run.LastHeartbeatAt, run.Trigger, run.RetryOf?.Value, run.FailureDetail,
+        delivery?.ToDto());
 
     private static AgentRunStageDetailDto? StageDetail(StageExecution stage)
     {

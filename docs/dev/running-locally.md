@@ -51,7 +51,7 @@ services:
 
 If Ollama is stopped or unreachable, the API and worker continue running. `TestAiProvider` reports the connection failure; application startup does not depend on Ollama.
 
-The agent pipeline (tasks 3.7/3.8: hand a ToDo or Doing task to the AI Agent) needs a configured provider and a project repository that has synced successfully; it produces a downloadable patch and never writes to Git. Its settings are `Agents__Pipeline__*` and `Agents__Memory__Share` (commented in `.env.example` with their defaults; compose passes them to the Worker, and `Agents__Pipeline__Profile` to the API too).
+The agent pipeline (tasks 3.7/3.8: hand a ToDo or Doing task to the AI Agent) needs a configured provider and a project repository that has synced successfully; it produces a downloadable patch, and pushes it only when the repository link allows agents to push (see *Git repositories*). Its settings are `Agents__Pipeline__*` and `Agents__Memory__Share` (commented in `.env.example` with their defaults; compose passes them to the Worker, and `Agents__Pipeline__Profile` to the API too).
 
 #### Pipeline profile: Minimal or Full
 
@@ -135,6 +135,18 @@ optional and is stored encrypted; it is never shown again. Linking queues a read
 named `repos` volume mounted at `/var/lib/taskpilot/repos` only in that service. The defaults are `Git__SyncTimeoutSeconds=300`
 and `Git__MaxRepositorySizeMB=500`.
 
+When **Allow agents to push** is enabled on the repository link, a successful agent run pushes its change to the working branch
+and opens a pull request. The stored link token is used for both Git and the pull request API. The switch is unavailable without
+a stored token. The repository's CI can run on a push before a reviewer has reviewed the change.
+
+Create a token for the linked host and grant these permissions:
+
+- **GitHub:** [create a fine-grained personal access token](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens#creating-a-fine-grained-personal-access-token) for the repository. Grant **Contents: Read and write** and **Pull requests: Read and write**. GitHub's REST API uses `Authorization: Bearer <token>`.
+- **GitLab:** [create a project or personal access token](https://docs.gitlab.com/user/profile/personal_access_tokens/) with `api` and `write_repository`. GitLab accepts the `PRIVATE-TOKEN` header for access tokens; the REST API also accepts `Authorization: Bearer <token>` for OAuth tokens. Agent push currently authenticates Git over HTTPS as `oauth2` and pull requests with the `PRIVATE-TOKEN` header.
+- **Bitbucket Cloud:** [create a repository access token](https://support.atlassian.com/bitbucket-cloud/docs/repository-access-tokens/) with `repository:write` and `pullrequest:write`. TaskPilot sends the REST token as a Bearer token and uses the Git username `x-token-auth`. The Atlassian [personal API-token guide](https://support.atlassian.com/bitbucket-cloud/docs/using-api-tokens/) says “Bitbucket also supports Bearer authentication” and shows `Authorization: Bearer {api_token}`; it also shows Basic with account email and token, and Git's `x-token-auth`. The [REST authentication reference](https://developer.atlassian.com/cloud/bitbucket/rest/intro/#authentication-methods) says “To authenticate with an API token, use Basic HTTP Authentication,” with Atlassian email and API token. These official pages conflict on REST authentication for personal API tokens. Because the personal API-token guide explicitly documents Bearer for an API token, a personal API token fits TaskPilot's current authentication halves. Keep recommending repository access tokens because their `repository:write` and `pullrequest:write` scopes are listed by the REST reference; personal API tokens have endpoint-specific scope names.
+
+The pull request adapter follows `Retry-After` only when the wait fits in its 60-second attempt window. Invalid credentials and insufficient permissions leave a fixed failure code on the delivery; vendor response text is not shown.
+
 `Git__SyncTimeoutSeconds` accepts 1 to 1500; a larger value stops the API and the Worker at startup. The limit stays below
 RabbitMQ's default consumer timeout (30 minutes), after which the broker closes the channel of an unacknowledged message. If a
 broker is configured with a shorter `consumer_timeout`, keep the value well below it; the Worker subscribes again when its
@@ -159,6 +171,38 @@ docker volume rm <compose-project>_repos
 
 The database link remains; the next sync will create the clone again. Avoid `docker compose down -v` when you want to preserve
 the database, broker, attachments, or Ollama data.
+
+### Live delivery test
+
+One opt-in test pushes to a **real** repository and opens a real pull request there. It is skipped unless both variables are
+set, and neither CI nor the normal test run sets them:
+
+- `TASKPILOT_GIT_LIVE_REPO`: the HTTPS address, for example `https://github.com/<owner>/<repository>`. Use a repository made for
+  this. Its CI can run on the push.
+- `TASKPILOT_GIT_LIVE_TOKEN`: a token for that repository only, with the permissions of the list above. Set it in your shell,
+  never in a file of the repository.
+- `TASKPILOT_GIT_LIVE_DEFAULT_BRANCH` (optional): the branch the pull request goes to; `main` when unset. It must have a commit.
+
+```bash
+cd src
+read -rs TASKPILOT_GIT_LIVE_TOKEN && export TASKPILOT_GIT_LIVE_TOKEN   # paste the token, then Enter: it stays out of the history
+export TASKPILOT_GIT_LIVE_REPO=https://github.com/<owner>/<repository>
+dotnet test TaskPilot.slnx -c Release --filter Category=LiveGitDelivery --logger "console;verbosity=detailed"
+unset TASKPILOT_GIT_LIVE_TOKEN TASKPILOT_GIT_LIVE_REPO
+```
+
+Run it once per host: only the address and the token change (`https://gitlab.com/<group>/<project>`,
+`https://bitbucket.org/<workspace>/<repository>`). It creates a branch `taskpilot-live/<date>-<random>` with one new file of the
+same name, opens a pull request, asks for it a second time to check that no second one is opened (this can add a comment), and
+prints the branch, the commit and the address of the pull request. It never writes to another branch and never merges.
+
+It does not clean up, so that you can look at the result. Afterwards close the pull request without merging and delete the branch:
+
+- **GitHub:** **Close pull request**, then **Delete branch** on the same page.
+- **GitLab:** **Close merge request**, then delete the branch under **Code**, **Branches**.
+- **Bitbucket:** **Decline**, then delete the branch under **Branches**.
+
+If the test failed after the push there is only the branch to delete; its name is in the output. Revoke the token when you are done.
 
 ## Attachment files
 
@@ -241,3 +285,14 @@ E2E_MEMBER_PASSWORD="<Seed__DemoPassword from .env>" npx playwright test
 - The specs create their own users, teams and projects with unique names and never change the seeded accounts. There is no delete operation, so test data accumulates until `docker compose down -v`.
 - Live pipeline smoke (opt-in, tasks 3.7/3.8): with the stack started with `--profile ai`, run `E2E_PIPELINE_LIVE=1 OLLAMA_MODEL=qwen2.5:3b npx playwright test e2e/pipeline-live.spec.ts`. It hands one small README task (octocat/Hello-World, needs outbound HTTPS) to the agent with the real model and writes its observations to `web/test-results/pipeline-live.json`; only infrastructure failures fail it. `E2E_ANALYST_LIVE=1` does the same for the analyst (`analyst-live.spec.ts`).
 - The repository specs (`api-repository.spec.ts`, `project-settings.spec.ts`) link https://github.com/octocat/Hello-World and need outbound HTTPS to github.com from the worker. The address-filter cases are opt-in: `docker compose -f docker-compose.yml -f docker-compose.e2e-git.yml up -d --wait api worker`, run with `E2E_GIT_FILTER=1`, then restore the default allow-list with `docker compose -f docker-compose.yml up -d --wait api worker`. Their screenshots go to `docs/orchestration/git-repositories/screens/`.
+- **Git delivery** (`api-delivery.spec.ts`, `delivery-ui.spec.ts`, opt-in): agents push to a simulated Git host that also imitates the pull request APIs, so nothing leaves the machine ([README](../../web/e2e/fixtures/git-host/README.md)). The specs skip without `E2E_DELIVERY=1`. They stop, kill and start the Worker and read the database and the broker through `docker compose`, so run them alone and from the machine of the stack. Run the rest of the suite first, then recreate the API and the Worker with the override:
+
+  ```bash
+  F="-f docker-compose.yml -f docker-compose.e2e.yml -f docker-compose.e2e-delivery.yml"
+  RateLimiting__Login__PermitLimit=200 RateLimiting__Refresh__PermitLimit=600 docker compose $F up -d --wait git-host
+  RateLimiting__Login__PermitLimit=200 RateLimiting__Refresh__PermitLimit=600 docker compose $F up -d --no-deps --force-recreate --wait api worker
+  cd web
+  E2E_DELIVERY=1 E2E_MEMBER_PASSWORD="<Seed__DemoPassword from .env>" npx playwright test e2e/api-delivery.spec.ts e2e/delivery-ui.spec.ts
+  ```
+
+  Add `-f docker-compose.e2e-full.yml` and `E2E_PIPELINE_FULL=1` for deliveries of Full runs. The Git host makes a new certificate authority at every start, so recreate the API and the Worker after it. Their screenshots go to `docs/orchestration/git-delivery/screens/`. Remove the volume of the certificate with `docker compose $F down -v`, which also removes the data of the stack.

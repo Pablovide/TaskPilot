@@ -1,6 +1,7 @@
 # ADR 0132: Read-only agent file access and review APIs
 
-- Status: Accepted
+- Status: Accepted (amended by [0164](0164-agents-deliver-to-git.md) and [0166](0166-push-safety-and-test-hosts.md): the reader is still read-only, but a
+  delivery now writes the proposal to the remote repository)
 - Date: 2026-12-04
 
 ## Context

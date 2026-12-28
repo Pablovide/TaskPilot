@@ -136,7 +136,7 @@ function TaskDetail({ task, back }: { task: TaskWithEtag; back: ReactNode }) {
           <AgentRunPanel task={task} />
           <TaskMemorySection task={task} />
           <CommentsSection task={task} />
-          <ActivityTimeline taskId={task.id} />
+          <ActivityTimeline taskId={task.id} projectId={task.projectId} />
         </div>
         <MetaPanel task={task} />
       </div>

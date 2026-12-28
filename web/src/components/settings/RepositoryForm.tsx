@@ -2,8 +2,16 @@
 
 import { useId, useRef, useState, type FormEvent } from "react";
 import { FormMessage } from "@/components/common/FormMessage";
-import { Button, Input } from "@/components/ui";
+import { Button, Input, Toggle } from "@/components/ui";
 import { ApiError } from "@/lib/api/client";
+import {
+  AGENT_PUSH_ADDRESS_NOTE,
+  AGENT_PUSH_CI_WARNING,
+  AGENT_PUSH_HELP,
+  agentPushRequest,
+  agentPushSwitch,
+  pushPermissionHelp,
+} from "@/lib/api/delivery";
 import { describeWriteError, toProblemView, type ProblemView } from "@/lib/api/problem";
 import type { RepositoryLink, RepositoryLinkRequest } from "@/lib/api/types";
 import { checkRepositoryUrl } from "./repositoryUrl";
@@ -12,7 +20,7 @@ export const BRANCH_REQUIRED = "Enter the default branch.";
 export const TOKEN_NOTE = "Stored encrypted, never shown again.";
 
 /** Server field names, in focus order. */
-const FIELDS = ["url", "defaultBranch", "credentials"] as const;
+const FIELDS = ["url", "defaultBranch", "credentials", "allowAgentPush"] as const;
 type Field = (typeof FIELDS)[number];
 
 interface Values {
@@ -20,6 +28,7 @@ interface Values {
   defaultBranch: string;
   token: string;
   removeToken: boolean;
+  allowPush: boolean;
 }
 
 function validate(v: Values): Partial<Record<Field, string>> {
@@ -30,10 +39,12 @@ function validate(v: Values): Partial<Record<Field, string>> {
   return errors;
 }
 
+const pushInput = (v: Values, link: RepositoryLink | null) => ({ link, url: v.url, token: v.token, removeToken: v.removeToken, wanted: v.allowPush });
+
 /** An empty token is not sent: on update that keeps the stored one while the host stays. `null` removes it (projects.yaml). */
-function toRequest(v: Values, editing: boolean): RepositoryLinkRequest {
-  const base = { url: v.url.trim(), defaultBranch: v.defaultBranch.trim() };
-  if (editing && v.removeToken) return { ...base, credentials: null };
+function toRequest(v: Values, link: RepositoryLink | null): RepositoryLinkRequest {
+  const base = { url: v.url.trim(), defaultBranch: v.defaultBranch.trim(), ...agentPushRequest(pushInput(v, link)) };
+  if (link && v.removeToken) return { ...base, credentials: null };
   const token = v.token.trim();
   return token === "" ? base : { ...base, credentials: token };
 }
@@ -66,11 +77,13 @@ export function RepositoryForm({ link, pending, error, onSubmit, onCancel }: Rep
   const editing = link !== null;
   const formRef = useRef<HTMLFormElement>(null);
   const tokenId = useId();
+  const pushId = useId();
   const [values, setValues] = useState<Values>(() => ({
     url: link?.url ?? "",
     defaultBranch: link?.defaultBranch ?? "main",
     token: "",
     removeToken: false,
+    allowPush: link?.allowAgentPush ?? false,
   }));
   const [clientErrors, setClientErrors] = useState<Partial<Record<Field, string>>>({});
   const [showToken, setShowToken] = useState(false);
@@ -100,6 +113,9 @@ export function RepositoryForm({ link, pending, error, onSubmit, onCancel }: Rep
       ? `A token is stored. Leave this empty to keep it, or type a new one to replace it. Changing the host removes it. ${TOKEN_NOTE}`
       : `${TOKEN_NOTE} Leave empty for a public repository.`;
 
+  const push = agentPushSwitch(pushInput(values, link));
+  const pushError = fieldError("allowAgentPush");
+
   function focusField(name: string | undefined) {
     if (name) formRef.current?.querySelector<HTMLElement>(`[name="${name}"]`)?.focus();
   }
@@ -114,7 +130,7 @@ export function RepositoryForm({ link, pending, error, onSubmit, onCancel }: Rep
       focusField(firstInvalid);
       return;
     }
-    onSubmit(toRequest(values, editing), (failure) => {
+    onSubmit(toRequest(values, link), (failure) => {
       const fields = validationProblem(failure)?.fields;
       focusField(FIELDS.find((name) => fields?.[name]));
     });
@@ -189,6 +205,30 @@ export function RepositoryForm({ link, pending, error, onSubmit, onCancel }: Rep
             Remove token
           </label>
         ) : null}
+      </div>
+      <div className="flex flex-col gap-2 rounded-md border border-border-default p-3">
+        <div className="flex items-center justify-between gap-3">
+          <span id={`${pushId}-label`} className="text-body-md-medium text-text-primary">
+            Allow agents to push
+          </span>
+          <Toggle
+            name="allowAgentPush"
+            aria-labelledby={`${pushId}-label`}
+            aria-describedby={`${pushId}-state ${pushId}-help`}
+            checked={push.checked}
+            disabled={pending || push.disabledReason !== undefined}
+            onCheckedChange={(checked) => set("allowPush", checked)}
+          />
+        </div>
+        <p id={`${pushId}-state`} role="status" className={`text-caption empty:hidden ${pushError ? "text-text-danger" : "text-text-secondary"}`}>
+          {pushError ?? push.disabledReason}
+        </p>
+        <div id={`${pushId}-help`} className="flex flex-col gap-1 text-caption text-text-muted">
+          <p>{AGENT_PUSH_HELP}</p>
+          <p>{pushPermissionHelp(host)}</p>
+          <p>{AGENT_PUSH_ADDRESS_NOTE}</p>
+          <p className="text-text-warning">{AGENT_PUSH_CI_WARNING}</p>
+        </div>
       </div>
       <FormMessage message={formMessage} />
       <div className="flex justify-end gap-2">

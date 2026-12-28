@@ -45,6 +45,17 @@ public class RepositorySyncHandlerTests
     private SyncRepository Message(RepositoryLinkId? linkId = null) => new(project.Id, linkId ?? LinkId, Now);
 
     [Fact]
+    public async Task ASyncStoresTheDefaultBranchOfTheRemote()
+    {
+        var trunk = BranchName.Create("trunk").Value;
+        store.Result = () => Result.Success(Outcome with { RemoteDefaultBranch = trunk });
+
+        await Sut.HandleAsync(Message(), Finished);
+
+        Assert.Equal(("main", trunk), (project.RepositoryLink!.DefaultBranch.Value, project.RepositoryLink.RemoteDefaultBranch));
+    }
+
+    [Fact]
     public async Task SuccessIsRecordedAfterSyncingWasSavedAndTheProjectReloaded()
     {
         var handled = await Sut.HandleAsync(Message(), Finished);

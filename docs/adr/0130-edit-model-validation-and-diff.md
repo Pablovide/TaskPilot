@@ -5,6 +5,8 @@
 - Implements: P6, P7, C9, C10, C11 of tasks 3.7 + 3.8
 - Relates to: [0009](0009-read-only-git-repository-access.md), [0124](0124-stage-records-edits-and-proposal-shape.md),
   [0126](0126-ports-for-the-pipeline-and-the-hand-over.md), [0129](0129-pipeline-handler-stage-flow-and-resume.md)
+- Amended by: [0166](0166-push-safety-and-test-hosts.md) (CI files are refused while agent push is on; the stored edits are applied again for the agent's commit, so
+  "nothing may ever be applied to a repository" no longer holds, [0164](0164-agents-deliver-to-git.md))
 - Amended by: [0140](0140-tolerant-edit-matching-and-retry-feedback.md) (matching tolerance, `ReplaceFile`, violation format)
 
 ## Context

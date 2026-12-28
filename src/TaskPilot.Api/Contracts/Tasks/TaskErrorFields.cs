@@ -12,7 +12,7 @@ internal static class TaskErrorFields
         "Tasks.DescriptionTooLong" => "description",
         "Common.ScoreInvalid" or "Tasks.ScoreRequired" or "Tasks.ScoreNotAllowed" => "score",
         "Tasks.AssigneeNotAccessible" => "assignee",
-        "Common.BranchNameInvalid" or "Tasks.WorkingBranchRequired" => "workingBranch",
+        "Common.BranchNameInvalid" or "Tasks.WorkingBranchRequired" or "Agents.WorkingBranchIsDefault" => "workingBranch",
         "Tasks.InstructionRequired" => "instruction",
         "Tasks.BlockReasonRequired" => "reason",
         "Tasks.RoundMismatch" => "refinementRoundId",

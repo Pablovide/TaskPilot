@@ -139,7 +139,8 @@ public sealed class Project : AggregateRoot<ProjectId>
         BranchName defaultBranch,
         EncryptedSecret? credential,
         Role actorRole,
-        IReadOnlyCollection<TeamId> actorTeams)
+        IReadOnlyCollection<TeamId> actorTeams,
+        bool allowAgentPush = false)
     {
         ArgumentNullException.ThrowIfNull(url);
         ArgumentNullException.ThrowIfNull(defaultBranch);
@@ -154,7 +155,13 @@ public sealed class Project : AggregateRoot<ProjectId>
             return Result.Failure(ProjectErrors.RepositoryAlreadyLinked);
         }
 
-        RepositoryLink = RepositoryLink.Create(url, defaultBranch, credential);
+        var link = RepositoryLink.Create(url, defaultBranch, credential, allowAgentPush);
+        if (link.IsFailure)
+        {
+            return link;
+        }
+
+        RepositoryLink = link.Value;
         return Result.Success();
     }
 
@@ -162,14 +169,16 @@ public sealed class Project : AggregateRoot<ProjectId>
     /// Replaces URL and default branch and keeps, replaces or clears the credential. The value is true when any of the three
     /// changed: the caller must then call <see cref="MarkSyncQueued"/> (which also makes a running sync's report stale) and
     /// request a sync. <see cref="RepositoryCredentialUpdate.Keep"/> drops the stored credential when the URL's host or port
-    /// changes.
+    /// changes. <paramref name="allowAgentPush"/> null leaves the switch as it is; a new URL and a missing credential turn it off
+    /// (ADR 0164). A change of the switch alone needs no sync, so the value is false; the caller still saves it.
     /// </summary>
     public Result<bool> UpdateRepositoryLink(
         RepositoryUrl url,
         BranchName defaultBranch,
         RepositoryCredentialUpdate credential,
         Role actorRole,
-        IReadOnlyCollection<TeamId> actorTeams)
+        IReadOnlyCollection<TeamId> actorTeams,
+        bool? allowAgentPush = null)
     {
         ArgumentNullException.ThrowIfNull(url);
         ArgumentNullException.ThrowIfNull(defaultBranch);
@@ -185,7 +194,7 @@ public sealed class Project : AggregateRoot<ProjectId>
             return Result.Failure<bool>(ProjectErrors.RepositoryNotLinked);
         }
 
-        return Result.Success(RepositoryLink.Update(url, defaultBranch, credential));
+        return RepositoryLink.Update(url, defaultBranch, credential, allowAgentPush);
     }
 
     public Result UnlinkRepository(Role actorRole, IReadOnlyCollection<TeamId> actorTeams)
@@ -234,14 +243,15 @@ public sealed class Project : AggregateRoot<ProjectId>
         CommitSha headCommit,
         long sizeBytes,
         IReadOnlyCollection<RepositoryBranch> branches,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        BranchName? remoteDefaultBranch = null)
     {
         ArgumentNullException.ThrowIfNull(headCommit);
         ArgumentNullException.ThrowIfNull(branches);
         ArgumentOutOfRangeException.ThrowIfNegative(sizeBytes);
 
         return CurrentLink(linkId) is { } link
-            ? link.RecordSyncSucceeded(headCommit, sizeBytes, branches, now)
+            ? link.RecordSyncSucceeded(headCommit, sizeBytes, branches, now, remoteDefaultBranch)
             : SyncTransition.Stale;
     }
 

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import type { Board, TaskCard, TaskStatus } from "../src/lib/api/types";
+import type { AgentRunDelivery, Board, TaskCard, TaskStatus } from "../src/lib/api/types";
 import { moveCardInBoard, replaceCardVersion } from "../src/lib/board/cache";
 import { MIN_GAP, fullIndexFromVisible, positionAt } from "../src/lib/board/position";
 import { GENERIC_SENTENCE, describeActivity, describeActivityChip, formatAbsoluteTime, formatEstimatedCost, formatBytes, formatDateUtc, formatRelativeTime, parseActivityData } from "../src/lib/activity";
@@ -7,6 +7,12 @@ import { COLUMN_ORDER, REASON_BLOCKED, REASON_DONE, REASON_NOT_ALLOWED, allowedT
 import { analystRetryDisabledReason, isRetryableRun, retryDisabledReason } from "../src/lib/api/retry";
 import { isCountSection, sectionDefaults, sectionStorageKey, type SectionId } from "../src/lib/sections";
 import { toConfigureRequest, type AiProviderFormValues } from "../src/lib/api/aiProvider";
+import {
+  AGENT_PUSH_CI_WARNING, DEFAULT_BRANCH_REFUSED, DELIVERY_FAILURE_TEXT, DELIVERY_POLL_MS, DELIVERY_STALE_MS, GENERIC_FAILURE_TEXT, agentPushRequest,
+  agentPushSwitch, canRetryDelivery, defaultBranchError, deliveryFailureText, deliveryPollInterval, deliveryRetryDisabledReason, describeDelivery,
+  describeSyncState, earlierDeliveryRun, handoverDeliveryText, hasPushedCommit, mayHavePushedCommit, newRunBlocker, notSyncedText, proposalNote, pullRequestChip, pullRequestHref, pullRequestLabel,
+  pushPermissionHelp, repositoryHost,
+} from "../src/lib/api/delivery";
 import { ESCALATION_TEXT, STATIC_VALIDATION_LABEL, describePipelineStages, gitApplyCommand, handoverBlockers, missingContextQuestion, patchFileName, parseUnifiedDiff, reviewLabel, splitTestSummary, stageChipLabel, testLabel } from "../src/lib/api/pipeline";
 
 // DECISION: the pure board modules (C6) are imported straight from src/ and run under the Playwright runner without a page
@@ -816,4 +822,330 @@ test("claude code form hides endpoint", () => {
   const ollama = toConfigureRequest({ ...claudeForm, kind: "Ollama" });
   expect(ollama.endpoint).toBe("http://ollama:11434");
   for (const key of ["apiKey", "credentialKind", "maxUsdPerCall"]) expect(ollama).not.toHaveProperty(key);
+});
+
+test.describe("delivery to Git (G2, G3, G8, C6, C9, C12)", () => {
+  const now = Date.parse("2026-12-27T12:00:00Z");
+  const SHA = "7fd1a60b01f91b314f59955a4e4d4e80d8edf11d";
+  const delivery = (extra: object = {}): AgentRunDelivery => ({
+    status: "Pending", branch: "tp-12-retry", targetBranch: "main", commitSha: null, pullRequestNumber: null, pullRequestUrl: null,
+    failureCode: null, updatedAt: "2026-12-27T11:59:00Z", ...extra,
+  });
+  const PR = { pullRequestNumber: 12, pullRequestUrl: "https://github.com/org/repo/pull/12" };
+  // Written here independently of the module: the codes of AgentDeliveryFailure.cs.
+  const PUSH_CODES = [
+    "PushNotAllowed", "DefaultBranchRefused", "CiFileRefused", "BaseNotAvailable", "PatchMismatch", "AuthenticationFailed", "PermissionDenied",
+    "RepositoryNotFound", "HostNotAllowed", "PushRejected", "RepositoryTooLarge", "NetworkError", "TimedOut", "Interrupted", "Unexpected",
+  ];
+  const PULL_REQUEST_CODES = ["PullRequestPermissionDenied", "PullRequestRejected", "RateLimited", "PullRequestUnavailable", "Interrupted", "Unexpected"];
+
+  test("delivery line for each status", () => {
+    const line = (extra: object) => { const v = describeDelivery(delivery(extra)); return [v.label, v.tone, v.text]; };
+    expect(line({})).toEqual(["Delivering", "agent", "Pushing the commit to the repository."]);
+    expect(line({ status: "Pushed", commitSha: SHA })).toEqual(["Pushed", "agent", "Pushed. The pull request is being created."]);
+    expect(line({ status: "Delivered", commitSha: SHA, ...PR })).toEqual(["Delivered", "success", "Review and merge the change in the pull request."]);
+    expect(line({ status: "Delivered", commitSha: SHA })).toEqual(["Delivered", "success", "Pushed. TaskPilot cannot open pull requests on this host: open one there."]);
+    expect(line({ status: "Conflict", failureCode: "BranchMoved" })).toEqual(["Conflict", "warning",
+      "The branch changed while the agent was working. Run the agent again. Move the task to Doing, reassign it to a person, then hand it over to the agent again."]);
+    expect(line({ status: "Failed", failureCode: "PermissionDenied" })).toEqual(["Failed", "danger",
+      "The stored token may not push. Give it write permission or replace it in the project settings, then retry."]);
+  });
+
+  for (const code of PUSH_CODES) {
+    test(`delivery line for the failure ${code}`, () => {
+      const text = DELIVERY_FAILURE_TEXT[code as keyof typeof DELIVERY_FAILURE_TEXT];
+      const lost = ["TimedOut", "NetworkError", "Interrupted"].includes(code);
+      expect(describeDelivery(delivery({ status: "Failed", failureCode: code })).text)
+        .toBe(lost ? `${text} The commit may have arrived in the repository: “Retry delivery” finds out.` : text);
+      // Every text says what the user can do next.
+      expect(text).toMatch(/retry|run the agent again|download the patch/i);
+    });
+  }
+
+  for (const code of PULL_REQUEST_CODES) {
+    test(`delivery line for a pushed commit with the failure ${code}`, () => {
+      const text = DELIVERY_FAILURE_TEXT[code as keyof typeof DELIVERY_FAILURE_TEXT];
+      expect(describeDelivery(delivery({ status: "Pushed", commitSha: SHA, failureCode: code }))).toEqual({
+        label: "Pushed", tone: "warning", text: `Pushed. The pull request could not be created. ${text}`,
+      });
+      expect(text).toMatch(/retry/i);
+    });
+  }
+
+  test("every failure code has its own text", () => {
+    const codes = Object.keys(DELIVERY_FAILURE_TEXT);
+    expect(codes.sort()).toEqual([...new Set(["BranchMoved", ...PUSH_CODES, ...PULL_REQUEST_CODES])].sort());
+    expect(new Set(Object.values(DELIVERY_FAILURE_TEXT)).size).toBe(codes.length);
+  });
+
+  test("an unknown failure code and an unknown status get a general sentence, no retry and no polling", () => {
+    for (const code of ["FutureCode", "toString", "", null, undefined, 7]) expect(deliveryFailureText(code), String(code)).toBe(GENERIC_FAILURE_TEXT);
+    expect(describeDelivery(delivery({ status: "Failed", failureCode: "FutureCode" })).text).toBe(GENERIC_FAILURE_TEXT);
+    const unknown = delivery({ status: "Merged" });
+    expect(describeDelivery(unknown)).toEqual({ label: "Unknown", tone: "neutral", text: "This page does not know the state of the delivery. Reload the page." });
+    expect(canRetryDelivery(unknown, now)).toBe(false);
+    expect(deliveryPollInterval(unknown)).toBe(false);
+  });
+
+  test("the retry button is offered for Failed, Pushed with a failure and a lost delivery only", () => {
+    const can = (extra: object) => canRetryDelivery(delivery(extra), now);
+    expect(can({ status: "Failed", failureCode: "TimedOut" })).toBe(true);
+    expect(can({ status: "Pushed", commitSha: SHA, failureCode: "RateLimited" })).toBe(true);
+    expect(can({})).toBe(false);
+    expect(can({ status: "Pushed", commitSha: SHA })).toBe(false);
+    expect(can({ status: "Delivered", commitSha: SHA, ...PR })).toBe(false);
+    expect(can({ status: "Conflict", failureCode: "BranchMoved" })).toBe(false);
+    expect(canRetryDelivery(null, now)).toBe(false);
+    // Open, but nothing has moved it for longer than any attempt may take.
+    const at = (age: number) => new Date(now - age).toISOString();
+    for (const status of ["Pending", "Pushed"]) {
+      expect(can({ status, updatedAt: at(DELIVERY_STALE_MS) })).toBe(false);
+      expect(can({ status, updatedAt: at(DELIVERY_STALE_MS + 1) })).toBe(true);
+    }
+    expect(can({ status: "Conflict", failureCode: "BranchMoved", updatedAt: at(DELIVERY_STALE_MS + 1) })).toBe(false);
+  });
+
+  test("the retry button is disabled with the server's reasons in its order", () => {
+    const on = { allowAgentPush: true };
+    expect(deliveryRetryDisabledReason({ repository: on, projectArchived: false, hasActiveRun: false })).toBeNull();
+    expect(deliveryRetryDisabledReason({})).toBeNull();
+    expect(deliveryRetryDisabledReason({ projectArchived: true, repository: null, hasActiveRun: true })).toBe("The project is archived.");
+    for (const repository of [null, { allowAgentPush: false }]) {
+      expect(deliveryRetryDisabledReason({ repository, hasActiveRun: true })).toBe("Allow agents to push in the project settings first.");
+    }
+    expect(deliveryRetryDisabledReason({ repository: on, hasActiveRun: true })).toBe("An agent run is active on this task.");
+  });
+
+  test("polling goes on while an attempt has work to do and stops on every final state", () => {
+    expect(deliveryPollInterval(delivery())).toBe(DELIVERY_POLL_MS);
+    expect(deliveryPollInterval(delivery({ status: "Pushed", commitSha: SHA }))).toBe(DELIVERY_POLL_MS);
+    for (const final of [
+      { status: "Delivered", ...PR }, { status: "Conflict", failureCode: "BranchMoved" }, { status: "Failed", failureCode: "Unexpected" },
+      { status: "Pushed", failureCode: "PullRequestRejected" },
+    ]) expect(deliveryPollInterval(delivery(final)), final.status).toBe(false);
+    expect(deliveryPollInterval(null)).toBe(false);
+    expect(deliveryPollInterval(undefined)).toBe(false);
+  });
+
+  test("git apply is shown only without a pushed commit", () => {
+    for (const none of [null, undefined, delivery(), delivery({ status: "Failed", failureCode: "TimedOut" }), delivery({ status: "Conflict", failureCode: "BranchMoved" })]) {
+      expect(hasPushedCommit(none)).toBe(false);
+    }
+    for (const status of ["Pushed", "Delivered"]) expect(hasPushedCommit(delivery({ status, commitSha: SHA })), status).toBe(true);
+    expect(proposalNote(null)).toBe("Applying the patch to the repository is done by a human.");
+    expect(proposalNote(delivery())).toBe("The agent is delivering this change to the repository.");
+    expect(proposalNote(delivery({ status: "Failed", failureCode: "PermissionDenied" }))).toBe("TaskPilot has not confirmed a pushed commit. Check the branch before you apply the patch yourself.");
+    expect(proposalNote(delivery({ status: "Delivered", commitSha: SHA }))).toBe("The agent pushed this change. The patch stays available as a download.");
+  });
+
+  test("a pull request is a link only over https on the host of the linked repository", () => {
+    const host = repositoryHost({ url: "https://GitHub.com/org/repo.git" });
+    expect(host).toBe("github.com");
+    expect(pullRequestHref(PR.pullRequestUrl, host)).toBe(PR.pullRequestUrl);
+    for (const url of [
+      "http://github.com/org/repo/pull/12", "https://evil.example/pull/12", "https://github.com.evil.example/pull/12", "https://gist.github.com/pull/12",
+      "https://github.com:8443/pull/12", "https://github.com@evil.example/pull/12", "https://user:pw@github.com/pull/12", "javascript:alert(1)",
+      "javascript://github.com/%0aalert(1)", "data:text/html,x", "//github.com/pull/12", "/pull/12", "https:github.com/pull/12", "", null, undefined, 12,
+    ]) expect(pullRequestHref(url, host), String(url)).toBeUndefined();
+    // Unknown link: text until the host is known.
+    expect(pullRequestHref(PR.pullRequestUrl, undefined)).toBeUndefined();
+    expect(repositoryHost(null)).toBeUndefined();
+    expect(repositoryHost({ url: "not a url" })).toBeUndefined();
+    expect(pullRequestHref("https://git.example:8443/pr/3", repositoryHost({ url: "https://git.example:8443/r.git" }))).toBe("https://git.example:8443/pr/3");
+  });
+
+  test("the card chip names the pull request and its task, in Review only", () => {
+    const chip = (extra: object) => pullRequestChip(card("Review", { key: "TP-3", delivery: { status: "Delivered", ...PR }, ...extra }), "github.com");
+    expect(chip({})).toEqual({ label: "Pull request #12", name: "Pull request #12 of TP-3, opens in a new tab", href: PR.pullRequestUrl });
+    expect(chip({ delivery: { status: "Delivered", ...PR, pullRequestUrl: "javascript:alert(1)" } })).toMatchObject({ label: "Pull request #12", href: undefined });
+    for (const none of [null, undefined, { status: "Pushed", pullRequestNumber: null, pullRequestUrl: null }]) expect(chip({ delivery: none })).toBeUndefined();
+    for (const status of ["Backlog", "ToDo", "Doing", "Done"]) expect(chip({ status }), status).toBeUndefined();
+    for (const bad of [0, -1, 1.5, "12", null]) expect(pullRequestLabel(bad), String(bad)).toBe("Pull request");
+  });
+
+  const link = { url: "https://github.com/org/repo.git", defaultBranch: "main", allowAgentPush: true };
+
+  test("hand-over sentence with push on, push off and an unknown repository", () => {
+    expect(handoverDeliveryText(link, " tp-1 ", [])).toEqual(["Changes will be pushed to tp-1 and a pull request will be opened."]);
+    expect(handoverDeliveryText({ ...link, url: "https://git.example/r.git" }, "tp-1", [])).toEqual(["Changes will be pushed to tp-1. TaskPilot cannot open pull requests on git.example."]);
+    expect(handoverDeliveryText({ ...link, allowAgentPush: false }, "tp-1", ["tp-1"])).toEqual(["Changes stay in TaskPilot as a patch."]);
+    expect(handoverDeliveryText(link, "  ", [])).toEqual([]);
+    for (const none of [null, undefined]) expect(handoverDeliveryText(none, "tp-1", [])).toEqual([]);
+  });
+
+  test("hand-over to an existing branch says that commits are added to it", () => {
+    expect(handoverDeliveryText(link, "tp-1", ["main", "tp-1"])[1]).toBe("The agent will add commits to this existing branch.");
+    expect(handoverDeliveryText(link, "TP-1", ["main", "tp-1"])).toHaveLength(1);
+  });
+
+  test("hand-over to the default branch is refused only with push on, compared exactly", () => {
+    expect(defaultBranchError(link, " main ")).toBe(DEFAULT_BRANCH_REFUSED);
+    expect(handoverDeliveryText(link, "main", ["main"])).toEqual([]);
+    expect(defaultBranchError(link, "Main")).toBeUndefined();
+    expect(defaultBranchError(link, "tp-1")).toBeUndefined();
+    expect(defaultBranchError({ ...link, allowAgentPush: false }, "main")).toBeUndefined();
+    for (const none of [null, undefined]) expect(defaultBranchError(none, "main")).toBeUndefined();
+  });
+
+  test("a new run waits for the delivery and for the sync of the last agent commit, with push on only", () => {
+    const synced = { allowAgentPush: true, syncStatus: "Succeeded", lastSyncedAt: "2026-12-27T11:00:00Z" } as const;
+    const pushed = delivery({ status: "Delivered", commitSha: SHA, ...PR });
+    const check = (l: object, d: AgentRunDelivery | null, branch = "tp-12-retry") => newRunBlocker({ ...synced, ...l }, branch, [{ delivery: null }, { delivery: d }], now);
+    expect(check({}, delivery())).toBe("Agents.DeliveryInProgress");
+    expect(check({}, delivery({ updatedAt: "2026-12-27T10:00:00Z" }))).toBeNull();
+    for (const syncStatus of ["Queued", "Syncing"]) {
+      expect(check({ syncStatus }, pushed), syncStatus).toBe("Agents.DeliveredCommitNotSynced");
+      expect(check({ syncStatus }, pushed, "another"), syncStatus).toBeNull();
+      expect(check({ syncStatus, lastSyncedAt: "2026-12-27T11:59:30Z" }, pushed), syncStatus).toBeNull();
+      expect(check({ syncStatus, allowAgentPush: false }, pushed), syncStatus).toBeNull();
+    }
+    // Not certain here: the server decides.
+    for (const syncStatus of ["Succeeded", "Failed"]) expect(check({ syncStatus }, pushed), syncStatus).toBeNull();
+    expect(check({ allowAgentPush: false }, delivery())).toBeNull();
+    expect(check({}, null)).toBeNull();
+    expect(newRunBlocker(undefined, "x", undefined, now)).toBeNull();
+    const handover = { taskStatus: "Doing", blocked: true, hasActiveRun: false, repository: null } as const;
+    expect(handoverBlockers({ ...handover, delivery: "Agents.DeliveryInProgress" }).map((b) => b.code))
+      .toEqual(["Projects.RepositoryNotSynced", "Agents.DeliveryInProgress", "Tasks.Blocked"]);
+  });
+
+  test("CB-1: after a conflict a new run waits for the sync, and the reason does not name an agent commit", () => {
+    const conflict = delivery({ status: "Conflict", failureCode: "BranchMoved" });
+    const at = (syncStatus: "Queued" | "Syncing" | "Succeeded" | "Failed", lastSyncedAt: string | null = "2026-12-27T11:00:00Z") =>
+      ({ allowAgentPush: true, defaultBranch: "main", syncStatus, lastSyncedAt }) as const;
+    const runs = [{ delivery: null }, { delivery: conflict }];
+    for (const syncStatus of ["Queued", "Syncing"] as const) {
+      expect(newRunBlocker(at(syncStatus), "tp-12-retry", runs, now), syncStatus).toBe("Agents.DeliveredCommitNotSynced");
+      expect(newRunBlocker(at(syncStatus), "another", runs, now), syncStatus).toBeNull();
+      expect(newRunBlocker({ ...at(syncStatus), allowAgentPush: false }, "tp-12-retry", runs, now), syncStatus).toBeNull();
+    }
+    // No conflict, and a task without a branch.
+    expect(newRunBlocker(at("Queued"), undefined, [{ delivery: null }], now)).toBeNull();
+    expect(newRunBlocker(at("Queued"), null, runs, now)).toBeNull();
+    // The sync has ended, or it is a later one.
+    for (const link of [at("Succeeded", "2026-12-27T11:59:30Z"), at("Failed"), at("Queued", "2026-12-27T11:59:30Z")]) {
+      expect(newRunBlocker(link, "tp-12-retry", runs, now)).toBeNull();
+    }
+    const text = "The repository is syncing the latest changes of the branch.";
+    expect(notSyncedText(at("Queued"), runs)).toBe(text);
+    expect(notSyncedText(at("Queued", null), runs)).toBe(text);
+    const agentCommit = "The repository is syncing the last agent commit.";
+    const pushed = delivery({ status: "Delivered", commitSha: SHA, ...PR });
+    expect(notSyncedText(at("Queued"), [{ delivery: pushed }, { delivery: conflict }])).toBe(agentCommit);
+    expect(notSyncedText(at("Queued", "2026-12-27T11:59:30Z"), runs)).toBe(agentCommit);
+    expect(notSyncedText(undefined, undefined)).toBe(agentCommit);
+    // The dialog and "Retry" show it.
+    const code = "Agents.DeliveredCommitNotSynced" as const;
+    const handover = { taskStatus: "Doing", blocked: false, hasActiveRun: false, delivery: code } as const;
+    expect(handoverBlockers({ ...handover, notSyncedText: text })).toEqual([{ code, text }]);
+    expect(handoverBlockers(handover)).toEqual([{ code, text: agentCommit }]);
+    const run = { id: "r2", kind: "Pipeline" as const, status: "Failed" as const, delivery: null };
+    const task = { status: "Doing" as const, assignee: { kind: "Agent" as const, userId: null }, blocked: null, workingBranch: "tp-12-retry" };
+    expect(retryDisabledReason(run, task, { id: "u1" }, { runs: [run, { id: "r1", status: "Succeeded", delivery: conflict }], repository: at("Queued") })).toBe(text);
+  });
+
+  test("CB-2: without an answer of the repository nothing claims that there is no pushed commit", () => {
+    for (const failureCode of ["TimedOut", "NetworkError", "Interrupted"]) {
+      const lost = delivery({ status: "Failed", failureCode });
+      expect(proposalNote(lost), failureCode).toBe(
+        "The commit may have arrived in the repository: “Retry delivery” finds out. The patch stays available as a download.");
+      expect(describeDelivery(lost).text, failureCode).toContain("The commit may have arrived in the repository: “Retry delivery” finds out.");
+      expect(canRetryDelivery(lost, now), failureCode).toBe(true);
+      expect(mayHavePushedCommit(delivery({ status: "Pushed", commitSha: SHA, failureCode })), failureCode).toBe(false);
+    }
+    for (const failureCode of ["PermissionDenied", "PushRejected", "Unexpected", "FutureCode", null]) {
+      expect(mayHavePushedCommit(delivery({ status: "Failed", failureCode })), String(failureCode)).toBe(false);
+    }
+  });
+
+  test("CB-6: the newest delivery of the task is shown when the newest run has none", () => {
+    const none = { id: "r3", delivery: null };
+    const second = { id: "r2", delivery: delivery({ status: "Pushed", commitSha: SHA, failureCode: "RateLimited" }) };
+    const first = { id: "r1", delivery: delivery({ status: "Failed", failureCode: "TimedOut" }) };
+    expect(earlierDeliveryRun([none, second, first], none)).toBe(second);
+    expect(canRetryDelivery(second.delivery, now)).toBe(true);
+    expect(earlierDeliveryRun([none, { id: "a1", delivery: null }, first], none)).toBe(first);
+    // The newest run shows its own, and never an older one beside it.
+    expect(earlierDeliveryRun([second, first], second)).toBeNull();
+    // The polled run is newer than the list.
+    expect(earlierDeliveryRun([{ id: "r2", delivery: null }, first], second)).toBeNull();
+    expect(earlierDeliveryRun([none], none)).toBeNull();
+    expect(earlierDeliveryRun(undefined, none)).toBeNull();
+    expect(earlierDeliveryRun([first], null)).toBeNull();
+    // A newer run exists, so the steps for a succeeded run do not apply.
+    expect(describeDelivery(delivery({ status: "Conflict", failureCode: "BranchMoved" }), true).text)
+      .toBe("The branch changed while the agent was working. Run the agent again.");
+  });
+
+  test("a run retry gives the same reasons with push on and none of them with push off", () => {
+    const run = { id: "r2", kind: "Pipeline" as const, status: "Failed" as const, delivery: null };
+    const task = { status: "Doing" as const, assignee: { kind: "Agent" as const, userId: null }, blocked: null, workingBranch: "tp-12-retry" };
+    const reason = (allowAgentPush: boolean, d: AgentRunDelivery | null, extra: object = {}, syncStatus: "Queued" | "Succeeded" = "Succeeded") =>
+      retryDisabledReason(run, { ...task, ...extra }, { id: "u1" }, {
+        runs: [run, { id: "r1", status: "Succeeded", delivery: d }],
+        repository: { syncStatus, lastSyncedAt: "2020-01-01T00:00:00Z", allowAgentPush, defaultBranch: "main" },
+      });
+    const open = delivery({ updatedAt: new Date().toISOString() });
+    const pushed = delivery({ status: "Delivered", commitSha: SHA, ...PR });
+    expect(reason(true, open)).toBe("The changes of the last agent run are still being delivered. Wait until the delivery ends.");
+    expect(reason(true, pushed, {}, "Queued")).toBe("The repository is syncing the last agent commit.");
+    expect(reason(true, null, { workingBranch: "main" })).toBe("The working branch is the default branch. Reassign the task to the agent with another branch.");
+    expect(reason(true, pushed)).toBeNull();
+    expect(reason(false, open)).toBeNull();
+    expect(reason(false, pushed, { workingBranch: "main" }, "Queued")).toBeNull();
+  });
+
+  test("the syncing refusal shows the state of the sync", () => {
+    const state = (extra: object) => describeSyncState({ syncStatus: "Queued", syncStale: false, lastSyncError: null, ...extra });
+    expect(state({})).toBe("Sync state: queued. This updates by itself.");
+    expect(state({ syncStatus: "Syncing" })).toBe("Sync state: syncing. This updates by itself.");
+    expect(state({ syncStatus: "Failed", lastSyncError: "Timed out." })).toContain("Sync state: failed. Timed out. Select");
+    expect(state({ syncStatus: "Succeeded" })).toBe("Sync state: succeeded. Try again.");
+    expect(state({ syncStale: true })).toContain("longer than expected");
+  });
+
+  test("settings help names the token permissions of the host and the CI warning", () => {
+    expect(pushPermissionHelp("github.com")).toContain("Contents (write) and Pull requests (write)");
+    expect(pushPermissionHelp("gitlab.com")).toContain("api and write_repository");
+    expect(pushPermissionHelp("bitbucket.org")).toContain("repository:write and pullrequest:write");
+    expect(pushPermissionHelp("git.example")).toContain("cannot open pull requests on git.example");
+    expect(pushPermissionHelp(undefined)).toBe("The token needs permission to write to the repository and to open pull requests.");
+    expect(AGENT_PUSH_CI_WARNING).toContain("code that nobody has reviewed yet");
+  });
+
+  test("the settings switch follows the API: off without a token, with a new URL and with a removed token", () => {
+    const stored = { url: link.url, hasCredentials: true, allowAgentPush: true };
+    const input = { link: stored, url: link.url, token: "", removeToken: false, wanted: true };
+    expect(agentPushSwitch(input)).toEqual({ checked: true });
+    expect(agentPushSwitch({ ...input, url: " https://GITHUB.com:443/org/repo.git " })).toEqual({ checked: true });
+    expect(agentPushSwitch({ ...input, url: "https://github.com/org/other.git", token: "t" })).toMatchObject({ checked: false, disabledReason: expect.stringContaining("Another repository URL") });
+    expect(agentPushSwitch({ ...input, removeToken: true })).toMatchObject({ checked: false, disabledReason: expect.stringContaining("Without a token") });
+    const none = { ...input, link: { ...stored, hasCredentials: false, allowAgentPush: false } };
+    for (const l of [none.link, null]) {
+      expect(agentPushSwitch({ ...none, link: l })).toMatchObject({ checked: false, disabledReason: expect.stringContaining("stored token") });
+      expect(agentPushSwitch({ ...none, link: l, token: "t" })).toEqual({ checked: true });
+    }
+    // The request names the switch only when it changes.
+    expect(agentPushRequest(input)).toEqual({});
+    expect(agentPushRequest({ ...input, wanted: false })).toEqual({ allowAgentPush: false });
+    expect(agentPushRequest({ ...input, removeToken: true })).toEqual({ allowAgentPush: false });
+    expect(agentPushRequest({ ...none, wanted: false })).toEqual({});
+    expect(agentPushRequest({ ...none, link: null, token: "t" })).toEqual({ allowAgentPush: true });
+  });
+
+  test("timeline sentences of the two delivery entries", () => {
+    const delivered = { v: 1, runId: "r1", branch: "tp-12-retry", commit: "7fd1a60" };
+    expect(describeActivity(entry("AgentChangesDelivered", { ...delivered, ...PR }))).toEqual({
+      sentence: "pushed commit 7fd1a60 to tp-12-retry", pullRequest: { number: 12, url: PR.pullRequestUrl }, known: true,
+    });
+    expect(describeActivity(entry("AgentChangesDelivered", delivered))).toEqual({ sentence: "pushed commit 7fd1a60 to tp-12-retry", known: true });
+    expect(sentence("AgentChangesDelivered", "")).toBe("pushed the change to the repository");
+    const failed = (status: string, failureCode: string) => sentence("AgentDeliveryFailed", { v: 1, runId: "r1", status, failureCode });
+    expect(failed("Conflict", "BranchMoved")).toBe("could not deliver the change: The branch changed while the agent was working. Run the agent again.");
+    expect(failed("Failed", "TimedOut")).toBe(`could not deliver the change: ${DELIVERY_FAILURE_TEXT.TimedOut}`);
+    expect(failed("Pushed", "RateLimited")).toBe(`pushed the change but could not create the pull request: ${DELIVERY_FAILURE_TEXT.RateLimited}`);
+    expect(failed("Failed", "FutureCode")).toBe(`could not deliver the change: ${GENERIC_FAILURE_TEXT}`);
+    expect(sentence("AgentDeliveryFailed", { v: 1 })).toBe("could not deliver the change");
+    for (const type of ["AgentChangesDelivered", "AgentDeliveryFailed"]) expect(sentence(type, { v: 2 })).toBe(GENERIC_SENTENCE);
+  });
 });
