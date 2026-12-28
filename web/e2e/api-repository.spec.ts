@@ -181,6 +181,8 @@ test.describe("repository sync (needs outbound network)", () => {
 
     const replaced = await call(request, s.ada, "put", repo, 200, { ...same, credentials: TOKEN });
     expect(replaced.body.hasCredentials).toBe(true);
+    // The change queued a sync. A second change while the Worker writes to the same link may answer 409 (Concurrency.Conflict).
+    expect((await succeeded(request, s.ada, p.id)).hasCredentials).toBe(true);
     const emptied = await call(request, s.ada, "put", repo, 200, { ...same, credentials: "" });
     expect(emptied.body.hasCredentials).toBe(false);
     expect((await call(request, s.ada, "get", repo, 200)).body.hasCredentials).toBe(false);
