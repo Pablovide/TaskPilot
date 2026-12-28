@@ -139,8 +139,15 @@ export async function waitDelivery(request: APIRequestContext, s: ApiSession, ru
   return run.delivery as Json;
 }
 
+export const requestRetry = (request: APIRequestContext, s: ApiSession, runId: string) => request.post(`${API}/agent-runs/${runId}/delivery/retry`, { headers: as(s) });
+
 export async function retryDelivery(request: APIRequestContext, s: ApiSession, runId: string) {
-  const response = await request.post(`${API}/agent-runs/${runId}/delivery/retry`, { headers: as(s) });
+  const response = await requestRetry(request, s, runId);
+  expect(response.status(), await response.text()).toBe(202);
+}
+
+export async function requestSync(request: APIRequestContext, s: ApiSession, projectId: string) {
+  const response = await request.post(`${repositoryPath(projectId)}/sync`, { headers: as(s) });
   expect(response.status(), await response.text()).toBe(202);
 }
 

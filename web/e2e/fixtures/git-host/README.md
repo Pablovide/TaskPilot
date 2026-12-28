@@ -8,7 +8,8 @@ Test-only server of `docker-compose.e2e-delivery.yml` (git delivery G9, ADR 0166
   APIs (`apis.mjs`) on `api.github.e2e.test`, `gitlab.e2e.test/api/v4` and `api.bitbucket.e2e.test/2.0`. `plain` has no API.
 - **Certificate.** A new authority at every start. Only its certificate leaves the container, in the volume `git-host-ca`, which api
   and worker mount read-only. They read it once, so recreate them after `git-host` was recreated or restarted.
-- **Control (8080, published on 127.0.0.1:8099, `E2E_GIT_HOST_PORT`).** `POST /repositories` makes a repository; the other calls take
+- **Control (8080, published on 127.0.0.1:8099, `E2E_GIT_HOST_PORT`).** `POST /repositories` makes a repository (`branches`, and `head` for
+  the default branch that the host names); the other calls take
   `?repository=<host>/<owner>/<name>`:
 
 | Call | Does |

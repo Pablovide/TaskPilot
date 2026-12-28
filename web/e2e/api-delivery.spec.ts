@@ -1,7 +1,7 @@
 import { expect, test, type APIRequestContext, type APIResponse } from "@playwright/test";
 import {
   DELIVERY_DLQ, DELIVERY_ENABLED, DELIVERY_QUEUE, DELIVERY_SKIP_REASON, GIT_TOKEN, GitRepository, broker, deliveryRow, expectTokenNowhere, getRepository,
-  killWorker, linkedProject, peekQueue, publishDelivery, putRepository, readyTask, requestHandOver, retryDelivery, runAgent, sql, startWorker, stopWorker,
+  killWorker, linkedProject, peekQueue, publishDelivery, putRepository, readyTask, requestHandOver, requestRetry, requestSync, retryDelivery, runAgent, sql, startWorker, stopWorker,
   takeBack, waitDelivery, waitSynced, workerLog, type GitHostName,
 } from "./delivery-support";
 import {
@@ -193,20 +193,25 @@ test("closed pull requests and those of a fork are left alone and a new one is o
   expect(comments).toEqual([]);
 });
 
-test("a branch that moved is a conflict: nothing is pushed, a retry is refused and a new run on the new commit delivers", async ({ request }) => {
+test("a branch that moved is a conflict: nothing is pushed, the server syncs by itself, and a new run waits for that and then delivers on the new commit", async ({ request }) => {
   const { repository, project, task } = await setUp(request, { options: { branches: [BRANCH] } });
   const person = await repository.commitAs({ branch: BRANCH, files: { "notes.txt": "by a person\n" } });
+  await repository.set({ hold: "fetch-advertisement" }); // the sync that follows the conflict stands still
   const done = await run(request, task.id);
   expect(await delivered(request, done.id)).toMatchObject({ status: "Conflict", failureCode: "BranchMoved", commitSha: null, pullRequestNumber: null });
   await expectUntouched(repository, { "refs/heads/main": repository.main, [AGENT_REF]: person });
-  await problem(await request.post(`${API}/agent-runs/${done.id}/delivery/retry`, { headers: as(sessions.ada) }), 409, "Agents.DeliveryNotRetryable");
+  await problem(await requestRetry(request, sessions.ada, done.id), 409, "Agents.DeliveryNotRetryable");
   expect((await apiActivity(request, sessions.ada, task.id)).filter((entry) => entry.type === "AgentDeliveryFailed").map((entry) => JSON.parse(entry.data)))
     .toMatchObject([{ status: "Conflict", failureCode: "BranchMoved" }]);
 
-  expect((await request.post(`${repositoryPath(project.id)}/sync`, { headers: as(sessions.ada) })).status()).toBe(202);
-  await waitSynced(request, sessions.ada, project.id);
+  // Nobody asks for a sync here.
+  await repository.waitHeld("fetch-advertisement");
   await takeBack(request, sessions.ada, task.id);
+  await problem(await requestHandOver(request, sessions.ada, task.id, BRANCH), 409, "Agents.DeliveredCommitNotSynced");
+  await repository.release();
+  await waitSynced(request, sessions.ada, project.id);
   const again = await run(request, task.id);
+  expect(again.baseCommit).toBe(person);
   const delivery = await delivered(request, again.id);
   expect(delivery.status).toBe("Delivered");
   await expectOneCommit(repository, person, delivery.commitSha);
@@ -339,7 +344,7 @@ test("agent push switched off during the push stops before the pull request; swi
   expect(stopped).toMatchObject({ status: "Failed", failureCode: "PushNotAllowed", pullRequestNumber: null });
   await expectOneCommit(repository, repository.main, stopped.commitSha);
   expect((await repository.state()).requests.filter((entry) => entry.kind === "api")).toEqual([]);
-  await problem(await request.post(`${API}/agent-runs/${done.id}/delivery/retry`, { headers: as(sessions.ada) }), 409, "Agents.PushNotEnabled");
+  await problem(await requestRetry(request, sessions.ada, done.id), 409, "Agents.PushNotEnabled");
 
   await waitSynced(request, sessions.ada, project.id); // a save that meets the end of a sync answers 409 "Try again"
   await putRepository(request, sessions.admin, project.id, repository, { allowAgentPush: true });
@@ -347,6 +352,49 @@ test("agent push switched off during the push stops before the pull request; swi
   expect(await delivered(request, done.id)).toMatchObject({ status: "Delivered", pullRequestNumber: 1, commitSha: stopped.commitSha });
   await expectOneCommit(repository, repository.main, stopped.commitSha);
   expect(await repository.steps("push")).toBe(1);
+});
+
+test("agent push switched off while the push waits for a running sync: nothing arrives", async ({ request }) => {
+  const { repository, project, task } = await setUp(request);
+  await repository.set({ hold: "fetch-advertisement" });
+  await requestSync(request, sessions.ada, project.id);
+  await repository.waitHeld("fetch-advertisement");
+  const done = await run(request, task.id);
+  const started = `SELECT "AttemptStartedAt" IS NOT NULL FROM agents."AgentDeliveries" WHERE "AgentRunId" = '${done.id}'`;
+  await expect.poll(() => sql(started), { timeout: 20_000 }).toBe("t");
+  expect((await waitDelivery(request, sessions.ada, done.id, () => true)).status).toBe("Pending");
+  await putRepository(request, sessions.admin, project.id, repository, { allowAgentPush: false });
+  expect((await repository.state()).held, "the sync still runs").toEqual(["fetch-advertisement"]);
+  await repository.release();
+  expect(await delivered(request, done.id)).toMatchObject({ status: "Failed", failureCode: "PushNotAllowed", commitSha: null, pullRequestNumber: null });
+  // The commit was built after the sync, so it was the last look before the send that stopped it.
+  expect(deliveryRow(done.id).commit).toMatch(/^[0-9a-f]{40}$/);
+  await expectUntouched(repository);
+  await waitSynced(request, sessions.ada, project.id);
+});
+
+test("a link that names another repository by now: the retry of the old delivery is refused and the other repository sees no write", async ({ request }) => {
+  const { repository, project, task } = await setUp(request);
+  await repository.set({ permissions: { pullRequests: false } });
+  const done = await run(request, task.id);
+  const pushed = await delivered(request, done.id);
+  expect(pushed).toMatchObject({ status: "Pushed", failureCode: "PullRequestPermissionDenied" });
+  await waitSynced(request, sessions.ada, project.id);
+
+  const other = await GitRepository.create("github.e2e.test");
+  repositories.push(other);
+  expect(await putRepository(request, sessions.admin, project.id, other, {})).toMatchObject({ allowAgentPush: false, hasCredentials: true });
+  await waitSynced(request, sessions.ada, project.id);
+  expect((await putRepository(request, sessions.admin, project.id, other, { allowAgentPush: true })).allowAgentPush).toBe(true);
+  await repository.set({ permissions: { pullRequests: true } });
+  await problem(await requestRetry(request, sessions.ada, done.id), 409, "Agents.PushNotEnabled");
+  expect((await waitDelivery(request, sessions.ada, done.id, () => true))).toMatchObject({ status: "Pushed", commitSha: pushed.commitSha });
+  expect(deliveryRow(done.id).attempt).toBe(1);
+
+  await expectUntouched(other);
+  expect((await other.state()).requests.filter((entry) => entry.kind === "api")).toEqual([]);
+  await expectOneCommit(repository, repository.main, pushed.commitSha);
+  expect((await repository.state()).pullRequests).toEqual([]);
 });
 
 test("without agent push the change stays a patch, CI files included, and the host sees no write", async ({ request }) => {
@@ -360,13 +408,26 @@ test("without agent push the change stays a patch, CI files included, and the ho
   await expectUntouched(repository);
   expect((await repository.state()).requests.filter((entry) => entry.step === "push-advertisement")).toEqual([]);
   expect(sql(`SELECT count(*) FROM agents."AgentDeliveries" WHERE "ProjectId" = '${project.id}'`)).toBe("0");
-  await problem(await request.post(`${API}/agent-runs/${done.id}/delivery/retry`, { headers: as(sessions.ada) }), 409, "Agents.DeliveryNotRetryable");
+  await problem(await requestRetry(request, sessions.ada, done.id), 409, "Agents.DeliveryNotRetryable");
 });
 
 test("the default branch is refused at the hand-over", async ({ request }) => {
   const { repository, task } = await setUp(request);
   await problem(await requestHandOver(request, sessions.ada, task.id, "main"), 400, "Agents.WorkingBranchIsDefault");
   await expectUntouched(repository);
+});
+
+test("the default branch that the host itself names is refused too, although the link has another one", async ({ request }) => {
+  const { repository, project, task } = await setUp(request, { options: { branches: ["trunk"], head: "trunk" } });
+  expect((await getRepository(request, sessions.ada, project.id)).defaultBranch).toBe("main");
+  for (const branch of ["trunk", "main"]) await problem(await requestHandOver(request, sessions.ada, task.id, branch), 400, "Agents.WorkingBranchIsDefault");
+  await expectUntouched(repository, { "refs/heads/main": repository.main, "refs/heads/trunk": repository.main });
+
+  // Another branch still works.
+  const done = await run(request, task.id);
+  const delivery = await delivered(request, done.id);
+  expect(delivery.status).toBe("Delivered");
+  await expectOneCommit(repository, repository.main, delivery.commitSha, { "refs/heads/trunk": repository.main });
 });
 
 test("an edit of a CI file is refused with a clear reason and nothing is pushed", async ({ request }) => {
@@ -398,6 +459,16 @@ test("text that a Git host acts on arrives without its effect", async ({ request
     expect(pull.body, "no address of an issue").not.toMatch(/https?:\/\/\S+\/issues\/\d/);
     expect(pull.body, "the words can still be read").toMatch(/Update the greeting[\s\S]*approve[\s\S]*octocat/);
   }
+});
+
+test("a title that would skip the CI of the repository arrives broken", async ({ request }) => {
+  const { repository, task } = await setUp(request, { title: "[stub:pipeline-delivery] [skip ci] [CI skip] ***NO_CI***" });
+  const done = await run(request, task.id);
+  expect((await delivered(request, done.id)).status).toBe("Delivered");
+  const { message } = await repository.commit(BRANCH);
+  const [pull] = (await repository.state()).pullRequests;
+  expect(message.split("\n")[0]).toBe(`${task.key}: [stub:pipeline-delivery] (skip ci) (CI skip) ***NO CI***`);
+  for (const text of [message, pull.title, pull.body]) expect(text).not.toMatch(/\[\s*(skip[ _-]ci|ci[ _-]skip|no[ _-]ci|skip actions|actions skip)\s*\]|\*{3}\s*NO_CI|skip-checks:\s*true/i);
 });
 
 test("the consumer dead-letters what it cannot read, ignores what is finished, and the sweep replaces a lost message", async ({ request }) => {
