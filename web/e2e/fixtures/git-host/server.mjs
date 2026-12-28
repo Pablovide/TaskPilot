@@ -237,8 +237,8 @@ const BASE_FILES = {
 const control = {
   'GET /health': () => ({ ok: true }),
 
-  /** A new repository with `main` and, when asked, more branches at the same commit. */
-  'POST /repositories': (_, { host = 'github.e2e.test', name, files = BASE_FILES, branches = [] }) => {
+  /** A new repository with `main` and, when asked, more branches at the same commit. `head` is the default branch it names (symref=HEAD). */
+  'POST /repositories': (_, { host = 'github.e2e.test', name, files = BASE_FILES, branches = [], head = 'main' }) => {
     const id = `${host}/${name}`;
     if (!WEB_HOSTS[host] || !/^[\w-]+(\/[\w.-]+)+$/.test(name)) throw new Error('unknown host or bad name');
     if (repositories.has(id)) throw new Error(`${id} exists`);
@@ -253,6 +253,8 @@ const control = {
     for (const [key, value] of [['http.receivepack', 'true'], ['receive.autogc', 'false'], ['gc.auto', '0']]) git(repository, ['config', key, value]);
     commit(repository, { branch: 'main', files, message: 'Initial commit' });
     for (const branch of branches) git(repository, ['update-ref', `refs/heads/${branch}`, 'refs/heads/main']);
+    if (!headOf(repository, head)) throw new Error('head names no branch');
+    git(repository, ['symbolic-ref', 'HEAD', `refs/heads/${head}`]);
     repositories.set(id, repository);
     return { id, url: `https://${host}/${name}`, refs: refsOf(repository) };
   },

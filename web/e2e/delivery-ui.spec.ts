@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
-import { DELIVERY_ENABLED, DELIVERY_SKIP_REASON, GIT_TOKEN, GitRepository, expectTokenNowhere, linkedProject, readyTask, runAgent, waitDelivery } from "./delivery-support";
+import { DELIVERY_ENABLED, DELIVERY_SKIP_REASON, GIT_TOKEN, GitRepository, expectTokenNowhere, linkedProject, readyTask, requestHandOver, runAgent, startWorker, stopWorker, takeBack, waitDelivery, waitSynced } from "./delivery-support";
 import {
   API, archiveProject, createThrowawayProject, expandSection, gotoApp, kanbanSessions, reloadApp, repositoryPath, restoreProvider, sfx, signIn, useStubProvider,
   type Json, type KanbanSessions, type ThrowawayProject,
@@ -55,7 +55,7 @@ async function setUp(request: APIRequestContext, { allow = true, options }: { al
 }
 
 const region = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
-const line = (page: Page, name = "Agent run") => region(page, name).getByRole("group", { name: "Delivery" });
+const line = (page: Page, name = "Agent run") => region(page, name).getByRole("group", { name: "Delivery", exact: true });
 const openTask = (page: Page, projectId: string, taskId: string) => gotoApp(page, `/projects/${projectId}/tasks/${taskId}`);
 
 async function expectPullRequestLink(link: Locator, repository: GitRepository) {
@@ -192,21 +192,51 @@ test("hand over in the dialog, follow the delivery to its pull request on task, 
   await screenshot(page, "handover-dialog");
 });
 
-test("a conflict says what to do and offers no retry", async ({ page, request }) => {
+test("a conflict says what to do, and those steps deliver on the new commit once the server has synced it", async ({ page, request }) => {
   const { repository, project, task } = await setUp(request, { options: { branches: [BRANCH] } });
-  await repository.commitAs({ branch: BRANCH, files: { "notes.txt": "by a person\n" } });
+  const person = await repository.commitAs({ branch: BRANCH, files: { "notes.txt": "by a person\n" } });
+  await repository.set({ hold: "fetch-advertisement" }); // the sync that follows the conflict stands still
   const run = await runAgent(request, sessions.admin, task.id, BRANCH);
   await waitDelivery(request, sessions.admin, run.id);
   await openTask(page, project.id, task.id);
   await expandSection(page, "Agent run");
   await expect(line(page).getByText("Conflict", { exact: true })).toBeVisible();
-  await expect(line(page)).toContainText("The branch changed while the agent was working. Run the agent again.");
+  await expect(line(page)).toContainText("The branch changed while the agent was working. Run the agent again. Move the task to Doing, reassign it to a person, then hand it over to the agent again.");
   await expect(line(page).getByRole("button")).toHaveCount(0);
   await expandSection(page, "Change proposal");
   await expect(region(page, "Change proposal").getByText(/^git apply/)).toBeVisible();
   await expandSection(page, "Activity");
   await expect(region(page, "Activity").getByText(/could not deliver the change: The branch changed/)).toBeVisible();
   await screenshot(page, "task-conflict", line(page));
+
+  // Step by step as the text says. Nobody asks for a sync.
+  await page.getByRole("link", { name: "Back to board" }).click();
+  await page.getByRole("button", { name: `Move ${task.key} to…` }).click();
+  await page.getByRole("menuitem", { name: /^Doing/ }).click();
+  await page.getByRole("region", { name: "Doing", exact: true }).getByRole("link", { name: task.title, exact: true }).click();
+  const reassign = page.getByRole("button", { name: "Reassign", exact: true });
+  const dialog = page.getByRole("dialog");
+  await reassign.first().click();
+  await dialog.getByRole("option", { name: /Ada Lovelace/ }).click();
+  await dialog.getByRole("button", { name: "Reassign", exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await repository.waitHeld("fetch-advertisement");
+  await reassign.click();
+  await dialog.getByRole("group", { name: "New assignee" }).getByText("AI Agent", { exact: true }).click();
+  await dialog.getByLabel("Instruction for the AI Agent").fill("Greet the reader of the README by the name of the product.");
+  await expect(dialog.getByLabel("Working branch")).toHaveValue(BRANCH);
+  const submit = dialog.getByRole("button", { name: "Reassign to AI Agent" });
+  await expect(dialog.getByText("The repository is syncing the latest changes of the branch.").first()).toBeVisible();
+  await expect(submit).toHaveAttribute("aria-disabled", "true");
+  await repository.release();
+  await expect(submit).not.toHaveAttribute("aria-disabled", "true", { timeout: 30_000 });
+  await submit.click();
+  await expect(dialog).toBeHidden();
+  await expandSection(page, "Agent run");
+  await expect(line(page).getByText("Delivered", { exact: true })).toBeVisible({ timeout: 60_000 });
+  const { refs } = await repository.state();
+  expect((await repository.commit(BRANCH)).parents).toEqual([person]);
+  await expect(line(page)).toContainText(refs[`refs/heads/${BRANCH}`].slice(0, 7));
 });
 
 test("a refused push and a failed pull request name the reason, and Retry delivery finishes them", async ({ page, request }) => {
@@ -228,6 +258,40 @@ test("a refused push and a failed pull request name the reason, and Retry delive
   await line(page).getByRole("button", { name: "Retry delivery" }).click();
   await expect(line(page).getByText("Delivered", { exact: true })).toBeVisible({ timeout: 30_000 });
   await expectPullRequestLink(line(page).getByRole("link", { name: "Pull request #1" }), repository);
+  expect(await repository.steps("push")).toBe(1);
+});
+
+test("a cancelled second run keeps the delivery of the first one visible, with its retry", async ({ page, request }) => {
+  const { repository, project, task } = await setUp(request);
+  await repository.set({ permissions: { pullRequests: false } });
+  const first = await runAgent(request, sessions.admin, task.id, BRANCH);
+  expect(await waitDelivery(request, sessions.admin, first.id)).toMatchObject({ status: "Pushed", failureCode: "PullRequestPermissionDenied" });
+  await waitSynced(request, sessions.admin, project.id);
+  await takeBack(request, sessions.admin, task.id);
+  // Without a Worker the second run stays queued until it is cancelled.
+  stopWorker();
+  try {
+    const queued = await requestHandOver(request, sessions.admin, task.id, BRANCH);
+    expect(queued.status(), await queued.text()).toBe(202);
+    await openTask(page, project.id, task.id);
+    await expandSection(page, "Agent run");
+    await region(page, "Agent run").getByRole("button", { name: "Cancel run" }).click();
+    await expect(region(page, "Agent run").getByText("Cancelled", { exact: true }).first()).toBeVisible({ timeout: 30_000 });
+  } finally {
+    startWorker();
+  }
+  await reloadApp(page);
+  await expandSection(page, "Agent run");
+  const earlier = region(page, "Agent run").getByRole("group", { name: "Delivery of an earlier run" });
+  await expect(earlier.getByText(/^Earlier run, started /)).toBeVisible();
+  await expect(earlier.getByText("Pushed", { exact: true })).toBeVisible();
+  await expect(earlier).toContainText("The pull request could not be created. The stored token may not open pull requests.");
+  await expect(line(page)).toHaveCount(0);
+
+  await repository.set({ permissions: { pullRequests: true } });
+  await earlier.getByRole("button", { name: "Retry delivery" }).click();
+  await expect(earlier.getByText("Delivered", { exact: true })).toBeVisible({ timeout: 60_000 });
+  await expectPullRequestLink(earlier.getByRole("link", { name: "Pull request #1" }), repository);
   expect(await repository.steps("push")).toBe(1);
 });
 

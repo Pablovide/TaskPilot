@@ -111,3 +111,47 @@ the merge, which changed only the pull request adapters and documents; the `Live
 - **WS2 or WS3, small, found by reading, no test covers it:** `PullRequestClient` maps a 404 of the pull request API to `RepositoryNotFound`
   (`PullRequestClient.cs:375`). That code is not in `AgentDeliveryFailures.KeepsPushed`, which the port requires, so the flow records `Unexpected`. Hosts
   can answer 404 when a token may not see a private repository; the person then reads no useful reason. The push is kept and the retry works.
+
+## After the review
+
+`feat/git-delivery` @ 8c8fd64 (review cycle 1) is merged, and everything below ran on it. Later I also merged 63651f3 (review cycle 2: texts, the skip-CI
+pattern, the check of the advertisement), because `status.md` asks for it, and ran again what it touches. No product defect was found.
+
+**Changed tests**
+- `a branch that moved is a conflict: nothing is pushed, the server syncs by itself, and a new run waits for that and then delivers on the new commit`: the
+  manual sync is gone (CB-1, CB-15). The sync that follows the conflict is held at the host; the hand-over is refused with
+  `Agents.DeliveredCommitNotSynced`; after the release the new run starts from the person's commit.
+- UI, `a conflict says what to do, and those steps deliver on the new commit once the server has synced it`: Doing, a person, the agent, all by click.
+  The dialog names the sync and allows the submit by itself when it has ended.
+
+**New tests**
+- `the default branch that the host itself names is refused too, although the link has another one` (SA-2). `git-host` has the option `head`; its
+  `symref=HEAD` comes from the real `git http-backend`.
+- `a link that names another repository by now: the retry of the old delivery is refused and the other repository sees no write` (SA-1, CB-5).
+- `agent push switched off while the push waits for a running sync: nothing arrives` (SA-3). The commit id is stored, so it was the check under the lock that
+  stopped it, not the first one.
+- UI, `a cancelled second run keeps the delivery of the first one visible, with its retry` (CB-6). The second run is cancelled while it is queued.
+- `a title that would skip the CI of the repository arrives broken` (SA-5): `[skip ci]`, `[CI skip]`, `***NO_CI***`, in commit and pull request.
+
+| Run | State | Result |
+|---|---|---|
+| Whole suite, push off, new volumes, three groups | 8c8fd64 | 133 + 33 + 249 passed, 41 skipped, 0 failed; `smoke` 4 passed |
+| Delivery specs, Minimal | 8c8fd64 | 33 passed (147 s) |
+| Full specs, push off | 8c8fd64 | 10 passed |
+| Delivery specs, Full | 8c8fd64 | 33 passed (133 s) |
+| `api-repository`, `project-settings`, `logic.spec`, push off | 63651f3 | 16 passed, 2 skipped; 213 passed |
+| Delivery specs, Minimal, with the CI commands | 63651f3 | 33 passed; the step takes 149 s, containers included |
+| `dotnet build`, `dotnet format`, `dotnet test` | 63651f3 | 0 warnings, clean; Domain 2754, Api 1254 passed, 40 skipped (opt-in live tests) |
+| web lint, typecheck, build; stub tests | 63651f3 | clean |
+
+Each run of the delivery specs ends with the search for the token in the logs, the database, the broker and the clones: no hit in any of the three.
+
+**What failed first, and why.** No test failed. One start of the delivery specs did not run at all: the machine had been restarted and Docker was not
+running. I started Docker Desktop, and the same stack and volumes went on.
+
+**Not run on 63651f3:** the rest of the push-off suite, the Full specs and the delivery specs in Full. **Not run at all:** the live test, and the PostgreSQL
+tests, which CI now runs.
+
+**Screenshots:** `task-conflict.png` and `task-push-refused.png` are new, because their texts changed. The others are as before.
+
+**Earlier request:** the 404 of the pull request API is fixed (D9). None are open.
