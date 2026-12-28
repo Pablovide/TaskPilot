@@ -934,7 +934,7 @@ test.describe("delivery to Git (G2, G3, G8, C6, C9, C12)", () => {
     for (const status of ["Pushed", "Delivered"]) expect(hasPushedCommit(delivery({ status, commitSha: SHA })), status).toBe(true);
     expect(proposalNote(null)).toBe("Applying the patch to the repository is done by a human.");
     expect(proposalNote(delivery())).toBe("The agent is delivering this change to the repository.");
-    expect(proposalNote(delivery({ status: "Failed", failureCode: "PermissionDenied" }))).toBe("This change has no pushed commit. You can apply the patch yourself.");
+    expect(proposalNote(delivery({ status: "Failed", failureCode: "PermissionDenied" }))).toBe("TaskPilot has not confirmed a pushed commit. Check the branch before you apply the patch yourself.");
     expect(proposalNote(delivery({ status: "Delivered", commitSha: SHA }))).toBe("The agent pushed this change. The patch stays available as a download.");
   });
 

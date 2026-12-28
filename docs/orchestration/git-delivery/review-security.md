@@ -177,3 +177,84 @@ receiver is the same vendor, so I see no practical attack. Fix: also require `Is
 - A search of a real database, queue and log for the token after a full delivery (the e2e test of WS5 does that; I did not run it).
 - Peak memory, several Workers on one volume (documented as not supported), and Linux: my attack tests ran on Windows.
 - Whether a team member should be allowed to turn on push with a token that an administrator stored. It follows G2, so I only record it.
+
+## Cycle 2
+
+Reviewed: `8c8fd64`, and the whole of `git diff 0f948b9..8c8fd64`. **Result: SA-1 to SA-7 are fixed, SA-8 is fixed except for one rest. No new
+critical, major or minor finding; three notes. Nothing here blocks the merge.** Limits that D10 to D13 and C17 accept are not repeated as findings.
+
+### The findings of cycle 1
+
+"By running" means that the attack of cycle 1 ran again on the merged code.
+
+| Finding | State | Evidence |
+|---|---|---|
+| SA-1 retry follows the link to a new URL | Fixed | By running, for a failed push and for a failed pull request: same link id, new URL, push on again. `CheckRetry` answers `Agents.PushNotEnabled`. A retry forced past that check ends `Failed PushNotAllowed`, with 0 pushes and 0 pull requests to the new URL |
+| SA-2 the remote's real default branch | Fixed | By running: the link says `develop`, the sync reads `main` from the remote, the push to `main` ends `DefaultBranchRefused` and `main` does not move |
+| SA-3 a change while the push waits | Fixed for the push | By running: push off, token removed, default branch changed. Each time 0 commits on the remote; `PushNotAllowed`, `PushNotAllowed`, `DefaultBranchRefused`. The new PostgreSQL test of it passes too. See SB-3 for the read before a repeated push |
+| SA-4 `.git` look-alikes | Fixed | By running: all 9 forms of cycle 1 and 6 new mixes (`.git<200C> /`, `git~1<200C>::$DATA`, ...) are refused in the edit rules and in the writer. All 16 code points that Git's HFS rule ignores (list from memory) are caught |
+| SA-5 commands in the commit text | Fixed | By running: `[skip ci]`, `***NO_CI***`, `GH-12`, `Fixes ABC-12`, `#12`, `@bob` and `https://` are all broken. The `Model:` line uses the same function (read, and its test passes). See SB-2 |
+| SA-6 other CI files | Fixed for the listed names | By running: `.circleci/`, `.travis.yml`, `Jenkinsfile`, `azure-pipelines.yml` are refused. `.cirrus.yml`, `.semaphore/` and `actions/x/action.yml` are still pushed; `CODEOWNERS` and `.gitmodules` too, which is documented |
+| SA-7 port of the link | Fixed | By running: `github.com:8443` and `gitlab.com:8443` are not supported, 0 requests; `:443` and no port still work |
+| SA-8 malformed answers | Partly fixed | By running: the reset time out of range gives `RateLimited`; an `ERR` line gives `NetworkError`. Rest: SB-1 |
+
+### SB-1 (note): the advertisement check accepts some answers that libgit2 then refuses
+
+`src/TaskPilot.Infrastructure.Impl/Git/GitAdvertisement.cs:31-42`. `IsValid` stops at the first closing flush and does not look at what follows, and
+it accepts every line that starts with `shallow `. Reproduction, with a fake server behind the real writer:
+
+- a valid advertisement followed by `garbage`, or by a second advertisement;
+- the service line, a flush, `shallow zz`, a flush.
+
+All three still end in `IOException` ("on this machine") and not in `NetworkError`, as ADR 0166 says. No request with a commit was sent (0 POST) and
+no workspace was left. By the code, the message is then repeated for at most three attempts and ends `Interrupted`. So the effect is a wrong
+reason and up to two useless attempts. Fix: require that nothing follows the closing flush, and an id of 40 hex digits after `shallow `.
+
+### SB-2 (note): a skip command with a hyphen in the service name stays
+
+`src/TaskPilot.Domain.Contracts/Agents/Deliveries/CommitSubject.cs:66`. `\w+` does not match a hyphen or a second word, so `[skip travis-ci]`,
+`[travis-ci skip]` and `[skip travis ci]` come out unchanged. As far as I remember Travis CI accepts these forms; I did not verify it. A
+person must write such a title, and the only effect is that this CI does not run for the commit. Fix: allow `[\w\s-]+` for the name.
+
+### SB-3 (note): the read before a repeated push has no check under the lock
+
+`src/TaskPilot.Domain.Impl/Agents/Deliveries/AgentDeliveryService.cs:209-221`, `Push/RepositoryWriter.cs:49`. When an attempt already has a commit id,
+`ReadHeadAsync` waits for the same lock as the push, but only the push checks the project again after the wait. By reading, not by running: a
+token that was removed during that wait is still sent once, to the address it was stored for, to read the head of the branch. Nothing is
+written: the session allows no command, and the later steps check again. Fix, if wanted: the same check after the wait.
+
+### What the fixes brought in: what held
+
+- **Regular expressions.** 20 hostile shapes and 60,000 random texts of 200 characters, the limit of a title and of the model name. The slowest
+  shape took 1.0 ms, the slowest random text 1.1 ms (0.02 ms when repeated). The time grows with the square of the length (336 ms at 4,000
+  characters), so the function must keep its limit of input. Applying it twice changed none of the random texts.
+- **Advertisement parser.** 400,000 changed advertisements: no exception. 15 MB of short lines were read in 92 ms, an endless answer ended
+  `RepositoryTooLarge`. The branch name comes only from the first ref line; a tag, an empty name, `a..b`, a NUL, 300 characters and invalid
+  UTF-8 all give null.
+- **Default branch as an input of the remote.** It only adds a refusal and never replaces the name of the link. A hostile remote can block the
+  push to its own repository, or stop saying its default branch, which removes the additional protection of that repository. Neither reaches another one.
+- **Check under the lock.** It reads in a scope of its own, so it sees the stored project, and it runs after the save of the commit id and
+  before the first request. It takes no lock itself, so I see no deadlock.
+- **`.git` rule.** `.git` followed by U+00A0, U+3000 or a combining mark is still pushed. I know of no file system that reads those as `.git`.
+- **Web, migration and schema.** Only texts and conditions for display changed; nothing new is rendered as HTML or as a link. The new columns are in
+  the migration and in `db/init`.
+
+### Checks that I ran
+
+| Check | Result |
+|---|---|
+| My attack tests of this cycle (not committed) | 16 ran; their output is the evidence above |
+| `Git.Push` tests | 104 pass, 1 skipped (the live test) |
+| `PullRequests`, `Deliveries`, `GitTestHosts` tests | 187 pass, 5 skipped (PostgreSQL, next line but one) |
+| All Domain tests | 2,753 pass |
+| PostgreSQL delivery tests, own throwaway container, removed after | 7 pass |
+
+**A mistake of mine.** Port 55439 was already in use, so my first container did not start, and I did not stop there: the 7 PostgreSQL tests ran
+against the container that had the port. It was not mine, and it was not the compose stack (port 5432). One test passed and six failed; the
+container was gone when I looked. The tests create databases with random names and delete only those, so they do not touch other data, but
+I could not look inside any more. If another worker had a disturbed PostgreSQL run at about 23:30 UTC on 2026-12-27, this can be the reason.
+
+### Not checked
+
+- The compose stack, the browser and web logic tests, RabbitMQ, a Release build, and Linux. I read the web changes but did not run them.
+- Any real Git service or CI service, by rule.

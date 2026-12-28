@@ -17,7 +17,7 @@ export const DELIVERY_STALE_MS = 50 * 60_000;
 export const DELIVERY_FAILURE_TEXT: Record<AgentDeliveryFailure, string> = {
   BranchMoved: "The branch changed while the agent was working. Run the agent again.",
   PushNotAllowed:
-    "Agents may not push to the linked repository. Check the repository, its token and “Allow agents to push” in the project settings, then retry.",
+    "Agents may not push to the linked repository. Check the repository, its token and “Allow agents to push” in the project settings, then retry. If the address of the repository changed, run the agent again.",
   DefaultBranchRefused: "The working branch is the default branch, and agents never push to it. Run the agent again on another branch.",
   CiFileRefused: "The change edits a CI file, which agents cannot push. Download the patch and apply it yourself, or run the agent again without that file.",
   BaseNotAvailable: "The commit the agent started from is no longer available. Run the agent again.",
@@ -93,6 +93,11 @@ export const COMMIT_MAY_HAVE_ARRIVED = "The commit may have arrived in the repos
 
 const LOST_ANSWER_CODES: ReadonlySet<unknown> = new Set<AgentDeliveryFailure>(["TimedOut", "NetworkError", "Interrupted"]);
 
+/**
+ * No claim that nothing arrived: a retry after a lost answer can fail for another reason, and the API does not send an unconfirmed commit.
+ */
+export const NO_CONFIRMED_COMMIT = "TaskPilot has not confirmed a pushed commit. Check the branch before you apply the patch yourself.";
+
 /** Failed without an answer: the server knows no pushed commit, but the repository may have it (CB-2). */
 export const mayHavePushedCommit = (delivery: Pick<AgentRunDelivery, "commitSha" | "status" | "failureCode">): boolean =>
   delivery.status === "Failed" && !hasPushedCommit(delivery) && LOST_ANSWER_CODES.has(delivery.failureCode);
@@ -142,7 +147,7 @@ export function proposalNote(delivery: Pick<AgentRunDelivery, "commitSha" | "sta
   if (!delivery) return "Applying the patch to the repository is done by a human.";
   if (hasPushedCommit(delivery)) return "The agent pushed this change. The patch stays available as a download.";
   if (mayHavePushedCommit(delivery)) return `${COMMIT_MAY_HAVE_ARRIVED} The patch stays available as a download.`;
-  return isDeliveryOpen(delivery) ? "The agent is delivering this change to the repository." : "This change has no pushed commit. You can apply the patch yourself.";
+  return isDeliveryOpen(delivery) ? "The agent is delivering this change to the repository." : NO_CONFIRMED_COMMIT;
 }
 
 export const shortCommit = (sha: string) => sha.slice(0, 7);

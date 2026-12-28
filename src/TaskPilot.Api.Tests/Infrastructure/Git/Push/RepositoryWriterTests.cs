@@ -427,6 +427,8 @@ public sealed class RepositoryWriterTests : IAsyncLifetime
     [InlineData(GitOperation.PushAdvertisement, "")]
     [InlineData(GitOperation.PushAdvertisement, "001f# service=git-receive-pack\n0000")]
     [InlineData(GitOperation.PushAdvertisement, "001f# service=git-receive-pack\n0000000dnot a ref0000")]
+    [InlineData(GitOperation.PushAdvertisement, "001f# service=git-receive-pack\n0000004ba58f7f5a58f7f5a58f7f5a58f7f5a58f7f5a58f7 refs/heads/main\0report-status\n0000garbage")]
+    [InlineData(GitOperation.PushAdvertisement, "001f# service=git-receive-pack\n0000000eshallow zz0000")]
     [InlineData(GitOperation.PushAdvertisement, "001e# service=git-upload-pack\n00000000")]
     [InlineData(GitOperation.Push, "<html>Sign in</html>")]
     [InlineData(GitOperation.Push, "")]

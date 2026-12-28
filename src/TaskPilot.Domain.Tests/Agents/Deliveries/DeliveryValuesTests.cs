@@ -118,6 +118,7 @@ public sealed class DeliveryValuesTests
     [InlineData("[skip ci] Add login", "TP-1: (skip ci) Add login")]
     [InlineData("Add [ CI  Skip ]", "TP-1: Add ( CI Skip )")]
     [InlineData("[no ci][skip actions][Actions-Skip]", "TP-1: (no ci)(skip actions)(Actions-Skip)")]
+    [InlineData("[skip travis-ci][travis ci skip]", "TP-1: (skip travis-ci)(travis ci skip)")]
     [InlineData("[[skip ci]]", "TP-1: [(skip ci)]")]
     [InlineData("[sk\u200Bip ci] x", "TP-1: (skip ci) x")]
     [InlineData("***NO_CI*** x", "TP-1: ***NO CI*** x")]

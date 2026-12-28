@@ -63,7 +63,7 @@ public sealed partial record CommitSubject
     public override string ToString() => Value;
 
     // [skip ci], [ci skip], [no ci], [skip actions], [actions skip], and the same for the names of other services.
-    [GeneratedRegex(@"\[(\s*(?:skip[\s_-]+\w+|\w+[\s_-]+skip|no[\s_-]+ci)\s*)\]", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\[(\s*(?:skip[\s_-]+[\w\s-]+|\w[\w\s-]*[\s_-]skip|no[\s_-]+ci)\s*)\]", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex SkipCommand();
 
     // The "_" of ***NO_CI*** (Azure Pipelines).
